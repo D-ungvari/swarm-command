@@ -6,6 +6,11 @@ SC2 mechanics practice tool in the browser. True unit stats. No install.
 
 ![CI](https://github.com/D-ungvari/swarm-command/actions/workflows/deploy.yml/badge.svg)
 
+## Screenshots
+
+<!-- TODO: add gameplay GIF (skirmish micro) and screenshots once captured -->
+*Gameplay GIF and screenshots pending capture.*
+
 ## Features
 
 - 14 practice scenarios (micro drills, build order trainers, timing attacks)
@@ -14,6 +19,10 @@ SC2 mechanics practice tool in the browser. True unit stats. No install.
 - Abilities: Stim, Siege Mode, Medivac heal, Ghost cloak, Queen inject
 - Full SC2 keybindings, control groups, fog of war, replay system
 - AI with APM-based difficulty, tactical micro, adaptive strategy
+
+## Architecture
+
+Hand-rolled ECS with TypedArrays and bitmask queries (struct-of-arrays layout for cache locality). Fixed 60Hz tick, decoupled variable render. PixiJS v8 (WebGL2) renderer. A* pathfinding rebuilt on map change. Terran rendered angular (rectangles), Zerg organic (ellipses) — see `src/rendering/`.
 
 ## Run Locally
 
@@ -26,7 +35,7 @@ npm run build    # production build
 
 ## Tech
 
-TypeScript (strict) / PixiJS v8 / Vite / Vitest / hand-rolled ECS with TypedArrays + bitmask queries / A* pathfinding / fixed 60Hz tick with variable render
+TypeScript (strict) · PixiJS v8 · Vite · Vitest · custom ECS · A* pathfinding
 
 ## License
 

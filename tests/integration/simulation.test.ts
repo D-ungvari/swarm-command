@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { addEntity, createWorld } from '../../src/ecs/world';
-import { Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { BuildState, BuildingType, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { CommandType } from '../../src/input/CommandQueue';
-import { addUnitComponents, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, selected, setPath, targetEntity, unitType } from '../../src/ecs/components';
+import { addUnitComponents, faction, hpCurrent, hpMax, moveSpeed, posX, posY, prodProgress, prodTimeTotal, prodUnitType, resetComponents, selected, setPath, targetEntity, unitType } from '../../src/ecs/components';
 import { Simulation } from '../../src/simulation/Simulation';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
 import { selectionSystem } from '../../src/systems/SelectionSystem';
-import { spawnUnit } from '../helpers';
+import { spawnBuilding, spawnUnit } from '../helpers';
 
 const resources = {
   [Faction.Terran]: { minerals: 50, gas: 0, supplyUsed: 0, supplyProvided: 15, upgrades: new Uint8Array(16) },
@@ -163,5 +163,61 @@ describe('simulation session', () => {
       { type: 'sound', cue: 'stim-activation' },
       { type: 'sound', cue: 'siege-mode' },
     ]);
+  });
+
+  it('emits death presentation data while still removing gameplay entities on simulation time', () => {
+    const world = createWorld();
+    const unit = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 0 });
+    const events = new SimulationEventQueue();
+    simulation = new Simulation({ world, map, resources, events });
+
+    const step = (gameTime: number) => simulation!.step({
+      dt: 1 / 60,
+      gameTime,
+      commands: [],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => { throw new Error('death should not spawn'); },
+      spawnProducedUnit: () => { throw new Error('death should not produce'); },
+      clearEntity: () => {},
+    });
+    step(1);
+
+    const emitted = events.drain();
+    expect(emitted).toContainEqual({
+      type: 'death', x: 32, y: 32, faction: Faction.Zerg, time: 1, size: 12, unitType: UnitType.Zergling,
+    });
+    expect(emitted).toContainEqual({ type: 'sound', cue: 'death' });
+    step(1.31);
+    expect(world.entityCount).toBe(0);
+  });
+
+  it('emits production completion audio through the simulation event sink', () => {
+    const world = createWorld();
+    const barracks = spawnBuilding(world, {
+      x: 200, y: 200, factionId: Faction.Terran,
+      buildingTypeId: BuildingType.Barracks, buildStateId: BuildState.Complete,
+      progress: 1, buildTime: 40, hp: 1000,
+    });
+    prodUnitType[barracks] = UnitType.Marine;
+    prodProgress[barracks] = 0.5;
+    prodTimeTotal[barracks] = 18;
+    const events = new SimulationEventQueue();
+    simulation = new Simulation({ world, map, resources, events });
+
+    simulation.step({
+      dt: 1,
+      gameTime: 1,
+      commands: [],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => 1,
+      spawnProducedUnit: () => 1,
+      clearEntity: () => {},
+    });
+
+    expect(events.drain()).toContainEqual({ type: 'sound', cue: 'production-complete' });
   });
 });

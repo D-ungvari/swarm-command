@@ -80,6 +80,7 @@ import { resetFogSystem } from './systems/FogSystem';
 import { FogRenderer } from './rendering/FogRenderer';
 import { WaypointRenderer } from './rendering/WaypointRenderer';
 import { ProjectileRenderer, emitProjectile } from './rendering/ProjectileRenderer';
+import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
 import type { PlayerResources } from './types';
 import { soundManager } from './audio/SoundManager';
 import { GameStats } from './stats/GameStats';
@@ -738,9 +739,17 @@ export class Game {
           while (damageEvents.length >= MAX_DAMAGE_EVENTS) damageEvents.shift();
           damageEvents.push(event.damage);
           break;
+        case 'death':
+          while (deathEvents.length >= MAX_DEATH_EVENTS) deathEvents.shift();
+          deathEvents.push({
+            x: event.x, y: event.y, faction: event.faction, time: event.time,
+            size: event.size, unitType: event.unitType,
+          });
+          break;
       }
     }
     while (damageEvents.length > 0 && this.gameTime - damageEvents[0].time > DAMAGE_EVENT_LIFETIME) damageEvents.shift();
+    while (deathEvents.length > 0 && this.gameTime - deathEvents[0].time > DEATH_EVENT_LIFETIME) deathEvents.shift();
   }
 
   private tick(dt: number): void {

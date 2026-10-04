@@ -14,6 +14,7 @@ import {
   resetComponents,
 } from '../../src/ecs/components';
 import { entityExists, type World } from '../../src/ecs/world';
+import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
 
 describe('DeathSystem', () => {
   let world: World;
@@ -103,15 +104,19 @@ describe('DeathSystem', () => {
       }));
       hpCurrent[eid] = 0;
 
-      deathSystem(world, 5.0);
+      const events = new SimulationEventQueue();
+      deathSystem(world, 5.0, undefined, undefined, 0, events);
 
-      expect(deathEvents).toHaveLength(1);
-      expect(deathEvents[0]).toMatchObject({
+      expect(events.drain()).toContainEqual({
+        type: 'death',
         x: 250,
         y: 350,
         faction: Faction.Zerg,
         time: 5.0,
+        size: 12,
+        unitType: expect.any(Number),
       });
+      expect(deathEvents).toHaveLength(0);
     });
 
     it('records multiple death events', () => {
@@ -120,29 +125,16 @@ describe('DeathSystem', () => {
       hpCurrent[a] = 0;
       hpCurrent[b] = 0;
 
-      deathSystem(world, 2.0);
+      const events = new SimulationEventQueue();
+      deathSystem(world, 2.0, undefined, undefined, 0, events);
 
-      expect(deathEvents).toHaveLength(2);
+      expect(events.drain().filter((event) => event.type === 'death')).toHaveLength(2);
     });
 
-    it('cleans up old death events beyond lifetime', () => {
-      // Manually push an old event
-      deathEvents.push({ x: 0, y: 0, faction: 1, time: 0.0, size: 0, unitType: 0 });
-      deathEvents.push({ x: 1, y: 1, faction: 2, time: 0.1, size: 0, unitType: 0 });
-
-      // Run at a time where both old events have expired (lifetime = 0.5s)
-      deathSystem(world, 1.0);
-
+    it('leaves renderer event retention to the presentation adapter', () => {
+      const events = new SimulationEventQueue();
+      deathSystem(world, 1.0, undefined, undefined, 0, events);
       expect(deathEvents).toHaveLength(0);
-    });
-
-    it('keeps recent death events', () => {
-      deathEvents.push({ x: 0, y: 0, faction: 1, time: 0.8, size: 0, unitType: 0 });
-
-      // Run at t=1.0 — the event at t=0.8 is only 0.2s old (< 0.5s lifetime)
-      deathSystem(world, 1.0);
-
-      expect(deathEvents).toHaveLength(1);
     });
   });
 

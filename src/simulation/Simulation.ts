@@ -86,7 +86,7 @@ export class Simulation {
     const resourcesAfter = playerResources.minerals + playerResources.gas;
     const gatheredResources = resourcesAfter - resourcesBefore;
     input.afterGather?.(gatheredResources);
-    deathSystem(world, gameTime, map, resources, dt);
+    deathSystem(world, gameTime, map, resources, dt, this.events);
     input.afterDeath?.();
     creepSystem(world, map, dt);
 

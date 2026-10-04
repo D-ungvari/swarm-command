@@ -13,8 +13,7 @@ import { clearBuildingTiles, worldToTile } from '../map/MapData';
 import { BuildingType, BuildState, CommandMode, WorkerState, Faction } from '../constants';
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
-import { soundManager } from '../audio/SoundManager';
-import { triggerCameraShake } from '../rendering/CameraShake';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { markCreepDirty } from './CreepSystem';
 
 export interface DeathEvent {
@@ -27,10 +26,10 @@ export interface DeathEvent {
 }
 
 /** Bounded array of recent death events for rendering effects */
-const MAX_DEATH_EVENTS = 64;
+export const MAX_DEATH_EVENTS = 64;
 export const deathEvents: DeathEvent[] = [];
 
-const DEATH_EVENT_LIFETIME = 0.8; // seconds
+export const DEATH_EVENT_LIFETIME = 0.8; // seconds
 const DEATH_ANIM_DURATION = 0.3; // seconds — shrink/fade before removal
 
 /**
@@ -43,12 +42,8 @@ export function deathSystem(
   map?: MapData,
   resources?: Record<number, PlayerResources>,
   dt: number = 0,
+  events?: SimulationEventSink,
 ): void {
-  // Clean up old death events
-  while (deathEvents.length > 0 && gameTime - deathEvents[0].time > DEATH_EVENT_LIFETIME) {
-    deathEvents.shift();
-  }
-
   // Terran building burn: completed buildings below 33% HP lose 2 HP/s
   if (dt > 0) {
     for (let eid = 1; eid < world.nextEid; eid++) {
@@ -84,24 +79,23 @@ export function deathSystem(
       }
 
       // Record death event for visual effects
-      if (deathEvents.length < MAX_DEATH_EVENTS) {
-        deathEvents.push({
-          x: posX[eid],
-          y: posY[eid],
-          faction: faction[eid],
-          time: gameTime,
-          size: Math.max(renderWidth[eid] || 12, renderHeight[eid] || 12),
-          unitType: hasComponents(world, eid, UNIT_TYPE) ? unitType[eid] : 0,
-        });
-      }
-      soundManager.playDeath();
+      events?.emit({
+        type: 'death',
+        x: posX[eid],
+        y: posY[eid],
+        faction: faction[eid],
+        time: gameTime,
+        size: Math.max(renderWidth[eid] || 12, renderHeight[eid] || 12),
+        unitType: hasComponents(world, eid, UNIT_TYPE) ? unitType[eid] : 0,
+      });
+      events?.emit({ type: 'sound', cue: 'death' });
 
       // Camera shake on large unit/building deaths
       const unitSize = Math.max(renderWidth[eid] || 12, renderHeight[eid] || 12);
       if (hasComponents(world, eid, BUILDING)) {
-        triggerCameraShake(6); // buildings always shake hard
+        events?.emit({ type: 'camera-shake', amount: 6 }); // buildings always shake hard
       } else if (unitSize >= 24) {
-        triggerCameraShake(unitSize * 0.15); // large units: Ultralisk, BC, Thor
+        events?.emit({ type: 'camera-shake', amount: unitSize * 0.15 }); // large units: Ultralisk, BC, Thor
       }
     }
 

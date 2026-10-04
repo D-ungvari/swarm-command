@@ -297,6 +297,31 @@ export class InputManager {
     this.pendingMouseEvents.length = 0;
   }
 
+  /** Drop gestures and held keys when pausing or losing the active browser tab. */
+  clearTransientState(): void {
+    this.pendingMouseEvents.length = 0;
+    this.lastClickTime = Number.NEGATIVE_INFINITY;
+    this.rawKeysDown.clear();
+    this.rawKeysJustPressed.clear();
+    this.rawLeftDown = false;
+    this.rawRightDown = false;
+    this.prevLeftDown = false;
+    this.prevRightDown = false;
+    this.touchStarted2Fingers = false;
+    this.state.keys.clear();
+    this.state.keysJustPressed.clear();
+    this.state.shiftHeld = false;
+    this.state.ctrlHeld = false;
+    this.state.altHeld = false;
+    this.state.mouse.leftDown = false;
+    this.state.mouse.rightDown = false;
+    this.state.mouse.leftJustPressed = false;
+    this.state.mouse.rightJustPressed = false;
+    this.state.mouse.leftJustReleased = false;
+    this.state.mouse.leftDoubleClick = false;
+    this.state.mouse.isDragging = false;
+  }
+
   /** Remove all event listeners. Call when the game is destroyed. */
   destroy(): void {
     for (const { target, event, handler } of this.handlers) {

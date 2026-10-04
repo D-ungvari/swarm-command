@@ -1,4 +1,3 @@
-import type { GameCommandQueue } from '../input/CommandQueue';
 import { CommandType } from '../input/CommandQueue';
 import type { InputProcessor } from '../input/InputProcessor';
 import { UnitType } from '../constants';
@@ -17,10 +16,10 @@ export class TouchCommandBar {
   private row2: HTMLDivElement;  // ability buttons
   private abilityBtns: Map<string, HTMLButtonElement> = new Map();
   private lastUnitTypeKey = '';
+  private simulationCommandsEnabled = true;
 
   constructor(
     container: HTMLElement,
-    private simulationQueue: GameCommandQueue,
     private inputProcessor: InputProcessor,
     private snapshotSelection: () => number[],
   ) {
@@ -64,8 +63,11 @@ export class TouchCommandBar {
     `;
     b.innerHTML = `<span style="font-size:15px">${shortcut}</span><span>${label}</span>`;
     if (tooltip) b.title = tooltip;
-    b.addEventListener('touchstart', (e) => { e.stopPropagation(); onClick(); }, { passive: true });
-    b.addEventListener('click', onClick);
+    const dispatch = () => {
+      if (this.simulationCommandsEnabled) onClick();
+    };
+    b.addEventListener('touchstart', (e) => { e.stopPropagation(); dispatch(); }, { passive: true });
+    b.addEventListener('click', dispatch);
     return b;
   }
 
@@ -79,10 +81,10 @@ export class TouchCommandBar {
       this.inputProcessor.setAttackMovePending(true);
     });
     push('Stop', 'S', '#ffcc44', () => {
-      this.simulationQueue.push({ type: CommandType.Stop, units: this.snapshotSelection() });
+      this.inputProcessor.pushSimulation({ type: CommandType.Stop, units: this.snapshotSelection() });
     });
     push('Hold', 'H', '#44aaff', () => {
-      this.simulationQueue.push({ type: CommandType.HoldPosition, units: this.snapshotSelection() });
+      this.inputProcessor.pushSimulation({ type: CommandType.HoldPosition, units: this.snapshotSelection() });
     });
     push('Patrol', 'P', '#44ffaa', () => {
       this.inputProcessor.setPatrolPending(true);
@@ -93,22 +95,22 @@ export class TouchCommandBar {
     {
       label: 'Stim', shortcut: 'T', color: '#ffaa00',
       forUnits: [UnitType.Marine, UnitType.Marauder],
-      action: () => this.simulationQueue.push({ type: CommandType.Stim, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.Stim, units: this.snapshotSelection() }),
     },
     {
       label: 'Siege', shortcut: 'E', color: '#6688aa',
       forUnits: [UnitType.SiegeTank, UnitType.Viking],
-      action: () => this.simulationQueue.push({ type: CommandType.SiegeToggle, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.SiegeToggle, units: this.snapshotSelection() }),
     },
     {
       label: 'Cloak', shortcut: 'C', color: '#88aaff',
       forUnits: [UnitType.Ghost],
-      action: () => this.simulationQueue.push({ type: CommandType.Cloak, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.Cloak, units: this.snapshotSelection() }),
     },
     {
       label: 'Yamato', shortcut: 'Y', color: '#ff6600',
       forUnits: [UnitType.Battlecruiser],
-      action: () => this.simulationQueue.push({ type: CommandType.Yamato, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.Yamato, units: this.snapshotSelection() }),
     },
     {
       label: 'Bile', shortcut: 'R', color: '#cc4422',
@@ -123,22 +125,22 @@ export class TouchCommandBar {
     {
       label: 'Inject', shortcut: 'V', color: '#bb44bb',
       forUnits: [UnitType.Queen],
-      action: () => this.simulationQueue.push({ type: CommandType.InjectLarva, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.InjectLarva, units: this.snapshotSelection() }),
     },
     {
       label: 'Abduct', shortcut: 'G', color: '#669944',
       forUnits: [UnitType.Viper],
-      action: () => this.simulationQueue.push({ type: CommandType.Abduct, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.Abduct, units: this.snapshotSelection() }),
     },
     {
       label: 'Snipe', shortcut: 'D', color: '#00ccff',
       forUnits: [UnitType.Ghost],
-      action: () => this.simulationQueue.push({ type: CommandType.Snipe, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.Snipe, units: this.snapshotSelection() }),
     },
     {
       label: 'Transfuse', shortcut: 'X', color: '#44ff44',
       forUnits: [UnitType.Queen],
-      action: () => this.simulationQueue.push({ type: CommandType.Transfuse, units: this.snapshotSelection() }),
+      action: () => this.inputProcessor.pushSimulation({ type: CommandType.Transfuse, units: this.snapshotSelection() }),
     },
   ];
 
@@ -163,5 +165,9 @@ export class TouchCommandBar {
       this.row2.appendChild(b);
       this.abilityBtns.set(def.label, b);
     }
+  }
+
+  setSimulationCommandsEnabled(enabled: boolean): void {
+    this.simulationCommandsEnabled = enabled;
   }
 }

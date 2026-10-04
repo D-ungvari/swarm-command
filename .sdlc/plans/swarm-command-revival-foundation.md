@@ -601,9 +601,9 @@ Each slice follows the prior slice, stays within the eight-file cap, and retains
 **Size:** M
 **Depends on:** E01
 **Unblocks:** E03, E04, C01
-**Touches shared:** src/Game.ts, src/input/InputManager.ts
+**Touches shared:** src/Game.ts, src/input/InputManager.ts, src/input/InputProcessor.ts, src/rendering/TouchCommandBar.ts, tests/integration/harness.ts, tests/integration/input-ordering.test.ts
 **Exclusive files:** src/simulation/SimulationClock.ts, tests/integration/clock.test.ts
-**Write boundary:** src/Game.ts, src/simulation/SimulationClock.ts, src/input/InputManager.ts, tests/integration/clock.test.ts
+**Write boundary:** src/Game.ts, src/simulation/SimulationClock.ts, src/input/InputManager.ts, src/input/InputProcessor.ts, src/rendering/TouchCommandBar.ts, tests/integration/clock.test.ts, tests/integration/harness.ts, tests/integration/input-ordering.test.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -618,7 +618,10 @@ Keep fixed simulation time independent of rendering frequency and wall-time paus
 
 #### Prerequisites
 - Functional prerequisite tasks: E01.
-- Hard shared-file serialization predecessors: none.
+- Hard shared-file serialization predecessor: E01, because E02b extends the integration harness introduced by E01a.
+- Proposed boundary amendment for independent approval: `src/input/InputProcessor.ts` gates newly generated world orders while paused while continuing to accept selection/inspection input; existing admitted commands remain queued. `src/rendering/TouchCommandBar.ts` is another command adapter and must route orders through the same gate, including pending-target modes. `InputManager` and `InputProcessor` clear stale click/double-click/control-group gesture state on pause and visibility transitions. The E02 clock suite is registered in `tests/integration/harness.ts`; the two E02-owned TODOs in `tests/integration/input-ordering.test.ts` become ordinary regressions. Shared adapter ordering is E02 -> C01, and test harness ordering is E01 -> E02. Independent review must approve this expanded scope before E02 closes.
+- **E02a — clock, pause, and command adapters (6 files):** `src/Game.ts`, `src/simulation/SimulationClock.ts`, `src/input/InputManager.ts`, `src/input/InputProcessor.ts`, `src/rendering/TouchCommandBar.ts`, `tests/integration/clock.test.ts`.
+- **E02b — integration registration and assigned regressions (2 files, after E02a):** `tests/integration/harness.ts`, `tests/integration/input-ordering.test.ts`. Register the clock suite, replace both E02-owned TODOs with executable assertions, and retain C01 ownership of its remaining cases. E02b completes before C01 takes the shared input-ordering file.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -653,7 +656,7 @@ Keep fixed simulation time independent of rendering frequency and wall-time paus
 - Opening pause cancels only uncommitted targeting gestures, not authoritative unit orders.
 
 #### NOT in scope
-- Unrelated gameplay additions, multiplayer/mirrors/Protoss/campaign/editor/touch.
+- Unrelated gameplay additions, multiplayer/mirrors/Protoss/campaign/editor, or touch-control redesign. Existing touch command actions are in scope only to enforce pause command admission.
 - Weakening the frozen ruleset, parent acceptance or certification.
 - Unclaimed writes. In-scope newly discovered adapter paths require the documented reviewed boundary amendment before source edits.
 - Claiming final roster/presentation parity from foundation scaffolding.
@@ -669,7 +672,8 @@ Keep fixed simulation time independent of rendering frequency and wall-time paus
 - [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
-- npm run test:integration -- clock
+- npm test -- tests/integration/clock.test.ts
+- npm run test:integration (the aggregate may remain BLOCKED by unrelated TODOs; the E02 suite must be included and pass)
 - Run narrow tests first and required fast gates afterward. Reference/browser/soak tests are required when declared.
 - Persist exact outcomes and relevant replay/trace/visual artifacts.
 - Missing required evidence is BLOCKED. Supplementary native/platform evidence is labeled unavailable according to master support policy.

@@ -4,7 +4,7 @@ import {
   MAP_WIDTH, MAP_HEIGHT, MAP_COLS, MAP_ROWS, TILE_SIZE,
   EDGE_SCROLL_ZONE, EDGE_SCROLL_SPEED,
   MIN_ZOOM, MAX_ZOOM,
-  MS_PER_TICK, Faction, UnitType, ResourceType, BuildingType, BuildState,
+  Faction, UnitType, ResourceType, BuildingType, BuildState,
   MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, GAS_PER_GEYSER, MINERAL_COLOR, GAS_COLOR, BUILDING_COLOR,
   STARTING_MINERALS, STARTING_GAS, STARTING_SUPPLY, SUPPLY_PER_UNIT,
   TileType, CommandMode, WorkerState,
@@ -96,6 +96,7 @@ import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
 import { checkAchievements, showAchievementToast } from './stats/Achievements';
 import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
+import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 
 export class Game {
   app!: Application;
@@ -183,15 +184,17 @@ export class Game {
   private startingMinerals = STARTING_MINERALS;
   private fogEnabled = true;
   private resizeHandler: (() => void) | null = null;
+  private visibilityHandler: (() => void) | null = null;
   private survivalMode = false;
   private turboMode = false;
   private winCondition: string = 'destroy';
 
   // Fixed timestep accumulator
-  private accumulator = 0;
+  private simulationClock = new SimulationClock();
   private lastTime = 0;
   private gameTime = 0;
   private paused = false;
+  private backgroundSuspended = false;
   private cameraLocations: Array<{x: number, y: number} | null> = [null, null, null, null];
   private lastAlertX = -1;
   private lastAlertY = -1;
@@ -319,11 +322,20 @@ export class Game {
       this.world,
       this.playerFaction,
     );
+    this.visibilityHandler = () => {
+      this.lastTime = performance.now();
+      this.simulationClock.reset();
+      if (document.hidden) {
+        this.backgroundSuspended = true;
+        this.paused = true;
+        this.clearTransientInput();
+      }
+    };
+    document.addEventListener('visibilitychange', this.visibilityHandler);
 
     if (isTouchDevice) {
       this.touchCommandBar = new TouchCommandBar(
         container,
-        this.simulationQueue,
         this.inputProcessor,
         () => {
           const out: number[] = [];
@@ -333,6 +345,7 @@ export class Game {
           return out;
         },
       );
+      this.touchCommandBar.setSimulationCommandsEnabled(!this.paused);
     }
 
     const textureGen = new TextureGenerator();
@@ -424,6 +437,7 @@ export class Game {
 
     // Wire up production button callback — targets least-busy building of same type
     this.infoPanelRenderer.setProductionCallback((buildingEid, uType) => {
+      if (this.paused) return;
       // Find least-busy selected building of same type for production
       const bt = buildingType[buildingEid];
       let bestEid = buildingEid;
@@ -442,6 +456,7 @@ export class Game {
 
     // Wire up research button callback (Engineering Bay / Evolution Chamber)
     this.infoPanelRenderer.setResearchCallback((buildingEid, upgradeType) => {
+      if (this.paused) return;
       const res = this.resources[this.playerFaction];
       const currentLevel = res.upgrades[upgradeType];
       const cost = getUpgradeCost(upgradeType as UpgradeType, currentLevel);
@@ -458,6 +473,7 @@ export class Game {
 
     // Wire up addon button callback (Tech Lab / Reactor for Barracks/Factory/Starport)
     this.infoPanelRenderer.setAddonCallback((buildingEid, addonTypeVal) => {
+      if (this.paused) return;
       const res = this.resources[this.playerFaction];
       if (res.minerals < 50 || res.gas < 25) return; // can't afford
       if (addonType[buildingEid] !== AddonType.None) return; // already has addon
@@ -468,6 +484,7 @@ export class Game {
 
     // Wire up building upgrade callback (Hatchery→Lair→Hive)
     this.infoPanelRenderer.setUpgradeCallback((buildingEid, targetType) => {
+      if (this.paused) return;
       const res = this.resources[this.playerFaction];
       const def = BUILDING_DEFS[targetType];
       if (!def) return;
@@ -484,6 +501,7 @@ export class Game {
 
     // Wire up ability button callback (subgroup abilities like Stim, Siege, Cloak, etc.)
     this.infoPanelRenderer.setAbilityCallback((commandType, _unitEids) => {
+      if (this.paused) return;
       // Targeted abilities enter pending mode instead of firing directly
       switch (commandType) {
         case CommandType.Snipe: this.inputProcessor.setSnipePending(true); return;
@@ -622,15 +640,25 @@ export class Game {
 
   private loop(): void {
     const now = performance.now();
-    const frameTime = Math.min(now - this.lastTime, 100);
+    const frameTime = Math.max(0, now - this.lastTime);
     this.lastTime = now;
-    this.accumulator += frameTime;
     this.debugOverlay.recordFrameTime(frameTime);
 
     this.input.update();
 
     // Scenario countdown — tick down using real frame time, then unpause
     if (this.scenarioCountdown > 0) {
+      if (this.backgroundSuspended) {
+        if (this.input.state.keysJustPressed.has('Space') || this.input.state.keysJustPressed.has('Enter')) {
+          this.backgroundSuspended = false;
+          this.scenarioCountdown = 0;
+        } else {
+          this.clearTransientInput();
+          this.render();
+          this.input.lateUpdate();
+          return;
+        }
+      }
       // Space or Enter skips countdown
       if (this.input.state.keysJustPressed.has('Space') || this.input.state.keysJustPressed.has('Enter')) {
         this.scenarioCountdown = 0;
@@ -640,9 +668,10 @@ export class Game {
       if (this.scenarioCountdown <= 0) {
         this.scenarioCountdown = 0;
         this.paused = false;
-        this.accumulator = 0;  // prevent tick burst from accumulated countdown time
+        this.simulationClock.reset(); // countdown wall time never enters the simulation clock
         this.scenarioManager?.setStartTime(0);
         this.containerEl?.classList.remove('scenario-countdown');
+        this.clearTransientInput();
         // Re-enable viewport interaction
         this.viewport.plugins.resume('drag');
         this.viewport.plugins.resume('wheel');
@@ -659,25 +688,25 @@ export class Game {
         }
         if (n > 0) this.viewport.moveCenter(cx / n, cy / n);
       }
+      this.clearTransientInput();
       // During countdown: skip all input processing and simulation
       this.render();
       this.input.lateUpdate();
       return;
     }
 
-    // Escape toggles pause — only when no modal modes are active
-    if (this.input.state.keysJustPressed.has('Escape')
-        && !this.placementMode
-        && !this.inputProcessor.isAttackMovePending
-        && !this.inputProcessor.isPatrolPending
-        && !this.inputProcessor.isAnyAbilityPending) {
-      if (this.paused && this.scenarioManager) {
+    // Escape pauses or resumes without turning a pending target gesture into a world order.
+    if (this.input.state.keysJustPressed.has('Escape')) {
+      if (this.paused && this.scenarioManager && !this.backgroundSuspended) {
         // Second Escape while paused in scenario mode → abandon to scenario browser
         sessionStorage.setItem('show-scenarios', '1');
         window.location.reload();
         return;
       }
       this.paused = !this.paused;
+      this.backgroundSuspended = false;
+      this.simulationClock.reset();
+      this.clearTransientInput();
       if (this.paused && this.scenarioManager) {
         this.alertRenderer.show('ESC again to quit scenario', 3, this.gameTime);
       }
@@ -686,8 +715,10 @@ export class Game {
     this.handleMinimapClick();         // runs first — consumes minimap clicks
     this.handleEdgeScroll();
     if (!this.replayMode) {
-      this.handleBuildPlacement();       // runs second — consumes build placement clicks
+      if (!this.paused) this.handleBuildPlacement(); // paused inspection never admits build placement
+      this.setSimulationCommandsEnabled(!this.paused);
       this.inputProcessor.processFrame(); // processes remaining raw events into queues
+      if (this.paused) this.inputProcessor.cancelAllPending(); // paused targeting stays uncommitted
       this.applySelectionCommands();     // frame-rate: drain selectionQueue immediately
       // Double-tap control group → center camera
       if (controlGroupCenterFrame > this.lastControlGroupCenterFrame) {
@@ -696,17 +727,36 @@ export class Game {
       }
     }
 
-    const currentMsPerTick = MS_PER_TICK / GAME_SPEEDS[this.gameSpeedIndex];
-    if (!this.paused) {
-      while (this.accumulator >= currentMsPerTick) {
-        this.tick(currentMsPerTick / 1000);
-        this.accumulator -= currentMsPerTick;
-        // No manual flag clearing needed — InputProcessor already consumed raw events
+    this.setSimulationCommandsEnabled(!this.paused);
+    const clockAdvance = this.simulationClock.advance(frameTime / 1000, GAME_SPEEDS[this.gameSpeedIndex], this.paused);
+    if (clockAdvance.droppedTicks > 0) {
+      console.warn(`Simulation clock discarded ${clockAdvance.droppedTicks} catch-up ticks (${clockAdvance.droppedSeconds.toFixed(3)}s).`);
+    }
+    for (let tick = 0; tick < clockAdvance.ticks; tick++) {
+      if (this.paused) {
+        const discardedTicks = clockAdvance.ticks - tick;
+        this.simulationClock.recordDiscardedTicks(discardedTicks);
+        console.warn(`Simulation pause discarded ${discardedTicks} remaining catch-up ticks.`);
+        break;
       }
+      this.tick(SIM_DT);
     }
 
     this.render();
     this.input.lateUpdate();
+  }
+
+  private clearTransientInput(): void {
+    this.input?.clearTransientState();
+    this.inputProcessor?.resetTransientInput();
+    this.setSimulationCommandsEnabled(!this.paused);
+    this.placementMode = false;
+    this.ghostGraphics?.clear();
+  }
+
+  private setSimulationCommandsEnabled(enabled: boolean): void {
+    this.inputProcessor?.setSimulationCommandsEnabled(enabled);
+    this.touchCommandBar?.setSimulationCommandsEnabled(enabled);
   }
 
   /** Drain selectionQueue and apply selection changes immediately (frame-rate). */
@@ -2307,6 +2357,10 @@ export class Game {
     if (this.resizeHandler) {
       window.removeEventListener('resize', this.resizeHandler);
       this.resizeHandler = null;
+    }
+    if (this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
     }
     this.input?.destroy();
     this.app?.ticker.stop();

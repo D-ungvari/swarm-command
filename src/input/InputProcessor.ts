@@ -25,6 +25,7 @@ export class InputProcessor {
   private lastRecalledGroup = -1;
   private lastRecalledTime = 0;
   private pendingDoubleClick = false;
+  private acceptSimulationCommands = true;
 
   constructor(
     private input: InputManager,
@@ -128,9 +129,19 @@ export class InputProcessor {
     this.tacticalJumpPending = false;
   }
 
-  pushSimulation(cmd: GameCommand): void {
-    this.simulationQueue.push(cmd);
+  /** Clear input gestures that cannot safely survive a pause or browser-tab transition. */
+  resetTransientInput(): void {
+    this.cancelAllPending();
+    this.pendingDoubleClick = false;
+    this.lastRecalledGroup = -1;
+    this.lastRecalledTime = 0;
   }
+
+  pushSimulation(cmd: GameCommand): void {
+    if (this.acceptSimulationCommands) this.simulationQueue.push(cmd);
+  }
+
+  setSimulationCommandsEnabled(enabled: boolean): void { this.acceptSimulationCommands = enabled; }
 
   /** Call once per frame, after InputManager.update(), before the tick loop. */
   processFrame(): void {
@@ -199,7 +210,7 @@ export class InputProcessor {
 
     // Delete (Cancel) — works in both contexts
     if (keys.has('Delete')) {
-      this.simulationQueue.push({ type: CommandType.Cancel, units: this.snapshotSelection() });
+      this.pushSimulation({ type: CommandType.Cancel, units: this.snapshotSelection() });
     }
 
     // Context-aware hotkeys: building vs unit selection
@@ -217,12 +228,12 @@ export class InputProcessor {
       ];
       for (const [key, slot] of prodKeys) {
         if (keys.has(key)) {
-          this.simulationQueue.push({ type: CommandType.Produce, data: slot, units: this.snapshotSelection() });
+          this.pushSimulation({ type: CommandType.Produce, data: slot, units: this.snapshotSelection() });
         }
       }
       // L: toggle Supply Depot lowering
       if (keys.has('KeyL')) {
-        this.simulationQueue.push({ type: CommandType.DepotLower, units: this.snapshotSelection() });
+        this.pushSimulation({ type: CommandType.DepotLower, units: this.snapshotSelection() });
       }
     } else {
       // Unit ability keybindings
@@ -234,10 +245,10 @@ export class InputProcessor {
 
       // Unit orders — snapshot selection at key time
       if (keys.has('KeyS')) {
-        this.simulationQueue.push({ type: CommandType.Stop, units: this.snapshotSelection() });
+        this.pushSimulation({ type: CommandType.Stop, units: this.snapshotSelection() });
       }
       if (keys.has('KeyH')) {
-        this.simulationQueue.push({ type: CommandType.HoldPosition, units: this.snapshotSelection() });
+        this.pushSimulation({ type: CommandType.HoldPosition, units: this.snapshotSelection() });
       }
       if (keys.has('KeyP')) {
         // Context-aware: Viper → Parasitic Bomb (targeted), otherwise → Patrol
@@ -249,7 +260,7 @@ export class InputProcessor {
         }
       }
       if (keys.has('KeyT')) {
-        this.simulationQueue.push({ type: CommandType.Stim, units: this.snapshotSelection() });
+        this.pushSimulation({ type: CommandType.Stim, units: this.snapshotSelection() });
       }
       if (keys.has('KeyE')) {
         // Context-aware: Ghost → EMP (ground-targeted AoE), otherwise → SiegeToggle
@@ -257,7 +268,7 @@ export class InputProcessor {
           this.cancelAllPending();
           this.empPending = true;
         } else {
-          this.simulationQueue.push({ type: CommandType.SiegeToggle, units: this.snapshotSelection() });
+          this.pushSimulation({ type: CommandType.SiegeToggle, units: this.snapshotSelection() });
         }
       }
       if (keys.has('KeyC')) {
@@ -266,12 +277,12 @@ export class InputProcessor {
           this.cancelAllPending();
           this.causticSprayPending = true;
         } else {
-          this.simulationQueue.push({ type: CommandType.Cloak, units: this.snapshotSelection() });
+          this.pushSimulation({ type: CommandType.Cloak, units: this.snapshotSelection() });
         }
       }
       // V: Inject Larva (Queen only)
       if (keys.has('KeyV') && this.hasSelectedUnitOfType(UnitType.Queen)) {
-        this.simulationQueue.push({ type: CommandType.InjectLarva, units: this.snapshotSelection() });
+        this.pushSimulation({ type: CommandType.InjectLarva, units: this.snapshotSelection() });
       }
       // Y: Yamato Cannon (Battlecruiser only)
       if (keys.has('KeyY') && this.hasSelectedUnitOfType(UnitType.Battlecruiser)) {
@@ -281,9 +292,9 @@ export class InputProcessor {
       // R: context-aware — Roach → Burrow, Baneling → Burrow, Ravager → Corrosive Bile
       if (keys.has('KeyR')) {
         if (this.hasSelectedUnitOfType(UnitType.Roach)) {
-          this.simulationQueue.push({ type: CommandType.RoachBurrow, units: this.snapshotSelection() });
+          this.pushSimulation({ type: CommandType.RoachBurrow, units: this.snapshotSelection() });
         } else if (this.hasSelectedUnitOfType(UnitType.Baneling)) {
-          this.simulationQueue.push({ type: CommandType.BanelingBurrow, units: this.snapshotSelection() });
+          this.pushSimulation({ type: CommandType.BanelingBurrow, units: this.snapshotSelection() });
         } else if (this.hasSelectedUnitOfType(UnitType.Ravager)) {
           this.cancelAllPending();
           this.corrosiveBilePending = true;
@@ -363,7 +374,7 @@ export class InputProcessor {
         } else if (this.attackMovePending) {
           // Attack-move: convert to world space now
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.AttackMove,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -371,7 +382,7 @@ export class InputProcessor {
           this.attackMovePending = false;
         } else if (this.patrolPending) {
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.Patrol,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -379,7 +390,7 @@ export class InputProcessor {
           this.patrolPending = false;
         } else if (this.corrosiveBilePending) {
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.CorrosiveBile,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -387,7 +398,7 @@ export class InputProcessor {
           this.corrosiveBilePending = false;
         } else if (this.fungalPending) {
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.FungalGrowth,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -396,7 +407,7 @@ export class InputProcessor {
         } else if (this.snipePending) {
           // Snipe: click on enemy to snipe
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.Snipe,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -405,7 +416,7 @@ export class InputProcessor {
         } else if (this.yamatoPending) {
           // Yamato Cannon: click on enemy to fire
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.Yamato,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -414,7 +425,7 @@ export class InputProcessor {
         } else if (this.abductPending) {
           // Abduct: click on enemy to pull
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.Abduct,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -423,7 +434,7 @@ export class InputProcessor {
         } else if (this.transfusePending) {
           // Transfuse: click on friendly to heal
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.Transfuse,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -432,7 +443,7 @@ export class InputProcessor {
         } else if (this.lockOnPending) {
           // Lock-On: click on enemy to lock onto
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.LockOn,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -441,7 +452,7 @@ export class InputProcessor {
         } else if (this.causticSprayPending) {
           // Caustic Spray: click on enemy building to channel
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.CausticSpray,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -450,7 +461,7 @@ export class InputProcessor {
         } else if (this.empPending) {
           // EMP Round: ground-targeted AoE
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.EMP,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -459,7 +470,7 @@ export class InputProcessor {
         } else if (this.kd8ChargePending) {
           // KD8 Charge: ground-targeted AoE
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.KD8Charge,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -468,7 +479,7 @@ export class InputProcessor {
         } else if (this.blindingCloudPending) {
           // Blinding Cloud: ground-targeted AoE
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.BlindingCloud,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -477,7 +488,7 @@ export class InputProcessor {
         } else if (this.parasiticBombPending) {
           // Parasitic Bomb: click on enemy air unit
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.ParasiticBomb,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -486,7 +497,7 @@ export class InputProcessor {
         } else if (this.neuralParasitePending) {
           // Neural Parasite: click on enemy to mind-control (stun)
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.NeuralParasite,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -495,7 +506,7 @@ export class InputProcessor {
         } else if (this.tacticalJumpPending) {
           // BC Tactical Jump: click on ground to teleport
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.simulationQueue.push({
+          this.pushSimulation({
             type: CommandType.TacticalJump,
             wx: worldPos.x, wy: worldPos.y,
             units: this.snapshotSelection(),
@@ -519,7 +530,7 @@ export class InputProcessor {
         // Right-click: issue move/attack/gather command
         // CommandSystem reclassifies based on what's at wx/wy
         const worldPos = this.viewport.toWorld(evt.x, evt.y);
-        this.simulationQueue.push({
+        this.pushSimulation({
           type: CommandType.Move,
           wx: worldPos.x, wy: worldPos.y,
           units: this.snapshotSelection(),

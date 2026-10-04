@@ -367,10 +367,14 @@
       "functionalDependencies": [
         "E01"
       ],
-      "serializationDependencies": [],
+      "serializationDependencies": ["E01"],
       "sharedFiles": [
         "src/Game.ts",
-        "src/input/InputManager.ts"
+        "src/input/InputManager.ts",
+        "src/input/InputProcessor.ts",
+        "src/rendering/TouchCommandBar.ts",
+        "tests/integration/harness.ts",
+        "tests/integration/input-ordering.test.ts"
       ],
       "exclusiveFiles": [
         "src/simulation/SimulationClock.ts",
@@ -380,11 +384,41 @@
         "src/Game.ts",
         "src/simulation/SimulationClock.ts",
         "src/input/InputManager.ts",
-        "tests/integration/clock.test.ts"
+        "src/input/InputProcessor.ts",
+        "src/rendering/TouchCommandBar.ts",
+        "tests/integration/clock.test.ts",
+        "tests/integration/harness.ts",
+        "tests/integration/input-ordering.test.ts"
       ],
       "size": "M",
       "maxAddedCodeLinesPerSlice": 500,
-      "requiresSerialSlices": false
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "E02a",
+          "order": 1,
+          "dependsOn": [],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/simulation/SimulationClock.ts",
+            "src/input/InputManager.ts",
+            "src/input/InputProcessor.ts",
+            "src/rendering/TouchCommandBar.ts",
+            "tests/integration/clock.test.ts"
+          ],
+          "serializationSuccessors": ["E02b"]
+        },
+        {
+          "id": "E02b",
+          "order": 2,
+          "dependsOn": ["E02a"],
+          "writeBoundary": [
+            "tests/integration/harness.ts",
+            "tests/integration/input-ordering.test.ts"
+          ],
+          "serializationSuccessors": ["C01"]
+        }
+      ]
     },
     {
       "id": "E03",

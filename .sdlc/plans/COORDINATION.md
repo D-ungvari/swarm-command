@@ -100,9 +100,15 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/input-ordering.test.ts | B04 -> C01 |
 | tests/integration/lifecycle.test.ts | B04 -> E03 |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
-| tests/fixtures/revival.ts | B04 -> E01 |
+| tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | package.json | B05 -> Q04 |
 | tools/qualification.ts | B05 -> Q03 |
+| tests/helpers.ts | B05b -> E10 |
+| tests/systems/AISystem.test.ts | B05b -> E10 |
+| tests/systems/DeathSystem.test.ts | B05b -> E10 |
+| tests/systems/FogElevation.test.ts | B05b -> E10 |
+| tests/systems/ProductionSystem.test.ts | B05b -> E10 |
+| tests/systems/UpgradeSystem.test.ts | B05b -> E10 |
 | src/Game.ts | E01 -> E02 -> E03 -> C01 -> C02 -> C03 -> C04 -> C06 -> E10 |
 | src/simulation/Simulation.ts | E01 -> E07 -> E08 -> E09 -> E10 |
 | src/audio/SoundManager.ts | E01 -> V07 |

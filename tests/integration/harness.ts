@@ -1,0 +1,6 @@
+/** Files that form the source-level integration gate. E01 will add production-tick checks here. */
+export const integrationTestFiles = [
+  'tests/integration/input-ordering.test.ts',
+  'tests/integration/lifecycle.test.ts',
+  'tests/integration/economy-entrypoints.test.ts',
+] as const;

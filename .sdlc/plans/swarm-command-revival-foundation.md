@@ -238,9 +238,9 @@ Turn discovered defects and all parity requirements into measurable work.
 **Size:** L
 **Depends on:** B04
 **Unblocks:** B02, E01, V00, Q03, Q04
-**Touches shared:** package.json, tools/qualification.ts
+**Touches shared:** package.json, tools/qualification.ts, tests/helpers.ts, tests/systems/AISystem.test.ts, tests/systems/DeathSystem.test.ts, tests/systems/FogElevation.test.ts, tests/systems/ProductionSystem.test.ts, tests/systems/UpgradeSystem.test.ts
 **Exclusive files:** playwright.config.ts, tsconfig.tests.json, tools/verify.ts, tests/browser/harness.ts, tests/integration/harness.ts
-**Write boundary:** package.json, playwright.config.ts, tsconfig.tests.json, tools/verify.ts, tools/qualification.ts, tests/browser/harness.ts, tests/integration/harness.ts, package-lock.json
+**Write boundary:** package.json, playwright.config.ts, tsconfig.tests.json, tools/verify.ts, tools/qualification.ts, tests/browser/harness.ts, tests/integration/harness.ts, package-lock.json, tests/helpers.ts, tests/systems/AISystem.test.ts, tests/systems/DeathSystem.test.ts, tests/systems/FogElevation.test.ts, tests/systems/ProductionSystem.test.ts, tests/systems/UpgradeSystem.test.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -259,6 +259,10 @@ Make every task gate runnable before implementation starts, with clear pass/fail
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
+
+#### Serial implementation slices
+- **B05a — verification and browser infrastructure (8 files):** `package.json`, `package-lock.json`, `playwright.config.ts`, `tsconfig.tests.json`, `tools/verify.ts`, `tools/qualification.ts`, `tests/browser/harness.ts`, `tests/integration/harness.ts`.
+- **B05b — legacy test type closure (7 files, after B05a):** `tests/fixtures/revival.ts`, `tests/helpers.ts`, `tests/systems/AISystem.test.ts`, `tests/systems/DeathSystem.test.ts`, `tests/systems/FogElevation.test.ts`, `tests/systems/ProductionSystem.test.ts`, `tests/systems/UpgradeSystem.test.ts`. B05's full test/tooling typecheck exposed stale fixture fields and old call signatures. This slice only repairs test metadata/types and call sites; it does not change runtime behavior. E01/E10 remain the next owners of the fixture and test paths.
 
 #### Changes (in execution order)
 

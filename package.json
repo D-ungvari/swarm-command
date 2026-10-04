@@ -5,10 +5,26 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.tests.json",
+    "test:integration": "node --experimental-strip-types tools/verify.ts integration",
+    "test:known-failures": "node --experimental-strip-types tools/validate-content.ts --known-failures",
+    "test:reference": "node --experimental-strip-types tools/verify.ts test:reference",
+    "test:browser": "node --experimental-strip-types tools/verify.ts test:browser",
+    "test:ai": "node --experimental-strip-types tools/verify.ts test:ai",
+    "test:soak": "node --experimental-strip-types tools/verify.ts test:soak",
+    "content:check": "node --experimental-strip-types tools/validate-content.ts",
+    "maps:validate": "node --experimental-strip-types tools/verify.ts maps:validate",
+    "assets:validate": "node --experimental-strip-types tools/verify.ts assets:validate",
+    "assets:preview": "node --experimental-strip-types tools/verify.ts assets:preview",
+    "bench": "node --experimental-strip-types tools/verify.ts bench",
+    "reference:probe": "node --experimental-strip-types tools/verify.ts reference:probe",
+    "reference:validate": "node --experimental-strip-types tools/verify.ts reference:validate",
+    "verify": "node --experimental-strip-types tools/verify.ts verify",
+    "qualify": "node --experimental-strip-types tools/verify.ts qualify"
   },
   "keywords": [
     "rts",
@@ -25,6 +41,7 @@
     "pixi.js": "^8.17.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^25.5.0",
     "typescript": "^6.0.2",
     "vite": "^8.0.3",

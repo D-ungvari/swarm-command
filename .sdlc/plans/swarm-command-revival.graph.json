@@ -83,7 +83,14 @@
       "serializationDependencies": [],
       "sharedFiles": [
         "package.json",
-        "tools/qualification.ts"
+        "tools/qualification.ts",
+        "tests/fixtures/revival.ts",
+        "tests/helpers.ts",
+        "tests/systems/AISystem.test.ts",
+        "tests/systems/DeathSystem.test.ts",
+        "tests/systems/FogElevation.test.ts",
+        "tests/systems/ProductionSystem.test.ts",
+        "tests/systems/UpgradeSystem.test.ts"
       ],
       "exclusiveFiles": [
         "playwright.config.ts",
@@ -100,11 +107,50 @@
         "tools/qualification.ts",
         "tests/browser/harness.ts",
         "tests/integration/harness.ts",
-        "package-lock.json"
+        "package-lock.json",
+        "tests/fixtures/revival.ts",
+        "tests/helpers.ts",
+        "tests/systems/AISystem.test.ts",
+        "tests/systems/DeathSystem.test.ts",
+        "tests/systems/FogElevation.test.ts",
+        "tests/systems/ProductionSystem.test.ts",
+        "tests/systems/UpgradeSystem.test.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
-      "requiresSerialSlices": false
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "B05a",
+          "order": 1,
+          "dependsOn": [],
+          "writeBoundary": [
+            "package.json",
+            "package-lock.json",
+            "playwright.config.ts",
+            "tsconfig.tests.json",
+            "tools/verify.ts",
+            "tools/qualification.ts",
+            "tests/browser/harness.ts",
+            "tests/integration/harness.ts"
+          ]
+        },
+        {
+          "id": "B05b",
+          "order": 2,
+          "dependsOn": ["B05a"],
+          "writeBoundary": [
+            "tests/fixtures/revival.ts",
+            "tests/helpers.ts",
+            "tests/systems/AISystem.test.ts",
+            "tests/systems/DeathSystem.test.ts",
+            "tests/systems/FogElevation.test.ts",
+            "tests/systems/ProductionSystem.test.ts",
+            "tests/systems/UpgradeSystem.test.ts"
+          ],
+          "serializationSuccessors": ["E01", "E10"]
+        }
+      ]
     },
     {
       "id": "B02",
@@ -1206,6 +1252,7 @@
         "E09"
       ],
       "serializationDependencies": [
+        "B05",
         "C06",
         "G02",
         "G04",

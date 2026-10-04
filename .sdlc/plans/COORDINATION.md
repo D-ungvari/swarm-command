@@ -26,6 +26,8 @@ Current MAX_ENTITIES=4096 remains until measured qualification demonstrates a re
 
 Existing enum numbers remain valid during compatibility migration. New full-content identity uses B03-frozen namespaced string IDs plus a deterministic versioned runtime-index mapping. Do not allocate ad hoc enum values, collide research with unit IDs, or derive release coverage from the current enum. B03 records complete forms/summons/actions/upgrades and evidence. No frozen numerical balance value is invented by this registry.
 
+C04a appends command-envelope action IDs `Research=47`, `Addon=48`, and `BuildingUpgrade=49`; existing command values 0–46 are frozen and unchanged. These are simulation command IDs, not content-definition IDs.
+
 PlayerId is separate from race even though release allows cross-race matches only. One-to-one forms retain EntityRef. Reference-defined pair/summon inheritance is explicit.
 
 ## 4. Tick slots
@@ -62,6 +64,7 @@ Stats/costs/times/research/refunds/weapon attributes/queue semantics/SC2 hotkeys
 - E01: E01a tick/callback facade; E01b command/selection/audio event bridge; E01c combat/ability events; E01d economy/death events. Exact per-slice paths and order are in the graph; each child is at most six files.
 - E09: economy/job/cargo storage; combat/target storage; ability/effect storage.
 - E10: core store/session/fixtures; input/selection/controller; navigation/spatial; economy systems; combat/ability/effects; fog/creep/detection; AI/scenarios; renderer/view consumers; test callers. Remove temporary singleton binding only after all consumers and hash equivalence checks pass.
+- C04: C04a command contract/admission; C04b authoritative simulation effects/results; C04c player entrypoints/feedback. Exact paths and serial edges are in the graph; C04b's building factory is optional and BuildPlace rejects when it is unavailable.
 - V07: command-feedback code; spellVFX sources/packing; sound sources/packing.
 - V08: product flows; HUD layout/scaling; storage/persistence.
 - T/Z: verified data, each named mechanic in order, generic adapter integration, reference/showcase certification. Each child inherits the complete family's gate.
@@ -100,8 +103,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/input-ordering.test.ts | B04 -> E02b -> C01 |
 | tests/integration/lifecycle.test.ts | B04 -> E03a -> C02 |
 | tests/integration/simulation.test.ts | E01 -> E03b -> E04a -> E04b -> E04c |
-| tests/integration/commands.test.ts | E04a -> E04b |
-| tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
+| tests/integration/commands.test.ts | E04a -> E04b -> C04a |
+| tests/integration/economy-entrypoints.test.ts | B04 -> C04c |
 | tests/integration/harness.ts | B05 -> E01a -> E02b -> C03 |
 | tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
@@ -115,12 +118,12 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/systems/FogElevation.test.ts | B05b -> E10 |
 | tests/systems/ProductionSystem.test.ts | B05b -> E10 |
 | tests/systems/UpgradeSystem.test.ts | B05b -> E10 |
-| src/Game.ts | E01 -> E02 -> E04a -> C01 -> C02 -> C03 -> C04 -> C06 -> E10 |
-| src/simulation/Simulation.ts | E01 -> E03b -> E04a -> E07 -> E08 -> E09 -> E10 |
+| src/Game.ts | E01 -> E02 -> E04a -> C01 -> C02 -> C03 -> C04a -> C04b -> C04c -> C06 -> E10 |
+| src/simulation/Simulation.ts | E01 -> E03b -> E04a -> C04b -> E07 -> E08 -> E09 -> E10 |
 | src/audio/SoundManager.ts | E01 -> V07 |
 | src/systems/GatherSystem.ts | E01 -> E06 -> G04 -> E09 -> E10 |
-| src/input/CommandQueue.ts | E04a |
-| src/systems/CommandSystem.ts | E01 -> E04a -> E05 -> E06 -> N02 -> G03 -> G06 -> E07 -> E10 |
+| src/input/CommandQueue.ts | E04a -> C04a |
+| src/systems/CommandSystem.ts | E01 -> E04a -> C04b -> E05 -> E06 -> N02 -> G03 -> G06 -> E07 -> E10 |
 | src/systems/SelectionSystem.ts | E01 -> E03a -> C01 -> C02 -> E10 |
 | src/systems/CombatSystem.ts | E01 -> N02 -> G01 -> G02 -> E07 -> E09 -> E10 |
 | src/systems/AbilitySystem.ts | E01 -> G06 -> G07 -> E09 -> E10 |
@@ -130,18 +133,18 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/ecs/world.ts | E03a -> E08 |
 | src/ecs/components.ts | E03b -> E05 -> G02 -> G04 -> G06 -> E08 -> E09 -> E10 |
 | src/ecs/EntityLifecycle.ts | E03a -> E06 -> G07 |
-| src/simulation/Commands.ts | E04a -> A01 |
-| src/simulation/CommandGateway.ts | E04a |
-| src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C02 -> C03 -> C04 -> C05 -> E10 -> C07 |
+| src/simulation/Commands.ts | E04a -> C04a -> A01 |
+| src/simulation/CommandGateway.ts | E04a -> C04a |
+| src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C02 -> C03 -> C04c -> C05 -> E10 -> C07 |
 | tests/integration/commands.test.ts | E04a -> E04b |
 | src/rendering/TouchCommandBar.ts | E02a -> C01 |
 | src/rendering/ModeIndicatorRenderer.ts | E02d -> V07 |
 | src/input/SelectionController.ts | C02 -> E10 |
 | src/rendering/ControlGroupRenderer.ts | C02 -> V06 |
 | tests/systems/SelectionSystem.test.ts | C02 -> E10 |
-| src/rendering/MinimapRenderer.ts | C04 -> E10 |
-| src/rendering/InfoPanelRenderer.ts | C02 -> C04 -> E10 -> C07 -> V06 -> V08 |
-| src/rendering/BuildMenuRenderer.ts | C04 -> C07 -> V06 |
+| src/rendering/MinimapRenderer.ts | C04c -> E10 |
+| src/rendering/InfoPanelRenderer.ts | C02 -> C04c -> E10 -> C07 -> V06 -> V08 |
+| src/rendering/BuildMenuRenderer.ts | C04c -> C07 -> V06 |
 | src/input/CameraController.ts | C06 -> E10 |
 | src/simulation/Orders.ts | E05 -> N03 -> G04 -> E10 |
 | src/systems/MovementSystem.ts | E05 -> N03 -> G07 -> E08 -> E10 -> Q01 |

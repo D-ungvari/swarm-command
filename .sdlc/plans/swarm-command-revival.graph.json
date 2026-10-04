@@ -760,7 +760,7 @@
     {
       "id": "C04",
       "title": "Route all player entrypoints through command gateway",
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "rank": 12,
       "dependsOn": [
         "C03",
@@ -771,7 +771,9 @@
       ],
       "serializationDependencies": [
         "B04",
-        "C02"
+        "C02",
+        "C03",
+        "E04b"
       ],
       "sharedFiles": [
         "src/Game.ts",
@@ -779,7 +781,13 @@
         "src/rendering/MinimapRenderer.ts",
         "src/rendering/InfoPanelRenderer.ts",
         "src/rendering/BuildMenuRenderer.ts",
-        "tests/integration/economy-entrypoints.test.ts"
+        "tests/integration/economy-entrypoints.test.ts",
+        "src/input/CommandQueue.ts",
+        "src/simulation/Commands.ts",
+        "src/simulation/CommandGateway.ts",
+        "src/systems/CommandSystem.ts",
+        "src/simulation/Simulation.ts",
+        "tests/integration/commands.test.ts"
       ],
       "exclusiveFiles": [],
       "writeBoundary": [
@@ -788,11 +796,59 @@
         "src/rendering/MinimapRenderer.ts",
         "src/rendering/InfoPanelRenderer.ts",
         "src/rendering/BuildMenuRenderer.ts",
-        "tests/integration/economy-entrypoints.test.ts"
+        "tests/integration/economy-entrypoints.test.ts",
+        "src/input/CommandQueue.ts",
+        "src/simulation/Commands.ts",
+        "src/simulation/CommandGateway.ts",
+        "src/systems/CommandSystem.ts",
+        "src/simulation/Simulation.ts",
+        "tests/integration/commands.test.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
-      "requiresSerialSlices": false
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "C04a",
+          "status": "IN_PROGRESS",
+          "order": 1,
+          "dependsOn": ["C03", "B04", "E04b"],
+          "writeBoundary": [
+            "src/input/CommandQueue.ts",
+            "src/simulation/Commands.ts",
+            "src/simulation/CommandGateway.ts",
+            "tests/integration/commands.test.ts"
+          ],
+          "serializationSuccessors": ["C04b"]
+        },
+        {
+          "id": "C04b",
+          "status": "PENDING",
+          "order": 2,
+          "dependsOn": ["C04a"],
+          "writeBoundary": [
+            "src/systems/CommandSystem.ts",
+            "src/simulation/Simulation.ts",
+            "src/Game.ts"
+          ],
+          "serializationSuccessors": ["C04c"]
+        },
+        {
+          "id": "C04c",
+          "status": "PENDING",
+          "order": 3,
+          "dependsOn": ["C04b"],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/input/InputProcessor.ts",
+            "src/rendering/MinimapRenderer.ts",
+            "src/rendering/InfoPanelRenderer.ts",
+            "src/rendering/BuildMenuRenderer.ts",
+            "tests/integration/economy-entrypoints.test.ts"
+          ],
+          "serializationSuccessors": []
+        }
+      ]
     },
     {
       "id": "C05",

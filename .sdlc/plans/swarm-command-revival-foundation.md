@@ -1142,16 +1142,16 @@ Prevent build menus, targeting, selection, and global shortcuts from interpretin
 
 ### Task C04: Route all player entrypoints through command gateway
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** IN_PROGRESS
 **Size:** L
 **Depends on:** C03, B04
 **Unblocks:** C05, C06, E05, E10, C07
-**Touches shared:** src/Game.ts, src/input/InputProcessor.ts, src/rendering/MinimapRenderer.ts, src/rendering/InfoPanelRenderer.ts, src/rendering/BuildMenuRenderer.ts, tests/integration/economy-entrypoints.test.ts
+**Touches shared:** src/Game.ts, src/input/InputProcessor.ts, src/rendering/MinimapRenderer.ts, src/rendering/InfoPanelRenderer.ts, src/rendering/BuildMenuRenderer.ts, tests/integration/economy-entrypoints.test.ts, src/input/CommandQueue.ts, src/simulation/Commands.ts, src/simulation/CommandGateway.ts, src/systems/CommandSystem.ts, src/simulation/Simulation.ts, tests/integration/commands.test.ts
 **Exclusive files:** none
-**Write boundary:** src/Game.ts, src/input/InputProcessor.ts, src/rendering/MinimapRenderer.ts, src/rendering/InfoPanelRenderer.ts, src/rendering/BuildMenuRenderer.ts, tests/integration/economy-entrypoints.test.ts
+**Write boundary:** src/Game.ts, src/input/InputProcessor.ts, src/rendering/MinimapRenderer.ts, src/rendering/InfoPanelRenderer.ts, src/rendering/BuildMenuRenderer.ts, tests/integration/economy-entrypoints.test.ts, src/input/CommandQueue.ts, src/simulation/Commands.ts, src/simulation/CommandGateway.ts, src/systems/CommandSystem.ts, src/simulation/Simulation.ts, tests/integration/commands.test.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
-  - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
+  - append-only command values: Research=47, Addon=48, BuildingUpgrade=49; retain existing 0–46 values
   - tick slot: none
   - constants: none
   - protocol fields: none
@@ -1164,6 +1164,11 @@ Make world, minimap, buttons, keyboard, and construction use identical simulatio
 #### Prerequisites
 - Functional prerequisite tasks: C03.
 - Hard shared-file serialization predecessors: B04.
+- Reviewed boundary amendment (PASS): the original six-file UI boundary could not close the simulation authority gap: `BuildPlace` had no dispatch handler, research/addon/building-upgrade had no actions, minimap wrote orders directly, and final effect outcomes were unavailable. The approved 12-path aggregate is split into the following serial slices.
+- C04a command contract and admission (4 paths): `src/input/CommandQueue.ts`, `src/simulation/Commands.ts`, `src/simulation/CommandGateway.ts`, `tests/integration/commands.test.ts`. Append command values 47–49 for Research, Addon, BuildingUpgrade; reuse existing BuildPlace=10. Define the final effect-result contract before executor work. Preserve the old 0–46 values. Reviewer confirmed no count/range assumptions.
+- C04b authoritative execution (3 paths): `src/systems/CommandSystem.ts`, `src/simulation/Simulation.ts`, `src/Game.ts`. Execute construction, research, addon, and building upgrades transactionally at the simulation tick; preserve gateway ownership for production/cancel/rally and return per-command outcomes. Building creation callback on `SimulationStep` must be optional; reject BuildPlace if absent so existing simulation test callsites remain in scope.
+- C04c entrypoints and feedback (6 paths): `src/Game.ts`, `src/input/InputProcessor.ts`, `src/rendering/MinimapRenderer.ts`, `src/rendering/InfoPanelRenderer.ts`, `src/rendering/BuildMenuRenderer.ts`, `tests/integration/economy-entrypoints.test.ts`. Route player entrypoints through the gateway and consume provisional/final feedback. `Game.ts` is serialized C04b -> C04c.
+- Ownership review PASS: each slice has at most 8 exact paths. `commands.test.ts` order is E04a -> E04b -> C04a; `Game.ts` order is C03 -> C04a -> C04b -> C04c -> C06. Other exact owners are recorded in COORDINATION and the graph.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.

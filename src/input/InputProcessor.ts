@@ -43,6 +43,7 @@ export class InputProcessor {
     private readonly handleOrderedKeyEvent: (event: KeyInputEvent) => void = () => {},
     private readonly handleOrderedPointerEvent: (event: PointerInputEvent) => boolean = () => false,
     private readonly isOrderedKeyClaimed: (event: KeyInputEvent) => boolean = () => false,
+    private readonly getCommandableSelection?: () => readonly number[],
   ) {}
 
   setPlayerFaction(f: Faction): void { this.playerFaction = f; }
@@ -206,6 +207,9 @@ export class InputProcessor {
 
   /** Check if any selected entity is a building */
   private isSelectedBuilding(): boolean {
+    if (this.getCommandableSelection) {
+      return this.getCommandableSelection().some((eid) => hasComponents(this.world, eid, BUILDING));
+    }
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (selected[eid] === 1 && hasComponents(this.world, eid, BUILDING)) return true;
     }
@@ -214,6 +218,9 @@ export class InputProcessor {
 
   /** Check if any selected unit matches a specific UnitType */
   private hasSelectedUnitOfType(ut: UnitType): boolean {
+    if (this.getCommandableSelection) {
+      return this.getCommandableSelection().some((eid) => unitType[eid] === ut);
+    }
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (selected[eid] === 1 && faction[eid] === this.playerFaction && unitType[eid] === ut) return true;
     }
@@ -605,8 +612,9 @@ export class InputProcessor {
       }
   }
 
-  /** Snapshot currently selected Terran unit/building EIDs. */
+  /** Snapshot the eligible player selection at the instant intent is issued. */
   private snapshotSelection(): number[] {
+    if (this.getCommandableSelection) return [...this.getCommandableSelection()];
     const out: number[] = [];
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (selected[eid] === 1 && faction[eid] === this.playerFaction) {

@@ -476,7 +476,7 @@ export class InfoPanelRenderer {
       // Subgroup breadcrumb: show tab-cycling indicator when multiple types
       const typeKeys = Object.keys(typeCounts).map(Number);
       if (typeKeys.length > 1) {
-        const activeIdx = getActiveSubgroupIndex();
+        const activeIdx = getActiveSubgroupIndex(world);
         const breadcrumb = typeKeys.map((ut, idx) => {
           const name = UNIT_DEFS[ut]?.name ?? 'Unit';
           const count = typeCounts[ut];

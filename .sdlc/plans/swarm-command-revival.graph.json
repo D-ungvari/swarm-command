@@ -681,7 +681,7 @@
     {
       "id": "C02",
       "title": "Make selection, groups, and subgroup focus session-owned",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 10,
       "dependsOn": [
         "C01"
@@ -698,18 +698,21 @@
         "src/input/SelectionController.ts",
         "src/Game.ts",
         "src/rendering/ControlGroupRenderer.ts",
-        "tests/systems/SelectionSystem.test.ts"
+        "tests/systems/SelectionSystem.test.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "tests/integration/lifecycle.test.ts",
+        "src/input/InputProcessor.ts"
       ],
-      "exclusiveFiles": [
-        "tests/integration/selection.test.ts"
-      ],
+      "exclusiveFiles": [],
       "writeBoundary": [
         "src/systems/SelectionSystem.ts",
         "src/input/SelectionController.ts",
         "src/Game.ts",
         "src/rendering/ControlGroupRenderer.ts",
         "tests/systems/SelectionSystem.test.ts",
-        "tests/integration/selection.test.ts"
+        "src/rendering/InfoPanelRenderer.ts",
+        "tests/integration/lifecycle.test.ts",
+        "src/input/InputProcessor.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
@@ -728,7 +731,8 @@
         "C02"
       ],
       "serializationDependencies": [
-        "C01"
+        "C01",
+        "C02"
       ],
       "sharedFiles": [
         "src/input/InputProcessor.ts",
@@ -761,7 +765,8 @@
         "C03"
       ],
       "serializationDependencies": [
-        "B04"
+        "B04",
+        "C02"
       ],
       "sharedFiles": [
         "src/Game.ts",

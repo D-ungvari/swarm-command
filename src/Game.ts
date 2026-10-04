@@ -68,10 +68,11 @@ import { MinimapRenderer } from './rendering/MinimapRenderer';
 import { GameOverRenderer } from './rendering/GameOverRenderer';
 import { AlertRenderer } from './rendering/AlertRenderer';
 import { DebugOverlay } from './rendering/DebugOverlay';
-import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFromControlGroup, controlGroupCenterX, controlGroupCenterY, controlGroupCenterFrame } from './systems/SelectionSystem';
+import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFromControlGroup } from './systems/SelectionSystem';
 import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
+import { getSelectionController, type SelectionController } from './input/SelectionController';
 import type { KeyInputEvent } from './input/InputEvents';
 import type { PointerInputEvent } from './input/InputEvents';
 import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
@@ -125,7 +126,8 @@ export class Game {
   private initialPlayerUnitCount = 0;
   private scenarioCountdown = 0;  // seconds remaining in pre-game countdown (0 = active)
   private scenarioCountdownEnded = false;
-  private lastControlGroupCenterFrame = 0;
+  private lastSelectionCameraRevision = 0;
+  private selectionController: SelectionController;
   private containerEl?: HTMLElement;
 
   setPlayerFaction(f: Faction): void {
@@ -230,6 +232,7 @@ export class Game {
 
   constructor() {
     this.world = createWorld();
+    this.selectionController = getSelectionController(this.world);
     // Map is regenerated in init() once mapType is set; provide a default here
     this.map = generateMap();
   }
@@ -329,6 +332,7 @@ export class Game {
       (event) => this.handleOrderedKeyEvent(event),
       (event) => this.handleOrderedPointerEvent(event),
       (event) => this.isBuildPlacementKeyClaimed(event),
+      () => this.selectionController.getCommandableEntityIds(this.playerFaction),
     );
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
@@ -345,13 +349,7 @@ export class Game {
       this.touchCommandBar = new TouchCommandBar(
         container,
         this.inputProcessor,
-        () => {
-          const out: number[] = [];
-          for (let eid = 1; eid < this.world.nextEid; eid++) {
-            if (selected[eid] === 1 && faction[eid] === this.playerFaction) out.push(eid);
-          }
-          return out;
-        },
+        () => this.selectionController.getCommandableEntityIds(this.playerFaction),
       );
       this.setSimulationCommandsEnabled(!this.paused);
     }
@@ -394,23 +392,11 @@ export class Game {
       this.selectionQueue.push({ type: CommandType.ControlGroupRecall, data: group });
     });
     this.controlGroupRenderer.setRemoveTypeCallback((group, ut) => {
-      removeTypeFromControlGroup(group, ut);
+      removeTypeFromControlGroup(this.world, group, ut);
     });
     this.controlGroupRenderer.setDoubleClickTypeCallback((group, ut) => {
-      // Recall the group, then filter selection to just this unit type
+      this.selectionController.prepareRecallTypeFilter(group, ut);
       this.selectionQueue.push({ type: CommandType.ControlGroupRecall, data: group });
-      // After recall, filter by type — push a ctrl+click-style filter
-      // We use Select with data=1 trick, but that needs a screen coord of an entity of that type.
-      // Simpler: recall the group, then deselect everything that isn't this type.
-      // We'll do this inline after the recall processes. Use a microtask.
-      queueMicrotask(() => {
-        // After the recall is processed, deselect units that don't match the type
-        for (let eid = 1; eid < this.world.nextEid; eid++) {
-          if (selected[eid] === 1 && unitType[eid] !== ut) {
-            selected[eid] = 0;
-          }
-        }
-      });
     });
     this.modeIndicatorRenderer = new ModeIndicatorRenderer(container);
     this.hotkeyPanelRenderer = new HotkeyPanelRenderer(container);
@@ -446,13 +432,14 @@ export class Game {
     // Wire up production button callback — targets least-busy building of same type
     this.infoPanelRenderer.setProductionCallback((buildingEid, uType) => {
       if (this.paused) return;
+      const commandableSelection = this.selectionController.getCommandableEntityIds(this.playerFaction);
+      if (!commandableSelection.includes(buildingEid)) return;
       // Find least-busy selected building of same type for production
       const bt = buildingType[buildingEid];
       let bestEid = buildingEid;
       let bestQueue = prodQueueLen[buildingEid] + (prodUnitType[buildingEid] !== 0 ? 1 : 0);
-      for (let eid = 1; eid < this.world.nextEid; eid++) {
+      for (const eid of commandableSelection) {
         if (eid === buildingEid) continue;
-        if (selected[eid] !== 1) continue;
         if (!hasComponents(this.world, eid, BUILDING)) continue;
         if (buildingType[eid] !== bt) continue;
         if (buildState[eid] !== BuildState.Complete) continue;
@@ -465,6 +452,7 @@ export class Game {
     // Wire up research button callback (Engineering Bay / Evolution Chamber)
     this.infoPanelRenderer.setResearchCallback((buildingEid, upgradeType) => {
       if (this.paused) return;
+      if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
       const res = this.resources[this.playerFaction];
       const currentLevel = res.upgrades[upgradeType];
       const cost = getUpgradeCost(upgradeType as UpgradeType, currentLevel);
@@ -482,6 +470,7 @@ export class Game {
     // Wire up addon button callback (Tech Lab / Reactor for Barracks/Factory/Starport)
     this.infoPanelRenderer.setAddonCallback((buildingEid, addonTypeVal) => {
       if (this.paused) return;
+      if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
       const res = this.resources[this.playerFaction];
       if (res.minerals < 50 || res.gas < 25) return; // can't afford
       if (addonType[buildingEid] !== AddonType.None) return; // already has addon
@@ -493,6 +482,7 @@ export class Game {
     // Wire up building upgrade callback (Hatchery→Lair→Hive)
     this.infoPanelRenderer.setUpgradeCallback((buildingEid, targetType) => {
       if (this.paused) return;
+      if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
       const res = this.resources[this.playerFaction];
       const def = BUILDING_DEFS[targetType];
       if (!def) return;
@@ -727,9 +717,10 @@ export class Game {
       if (this.paused) this.inputProcessor.cancelAllPending(); // paused targeting stays uncommitted
       this.applySelectionCommands();     // frame-rate: drain selectionQueue immediately
       // Double-tap control group → center camera
-      if (controlGroupCenterFrame > this.lastControlGroupCenterFrame) {
-        this.lastControlGroupCenterFrame = controlGroupCenterFrame;
-        this.viewport.moveCenter(controlGroupCenterX, controlGroupCenterY);
+      const cameraRequest = this.selectionController.getCameraCenterRequest();
+      if (cameraRequest.revision > this.lastSelectionCameraRevision) {
+        this.lastSelectionCameraRevision = cameraRequest.revision;
+        this.viewport.moveCenter(cameraRequest.x, cameraRequest.y);
       }
     }
 
@@ -778,7 +769,7 @@ export class Game {
     if (cmds.length > 0) {
       this.stats.recordAction();
       const touchExtra = isTouchDevice ? 8 / this.viewport.scale.x : 0;
-      selectionSystem(this.world, cmds, this.viewport, this.playerFaction, touchExtra, this.simulationEvents);
+      selectionSystem(this.world, cmds, this.viewport, this.playerFaction, touchExtra, this.simulationEvents, this.selectionController);
       this.flushSimulationEvents();
     }
   }
@@ -1124,7 +1115,7 @@ export class Game {
     this.hudRenderer.update(res.minerals, res.gas, res.supplyUsed, res.supplyProvided, this.gameTime, workerCount, res.upgrades, this.stats.getCurrentAPM(this.gameTime), GAME_SPEEDS[this.gameSpeedIndex], isSaturated, this.mineralIncomeRate, this.gasIncomeRate, hasIdleProduction);
     this.buildMenuRenderer.update(this.placementMode, res.minerals, res.gas, this.placementBuildingType, this.getTechAvailability());
     this.infoPanelRenderer.update(this.world, this.gameTime, res);
-    this.controlGroupRenderer.update(getControlGroupInfo(this.world), getLastActiveGroup());
+    this.controlGroupRenderer.update(getControlGroupInfo(this.world, this.playerFaction), getLastActiveGroup(this.world));
     // Touch command bar update
     if (this.touchCommandBar) {
       const selectedTypes = new Set<number>();
@@ -1418,15 +1409,8 @@ export class Game {
     // B key opens build mode — only if a worker of this faction is selected
     if (input.keysJustPressed.has('KeyB') && !this.placementMode) {
       const workerType = this.playerFaction === Faction.Zerg ? UnitType.Drone : UnitType.SCV;
-      let hasWorkerSelected = false;
-      for (let eid = 1; eid < this.world.nextEid; eid++) {
-        if (selected[eid] !== 1) continue;
-        if (unitType[eid] !== workerType) continue;
-        if (faction[eid] !== this.playerFaction) continue;
-        if (hpCurrent[eid] <= 0) continue;
-        hasWorkerSelected = true;
-        break;
-      }
+      const hasWorkerSelected = this.selectionController.getCommandableEntityIds(this.playerFaction)
+        .some((eid) => unitType[eid] === workerType);
       if (!hasWorkerSelected) return;
 
       this.placementMode = true;
@@ -1554,11 +1538,8 @@ export class Game {
               this.spawnBuilding(this.placementBuildingType as BuildingType, this.playerFaction, tile.col, tile.row);
               soundManager.playBuild();
               // Find and consume a Drone (Drone morphs into building)
-              for (let eid = 1; eid < this.world.nextEid; eid++) {
+              for (const eid of this.selectionController.getCommandableEntityIds(this.playerFaction)) {
                 if (unitType[eid] !== UnitType.Drone) continue;
-                if (faction[eid] !== this.playerFaction) continue;
-                if (hpCurrent[eid] <= 0) continue;
-                if (selected[eid] !== 1) continue;
                 hpCurrent[eid] = 0; // Drone consumed — DeathSystem cleans up
                 break; // only consume 1 Drone
               }
@@ -1720,6 +1701,7 @@ export class Game {
     let bestDist = Infinity;
     const bx = posX[buildingEid];
     const by = posY[buildingEid];
+    const selectedActors = new Set(this.selectionController.getCommandableEntityIds(this.playerFaction));
 
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (unitType[eid] !== UnitType.SCV) continue;
@@ -1732,12 +1714,12 @@ export class Game {
       const dist = dx * dx + dy * dy;
 
       // Prefer selected SCVs
-      if (selected[eid] === 1) {
-        if (bestSCV === 0 || selected[bestSCV] !== 1 || dist < bestDist) {
+      if (selectedActors.has(eid)) {
+        if (bestSCV === 0 || !selectedActors.has(bestSCV) || dist < bestDist) {
           bestSCV = eid;
           bestDist = dist;
         }
-      } else if (selected[bestSCV] !== 1 && dist < bestDist) {
+      } else if (!selectedActors.has(bestSCV) && dist < bestDist) {
         bestSCV = eid;
         bestDist = dist;
       }
@@ -1821,9 +1803,7 @@ export class Game {
 
   private moveSelectedUnitsTo(wx: number, wy: number): void {
     const units: number[] = [];
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (selected[eid] !== 1) continue;
-      if (faction[eid] !== this.playerFaction) continue;
+    for (const eid of this.selectionController.getCommandableEntityIds(this.playerFaction)) {
       if (!hasComponents(this.world, eid, POSITION | MOVEMENT)) continue;
       if (hasComponents(this.world, eid, BUILDING)) continue; // Buildings can't move
       if (hpCurrent[eid] <= 0) continue;
@@ -1876,9 +1856,7 @@ export class Game {
 
   private getSelectedCombatUnits(): number[] {
     const units: number[] = [];
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (selected[eid] !== 1) continue;
-      if (faction[eid] !== this.playerFaction) continue;
+    for (const eid of this.selectionController.getCommandableEntityIds(this.playerFaction)) {
       if (!hasComponents(this.world, eid, POSITION | MOVEMENT)) continue;
       if (hasComponents(this.world, eid, BUILDING)) continue;
       if (hpCurrent[eid] <= 0) continue;
@@ -1888,10 +1866,7 @@ export class Game {
   }
 
   private selectAllCombatUnits(): void {
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      selected[eid] = 0;
-    }
-    let found = false;
+    const selection: number[] = [];
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (!hasComponents(this.world, eid, UNIT_TYPE | POSITION | SELECTABLE)) continue;
       if (hasComponents(this.world, eid, BUILDING)) continue;
@@ -1899,50 +1874,43 @@ export class Game {
       if (hpCurrent[eid] <= 0) continue;
       const ut = unitType[eid] as UnitType;
       if (ut === UnitType.SCV || ut === UnitType.Drone) continue; // exclude workers
-      selected[eid] = 1;
-      if (!found) {
+      selection.push(eid);
+      if (selection.length === 1) {
         this.viewport.moveCenter(posX[eid], posY[eid]);
-        found = true;
       }
     }
+    this.selectionController.replaceSelection(selection);
   }
 
   private selectAllWorkers(): void {
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      selected[eid] = 0;
-    }
-    let found = false;
+    const selection: number[] = [];
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (!hasComponents(this.world, eid, WORKER | POSITION | SELECTABLE)) continue;
       if (faction[eid] !== this.playerFaction) continue;
       if (hpCurrent[eid] <= 0) continue;
-      selected[eid] = 1;
-      if (!found) {
+      selection.push(eid);
+      if (selection.length === 1) {
         this.viewport.moveCenter(posX[eid], posY[eid]);
-        found = true;
       }
     }
+    this.selectionController.replaceSelection(selection);
   }
 
   private selectIdleWorkers(): void {
-    // Clear selection, then select all idle player workers
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      selected[eid] = 0;
-    }
-    let found = false;
+    const selection: number[] = [];
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (!hasComponents(this.world, eid, WORKER | POSITION)) continue;
       if (faction[eid] !== this.playerFaction) continue;
       if (hpCurrent[eid] <= 0) continue;
       if (workerState[eid] !== 0) continue; // Only idle workers (WorkerState.Idle = 0)
       if (commandMode[eid] !== 0) continue; // CommandMode.Idle = 0
-      selected[eid] = 1;
-      if (!found) {
+      selection.push(eid);
+      if (selection.length === 1) {
         // Jump camera to first idle worker
         this.viewport.moveCenter(posX[eid], posY[eid]);
-        found = true;
       }
     }
+    this.selectionController.replaceSelection(selection);
   }
 
   private handleEdgeScroll(): void {

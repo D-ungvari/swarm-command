@@ -98,7 +98,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | .sdlc/plans/COORDINATION.md | B01 -> B03 |
 | .sdlc/plans/GAPS.md | B01 -> B02 -> Q05 |
 | tests/integration/input-ordering.test.ts | B04 -> E02b -> C01 |
-| tests/integration/lifecycle.test.ts | B04 -> E03a |
+| tests/integration/lifecycle.test.ts | B04 -> E03a -> C02 |
 | tests/integration/simulation.test.ts | E01 -> E03b -> E04a -> E04b -> E04c |
 | tests/integration/commands.test.ts | E04a -> E04b |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
@@ -132,7 +132,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/ecs/EntityLifecycle.ts | E03a -> E06 -> G07 |
 | src/simulation/Commands.ts | E04a -> A01 |
 | src/simulation/CommandGateway.ts | E04a |
-| src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C03 -> C04 -> C05 -> E10 -> C07 |
+| src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C02 -> C03 -> C04 -> C05 -> E10 -> C07 |
 | tests/integration/commands.test.ts | E04a -> E04b |
 | src/rendering/TouchCommandBar.ts | E02a -> C01 |
 | src/rendering/ModeIndicatorRenderer.ts | E02d -> V07 |
@@ -140,7 +140,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/rendering/ControlGroupRenderer.ts | C02 -> V06 |
 | tests/systems/SelectionSystem.test.ts | C02 -> E10 |
 | src/rendering/MinimapRenderer.ts | C04 -> E10 |
-| src/rendering/InfoPanelRenderer.ts | C04 -> E10 -> C07 -> V06 -> V08 |
+| src/rendering/InfoPanelRenderer.ts | C02 -> C04 -> E10 -> C07 -> V06 -> V08 |
 | src/rendering/BuildMenuRenderer.ts | C04 -> C07 -> V06 |
 | src/input/CameraController.ts | C06 -> E10 |
 | src/simulation/Orders.ts | E05 -> N03 -> G04 -> E10 |

@@ -965,13 +965,13 @@ Resolve each input event against the selection and modifiers that existed at tha
 
 ### Task C02: Make selection, groups, and subgroup focus session-owned
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** C01
 **Unblocks:** C03, E10, V06
-**Touches shared:** src/systems/SelectionSystem.ts, src/input/SelectionController.ts, src/Game.ts, src/rendering/ControlGroupRenderer.ts, tests/systems/SelectionSystem.test.ts
-**Exclusive files:** tests/integration/selection.test.ts
-**Write boundary:** src/systems/SelectionSystem.ts, src/input/SelectionController.ts, src/Game.ts, src/rendering/ControlGroupRenderer.ts, tests/systems/SelectionSystem.test.ts, tests/integration/selection.test.ts
+**Touches shared:** src/systems/SelectionSystem.ts, src/input/SelectionController.ts, src/Game.ts, src/rendering/ControlGroupRenderer.ts, tests/systems/SelectionSystem.test.ts, src/rendering/InfoPanelRenderer.ts, tests/integration/lifecycle.test.ts, src/input/InputProcessor.ts
+**Exclusive files:** none
+**Write boundary:** src/systems/SelectionSystem.ts, src/input/SelectionController.ts, src/Game.ts, src/rendering/ControlGroupRenderer.ts, tests/systems/SelectionSystem.test.ts, src/rendering/InfoPanelRenderer.ts, tests/integration/lifecycle.test.ts, src/input/InputProcessor.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -986,7 +986,8 @@ Make selection one authority, preserve membership while cycling, and prevent con
 
 #### Prerequisites
 - Functional prerequisite tasks: C01.
-- Hard shared-file serialization predecessors: none.
+- Hard shared-file serialization predecessors: E03, C01.
+- Reviewed boundary amendment (PASS): add `src/rendering/InfoPanelRenderer.ts` so the subgroup breadcrumb reads active focus from the matching world/session controller, and `tests/integration/lifecycle.test.ts` so generation-reuse coverage uses the explicit controller API. Independent review approved `C02 -> C04` on InfoPanelRenderer and `B04 -> E03a -> C02` on lifecycle coverage; C02 retains the graph's existing E03/C01 serialization edges. Acceptance scenarios are added to the existing registered integration suite. A second reviewed amendment (PASS) adds `src/input/InputProcessor.ts`: gameplay selection snapshots and selected-unit capability checks must use the session controller; ECS selected flags remain the derived render projection. This inserts C02 before C03 on InputProcessor and adds C02 as a C03 serialization dependency. The exact boundary is eight paths.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -1027,15 +1028,15 @@ Make selection one authority, preserve membership while cycling, and prevent con
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Two selected building subgroups can be cycled repeatedly without losing the selected set.
-- [ ] Dead/reused/enemy replacements never join old groups.
-- [ ] Common orders use the full eligible selection and the controller exposes active subgroup. C07 owns generic card/ability adapter integration; V06 owns polished layout.
-- [ ] Enemy/neutral inspection is read-only and cannot create commandable mixed ownership.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Two selected building subgroups can be cycled repeatedly without losing the selected set.
+- [x] Dead/reused/enemy replacements never join old groups.
+- [x] Common orders use the full eligible selection and the controller exposes active subgroup. C07 owns generic card/ability adapter integration; V06 owns polished layout.
+- [x] Enemy/neutral inspection is read-only and cannot create commandable mixed ownership.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm test

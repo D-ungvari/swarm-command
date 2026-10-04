@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Faction, MAX_ENTITIES } from '../../src/constants';
 import {
   addResourceComponents, addUnitComponents, cargoCount, deathTime, faction, hpCurrent,
-  loadedInto, POSITION, HEALTH, rallyTargetEid, selected, targetEntity,
+  loadedInto, POSITION, HEALTH, posX, posY, rallyTargetEid, selected, targetEntity,
   workerCountOnResource, workerTargetEid,
 } from '../../src/ecs/components';
 import { disposeEntity, markEntityDead, registerEntityLifecycleCleanup } from '../../src/ecs/EntityLifecycle';
@@ -10,7 +10,8 @@ import { addEntity, createWorld, entityAllocated, entityExists, entityIsAlive, e
 import { deathSystem } from '../../src/systems/DeathSystem';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
 import { CommandType } from '../../src/input/CommandQueue';
-import { getControlGroupInfo, selectionSystem } from '../../src/systems/SelectionSystem';
+import { selectionSystem } from '../../src/systems/SelectionSystem';
+import { getSelectionController } from '../../src/input/SelectionController';
 
 describe('E03 entity identity and lifecycle', () => {
   it('does not resolve a stale EntityRef after a slot is reused', () => {
@@ -85,27 +86,29 @@ describe('E03 entity identity and lifecycle', () => {
   it('removes dead IDs from control groups before their slots can be reused', () => {
     const world = createWorld();
     const viewport = {} as never;
+    const controller = getSelectionController(world);
     const oldEid = addEntity(world);
     addUnitComponents(world, oldEid);
-    selected[oldEid] = 0;
+    hpCurrent[oldEid] = 100;
     faction[oldEid] = Faction.Terran;
+    controller.replaceSelection([]);
     selectionSystem(world, [{ type: CommandType.ControlGroupAssign, data: 9 }], viewport);
 
-    selected[oldEid] = 1;
+    controller.replaceSelection([oldEid]);
     selectionSystem(world, [{ type: CommandType.ControlGroupAssign, data: 9 }], viewport);
-    expect(getControlGroupInfo()[9].eids).toEqual([oldEid]);
+    expect(controller.getControlGroupInfo(Faction.Terran)[9].eids).toEqual([oldEid]);
 
     expect(markEntityDead(world, oldEid)).toBe(true);
     expect(disposeEntity(world, oldEid)).toBe(true);
     const replacement = addEntity(world);
     expect(replacement).toBe(oldEid);
     addUnitComponents(world, replacement);
-    selected[replacement] = 0;
     faction[replacement] = Faction.Terran;
+    controller.replaceSelection([]);
     selectionSystem(world, [{ type: CommandType.ControlGroupRecall, data: 9 }], viewport);
 
-    expect(selected[replacement]).toBe(0);
-    expect(getControlGroupInfo()[9].eids).toEqual([]);
+    expect(controller.getSelectedEntityIds()).toEqual([]);
+    expect(controller.getControlGroupInfo(Faction.Terran)[9].eids).toEqual([]);
   });
 
   it('releases gathering references and reservations when a resource dies', () => {
@@ -169,5 +172,62 @@ describe('E03 entity identity and lifecycle', () => {
     expect(world.nextEid).toBe(before.nextEid);
     expect(world.entityCount).toBe(before.entityCount);
     expect(world.freeList).toHaveLength(before.freeCount);
+  });
+});
+
+describe('C02 session-owned selection', () => {
+  it('keeps control groups and active group state isolated by world session', () => {
+    const firstWorld = createWorld();
+    const secondWorld = createWorld();
+    const firstUnit = addEntity(firstWorld);
+    const firstOther = addEntity(firstWorld);
+    const secondUnit = addEntity(secondWorld);
+    const secondOther = addEntity(secondWorld);
+    addUnitComponents(firstWorld, firstUnit);
+    addUnitComponents(firstWorld, firstOther);
+    addUnitComponents(secondWorld, secondUnit);
+    addUnitComponents(secondWorld, secondOther);
+    for (const eid of [firstUnit, firstOther, secondUnit, secondOther]) hpCurrent[eid] = 100;
+    for (const eid of [firstUnit, firstOther, secondUnit, secondOther]) faction[eid] = Faction.Terran;
+
+    const firstController = getSelectionController(firstWorld);
+    const secondController = getSelectionController(secondWorld);
+    firstController.replaceSelection([firstUnit]);
+    selectionSystem(firstWorld, [{ type: CommandType.ControlGroupAssign, data: 1 }], {} as never);
+    secondController.replaceSelection([secondOther]);
+    selectionSystem(secondWorld, [{ type: CommandType.ControlGroupAssign, data: 1 }], {} as never);
+
+    expect(firstController.getControlGroupInfo(Faction.Terran)[1].eids).toEqual([firstUnit]);
+    expect(secondController.getControlGroupInfo(Faction.Terran)[1].eids).toEqual([secondOther]);
+    firstController.recallControlGroup(1, Faction.Terran);
+    expect(firstController.getLastActiveGroup()).toBe(1);
+    expect(secondController.getLastActiveGroup()).toBe(-1);
+  });
+
+  it('keeps neutral inspection visible but outside the commandable selection', () => {
+    const world = createWorld();
+    const owned = addEntity(world);
+    const neutral = addEntity(world);
+    addUnitComponents(world, owned);
+    addUnitComponents(world, neutral);
+    hpCurrent[owned] = 100;
+    hpCurrent[neutral] = 100;
+    faction[owned] = Faction.Terran;
+    faction[neutral] = Faction.None;
+    posX[owned] = 20;
+    posY[owned] = 20;
+    posX[neutral] = 100;
+    posY[neutral] = 100;
+    const controller = getSelectionController(world);
+    const viewport = { toWorld: (x: number, y: number) => ({ x, y }) } as never;
+
+    // Bootstrap was empty before the click; use the standard selection path for both actors.
+    selectionSystem(world, [
+      { type: CommandType.Select, sx: 20, sy: 20 },
+      { type: CommandType.Select, sx: 100, sy: 100, shiftHeld: true },
+    ], viewport, Faction.Terran);
+
+    expect(controller.getSelectedEntityIds()).toEqual([owned, neutral]);
+    expect(controller.getCommandableEntityIds(Faction.Terran)).toEqual([owned]);
   });
 });

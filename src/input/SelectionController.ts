@@ -1,0 +1,286 @@
+import {
+  faction, hpCurrent, posX, posY, selected, unitType, buildingType, BUILDING, SELECTABLE,
+} from '../ecs/components';
+import {
+  entityRef, hasComponents, resolveEntityRef, type EntityRef, type World,
+} from '../ecs/world';
+import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
+import { Faction } from '../constants';
+import type { Viewport } from 'pixi-viewport';
+
+export interface ControlGroupSlot {
+  count: number;
+  types: Record<number, number>;
+  eids: number[];
+}
+
+export interface CameraCenterRequest {
+  x: number;
+  y: number;
+  revision: number;
+}
+
+const controllers = new WeakMap<World, SelectionController>();
+
+registerEntityLifecycleCleanup((world, eid) => {
+  controllers.get(world)?.removeDeadEntity(eid);
+});
+
+/** Session-owned selection, control groups, subgroup focus, and camera requests. */
+export class SelectionController {
+  private selection: EntityRef[] = [];
+  private readonly groups: EntityRef[][] = Array.from({ length: 10 }, () => []);
+  private lastActiveGroup = -1;
+  private activeSubgroupIndex = 0;
+  private cameraCenter: CameraCenterRequest = { x: 0, y: 0, revision: 0 };
+  private pendingRecallFilter: { group: number; type: number } | null = null;
+  private bootstrapped = false;
+
+  constructor(private readonly world: World) {}
+
+  /**
+   * Import the legacy render bitset once while migrating existing adapters.
+   * Game constructs its controller before spawning actors; test and compatibility
+   * adapters that first create it after setting selected[] retain their fixture.
+   */
+  bootstrapFromSelectionView(): void {
+    if (this.bootstrapped) return;
+    this.bootstrapped = true;
+    const initial: number[] = [];
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (selected[eid] === 1) initial.push(eid);
+    }
+    this.selection = this.captureRefs(initial);
+    this.writeSelectionView();
+  }
+
+  getSelectedEntityIds(): number[] {
+    const live: EntityRef[] = [];
+    const ids: number[] = [];
+    for (const ref of this.selection) {
+      const eid = resolveEntityRef(this.world, ref);
+      if (eid === null) continue;
+      live.push(ref);
+      ids.push(eid);
+    }
+    if (live.length !== this.selection.length) {
+      this.selection = live;
+      this.writeSelectionView();
+    }
+    return ids;
+  }
+
+  /** Return the full, living, owned portion of the inspection selection for orders. */
+  getCommandableEntityIds(playerFaction: Faction): number[] {
+    return this.getSelectedEntityIds().filter((eid) =>
+      faction[eid] === playerFaction && hpCurrent[eid] > 0 && hasComponents(this.world, eid, SELECTABLE),
+    );
+  }
+
+  replaceSelection(eids: readonly number[]): void {
+    this.bootstrapped = true;
+    this.selection = this.captureRefs(eids);
+    this.lastActiveGroup = -1;
+    this.activeSubgroupIndex = 0;
+    this.writeSelectionView();
+  }
+
+  /** Adopt selection-system edits into the session and refresh the render projection. */
+  commitSelectionView(resetSubgroup = false): void {
+    this.bootstrapped = true;
+    const eids: number[] = [];
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (selected[eid] === 1) eids.push(eid);
+    }
+    this.selection = this.captureRefs(eids);
+    this.lastActiveGroup = -1;
+    if (resetSubgroup) this.activeSubgroupIndex = 0;
+    this.writeSelectionView();
+  }
+
+  clearSelection(): void {
+    this.replaceSelection([]);
+  }
+
+  assignControlGroup(index: number, playerFaction: Faction): void {
+    const group = this.getGroup(index);
+    if (!group) return;
+    group.splice(0, group.length, ...this.captureRefs(
+      this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction),
+    ));
+  }
+
+  addSelectionToControlGroup(index: number, playerFaction: Faction): void {
+    const group = this.getGroup(index);
+    if (!group) return;
+    const refs = new Map(group.map((ref) => [`${ref.id}:${ref.generation}`, ref]));
+    for (const ref of this.captureRefs(this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction))) {
+      refs.set(`${ref.id}:${ref.generation}`, ref);
+    }
+    group.splice(0, group.length, ...refs.values());
+  }
+
+  stealSelectionToControlGroup(index: number, playerFaction: Faction): void {
+    const group = this.getGroup(index);
+    if (!group) return;
+    const refs = this.captureRefs(this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction));
+    const selectedKeys = new Set(refs.map((ref) => `${ref.id}:${ref.generation}`));
+    for (const other of this.groups) {
+      for (let i = other.length - 1; i >= 0; i--) {
+        if (selectedKeys.has(`${other[i].id}:${other[i].generation}`)) other.splice(i, 1);
+      }
+    }
+    const combined = new Map(group.map((ref) => [`${ref.id}:${ref.generation}`, ref]));
+    for (const ref of refs) combined.set(`${ref.id}:${ref.generation}`, ref);
+    group.splice(0, group.length, ...combined.values());
+  }
+
+  recallControlGroup(index: number, playerFaction: Faction, center = false): void {
+    const group = this.getGroup(index);
+    if (!group) {
+      this.pendingRecallFilter = null;
+      return;
+    }
+    const filter = this.pendingRecallFilter?.group === index ? this.pendingRecallFilter : null;
+    this.pendingRecallFilter = null;
+    if (group.length === 0) return;
+    const ids = this.validOwnedGroupIds(group, playerFaction);
+    group.splice(0, group.length, ...this.captureRefs(ids));
+    const chosen = filter ? ids.filter((eid) => unitType[eid] === filter.type) : ids;
+    this.selection = this.captureRefs(chosen);
+    this.lastActiveGroup = index;
+    this.activeSubgroupIndex = 0;
+    this.writeSelectionView();
+    if (center) this.centerOn(chosen);
+  }
+
+  prepareRecallTypeFilter(group: number, type: number): void {
+    this.pendingRecallFilter = this.getGroup(group) ? { group, type } : null;
+  }
+
+  removeTypeFromControlGroup(index: number, type: number): void {
+    const group = this.getGroup(index);
+    if (!group) return;
+    for (let i = group.length - 1; i >= 0; i--) {
+      const eid = resolveEntityRef(this.world, group[i]);
+      if (eid === null || unitType[eid] === type) group.splice(i, 1);
+    }
+  }
+
+  getControlGroupInfo(playerFaction: Faction): ControlGroupSlot[] {
+    return this.groups.map((group) => {
+      const eids = this.validOwnedGroupIds(group, playerFaction);
+      group.splice(0, group.length, ...this.captureRefs(eids));
+      const types: Record<number, number> = {};
+      for (const eid of eids) {
+        const type = unitType[eid] || 0;
+        types[type] = (types[type] || 0) + 1;
+      }
+      return { count: eids.length, types, eids };
+    });
+  }
+
+  getLastActiveGroup(): number {
+    return this.lastActiveGroup;
+  }
+
+  getActiveSubgroupIndex(): number {
+    return this.activeSubgroupIndex;
+  }
+
+  getActiveSubgroupType(playerFaction: Faction): number {
+    const ids = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction && unitType[eid] > 0);
+    const types = [...new Set(ids.map((eid) => unitType[eid]))].sort((a, b) => a - b);
+    if (types.length <= 1) return -1;
+    return types[this.activeSubgroupIndex % types.length];
+  }
+
+  cycleSubgroup(playerFaction: Faction, direction: 1 | -1): void {
+    const ids = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction);
+    const allBuildings = ids.length > 0 && ids.every((eid) => (this.world.mask[eid] & BUILDING) !== 0);
+    const types = [...new Set(ids.map((eid) => allBuildings ? buildingType[eid] : unitType[eid]))]
+      .filter((type) => type > 0).sort((a, b) => a - b);
+    if (types.length <= 1) {
+      this.activeSubgroupIndex = 0;
+      return;
+    }
+    this.activeSubgroupIndex = (this.activeSubgroupIndex + direction + types.length) % types.length;
+  }
+
+  getCameraCenterRequest(): CameraCenterRequest {
+    return { ...this.cameraCenter };
+  }
+
+  /** Explicit building focus is separate from Tab subgroup cycling and selection. */
+  focusActiveBuildingSubgroup(viewport: Viewport, playerFaction: Faction): boolean {
+    const ids = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction && (this.world.mask[eid] & BUILDING) !== 0);
+    const types = [...new Set(ids.map((eid) => buildingType[eid]))].sort((a, b) => a - b);
+    if (types.length === 0) return false;
+    const type = types[this.activeSubgroupIndex % types.length];
+    const eid = ids.find((candidate) => buildingType[candidate] === type);
+    if (eid === undefined) return false;
+    viewport.moveCenter(posX[eid], posY[eid]);
+    return true;
+  }
+
+  removeDeadEntity(eid: number): void {
+    const generation = this.world.generation[eid];
+    this.selection = this.selection.filter((ref) => ref.id !== eid || ref.generation !== generation);
+    for (const group of this.groups) {
+      for (let i = group.length - 1; i >= 0; i--) {
+        if (group[i].id === eid && group[i].generation === generation) group.splice(i, 1);
+      }
+    }
+  }
+
+  private centerOn(ids: readonly number[]): void {
+    if (ids.length === 0) return;
+    const x = ids.reduce((sum, eid) => sum + posX[eid], 0) / ids.length;
+    const y = ids.reduce((sum, eid) => sum + posY[eid], 0) / ids.length;
+    this.cameraCenter = { x, y, revision: this.cameraCenter.revision + 1 };
+  }
+
+  private validOwnedGroupIds(group: EntityRef[], playerFaction: Faction): number[] {
+    const ids: number[] = [];
+    for (const ref of group) {
+      const eid = resolveEntityRef(this.world, ref);
+      if (eid === null || !hasComponents(this.world, eid, SELECTABLE) || faction[eid] !== playerFaction || hpCurrent[eid] <= 0) continue;
+      ids.push(eid);
+    }
+    return ids;
+  }
+
+  private captureRefs(eids: readonly number[]): EntityRef[] {
+    const refs = new Map<string, EntityRef>();
+    for (const eid of eids) {
+      const ref = entityRef(this.world, eid);
+      if (ref) refs.set(`${ref.id}:${ref.generation}`, ref);
+    }
+    return [...refs.values()];
+  }
+
+  private getGroup(index: number): EntityRef[] | null {
+    return Number.isInteger(index) && index >= 0 && index < this.groups.length ? this.groups[index] : null;
+  }
+
+  private writeSelectionView(): void {
+    for (let eid = 1; eid < this.world.nextEid; eid++) selected[eid] = 0;
+    this.selection = this.selection.filter((ref) => {
+      const eid = resolveEntityRef(this.world, ref);
+      if (eid === null || (this.world.mask[eid] & SELECTABLE) === 0) return false;
+      selected[eid] = 1;
+      return true;
+    });
+  }
+}
+
+/** Get the selection authority attached to one gameplay world. */
+export function getSelectionController(world: World): SelectionController {
+  let controller = controllers.get(world);
+  if (!controller) {
+    controller = new SelectionController(world);
+    controllers.set(world, controller);
+    controller.bootstrapFromSelectionView();
+  }
+  return controller;
+}

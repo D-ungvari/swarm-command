@@ -10,7 +10,7 @@ status: PLANNING_REGISTRY
 
 ## 1. Authority and claims
 
-The revival master and graph are authoritative. B01 and B04 are COMPLETE; the other 86 packages are PENDING. This registry is available before B05 or reference-dependent work starts. B01 reconciled it with execution claims; B03 populates actual reference allocations. Prior rts.io/stance/lead-path plans do not allocate new behavior in this repository.
+The revival master and graph are authoritative. B01, B04, B05, E01, E02, E03, and V00 are COMPLETE; B02 is externally blocked and 80 packages remain pending. This registry is available before B05 or reference-dependent work starts. B01 reconciled it with execution claims; B03 populates actual reference allocations. Prior rts.io/stance/lead-path plans do not allocate new behavior in this repository.
 
 One agent owns engine integration through E10. Shared paths serialize according to graph edges. Claims must identify exact child files for aggregate packages; maximum8 files and200/500/1000 added code lines per S/M/L implementation slice. Generated raster outputs and lockfiles are separately counted/reviewed. A parent cannot complete while any child is pending.
 
@@ -98,11 +98,13 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | .sdlc/plans/COORDINATION.md | B01 -> B03 |
 | .sdlc/plans/GAPS.md | B01 -> B02 -> Q05 |
 | tests/integration/input-ordering.test.ts | B04 -> E02b -> C01 |
-| tests/integration/lifecycle.test.ts | B04 -> E03 |
+| tests/integration/lifecycle.test.ts | B04 -> E03a |
+| tests/integration/simulation.test.ts | E01 -> E03b |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
 | tests/integration/harness.ts | B05 -> E01a -> E02b |
 | tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
+| reference/implementation-ledger.json | B04 -> E03a |
 | package.json | B05 -> Q04 |
 | tools/verify.ts | B05 -> B02 -> V00 (B02 ownership is already committed; V00 adds a proof-only route without depending on B02's blocked reference acquisition) |
 | tests/helpers.ts | B05b -> E10 |
@@ -111,20 +113,20 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/systems/FogElevation.test.ts | B05b -> E10 |
 | tests/systems/ProductionSystem.test.ts | B05b -> E10 |
 | tests/systems/UpgradeSystem.test.ts | B05b -> E10 |
-| src/Game.ts | E01 -> E02 -> E03 -> C01 -> C02 -> C03 -> C04 -> C06 -> E10 |
-| src/simulation/Simulation.ts | E01 -> E07 -> E08 -> E09 -> E10 |
+| src/Game.ts | E01 -> E02 -> C01 -> C02 -> C03 -> C04 -> C06 -> E10 |
+| src/simulation/Simulation.ts | E01 -> E03b -> E07 -> E08 -> E09 -> E10 |
 | src/audio/SoundManager.ts | E01 -> V07 |
 | src/systems/GatherSystem.ts | E01 -> E06 -> G04 -> E09 -> E10 |
 | src/systems/CommandSystem.ts | E01 -> E04 -> E05 -> E06 -> N02 -> G03 -> G06 -> E07 -> E10 |
-| src/systems/SelectionSystem.ts | E01 -> C01 -> C02 -> E10 |
-| src/systems/CombatSystem.ts | E01 -> E03 -> N02 -> G01 -> G02 -> E07 -> E09 -> E10 |
+| src/systems/SelectionSystem.ts | E01 -> E03a -> C01 -> C02 -> E10 |
+| src/systems/CombatSystem.ts | E01 -> N02 -> G01 -> G02 -> E07 -> E09 -> E10 |
 | src/systems/AbilitySystem.ts | E01 -> G06 -> G07 -> E09 -> E10 |
 | src/systems/ProductionSystem.ts | E01 -> G03 -> E09 -> E10 |
-| src/systems/DeathSystem.ts | E01 -> E03 -> N01 -> E10 |
+| src/systems/DeathSystem.ts | E01 -> E03a -> N01 -> E10 |
 | src/input/InputManager.ts | E02 -> C01 |
-| src/ecs/world.ts | E03 -> E08 |
-| src/ecs/components.ts | E03 -> E05 -> G02 -> G04 -> G06 -> E08 -> E09 -> E10 |
-| src/ecs/EntityLifecycle.ts | E03 -> E06 -> G07 |
+| src/ecs/world.ts | E03a -> E08 |
+| src/ecs/components.ts | E03b -> E05 -> G02 -> G04 -> G06 -> E08 -> E09 -> E10 |
+| src/ecs/EntityLifecycle.ts | E03a -> E06 -> G07 |
 | src/simulation/Commands.ts | E04 -> A01 |
 | src/input/InputProcessor.ts | E02 -> C01 -> C03 -> C04 -> C05 -> E10 -> C07 |
 | src/rendering/TouchCommandBar.ts | E02a -> C01 |
@@ -162,9 +164,9 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/session-storage.test.ts | E08 -> E09 |
 | src/simulation/MatchSession.ts | E10 -> G08 |
 | src/main.ts | E10 -> E11 -> V08 |
-| src/systems/AISystem.ts | E10 -> A01 -> A02 -> A03 -> A04 |
+| src/systems/AISystem.ts | E03a -> E10 -> A01 -> A02 -> A03 -> A04 |
 | src/rendering/GameOverRenderer.ts | E10 -> M05 |
-| src/rendering/UnitRenderer.ts | E10 -> V02 |
+| src/rendering/UnitRenderer.ts | E03a -> E10 -> V02 |
 | src/rendering/WaypointRenderer.ts | E10 -> V07 |
 | src/content/terran/index.ts | G08 -> T01 -> T02 -> T03 -> T04 -> T05 -> T06 -> T07 -> T08 -> T09 -> T10 -> T11 -> T12 -> T13 -> T14 |
 | src/content/zerg/index.ts | G08 -> Z01 -> Z02 -> Z03 -> Z04 -> Z05 -> Z06 -> Z07 -> Z08 -> Z09 -> Z10 -> Z11 -> Z12 -> Z13 -> Z14 -> Z15 |

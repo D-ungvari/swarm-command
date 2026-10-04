@@ -1,4 +1,5 @@
 import { type World, entityExists, hasComponents } from '../ecs/world';
+import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
   POSITION, BUILDING, HEALTH, UNIT_TYPE, ATTACK, WORKER,
   posX, posY, faction, hpCurrent, hpMax, commandMode, unitType,
@@ -1749,6 +1750,19 @@ function runAIAbilities(world: World, _gameTime: number): void {
 // ─────────────────────────────────────────
 let terranArmyEids: Set<number> = new Set();
 let terranLastSpawnTime = 0;
+
+registerEntityLifecycleCleanup((_world, eid) => {
+  armyEids.delete(eid);
+  harassEids.delete(eid);
+  scoutEids.delete(eid);
+  defenseEids.delete(eid);
+  queenEids.delete(eid);
+  harassSquad1.delete(eid);
+  harassSquad2.delete(eid);
+  vanguardEids.delete(eid);
+  terranArmyEids.delete(eid);
+  for (const defenders of expansionDefenseEids.values()) defenders.delete(eid);
+});
 
 function runTerranAI(
   world: World,

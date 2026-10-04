@@ -1,4 +1,5 @@
 import { type World, hasComponents, entityExists } from '../ecs/world';
+import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
   POSITION, SELECTABLE,
   posX, posY, renderWidth, renderHeight,
@@ -12,6 +13,9 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 
 // Control groups: 10 groups (0-9), each stores a set of entity IDs
 const controlGroups: Set<number>[] = Array.from({ length: 10 }, () => new Set());
+registerEntityLifecycleCleanup((_world, eid) => {
+  for (const group of controlGroups) group.delete(eid);
+});
 
 // Signal for double-tap center camera (read by Game.ts)
 export let controlGroupCenterX = 0;

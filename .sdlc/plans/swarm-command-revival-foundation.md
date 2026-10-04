@@ -690,13 +690,13 @@ Keep fixed simulation time independent of rendering frequency and wall-time paus
 
 ### Task E03: Centralize entity identity and logical death
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** E01, E02, B04
 **Unblocks:** E04, C01, E05, E06, N01, N02, E08
-**Touches shared:** src/ecs/world.ts, src/ecs/components.ts, src/ecs/EntityLifecycle.ts, src/systems/DeathSystem.ts, src/systems/CombatSystem.ts, src/Game.ts, tests/integration/lifecycle.test.ts
+**Touches shared:** src/ecs/world.ts, src/ecs/EntityLifecycle.ts, src/ecs/components.ts, src/systems/DeathSystem.ts, src/systems/AISystem.ts, src/systems/SelectionSystem.ts, src/rendering/UnitRenderer.ts, src/simulation/Simulation.ts, tests/integration/lifecycle.test.ts, tests/integration/simulation.test.ts, reference/implementation-ledger.json
 **Exclusive files:** none
-**Write boundary:** src/ecs/world.ts, src/ecs/components.ts, src/ecs/EntityLifecycle.ts, src/systems/DeathSystem.ts, src/systems/CombatSystem.ts, src/Game.ts, tests/integration/lifecycle.test.ts
+**Write boundary:** src/ecs/world.ts, src/ecs/EntityLifecycle.ts, src/ecs/components.ts, src/systems/DeathSystem.ts, src/systems/AISystem.ts, src/systems/SelectionSystem.ts, src/rendering/UnitRenderer.ts, src/simulation/Simulation.ts, tests/integration/lifecycle.test.ts, tests/integration/simulation.test.ts, reference/implementation-ledger.json
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -712,6 +712,10 @@ Prevent stale entity IDs and dying visuals from participating in gameplay.
 #### Prerequisites
 - Functional prerequisite tasks: E01.
 - Hard shared-file serialization predecessors: E02, B04.
+- Reviewed boundary amendment: make `hasComponents` and entity queries exclude logically dead entities so gameplay adapters stop processing them; retain component membership for death cleanup and UnitRenderer presentation. This removes the originally listed `Game.ts` adapter; component reset became an E03b follow-up after a regression exposed stale `groupSpeed`. UnitRenderer orders E03 -> E10 -> V02.
+- Reviewed boundary amendment: register AI-owned per-entity squad caches as lifecycle cleanup hooks and convert the E03 known-failure ledger entry to a passing EntityRef generation regression. The eight-file E03a slice remains within the per-slice cap; paths remain serialized after B04/E01 and before E10.
+- Reviewed boundary refinement: replace the direct `CombatSystem.ts` adapter edit with `SelectionSystem.ts`; world-level live-only component queries already gate combat iteration. Register control groups as a lifecycle cleanup hook. SelectionSystem orders E03a -> C01 -> C02 -> E10.
+- Reviewed E03 serial slices: **E03a (8 files)** `src/ecs/world.ts`, `src/ecs/EntityLifecycle.ts`, `src/systems/DeathSystem.ts`, `src/systems/AISystem.ts`, `src/systems/SelectionSystem.ts`, `src/rendering/UnitRenderer.ts`, `tests/integration/lifecycle.test.ts`, `reference/implementation-ledger.json`; **E03b (3 files, after E03a)** `src/ecs/components.ts`, `src/simulation/Simulation.ts`, `tests/integration/simulation.test.ts`. E03b resets component state and runs logical-death passes after command, combat, and ability phases, before later build/production/morph/gather work, retaining the end-of-step pass for same-tick morph/depletion presentation. Both slices retain the parent gates.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -752,14 +756,14 @@ Prevent stale entity IDs and dying visuals from participating in gameplay.
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Old references never resolve after slot reuse.
-- [ ] Dead entities cannot attack, gather, build, research, produce, or restore HP.
-- [ ] Repeated removal and capacity failure preserve allocator invariants.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Old references never resolve after slot reuse.
+- [x] Dead entities cannot attack, gather, build, research, produce, or restore HP.
+- [x] Repeated removal and capacity failure preserve allocator invariants, including malformed IDs.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm run test:integration -- lifecycle

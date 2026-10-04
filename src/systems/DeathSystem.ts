@@ -1,8 +1,9 @@
-import { type World, hasComponents, entityExists, removeEntity } from '../ecs/world';
+import { type World, hasComponentsIncludingDead, entityExists } from '../ecs/world';
+import { disposeEntity, markEntityDead } from '../ecs/EntityLifecycle';
 import {
   POSITION, HEALTH, BUILDING, UNIT_TYPE,
   posX, posY, faction, hpCurrent, hpMax,
-  resetComponents, unitType,
+  unitType,
   buildingType, buildState, builderEid, supplyProvided, supplyCost,
   commandMode, workerState, workerTargetEid,
   deathTime, renderWidth, renderHeight,
@@ -47,7 +48,7 @@ export function deathSystem(
   // Terran building burn: completed buildings below 33% HP lose 2 HP/s
   if (dt > 0) {
     for (let eid = 1; eid < world.nextEid; eid++) {
-      if (!hasComponents(world, eid, BUILDING | HEALTH)) continue;
+      if (!hasComponentsIncludingDead(world, eid, BUILDING | HEALTH)) continue;
       if (faction[eid] !== Faction.Terran) continue;
       if (buildState[eid] !== BuildState.Complete) continue;
       if (hpCurrent[eid] <= 0) continue;
@@ -60,8 +61,12 @@ export function deathSystem(
   const bits = POSITION | HEALTH;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, bits)) continue;
+    if (!hasComponentsIncludingDead(world, eid, bits)) continue;
     if (hpCurrent[eid] > 0) continue;
+
+    // Stop all later systems from treating the entity as live immediately; retain
+    // components and position until the death presentation window expires.
+    markEntityDead(world, eid);
 
     // --- Pass 1: Start death animation for newly-dead entities ---
     if (deathTime[eid] === 0) {
@@ -72,6 +77,9 @@ export function deathSystem(
         for (let cargo = 1; cargo < world.nextEid; cargo++) {
           if (loadedInto[cargo] === eid) {
             hpCurrent[cargo] = 0;
+            // Cargo may have a lower EID and already passed the outer death loop.
+            // Invalidate it here so it cannot act until the next lifecycle pass.
+            markEntityDead(world, cargo);
             loadedInto[cargo] = 0;
           }
         }
@@ -86,13 +94,13 @@ export function deathSystem(
         faction: faction[eid],
         time: gameTime,
         size: Math.max(renderWidth[eid] || 12, renderHeight[eid] || 12),
-        unitType: hasComponents(world, eid, UNIT_TYPE) ? unitType[eid] : 0,
+        unitType: hasComponentsIncludingDead(world, eid, UNIT_TYPE) ? unitType[eid] : 0,
       });
       events?.emit({ type: 'sound', cue: 'death' });
 
       // Camera shake on large unit/building deaths
       const unitSize = Math.max(renderWidth[eid] || 12, renderHeight[eid] || 12);
-      if (hasComponents(world, eid, BUILDING)) {
+      if (hasComponentsIncludingDead(world, eid, BUILDING)) {
         events?.emit({ type: 'camera-shake', amount: 6 }); // buildings always shake hard
       } else if (unitSize >= 24) {
         events?.emit({ type: 'camera-shake', amount: unitSize * 0.15 }); // large units: Ultralisk, BC, Thor
@@ -103,7 +111,7 @@ export function deathSystem(
     if (gameTime - deathTime[eid] < DEATH_ANIM_DURATION) continue;
 
     // Building cleanup: clear tiles, release supply, release builder
-    if (hasComponents(world, eid, BUILDING) && map) {
+    if (hasComponentsIncludingDead(world, eid, BUILDING) && map) {
       const bType = buildingType[eid];
       const bDef = BUILDING_DEFS[bType];
       if (bDef) {
@@ -142,7 +150,6 @@ export function deathSystem(
     }
 
     // Clean up entity
-    resetComponents(eid);
-    removeEntity(world, eid);
+    disposeEntity(world, eid);
   }
 }

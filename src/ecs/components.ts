@@ -391,6 +391,7 @@ export function resetComponents(eid: number): void {
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;
   nextAutoAcquireTime[eid] = 0;
   moveSpeed[eid] = 0; moveTargetX[eid] = -1; moveTargetY[eid] = -1;
+  groupSpeed[eid] = 0;
   movePathIndex[eid] = -1;
   selected[eid] = 0; faction[eid] = 0;
   renderWidth[eid] = 0; renderHeight[eid] = 0; renderTint[eid] = 0;

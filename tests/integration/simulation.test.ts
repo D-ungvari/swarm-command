@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { addEntity, createWorld } from '../../src/ecs/world';
-import { BuildState, BuildingType, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { BuildState, BuildingType, Faction, TILE_SIZE, UnitType, UpgradeType, WorkerState } from '../../src/constants';
 import { CommandType } from '../../src/input/CommandQueue';
-import { addUnitComponents, faction, hpCurrent, hpMax, moveSpeed, posX, posY, prodProgress, prodTimeTotal, prodUnitType, resetComponents, selected, setPath, targetEntity, unitType } from '../../src/ecs/components';
+import { addUnitComponents, buildProgress, deathTime, faction, groupSpeed, hpCurrent, hpMax, moveSpeed, posX, posY, prodProgress, prodTimeTotal, prodUnitType, resetComponents, selected, setPath, targetEntity, unitType, workerBaseX, workerBaseY, workerCarrying, workerCountOnResource, workerMineTimer, workerState, workerTargetEid } from '../../src/ecs/components';
+import { disposeEntity } from '../../src/ecs/EntityLifecycle';
+import { entityIsAlive } from '../../src/ecs/world';
 import { Simulation } from '../../src/simulation/Simulation';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
 import { selectionSystem } from '../../src/systems/SelectionSystem';
-import { spawnBuilding, spawnUnit } from '../helpers';
+import { spawnBuilding, spawnResource, spawnUnit, spawnWorker } from '../helpers';
 
 const resources = {
   [Faction.Terran]: { minerals: 50, gas: 0, supplyUsed: 0, supplyProvided: 15, upgrades: new Uint8Array(16) },
@@ -124,6 +126,48 @@ describe('simulation session', () => {
     expect(events.drain()).toEqual([{ type: 'sound', cue: 'select' }]);
   });
 
+  it('logically kills a cancelled building before construction can advance', () => {
+    const world = createWorld();
+    const building = spawnBuilding(world, {
+      factionId: Faction.Zerg,
+      buildingTypeId: BuildingType.Hatchery,
+      progress: 0.5,
+    });
+    selected[building] = 1;
+    const progressBefore = buildProgress[building];
+    simulation = new Simulation({ world, map, resources });
+
+    simulation.step({
+      dt: 1 / 60,
+      gameTime: 1 / 60,
+      commands: [{ type: CommandType.Cancel }],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => { throw new Error('cancelled construction should not spawn'); },
+      spawnProducedUnit: () => { throw new Error('cancelled construction should not produce'); },
+      clearEntity: () => {},
+    });
+
+    expect(hpCurrent[building]).toBe(0);
+    expect(entityIsAlive(world, building)).toBe(false);
+    expect(buildProgress[building]).toBe(progressBefore);
+  });
+
+  it('resets group speed when a disposed entity slot is reused', () => {
+    const world = createWorld();
+    const first = addEntity(world);
+    addUnitComponents(world, first);
+    groupSpeed[first] = 2;
+
+    expect(disposeEntity(world, first)).toBe(true);
+    const replacement = addEntity(world);
+    addUnitComponents(world, replacement);
+
+    expect(replacement).toBe(first);
+    expect(groupSpeed[replacement]).toBe(0);
+  });
+
   it('emits combat audio, projectile and damage visuals without mutating presentation stores', () => {
     const world = createWorld();
     const attacker = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marine, range: 128, damage: 6, hp: 45 });
@@ -198,6 +242,7 @@ describe('simulation session', () => {
   it('emits death presentation data while still removing gameplay entities on simulation time', () => {
     const world = createWorld();
     const unit = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 0 });
+    deathTime[unit] = 0;
     const events = new SimulationEventQueue();
     simulation = new Simulation({ world, map, resources, events });
 
@@ -221,6 +266,76 @@ describe('simulation session', () => {
     expect(emitted).toContainEqual({ type: 'sound', cue: 'death' });
     step(1.31);
     expect(world.entityCount).toBe(0);
+  });
+
+  it('prevents a combat-killed worker from depositing during the later gather phase', () => {
+    const world = createWorld();
+    const attacker = spawnUnit(world, {
+      x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marine,
+      damage: 10, range: 128, cooldown: 0,
+    });
+    const worker = spawnWorker(world, {
+      x: 32, y: 32, factionId: Faction.Zerg, hp: 1, baseX: 32, baseY: 32,
+    });
+    targetEntity[attacker] = worker;
+    workerState[worker] = WorkerState.ReturningToBase;
+    workerCarrying[worker] = 10;
+    workerBaseX[worker] = 32;
+    workerBaseY[worker] = 32;
+    const testResources = {
+      [Faction.Terran]: { ...resources[Faction.Terran] },
+      [Faction.Zerg]: { ...resources[Faction.Zerg] },
+    };
+    const zergMinerals = testResources[Faction.Zerg].minerals;
+    simulation = new Simulation({ world, map, resources: testResources });
+
+    simulation.step({
+      dt: 1 / 60,
+      gameTime: 1 / 60,
+      commands: [],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => { throw new Error('combat death should not morph'); },
+      spawnProducedUnit: () => { throw new Error('combat death should not produce'); },
+      clearEntity: () => {},
+    });
+
+    expect(hpCurrent[worker]).toBeLessThanOrEqual(0);
+    expect(entityIsAlive(world, worker)).toBe(false);
+    expect(testResources[Faction.Zerg].minerals).toBe(zergMinerals);
+  });
+
+  it('records a resource death caused by gathering in the same simulation tick', () => {
+    const world = createWorld();
+    const worker = spawnWorker(world, {
+      x: 32, y: 32, factionId: Faction.Terran, baseX: 32, baseY: 32, damage: 0,
+    });
+    const resource = spawnResource(world, { x: 32, y: 32, remaining: 1 });
+    deathTime[worker] = 0;
+    deathTime[resource] = 0;
+    workerState[worker] = WorkerState.Mining;
+    workerTargetEid[worker] = resource;
+    workerMineTimer[worker] = 0;
+    workerCountOnResource[resource] = 1;
+    const events = new SimulationEventQueue();
+    simulation = new Simulation({ world, map, resources, events });
+
+    simulation.step({
+      dt: 1 / 60,
+      gameTime: 1 / 60,
+      commands: [],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => { throw new Error('gather should not morph'); },
+      spawnProducedUnit: () => { throw new Error('gather should not produce'); },
+      clearEntity: () => {},
+    });
+
+    expect(hpCurrent[resource]).toBeLessThanOrEqual(0);
+    expect(entityIsAlive(world, resource)).toBe(false);
+    expect(events.drain()).toContainEqual(expect.objectContaining({ type: 'death', x: 32, y: 32, time: 1 / 60 }));
   });
 
   it('emits production completion audio through the simulation event sink', () => {

@@ -81,6 +81,9 @@ export class Simulation {
     };
     spatialHash.rebuild(world);
     commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction, tickEvents);
+    // Commands such as cancel and lethal targeted abilities can kill an entity.
+    // Make that death logical before build/production systems inspect it.
+    deathSystem(world, gameTime, map, resources, 0, tickEvents);
     buildSystem(world, dt, resources, gameTime, map);
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
@@ -91,7 +94,11 @@ export class Simulation {
     const resourcesBefore = playerResources.minerals + playerResources.gas;
     detectionSystem(world);
     combatSystem(world, dt, gameTime, map, resources, tickEvents);
+    // Make combat deaths logically dead before later ability, morph, or worker phases.
+    deathSystem(world, gameTime, map, resources, 0, tickEvents);
     abilitySystem(world, dt, gameTime, tickEvents);
+    // Ability damage can also kill workers/buildings before they gather or repair.
+    deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
     gatherSystem(world, dt, map, resources, tickEvents);
     const resourcesAfter = playerResources.minerals + playerResources.gas;

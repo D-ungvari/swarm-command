@@ -477,7 +477,7 @@
     {
       "id": "E03",
       "title": "Centralize entity identity and logical death",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 7,
       "dependsOn": [
         "E01",
@@ -496,23 +496,64 @@
         "src/ecs/components.ts",
         "src/ecs/EntityLifecycle.ts",
         "src/systems/DeathSystem.ts",
-        "src/systems/CombatSystem.ts",
-        "src/Game.ts",
-        "tests/integration/lifecycle.test.ts"
+        "src/systems/AISystem.ts",
+        "src/systems/SelectionSystem.ts",
+        "src/rendering/UnitRenderer.ts",
+        "src/simulation/Simulation.ts",
+        "tests/integration/lifecycle.test.ts",
+        "tests/integration/simulation.test.ts",
+        "reference/implementation-ledger.json"
       ],
       "exclusiveFiles": [],
       "writeBoundary": [
         "src/ecs/world.ts",
-        "src/ecs/components.ts",
         "src/ecs/EntityLifecycle.ts",
+        "src/ecs/components.ts",
         "src/systems/DeathSystem.ts",
-        "src/systems/CombatSystem.ts",
-        "src/Game.ts",
-        "tests/integration/lifecycle.test.ts"
+        "src/systems/AISystem.ts",
+        "src/systems/SelectionSystem.ts",
+        "src/rendering/UnitRenderer.ts",
+        "src/simulation/Simulation.ts",
+        "tests/integration/lifecycle.test.ts",
+        "reference/implementation-ledger.json",
+        "tests/integration/simulation.test.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
-      "requiresSerialSlices": false
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "E03a",
+          "order": 1,
+          "dependsOn": [],
+          "writeBoundary": [
+            "src/ecs/world.ts",
+            "src/ecs/EntityLifecycle.ts",
+            "src/systems/DeathSystem.ts",
+            "src/systems/AISystem.ts",
+            "src/systems/SelectionSystem.ts",
+            "src/rendering/UnitRenderer.ts",
+            "tests/integration/lifecycle.test.ts",
+            "reference/implementation-ledger.json"
+          ],
+          "serializationSuccessors": [
+            "E03b"
+          ]
+        },
+        {
+          "id": "E03b",
+          "order": 2,
+          "dependsOn": [
+            "E03a"
+          ],
+          "writeBoundary": [
+            "src/ecs/components.ts",
+            "src/simulation/Simulation.ts",
+            "tests/integration/simulation.test.ts"
+          ],
+          "serializationSuccessors": []
+        }
+      ]
     },
     {
       "id": "E04",
@@ -604,7 +645,10 @@
       "functionalDependencies": [
         "C01"
       ],
-      "serializationDependencies": [],
+      "serializationDependencies": [
+        "E03",
+        "C01"
+      ],
       "sharedFiles": [
         "src/systems/SelectionSystem.ts",
         "src/input/SelectionController.ts",
@@ -1275,7 +1319,8 @@
       "serializationDependencies": [
         "E01",
         "G02",
-        "G06"
+        "G06",
+        "E03"
       ],
       "sharedFiles": [
         "src/simulation/Simulation.ts",

@@ -30,7 +30,7 @@ import {
   morphTarget, morphProgress, morphTimeTotal,
   loadedInto, cargoCount, boostEndTime,
 } from '../ecs/components';
-import { type World, hasComponents, entityExists } from '../ecs/world';
+import { type World, hasComponents, hasComponentsIncludingDead, entityExists } from '../ecs/world';
 import { deathEvents } from '../systems/DeathSystem';
 import { damageEvents } from '../systems/CombatSystem';
 import { isTileVisible } from '../systems/FogSystem';
@@ -4062,7 +4062,7 @@ export class UnitRenderer {
     // Death animation pass — units with hpCurrent <= 0 but not yet removed
     const DEATH_ANIM_DURATION = 0.3;
     for (let eid = 1; eid < world.nextEid; eid++) {
-      if (!hasComponents(world, eid, POSITION | RENDERABLE)) continue;
+      if (!hasComponentsIncludingDead(world, eid, POSITION | RENDERABLE)) continue;
       if (hpCurrent[eid] > 0) continue;          // alive — handled above
       if (deathTime[eid] <= 0) continue;          // not yet tagged by DeathSystem
       const fac = faction[eid] as Faction;

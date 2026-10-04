@@ -1,5 +1,15 @@
 # Backlog
 
+## Up Next — Swarm Command Revival (2026-10-04)
+
+SC-REVIVAL: complete desktop Terran/Zerg AI skirmish with reliable controls/state, pinned SC2 5.0.15 plus hotfix melee mechanics, three polished original maps, and a full stylized sci-fi sprite overhaul.
+
+Authoritative plan: `.sdlc/plans/swarm-command-revival.md`; 88 pending work packages with exact specifications in foundation/content/release companions. Scheduling/claims: `swarm-command-revival.graph.json` and `COORDINATION.md`. Evidence blockers: `GAPS.md`. No gameplay work is marked complete by creating this plan.
+
+Start B01 -> B04 -> B05, then choose the lowest-rank ready task. The reference probe/catalog B02/B03 must not silently substitute another ruleset. Shared-file serialization edges are mandatory. Existing uncommitted movement/command fixes and tests must be preserved.
+
+Previous rts.io pivot and control-refinement plans are historical evidence; do not execute their old READY/ACTIVE status as this repository's current direction. Keep all completed history below.
+
 ## Up Next — rts.io Pivot (target repo: D-ungvari/rts.io)
 
 Full ultraplan: `.sdlc/plans/full-backlog-expansion.md` (17 tasks)

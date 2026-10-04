@@ -1369,39 +1369,21 @@ export function issuePathCommand(
 
   // No group speed restriction — each unit moves at its own speed
 
-  // Calculate ONE lead path from the first unit to destination
-  const leadEid = units[0];
-  const leadStart = worldToTile(posX[leadEid], posY[leadEid]);
+  // Snap the formation center to walkable terrain; each unit computes its own path.
+  let formationTargetX = tx;
+  let formationTargetY = ty;
   let mainEndTile = worldToTile(tx, ty);
   if (mainEndTile.col >= 0 && mainEndTile.col < map.cols && mainEndTile.row >= 0 && mainEndTile.row < map.rows) {
     if (map.walkable[mainEndTile.row * map.cols + mainEndTile.col] !== 1) {
       const walkable = findNearestWalkableTile(map, mainEndTile.col, mainEndTile.row);
-      if (walkable) mainEndTile = walkable;
-    }
-  }
-
-  const leadTilePath = findPath(map, leadStart.col, leadStart.row, mainEndTile.col, mainEndTile.row);
-  if (leadTilePath.length === 0 && units.length > 0) {
-    // No path found — still set mode and clear state for all units
-    for (const eid of units) {
-      if (!shiftQueue) {
-        targetEntity[eid] = -1;
-        commandMode[eid] = mode;
-        velX[eid] = 0;
-        velY[eid] = 0;
-        workerState[eid] = WorkerState.Idle;
-        workerTargetEid[eid] = -1;
+      if (walkable) {
+        mainEndTile = walkable;
+        const wp = tileToWorld(mainEndTile.col, mainEndTile.row);
+        formationTargetX = wp.x;
+        formationTargetY = wp.y;
       }
     }
-    return;
   }
-
-  // Convert lead path to world coordinates and simplify (remove collinear waypoints)
-  const rawWorldPath: Array<[number, number]> = leadTilePath.map(([c, r]) => {
-    const wp = tileToWorld(c, r);
-    return [wp.x, wp.y] as [number, number];
-  });
-  const leadWorldPath = simplifyPath(rawWorldPath);
 
   for (let i = 0; i < units.length; i++) {
     const eid = units[i];
@@ -1426,8 +1408,8 @@ export function issuePathCommand(
     // Every unit paths individually from its own position to its offset destination
     let unitPath: Array<[number, number]>;
     const unitStart = worldToTile(posX[eid], posY[eid]);
-    const destX = tx + offsetX;
-    const destY = ty + offsetY;
+    const destX = formationTargetX + offsetX;
+    const destY = formationTargetY + offsetY;
     let unitEnd = worldToTile(destX, destY);
     // Ensure destination is walkable
     if (unitEnd.col >= 0 && unitEnd.col < map.cols && unitEnd.row >= 0 && unitEnd.row < map.rows) {
@@ -1471,8 +1453,8 @@ export function issuePathCommand(
       setPath(eid, unitPath);
     }
 
-    moveTargetX[eid] = tx + offsetX;
-    moveTargetY[eid] = ty + offsetY;
+    moveTargetX[eid] = destX;
+    moveTargetY[eid] = destY;
     if (!shiftQueue) {
       targetEntity[eid] = -1;
       commandMode[eid] = mode;

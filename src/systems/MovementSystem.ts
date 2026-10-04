@@ -140,6 +140,10 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       movePathIndex[eid] = -1;
       velX[eid] = 0;
       velY[eid] = 0;
+      if (commandMode[eid] === CommandMode.Move) {
+        commandMode[eid] = CommandMode.Idle;
+        nextAutoAcquireTime[eid] = 0;
+      }
       continue;
     }
 

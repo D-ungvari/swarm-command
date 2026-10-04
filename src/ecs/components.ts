@@ -389,6 +389,7 @@ export function resetComponents(eid: number): void {
   atkLastTime[eid] = 0; atkSplash[eid] = 0; atkMinRange[eid] = 0; atkHitCount[eid] = 1;
   bonusDmg[eid] = 0; bonusVsTag[eid] = -1; armorClass[eid] = 0; baseArmor[eid] = 0;
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;
+  nextAutoAcquireTime[eid] = 0;
   moveSpeed[eid] = 0; moveTargetX[eid] = -1; moveTargetY[eid] = -1;
   movePathIndex[eid] = -1;
   selected[eid] = 0; faction[eid] = 0;

@@ -1,0 +1,3287 @@
+{
+  "schemaVersion": 1,
+  "plan": "swarm-command-revival.md",
+  "updated": "2026-10-04",
+  "executionStatus": "PLANNED_NOT_IMPLEMENTED",
+  "selectionPolicy": "lowest rank ready task; all functional/shared-file dependencies must pass; pending parent packages require explicit child claims before implementation",
+  "tasks": [
+    {
+      "id": "B01",
+      "title": "Preserve baseline and record revival direction",
+      "status": "PENDING",
+      "rank": 0,
+      "dependsOn": [],
+      "functionalDependencies": [],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
+        ".sdlc/plans/COORDINATION.md",
+        ".sdlc/plans/GAPS.md"
+      ],
+      "exclusiveFiles": [
+        ".sdlc/README.md",
+        ".sdlc/designs/revival-vision-proposal.md"
+      ],
+      "writeBoundary": [
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
+        ".sdlc/README.md",
+        ".sdlc/designs/revival-vision-proposal.md",
+        ".sdlc/plans/COORDINATION.md",
+        ".sdlc/plans/GAPS.md"
+      ],
+      "size": "S",
+      "maxAddedCodeLinesPerSlice": 200,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "B04",
+      "title": "Create failure fixtures and content completeness ledger",
+      "status": "PENDING",
+      "rank": 1,
+      "dependsOn": [
+        "B01"
+      ],
+      "functionalDependencies": [
+        "B01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "tests/integration/input-ordering.test.ts",
+        "tests/integration/lifecycle.test.ts",
+        "tests/integration/economy-entrypoints.test.ts",
+        "tests/fixtures/revival.ts"
+      ],
+      "exclusiveFiles": [
+        "reference/implementation-ledger.json",
+        "tools/validate-content.ts"
+      ],
+      "writeBoundary": [
+        "tests/integration/input-ordering.test.ts",
+        "tests/integration/lifecycle.test.ts",
+        "tests/integration/economy-entrypoints.test.ts",
+        "tests/fixtures/revival.ts",
+        "reference/implementation-ledger.json",
+        "tools/validate-content.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "B05",
+      "title": "Add reproducible verification and browser test infrastructure",
+      "status": "PENDING",
+      "rank": 2,
+      "dependsOn": [
+        "B04"
+      ],
+      "functionalDependencies": [
+        "B04"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "package.json",
+        "tools/qualification.ts"
+      ],
+      "exclusiveFiles": [
+        "playwright.config.ts",
+        "tsconfig.tests.json",
+        "tools/verify.ts",
+        "tests/browser/harness.ts",
+        "tests/integration/harness.ts"
+      ],
+      "writeBoundary": [
+        "package.json",
+        "playwright.config.ts",
+        "tsconfig.tests.json",
+        "tools/verify.ts",
+        "tools/qualification.ts",
+        "tests/browser/harness.ts",
+        "tests/integration/harness.ts",
+        "package-lock.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "B02",
+      "title": "Acquire and identify the pinned SC2 reference",
+      "status": "PENDING",
+      "rank": 3,
+      "dependsOn": [
+        "B01",
+        "B05"
+      ],
+      "functionalDependencies": [
+        "B01",
+        "B05"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        ".sdlc/plans/GAPS.md"
+      ],
+      "exclusiveFiles": [
+        "tools/sc2-reference/config.ts",
+        "tools/sc2-reference/discover.ts",
+        "tools/sc2-reference/README.md"
+      ],
+      "writeBoundary": [
+        "tools/sc2-reference/config.ts",
+        "tools/sc2-reference/discover.ts",
+        "tools/sc2-reference/README.md",
+        ".sdlc/plans/GAPS.md"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "B03",
+      "title": "Freeze complete ruleset and behavior evidence",
+      "status": "PENDING",
+      "rank": 4,
+      "dependsOn": [
+        "B02",
+        "B01"
+      ],
+      "functionalDependencies": [
+        "B02"
+      ],
+      "serializationDependencies": [
+        "B01"
+      ],
+      "sharedFiles": [
+        ".sdlc/plans/COORDINATION.md"
+      ],
+      "exclusiveFiles": [
+        "reference/sc2-5.0.15-hotfix/catalog.json",
+        "reference/sc2-5.0.15-hotfix/evidence.json",
+        "reference/sc2-5.0.15-hotfix/control-fixtures.json",
+        "tools/sc2-reference/export.ts",
+        "tools/sc2-reference/validate.ts"
+      ],
+      "writeBoundary": [
+        "reference/sc2-5.0.15-hotfix/catalog.json",
+        "reference/sc2-5.0.15-hotfix/evidence.json",
+        "reference/sc2-5.0.15-hotfix/control-fixtures.json",
+        "tools/sc2-reference/export.ts",
+        "tools/sc2-reference/validate.ts",
+        ".sdlc/plans/COORDINATION.md"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E01",
+      "title": "Extract a headless simulation seam",
+      "status": "PENDING",
+      "rank": 5,
+      "dependsOn": [
+        "B04",
+        "B05"
+      ],
+      "functionalDependencies": [
+        "B04",
+        "B05"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/Game.ts",
+        "src/simulation/Simulation.ts",
+        "tests/fixtures/revival.ts",
+        "src/audio/SoundManager.ts",
+        "src/systems/GatherSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/systems/SelectionSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/AbilitySystem.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/DeathSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/simulation/SimulationEvents.ts",
+        "tests/integration/simulation.test.ts"
+      ],
+      "writeBoundary": [
+        "src/Game.ts",
+        "src/simulation/Simulation.ts",
+        "src/simulation/SimulationEvents.ts",
+        "tests/integration/simulation.test.ts",
+        "tests/fixtures/revival.ts",
+        "src/audio/SoundManager.ts",
+        "src/systems/GatherSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/systems/SelectionSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/AbilitySystem.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/DeathSystem.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": true
+    },
+    {
+      "id": "E02",
+      "title": "Correct clock, pause, speed, and background behavior",
+      "status": "PENDING",
+      "rank": 6,
+      "dependsOn": [
+        "E01"
+      ],
+      "functionalDependencies": [
+        "E01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/Game.ts",
+        "src/input/InputManager.ts"
+      ],
+      "exclusiveFiles": [
+        "src/simulation/SimulationClock.ts",
+        "tests/integration/clock.test.ts"
+      ],
+      "writeBoundary": [
+        "src/Game.ts",
+        "src/simulation/SimulationClock.ts",
+        "src/input/InputManager.ts",
+        "tests/integration/clock.test.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E03",
+      "title": "Centralize entity identity and logical death",
+      "status": "PENDING",
+      "rank": 7,
+      "dependsOn": [
+        "E01",
+        "E02",
+        "B04"
+      ],
+      "functionalDependencies": [
+        "E01"
+      ],
+      "serializationDependencies": [
+        "E02",
+        "B04"
+      ],
+      "sharedFiles": [
+        "src/ecs/world.ts",
+        "src/ecs/components.ts",
+        "src/ecs/EntityLifecycle.ts",
+        "src/systems/DeathSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/Game.ts",
+        "tests/integration/lifecycle.test.ts"
+      ],
+      "exclusiveFiles": [],
+      "writeBoundary": [
+        "src/ecs/world.ts",
+        "src/ecs/components.ts",
+        "src/ecs/EntityLifecycle.ts",
+        "src/systems/DeathSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/Game.ts",
+        "tests/integration/lifecycle.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E04",
+      "title": "Introduce canonical immutable command envelopes",
+      "status": "PENDING",
+      "rank": 8,
+      "dependsOn": [
+        "E02",
+        "E03",
+        "E01"
+      ],
+      "functionalDependencies": [
+        "E02",
+        "E03"
+      ],
+      "serializationDependencies": [
+        "E01"
+      ],
+      "sharedFiles": [
+        "src/simulation/Commands.ts",
+        "src/systems/CommandSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/simulation/CommandGateway.ts",
+        "tests/integration/commands.test.ts"
+      ],
+      "writeBoundary": [
+        "src/input/CommandQueue.ts",
+        "src/simulation/Commands.ts",
+        "src/simulation/CommandGateway.ts",
+        "src/systems/CommandSystem.ts",
+        "tests/integration/commands.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C01",
+      "title": "Preserve chronological input and gesture ownership",
+      "status": "PENDING",
+      "rank": 9,
+      "dependsOn": [
+        "E04",
+        "E02",
+        "B04",
+        "E03",
+        "E01"
+      ],
+      "functionalDependencies": [
+        "E04"
+      ],
+      "serializationDependencies": [
+        "E02",
+        "B04",
+        "E03",
+        "E01"
+      ],
+      "sharedFiles": [
+        "src/input/InputManager.ts",
+        "src/input/InputProcessor.ts",
+        "tests/integration/input-ordering.test.ts",
+        "src/Game.ts",
+        "src/systems/SelectionSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/input/InputEvents.ts"
+      ],
+      "writeBoundary": [
+        "src/input/InputManager.ts",
+        "src/input/InputProcessor.ts",
+        "src/input/InputEvents.ts",
+        "tests/integration/input-ordering.test.ts",
+        "src/Game.ts",
+        "src/systems/SelectionSystem.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C02",
+      "title": "Make selection, groups, and subgroup focus session-owned",
+      "status": "PENDING",
+      "rank": 10,
+      "dependsOn": [
+        "C01"
+      ],
+      "functionalDependencies": [
+        "C01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/systems/SelectionSystem.ts",
+        "src/input/SelectionController.ts",
+        "src/Game.ts",
+        "src/rendering/ControlGroupRenderer.ts",
+        "tests/systems/SelectionSystem.test.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/selection.test.ts"
+      ],
+      "writeBoundary": [
+        "src/systems/SelectionSystem.ts",
+        "src/input/SelectionController.ts",
+        "src/Game.ts",
+        "src/rendering/ControlGroupRenderer.ts",
+        "tests/systems/SelectionSystem.test.ts",
+        "tests/integration/selection.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C03",
+      "title": "Unify interaction modes and input routing",
+      "status": "PENDING",
+      "rank": 11,
+      "dependsOn": [
+        "C02",
+        "C01"
+      ],
+      "functionalDependencies": [
+        "C02"
+      ],
+      "serializationDependencies": [
+        "C01"
+      ],
+      "sharedFiles": [
+        "src/input/InputProcessor.ts",
+        "src/Game.ts"
+      ],
+      "exclusiveFiles": [
+        "src/input/InteractionMode.ts",
+        "tests/integration/targeting.test.ts"
+      ],
+      "writeBoundary": [
+        "src/input/InputProcessor.ts",
+        "src/input/InteractionMode.ts",
+        "src/Game.ts",
+        "tests/integration/targeting.test.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C04",
+      "title": "Route all player entrypoints through command gateway",
+      "status": "PENDING",
+      "rank": 12,
+      "dependsOn": [
+        "C03",
+        "B04"
+      ],
+      "functionalDependencies": [
+        "C03"
+      ],
+      "serializationDependencies": [
+        "B04"
+      ],
+      "sharedFiles": [
+        "src/Game.ts",
+        "src/input/InputProcessor.ts",
+        "src/rendering/MinimapRenderer.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/rendering/BuildMenuRenderer.ts",
+        "tests/integration/economy-entrypoints.test.ts"
+      ],
+      "exclusiveFiles": [],
+      "writeBoundary": [
+        "src/Game.ts",
+        "src/input/InputProcessor.ts",
+        "src/rendering/MinimapRenderer.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/rendering/BuildMenuRenderer.ts",
+        "tests/integration/economy-entrypoints.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C05",
+      "title": "Add verified Standard, Grid, and Custom hotkeys",
+      "status": "PENDING",
+      "rank": 13,
+      "dependsOn": [
+        "B03",
+        "C04"
+      ],
+      "functionalDependencies": [
+        "B03",
+        "C04"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/input/InputProcessor.ts"
+      ],
+      "exclusiveFiles": [
+        "src/input/HotkeyCatalog.ts",
+        "src/input/HotkeyResolver.ts",
+        "src/ui/ControlSettings.ts",
+        "tests/input/hotkeys.test.ts"
+      ],
+      "writeBoundary": [
+        "src/input/HotkeyCatalog.ts",
+        "src/input/HotkeyResolver.ts",
+        "src/ui/ControlSettings.ts",
+        "src/rendering/HotkeyPanelRenderer.ts",
+        "src/input/InputProcessor.ts",
+        "tests/input/hotkeys.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C06",
+      "title": "Correct camera transforms, scaling, and lifecycle",
+      "status": "PENDING",
+      "rank": 14,
+      "dependsOn": [
+        "C04"
+      ],
+      "functionalDependencies": [
+        "C04"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/Game.ts",
+        "src/input/CameraController.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/camera.test.ts"
+      ],
+      "writeBoundary": [
+        "src/Game.ts",
+        "src/input/CameraController.ts",
+        "src/utils/DeviceDetect.ts",
+        "tests/integration/camera.test.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E05",
+      "title": "Introduce semantic unit-order queues",
+      "status": "PENDING",
+      "rank": 15,
+      "dependsOn": [
+        "C04",
+        "E04",
+        "E03"
+      ],
+      "functionalDependencies": [
+        "C04"
+      ],
+      "serializationDependencies": [
+        "E04",
+        "E03"
+      ],
+      "sharedFiles": [
+        "src/simulation/Orders.ts",
+        "src/systems/CommandSystem.ts",
+        "src/systems/MovementSystem.ts",
+        "src/ecs/components.ts",
+        "tests/systems/UnitCommanding.test.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/orders.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/Orders.ts",
+        "src/systems/CommandSystem.ts",
+        "src/systems/MovementSystem.ts",
+        "src/ecs/components.ts",
+        "tests/systems/UnitCommanding.test.ts",
+        "tests/integration/orders.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E06",
+      "title": "Centralize order cancellation and reference cleanup",
+      "status": "PENDING",
+      "rank": 16,
+      "dependsOn": [
+        "E05",
+        "E01",
+        "E03"
+      ],
+      "functionalDependencies": [
+        "E05"
+      ],
+      "serializationDependencies": [
+        "E01",
+        "E03"
+      ],
+      "sharedFiles": [
+        "src/simulation/OrderTransitions.ts",
+        "src/systems/GatherSystem.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/ecs/EntityLifecycle.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/order-lifecycle.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/OrderTransitions.ts",
+        "src/systems/GatherSystem.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/ecs/EntityLifecycle.ts",
+        "tests/integration/order-lifecycle.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "N01",
+      "title": "Separate terrain from dynamic occupancy",
+      "status": "PENDING",
+      "rank": 17,
+      "dependsOn": [
+        "E06",
+        "E03"
+      ],
+      "functionalDependencies": [
+        "E06"
+      ],
+      "serializationDependencies": [
+        "E03"
+      ],
+      "sharedFiles": [
+        "src/map/MapData.ts",
+        "src/map/NavigationGrid.ts",
+        "src/map/Pathfinder.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/DeathSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/map/occupancy.test.ts"
+      ],
+      "writeBoundary": [
+        "src/map/MapData.ts",
+        "src/map/NavigationGrid.ts",
+        "src/map/Pathfinder.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/DeathSystem.ts",
+        "tests/map/occupancy.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "N02",
+      "title": "Make path requests correct for movement classes",
+      "status": "PENDING",
+      "rank": 18,
+      "dependsOn": [
+        "N01",
+        "E06",
+        "E03",
+        "E05"
+      ],
+      "functionalDependencies": [
+        "N01"
+      ],
+      "serializationDependencies": [
+        "E06",
+        "E03",
+        "E05"
+      ],
+      "sharedFiles": [
+        "src/map/Pathfinder.ts",
+        "src/map/NavigationRequests.ts",
+        "src/systems/CommandSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "tests/systems/UnitCommanding.test.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/map/navigation.test.ts"
+      ],
+      "writeBoundary": [
+        "src/map/Pathfinder.ts",
+        "src/map/NavigationRequests.ts",
+        "src/systems/CommandSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "tests/map/navigation.test.ts",
+        "tests/systems/UnitCommanding.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "N03",
+      "title": "Validate movement steps and deterministic separation",
+      "status": "PENDING",
+      "rank": 19,
+      "dependsOn": [
+        "N02",
+        "E05",
+        "N01"
+      ],
+      "functionalDependencies": [
+        "N02"
+      ],
+      "serializationDependencies": [
+        "E05",
+        "N01"
+      ],
+      "sharedFiles": [
+        "src/systems/MovementSystem.ts",
+        "src/map/NavigationGrid.ts",
+        "src/simulation/Orders.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/movement-collision.test.ts"
+      ],
+      "writeBoundary": [
+        "src/systems/MovementSystem.ts",
+        "src/map/NavigationGrid.ts",
+        "src/simulation/Orders.ts",
+        "tests/integration/movement-collision.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V00",
+      "title": "Make reference-independent art direction and proof sheets",
+      "status": "PENDING",
+      "rank": 20,
+      "dependsOn": [
+        "B05"
+      ],
+      "functionalDependencies": [
+        "B05"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "assets/source/style-guide.md",
+        "assets/proof/"
+      ],
+      "exclusiveFiles": [
+        "assets/proof/manifest.json",
+        "tools/assets/proof-preview.ts",
+        "tests/assets/proof.test.ts"
+      ],
+      "writeBoundary": [
+        "assets/source/style-guide.md",
+        "assets/proof/",
+        "assets/proof/manifest.json",
+        "tools/assets/proof-preview.ts",
+        "tests/assets/proof.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G01",
+      "title": "Replace single armor class with full weapon and attribute definitions",
+      "status": "PENDING",
+      "rank": 21,
+      "dependsOn": [
+        "B03",
+        "N03",
+        "N02"
+      ],
+      "functionalDependencies": [
+        "B03",
+        "N03"
+      ],
+      "serializationDependencies": [
+        "N02"
+      ],
+      "sharedFiles": [
+        "src/types.ts",
+        "src/systems/CombatSystem.ts",
+        "tests/systems/CombatSystem.damage-types.test.ts"
+      ],
+      "exclusiveFiles": [],
+      "writeBoundary": [
+        "src/types.ts",
+        "src/data/units.ts",
+        "src/data/buildings.ts",
+        "src/combat/damageCalc.ts",
+        "src/systems/CombatSystem.ts",
+        "tests/systems/CombatSystem.damage-types.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G02",
+      "title": "Centralize visibility, target legality, and ownership",
+      "status": "PENDING",
+      "rank": 22,
+      "dependsOn": [
+        "G01",
+        "E05"
+      ],
+      "functionalDependencies": [
+        "G01"
+      ],
+      "serializationDependencies": [
+        "E05"
+      ],
+      "sharedFiles": [
+        "src/systems/FogSystem.ts",
+        "src/systems/DetectionSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/ecs/components.ts"
+      ],
+      "exclusiveFiles": [
+        "src/combat/TargetRules.ts",
+        "tests/integration/visibility.test.ts",
+        "tests/reference/elevation.test.ts"
+      ],
+      "writeBoundary": [
+        "src/systems/FogSystem.ts",
+        "src/systems/DetectionSystem.ts",
+        "src/combat/TargetRules.ts",
+        "src/systems/CombatSystem.ts",
+        "src/ecs/components.ts",
+        "tests/integration/visibility.test.ts",
+        "tests/reference/elevation.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G03",
+      "title": "Introduce transactional production and research queues",
+      "status": "PENDING",
+      "rank": 23,
+      "dependsOn": [
+        "G02",
+        "E01",
+        "N02",
+        "G01"
+      ],
+      "functionalDependencies": [
+        "G02"
+      ],
+      "serializationDependencies": [
+        "E01",
+        "N02",
+        "G01"
+      ],
+      "sharedFiles": [
+        "src/simulation/EconomyTransactions.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/UpgradeSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/types.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/production-transactions.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/EconomyTransactions.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/UpgradeSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/types.ts",
+        "tests/integration/production-transactions.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G04",
+      "title": "Repair worker cargo, mining, drop-off, and repair",
+      "status": "PENDING",
+      "rank": 24,
+      "dependsOn": [
+        "G03",
+        "E06",
+        "N03",
+        "G02"
+      ],
+      "functionalDependencies": [
+        "G03"
+      ],
+      "serializationDependencies": [
+        "E06",
+        "N03",
+        "G02"
+      ],
+      "sharedFiles": [
+        "src/systems/GatherSystem.ts",
+        "src/simulation/Orders.ts",
+        "src/ecs/components.ts",
+        "src/ecs/queries.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/worker-economy.test.ts"
+      ],
+      "writeBoundary": [
+        "src/systems/GatherSystem.ts",
+        "src/simulation/Orders.ts",
+        "src/ecs/components.ts",
+        "src/ecs/queries.ts",
+        "tests/integration/worker-economy.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G05",
+      "title": "Repair construction and structure upgrades",
+      "status": "PENDING",
+      "rank": 25,
+      "dependsOn": [
+        "G04",
+        "N01",
+        "G03",
+        "E06"
+      ],
+      "functionalDependencies": [
+        "G04"
+      ],
+      "serializationDependencies": [
+        "N01",
+        "G03",
+        "E06"
+      ],
+      "sharedFiles": [
+        "src/systems/BuildSystem.ts",
+        "src/systems/MorphSystem.ts",
+        "src/simulation/EconomyTransactions.ts",
+        "src/simulation/OrderTransitions.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/construction.test.ts"
+      ],
+      "writeBoundary": [
+        "src/systems/BuildSystem.ts",
+        "src/systems/MorphSystem.ts",
+        "src/simulation/EconomyTransactions.ts",
+        "src/simulation/OrderTransitions.ts",
+        "tests/integration/construction.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G06",
+      "title": "Add a shared cast/channel/effect executor",
+      "status": "PENDING",
+      "rank": 26,
+      "dependsOn": [
+        "G05",
+        "E01",
+        "G03",
+        "G04"
+      ],
+      "functionalDependencies": [
+        "G05"
+      ],
+      "serializationDependencies": [
+        "E01",
+        "G03",
+        "G04"
+      ],
+      "sharedFiles": [
+        "src/simulation/Abilities.ts",
+        "src/systems/AbilitySystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/ecs/components.ts"
+      ],
+      "exclusiveFiles": [
+        "src/simulation/AbilityExecutor.ts",
+        "tests/integration/ability-lifecycle.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/Abilities.ts",
+        "src/simulation/AbilityExecutor.ts",
+        "src/systems/AbilitySystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/ecs/components.ts",
+        "tests/integration/ability-lifecycle.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "G07",
+      "title": "Add status effects, summons, and transport primitives",
+      "status": "PENDING",
+      "rank": 27,
+      "dependsOn": [
+        "G06",
+        "E06",
+        "N03"
+      ],
+      "functionalDependencies": [
+        "G06"
+      ],
+      "serializationDependencies": [
+        "E06",
+        "N03"
+      ],
+      "sharedFiles": [
+        "src/ecs/EntityLifecycle.ts",
+        "src/systems/AbilitySystem.ts",
+        "src/systems/MovementSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/simulation/Effects.ts",
+        "src/simulation/Transport.ts",
+        "tests/integration/effects-transport.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/Effects.ts",
+        "src/simulation/Transport.ts",
+        "src/ecs/EntityLifecycle.ts",
+        "src/systems/AbilitySystem.ts",
+        "src/systems/MovementSystem.ts",
+        "tests/integration/effects-transport.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E07",
+      "title": "Freeze tick phases and canonical simulation hashing",
+      "status": "PENDING",
+      "rank": 28,
+      "dependsOn": [
+        "G07",
+        "E01",
+        "G02",
+        "G06"
+      ],
+      "functionalDependencies": [
+        "G07"
+      ],
+      "serializationDependencies": [
+        "E01",
+        "G02",
+        "G06"
+      ],
+      "sharedFiles": [
+        "src/simulation/Simulation.ts",
+        "src/simulation/StateHash.ts",
+        "src/ecs/SpatialHash.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/CommandSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/determinism.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/Simulation.ts",
+        "src/simulation/StateHash.ts",
+        "src/ecs/SpatialHash.ts",
+        "src/systems/CombatSystem.ts",
+        "tests/integration/determinism.test.ts",
+        "src/systems/CommandSystem.ts",
+        "src/utils/SeededRng.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E08",
+      "title": "Move core and navigation storage into sessions",
+      "status": "PENDING",
+      "rank": 29,
+      "dependsOn": [
+        "E07",
+        "G06",
+        "E03",
+        "G07",
+        "N02"
+      ],
+      "functionalDependencies": [
+        "E07"
+      ],
+      "serializationDependencies": [
+        "G06",
+        "E03",
+        "G07",
+        "N02"
+      ],
+      "sharedFiles": [
+        "src/ecs/components.ts",
+        "src/ecs/ComponentStore.ts",
+        "src/ecs/world.ts",
+        "src/simulation/Simulation.ts",
+        "src/systems/MovementSystem.ts",
+        "src/map/Pathfinder.ts",
+        "tests/integration/session-storage.test.ts",
+        "src/map/NavigationRequests.ts"
+      ],
+      "exclusiveFiles": [],
+      "writeBoundary": [
+        "src/ecs/components.ts",
+        "src/ecs/ComponentStore.ts",
+        "src/ecs/world.ts",
+        "src/simulation/Simulation.ts",
+        "src/systems/MovementSystem.ts",
+        "src/map/Pathfinder.ts",
+        "tests/integration/session-storage.test.ts",
+        "src/map/NavigationRequests.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E09",
+      "title": "Move economy/combat/ability storage into sessions",
+      "status": "PENDING",
+      "rank": 30,
+      "dependsOn": [
+        "E08",
+        "G04",
+        "E07",
+        "G07",
+        "G05",
+        "G03"
+      ],
+      "functionalDependencies": [
+        "E08"
+      ],
+      "serializationDependencies": [
+        "G04",
+        "E07",
+        "G07",
+        "G05",
+        "G03"
+      ],
+      "sharedFiles": [
+        "src/ecs/components.ts",
+        "src/ecs/ComponentStore.ts",
+        "src/simulation/Simulation.ts",
+        "src/systems/GatherSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/AbilitySystem.ts",
+        "tests/integration/session-storage.test.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/UpgradeSystem.ts",
+        "src/systems/MorphSystem.ts",
+        "src/types.ts"
+      ],
+      "exclusiveFiles": [],
+      "writeBoundary": [
+        "src/ecs/components.ts",
+        "src/ecs/ComponentStore.ts",
+        "src/simulation/Simulation.ts",
+        "src/systems/GatherSystem.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/AbilitySystem.ts",
+        "tests/integration/session-storage.test.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/UpgradeSystem.ts",
+        "src/systems/MorphSystem.ts",
+        "src/types.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": true
+    },
+    {
+      "id": "E10",
+      "title": "Finish explicit session context and restart lifecycle",
+      "status": "PENDING",
+      "rank": 31,
+      "dependsOn": [
+        "E09",
+        "C06",
+        "G02",
+        "G04",
+        "E07",
+        "C05",
+        "G01",
+        "N01",
+        "C02",
+        "N02",
+        "C04",
+        "E08",
+        "G06",
+        "G05"
+      ],
+      "functionalDependencies": [
+        "E09"
+      ],
+      "serializationDependencies": [
+        "C06",
+        "G02",
+        "G04",
+        "E07",
+        "C05",
+        "G01",
+        "N01",
+        "C02",
+        "N02",
+        "C04",
+        "E08",
+        "G06",
+        "G05"
+      ],
+      "sharedFiles": [
+        "src/simulation/MatchSession.ts",
+        "src/Game.ts",
+        "src/main.ts",
+        "src/systems/AISystem.ts",
+        "src/systems/FogSystem.ts",
+        "src/ecs/queries.ts",
+        "src/ecs/SpatialHash.ts",
+        "src/input/InputProcessor.ts",
+        "src/systems/AbilitySystem.ts",
+        "tests/systems/CombatSystem.damage-types.test.ts",
+        "src/map/MapData.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/BuildSystem.ts",
+        "src/systems/CommandSystem.ts",
+        "src/rendering/GameOverRenderer.ts",
+        "src/systems/DeathSystem.ts",
+        "src/systems/DetectionSystem.ts",
+        "tests/systems/SelectionSystem.test.ts",
+        "tests/systems/UnitCommanding.test.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/systems/GatherSystem.ts",
+        "src/rendering/MinimapRenderer.ts",
+        "src/systems/MorphSystem.ts",
+        "src/systems/MovementSystem.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/SelectionSystem.ts",
+        "src/systems/UpgradeSystem.ts",
+        "src/rendering/UnitRenderer.ts",
+        "src/rendering/WaypointRenderer.ts",
+        "src/ecs/components.ts",
+        "src/ecs/ComponentStore.ts",
+        "src/simulation/Simulation.ts",
+        "src/input/SelectionController.ts",
+        "src/input/CameraController.ts",
+        "src/simulation/Abilities.ts",
+        "src/simulation/Orders.ts",
+        "src/simulation/EconomyTransactions.ts",
+        "src/simulation/OrderTransitions.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/integration/session-isolation.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/MatchSession.ts",
+        "src/Game.ts",
+        "src/main.ts",
+        "src/systems/AISystem.ts",
+        "src/systems/FogSystem.ts",
+        "src/systems/CreepSystem.ts",
+        "tests/integration/session-isolation.test.ts",
+        "tests/helpers.ts",
+        "tests/ecs/world.test.ts",
+        "tests/systems/AbilitySystem.test.ts",
+        "tests/systems/AirGroundTargeting.test.ts",
+        "src/ecs/queries.ts",
+        "tests/systems/AISystem.test.ts",
+        "src/ecs/SpatialHash.ts",
+        "tests/systems/BuildSystem.test.ts",
+        "src/input/InputProcessor.ts",
+        "src/systems/AbilitySystem.ts",
+        "tests/systems/CombatSystem.damage-types.test.ts",
+        "src/map/MapData.ts",
+        "tests/systems/CombatSystem.test.ts",
+        "tests/systems/ControlQoL.test.ts",
+        "src/systems/CombatSystem.ts",
+        "src/systems/BuildSystem.ts",
+        "tests/systems/DeathSystem.test.ts",
+        "src/rendering/FogRenderer.ts",
+        "tests/systems/FogElevation.test.ts",
+        "src/systems/CommandSystem.ts",
+        "src/rendering/GameOverRenderer.ts",
+        "tests/systems/GatherSystem.test.ts",
+        "tests/systems/ProductionSystem.test.ts",
+        "src/systems/DeathSystem.ts",
+        "src/systems/DetectionSystem.ts",
+        "tests/systems/SelectionSystem.test.ts",
+        "tests/systems/UnitCommanding.test.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "tests/systems/UpgradeSystem.test.ts",
+        "src/systems/GatherSystem.ts",
+        "src/rendering/MinimapRenderer.ts",
+        "tests/systems/ZergFaction.test.ts",
+        "src/systems/MorphSystem.ts",
+        "src/systems/MovementSystem.ts",
+        "src/systems/ProductionSystem.ts",
+        "src/systems/SelectionSystem.ts",
+        "src/systems/UpgradeSystem.ts",
+        "src/rendering/UnitRenderer.ts",
+        "src/rendering/WaypointRenderer.ts",
+        "src/ecs/components.ts",
+        "src/ecs/ComponentStore.ts",
+        "src/simulation/Simulation.ts",
+        "src/input/SelectionController.ts",
+        "src/input/CameraController.ts",
+        "src/simulation/Abilities.ts",
+        "src/simulation/Orders.ts",
+        "src/simulation/EconomyTransactions.ts",
+        "src/simulation/OrderTransitions.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": true
+    },
+    {
+      "id": "G08",
+      "title": "Create executable content registry and capability seam",
+      "status": "PENDING",
+      "rank": 32,
+      "dependsOn": [
+        "E10",
+        "B03"
+      ],
+      "functionalDependencies": [
+        "E10",
+        "B03"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts",
+        "src/content/zerg/index.ts",
+        "src/ai/LegalActions.ts",
+        "src/simulation/MatchSession.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/Registry.ts",
+        "src/content/ContentContext.ts",
+        "tests/content/registry.test.ts",
+        "tests/showcases/registry.ts"
+      ],
+      "writeBoundary": [
+        "src/content/Registry.ts",
+        "src/content/terran/index.ts",
+        "src/content/zerg/index.ts",
+        "src/content/ContentContext.ts",
+        "src/ai/LegalActions.ts",
+        "src/simulation/MatchSession.ts",
+        "tests/content/registry.test.ts",
+        "tests/showcases/registry.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "C07",
+      "title": "Create shared action view model and engine/UI adapters",
+      "status": "PENDING",
+      "rank": 33,
+      "dependsOn": [
+        "G08",
+        "C05",
+        "E10",
+        "C04"
+      ],
+      "functionalDependencies": [
+        "G08",
+        "C05"
+      ],
+      "serializationDependencies": [
+        "E10",
+        "C04"
+      ],
+      "sharedFiles": [
+        "src/ui/ActionCatalog.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/rendering/BuildMenuRenderer.ts",
+        "src/input/InputProcessor.ts",
+        "src/ai/LegalActions.ts"
+      ],
+      "exclusiveFiles": [
+        "src/ui/ActionViewModel.ts",
+        "tests/ui/action-model.test.ts"
+      ],
+      "writeBoundary": [
+        "src/ui/ActionCatalog.ts",
+        "src/ui/ActionViewModel.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/rendering/BuildMenuRenderer.ts",
+        "src/input/InputProcessor.ts",
+        "src/ai/LegalActions.ts",
+        "tests/ui/action-model.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "A01",
+      "title": "Migrate all AI and scenario decisions to commands",
+      "status": "PENDING",
+      "rank": 34,
+      "dependsOn": [
+        "E10",
+        "E04"
+      ],
+      "functionalDependencies": [
+        "E10"
+      ],
+      "serializationDependencies": [
+        "E04"
+      ],
+      "sharedFiles": [
+        "src/systems/AISystem.ts",
+        "src/scenarios/ScenarioManager.ts",
+        "src/simulation/Commands.ts"
+      ],
+      "exclusiveFiles": [
+        "src/ai/PlayerView.ts",
+        "tests/integration/ai-commands.test.ts"
+      ],
+      "writeBoundary": [
+        "src/systems/AISystem.ts",
+        "src/scenarios/ScenarioManager.ts",
+        "src/simulation/Commands.ts",
+        "src/ai/PlayerView.ts",
+        "tests/integration/ai-commands.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "E11",
+      "title": "Implement replay v2 and diagnostic exports",
+      "status": "PENDING",
+      "rank": 35,
+      "dependsOn": [
+        "A01",
+        "E10",
+        "E07"
+      ],
+      "functionalDependencies": [
+        "A01",
+        "E10"
+      ],
+      "serializationDependencies": [
+        "E07"
+      ],
+      "sharedFiles": [
+        "src/simulation/StateHash.ts",
+        "src/main.ts"
+      ],
+      "exclusiveFiles": [
+        "src/replay/ReplayPlayer.ts",
+        "src/ui/Diagnostics.ts",
+        "tests/integration/replay.test.ts"
+      ],
+      "writeBoundary": [
+        "src/replay/CommandRecorder.ts",
+        "src/replay/ReplayPlayer.ts",
+        "src/simulation/StateHash.ts",
+        "src/main.ts",
+        "src/ui/Diagnostics.ts",
+        "tests/integration/replay.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "M01",
+      "title": "Build versioned map validation and deterministic templates",
+      "status": "PENDING",
+      "rank": 36,
+      "dependsOn": [
+        "N03",
+        "E10",
+        "B03"
+      ],
+      "functionalDependencies": [
+        "N03",
+        "E10",
+        "B03"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/map/MapData.ts"
+      ],
+      "exclusiveFiles": [
+        "src/map/MapDefinition.ts",
+        "src/map/validateMap.ts",
+        "tools/map-validation.ts",
+        "tests/map/templates.test.ts"
+      ],
+      "writeBoundary": [
+        "src/map/MapDefinition.ts",
+        "src/map/MapData.ts",
+        "src/map/validateMap.ts",
+        "tools/map-validation.ts",
+        "tests/map/templates.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V01",
+      "title": "Freeze art bible, manifest, and sprite proof",
+      "status": "PENDING",
+      "rank": 37,
+      "dependsOn": [
+        "B03",
+        "E10",
+        "V00"
+      ],
+      "functionalDependencies": [
+        "B03",
+        "E10",
+        "V00"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "assets/source/style-guide.md",
+        "assets/proof/"
+      ],
+      "exclusiveFiles": [
+        "assets/manifest.json",
+        "tools/assets/validate.ts",
+        "src/rendering/AssetManifest.ts",
+        "tests/assets/manifest.test.ts",
+        "tools/assets/pack.ts",
+        "tools/assets/preview.ts"
+      ],
+      "writeBoundary": [
+        "assets/source/style-guide.md",
+        "assets/manifest.json",
+        "tools/assets/validate.ts",
+        "src/rendering/AssetManifest.ts",
+        "tests/assets/manifest.test.ts",
+        "assets/proof/",
+        "tools/assets/pack.ts",
+        "tools/assets/preview.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V02",
+      "title": "Replace procedural entity drawing behind renderer interface",
+      "status": "PENDING",
+      "rank": 38,
+      "dependsOn": [
+        "V01",
+        "E10"
+      ],
+      "functionalDependencies": [
+        "V01",
+        "E10"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/rendering/UnitRenderer.ts",
+        "src/rendering/SpriteRenderer.ts",
+        "src/rendering/AssetLoader.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/rendering/sprites.test.ts"
+      ],
+      "writeBoundary": [
+        "src/rendering/UnitRenderer.ts",
+        "src/rendering/SpriteRenderer.ts",
+        "src/rendering/TextureGenerator.ts",
+        "src/rendering/AssetLoader.ts",
+        "tests/rendering/sprites.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V06",
+      "title": "Unify HUD, command card, and selection view models",
+      "status": "PENDING",
+      "rank": 39,
+      "dependsOn": [
+        "C05",
+        "V02",
+        "G06",
+        "C07",
+        "C02"
+      ],
+      "functionalDependencies": [
+        "C05",
+        "V02",
+        "G06",
+        "C07"
+      ],
+      "serializationDependencies": [
+        "C02"
+      ],
+      "sharedFiles": [
+        "src/ui/ActionCatalog.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/rendering/HudRenderer.ts",
+        "src/rendering/BuildMenuRenderer.ts",
+        "src/rendering/ControlGroupRenderer.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/ui/command-card.test.ts"
+      ],
+      "writeBoundary": [
+        "src/ui/ActionCatalog.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/rendering/HudRenderer.ts",
+        "src/rendering/BuildMenuRenderer.ts",
+        "src/rendering/ControlGroupRenderer.ts",
+        "tests/ui/command-card.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T01",
+      "title": "Certify SCV economy and construction",
+      "status": "PENDING",
+      "rank": 40,
+      "dependsOn": [
+        "E10",
+        "B03",
+        "C07",
+        "G08"
+      ],
+      "functionalDependencies": [
+        "E10",
+        "B03",
+        "C07"
+      ],
+      "serializationDependencies": [
+        "G08"
+      ],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/scv.ts",
+        "tests/reference/terran/scv.test.ts",
+        "tests/integration/terran/scv.test.ts",
+        "tests/showcases/terran/scv.ts",
+        "reference/implementation-ledger/terran/scv.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/scv.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/scv.test.ts",
+        "tests/integration/terran/scv.test.ts",
+        "tests/showcases/terran/scv.ts",
+        "reference/implementation-ledger/terran/scv.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T02",
+      "title": "Implement Command Center, Orbital, Planetary, and MULE",
+      "status": "PENDING",
+      "rank": 41,
+      "dependsOn": [
+        "T01"
+      ],
+      "functionalDependencies": [
+        "T01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/command-centers.ts",
+        "tests/reference/terran/command-centers.test.ts",
+        "tests/integration/terran/command-centers.test.ts",
+        "tests/showcases/terran/command-centers.ts",
+        "reference/implementation-ledger/terran/command-centers.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/command-centers.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/command-centers.test.ts",
+        "tests/integration/terran/command-centers.test.ts",
+        "tests/showcases/terran/command-centers.ts",
+        "reference/implementation-ledger/terran/command-centers.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T03",
+      "title": "Implement physical Terran structures and Bunker",
+      "status": "PENDING",
+      "rank": 42,
+      "dependsOn": [
+        "T02"
+      ],
+      "functionalDependencies": [
+        "T02"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/structures.ts",
+        "tests/reference/terran/structures.test.ts",
+        "tests/integration/terran/structures.test.ts",
+        "tests/showcases/terran/structures.ts",
+        "reference/implementation-ledger/terran/structures.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/structures.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/structures.test.ts",
+        "tests/integration/terran/structures.test.ts",
+        "tests/showcases/terran/structures.ts",
+        "reference/implementation-ledger/terran/structures.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T04",
+      "title": "Implement physical Tech Lab/Reactor and swaps",
+      "status": "PENDING",
+      "rank": 43,
+      "dependsOn": [
+        "T03"
+      ],
+      "functionalDependencies": [
+        "T03"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/addons.ts",
+        "tests/reference/terran/addons.test.ts",
+        "tests/integration/terran/addons.test.ts",
+        "tests/showcases/terran/addons.ts",
+        "reference/implementation-ledger/terran/addons.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/addons.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/addons.test.ts",
+        "tests/integration/terran/addons.test.ts",
+        "tests/showcases/terran/addons.ts",
+        "reference/implementation-ledger/terran/addons.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T05",
+      "title": "Certify Marine, Marauder, and Reaper",
+      "status": "PENDING",
+      "rank": 44,
+      "dependsOn": [
+        "T04"
+      ],
+      "functionalDependencies": [
+        "T04"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/infantry.ts",
+        "tests/reference/terran/infantry.test.ts",
+        "tests/integration/terran/infantry.test.ts",
+        "tests/showcases/terran/infantry.ts",
+        "reference/implementation-ledger/terran/infantry.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/infantry.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/infantry.test.ts",
+        "tests/integration/terran/infantry.test.ts",
+        "tests/showcases/terran/infantry.ts",
+        "reference/implementation-ledger/terran/infantry.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T06",
+      "title": "Complete Ghost casting and nuclear lifecycle",
+      "status": "PENDING",
+      "rank": 45,
+      "dependsOn": [
+        "T05"
+      ],
+      "functionalDependencies": [
+        "T05"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/ghost.ts",
+        "tests/reference/terran/ghost.test.ts",
+        "tests/integration/terran/ghost.test.ts",
+        "tests/showcases/terran/ghost.ts",
+        "reference/implementation-ledger/terran/ghost.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/ghost.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/ghost.test.ts",
+        "tests/integration/terran/ghost.test.ts",
+        "tests/showcases/terran/ghost.ts",
+        "reference/implementation-ledger/terran/ghost.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T07",
+      "title": "Complete Hellion/Hellbat and Siege Tank forms",
+      "status": "PENDING",
+      "rank": 46,
+      "dependsOn": [
+        "T06"
+      ],
+      "functionalDependencies": [
+        "T06"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/ground-modes.ts",
+        "tests/reference/terran/ground-modes.test.ts",
+        "tests/integration/terran/ground-modes.test.ts",
+        "tests/showcases/terran/ground-modes.ts",
+        "reference/implementation-ledger/terran/ground-modes.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/ground-modes.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/ground-modes.test.ts",
+        "tests/integration/terran/ground-modes.test.ts",
+        "tests/showcases/terran/ground-modes.ts",
+        "reference/implementation-ledger/terran/ground-modes.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T08",
+      "title": "Complete Widow Mine and pinned Cyclone variant",
+      "status": "PENDING",
+      "rank": 47,
+      "dependsOn": [
+        "T07"
+      ],
+      "functionalDependencies": [
+        "T07"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/mine-cyclone.ts",
+        "tests/reference/terran/mine-cyclone.test.ts",
+        "tests/integration/terran/mine-cyclone.test.ts",
+        "tests/showcases/terran/mine-cyclone.ts",
+        "reference/implementation-ledger/terran/mine-cyclone.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/mine-cyclone.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/mine-cyclone.test.ts",
+        "tests/integration/terran/mine-cyclone.test.ts",
+        "tests/showcases/terran/mine-cyclone.ts",
+        "reference/implementation-ledger/terran/mine-cyclone.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T09",
+      "title": "Complete Thor and Viking modes",
+      "status": "PENDING",
+      "rank": 48,
+      "dependsOn": [
+        "T08"
+      ],
+      "functionalDependencies": [
+        "T08"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/thor-viking.ts",
+        "tests/reference/terran/thor-viking.test.ts",
+        "tests/integration/terran/thor-viking.test.ts",
+        "tests/showcases/terran/thor-viking.ts",
+        "reference/implementation-ledger/terran/thor-viking.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/thor-viking.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/thor-viking.test.ts",
+        "tests/integration/terran/thor-viking.test.ts",
+        "tests/showcases/terran/thor-viking.ts",
+        "reference/implementation-ledger/terran/thor-viking.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T10",
+      "title": "Complete Medivac healing and transport",
+      "status": "PENDING",
+      "rank": 49,
+      "dependsOn": [
+        "T09"
+      ],
+      "functionalDependencies": [
+        "T09"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/medivac.ts",
+        "tests/reference/terran/medivac.test.ts",
+        "tests/integration/terran/medivac.test.ts",
+        "tests/showcases/terran/medivac.ts",
+        "reference/implementation-ledger/terran/medivac.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/medivac.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/medivac.test.ts",
+        "tests/integration/terran/medivac.test.ts",
+        "tests/showcases/terran/medivac.ts",
+        "reference/implementation-ledger/terran/medivac.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T11",
+      "title": "Complete Banshee and Liberator",
+      "status": "PENDING",
+      "rank": 50,
+      "dependsOn": [
+        "T10"
+      ],
+      "functionalDependencies": [
+        "T10"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/banshee-liberator.ts",
+        "tests/reference/terran/banshee-liberator.test.ts",
+        "tests/integration/terran/banshee-liberator.test.ts",
+        "tests/showcases/terran/banshee-liberator.ts",
+        "reference/implementation-ledger/terran/banshee-liberator.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/banshee-liberator.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/banshee-liberator.test.ts",
+        "tests/integration/terran/banshee-liberator.test.ts",
+        "tests/showcases/terran/banshee-liberator.ts",
+        "reference/implementation-ledger/terran/banshee-liberator.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T12",
+      "title": "Implement complete Raven spell set",
+      "status": "PENDING",
+      "rank": 51,
+      "dependsOn": [
+        "T11"
+      ],
+      "functionalDependencies": [
+        "T11"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/raven.ts",
+        "tests/reference/terran/raven.test.ts",
+        "tests/integration/terran/raven.test.ts",
+        "tests/showcases/terran/raven.ts",
+        "reference/implementation-ledger/terran/raven.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/raven.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/raven.test.ts",
+        "tests/integration/terran/raven.test.ts",
+        "tests/showcases/terran/raven.ts",
+        "reference/implementation-ledger/terran/raven.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T13",
+      "title": "Complete Battlecruiser weapons and abilities",
+      "status": "PENDING",
+      "rank": 52,
+      "dependsOn": [
+        "T12"
+      ],
+      "functionalDependencies": [
+        "T12"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/battlecruiser.ts",
+        "tests/reference/terran/battlecruiser.test.ts",
+        "tests/integration/terran/battlecruiser.test.ts",
+        "tests/showcases/terran/battlecruiser.ts",
+        "reference/implementation-ledger/terran/battlecruiser.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/battlecruiser.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/battlecruiser.test.ts",
+        "tests/integration/terran/battlecruiser.test.ts",
+        "tests/showcases/terran/battlecruiser.ts",
+        "reference/implementation-ledger/terran/battlecruiser.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "T14",
+      "title": "Close all Terran research and content coverage",
+      "status": "PENDING",
+      "rank": 53,
+      "dependsOn": [
+        "T13"
+      ],
+      "functionalDependencies": [
+        "T13"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/terran/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/terran/research-closure.ts",
+        "tests/reference/terran/research-closure.test.ts",
+        "tests/integration/terran/research-closure.test.ts",
+        "tests/showcases/terran/research-closure.ts",
+        "reference/implementation-ledger/terran/research-closure.json"
+      ],
+      "writeBoundary": [
+        "src/content/terran/research-closure.ts",
+        "src/content/terran/index.ts",
+        "tests/reference/terran/research-closure.test.ts",
+        "tests/integration/terran/research-closure.test.ts",
+        "tests/showcases/terran/research-closure.ts",
+        "reference/implementation-ledger/terran/research-closure.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z01",
+      "title": "Implement Larva, eggs, parallel production, and pair yields",
+      "status": "PENDING",
+      "rank": 54,
+      "dependsOn": [
+        "E10",
+        "B03",
+        "C07",
+        "G08"
+      ],
+      "functionalDependencies": [
+        "E10",
+        "B03",
+        "C07"
+      ],
+      "serializationDependencies": [
+        "G08"
+      ],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/larva-eggs.ts",
+        "tests/reference/zerg/larva-eggs.test.ts",
+        "tests/integration/zerg/larva-eggs.test.ts",
+        "tests/showcases/zerg/larva-eggs.ts",
+        "reference/implementation-ledger/zerg/larva-eggs.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/larva-eggs.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/larva-eggs.test.ts",
+        "tests/integration/zerg/larva-eggs.test.ts",
+        "tests/showcases/zerg/larva-eggs.ts",
+        "reference/implementation-ledger/zerg/larva-eggs.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z02",
+      "title": "Complete Drone conversion and structure morphs",
+      "status": "PENDING",
+      "rank": 55,
+      "dependsOn": [
+        "Z01"
+      ],
+      "functionalDependencies": [
+        "Z01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/drone-structures.ts",
+        "tests/reference/zerg/drone-structures.test.ts",
+        "tests/integration/zerg/drone-structures.test.ts",
+        "tests/showcases/zerg/drone-structures.ts",
+        "reference/implementation-ledger/zerg/drone-structures.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/drone-structures.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/drone-structures.test.ts",
+        "tests/integration/zerg/drone-structures.test.ts",
+        "tests/showcases/zerg/drone-structures.ts",
+        "reference/implementation-ledger/zerg/drone-structures.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z03",
+      "title": "Implement creep sources and Tumor propagation",
+      "status": "PENDING",
+      "rank": 56,
+      "dependsOn": [
+        "Z02"
+      ],
+      "functionalDependencies": [
+        "Z02"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/creep.ts",
+        "tests/reference/zerg/creep.test.ts",
+        "tests/integration/zerg/creep.test.ts",
+        "tests/showcases/zerg/creep.ts",
+        "reference/implementation-ledger/zerg/creep.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/creep.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/creep.test.ts",
+        "tests/integration/zerg/creep.test.ts",
+        "tests/showcases/zerg/creep.ts",
+        "reference/implementation-ledger/zerg/creep.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z04",
+      "title": "Complete Overlord, Overseer, and transport forms",
+      "status": "PENDING",
+      "rank": 57,
+      "dependsOn": [
+        "Z03"
+      ],
+      "functionalDependencies": [
+        "Z03"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/overlords.ts",
+        "tests/reference/zerg/overlords.test.ts",
+        "tests/integration/zerg/overlords.test.ts",
+        "tests/showcases/zerg/overlords.ts",
+        "reference/implementation-ledger/zerg/overlords.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/overlords.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/overlords.test.ts",
+        "tests/integration/zerg/overlords.test.ts",
+        "tests/showcases/zerg/overlords.ts",
+        "reference/implementation-ledger/zerg/overlords.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z05",
+      "title": "Complete Queen weapons and casts",
+      "status": "PENDING",
+      "rank": 58,
+      "dependsOn": [
+        "Z04"
+      ],
+      "functionalDependencies": [
+        "Z04"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/queen.ts",
+        "tests/reference/zerg/queen.test.ts",
+        "tests/integration/zerg/queen.test.ts",
+        "tests/showcases/zerg/queen.ts",
+        "reference/implementation-ledger/zerg/queen.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/queen.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/queen.test.ts",
+        "tests/integration/zerg/queen.test.ts",
+        "tests/showcases/zerg/queen.ts",
+        "reference/implementation-ledger/zerg/queen.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z06",
+      "title": "Complete Zergling and Baneling",
+      "status": "PENDING",
+      "rank": 59,
+      "dependsOn": [
+        "Z05"
+      ],
+      "functionalDependencies": [
+        "Z05"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/ling-baneling.ts",
+        "tests/reference/zerg/ling-baneling.test.ts",
+        "tests/integration/zerg/ling-baneling.test.ts",
+        "tests/showcases/zerg/ling-baneling.ts",
+        "reference/implementation-ledger/zerg/ling-baneling.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/ling-baneling.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/ling-baneling.test.ts",
+        "tests/integration/zerg/ling-baneling.test.ts",
+        "tests/showcases/zerg/ling-baneling.ts",
+        "reference/implementation-ledger/zerg/ling-baneling.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z07",
+      "title": "Complete Roach and Ravager",
+      "status": "PENDING",
+      "rank": 60,
+      "dependsOn": [
+        "Z06"
+      ],
+      "functionalDependencies": [
+        "Z06"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/roach-ravager.ts",
+        "tests/reference/zerg/roach-ravager.test.ts",
+        "tests/integration/zerg/roach-ravager.test.ts",
+        "tests/showcases/zerg/roach-ravager.ts",
+        "reference/implementation-ledger/zerg/roach-ravager.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/roach-ravager.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/roach-ravager.test.ts",
+        "tests/integration/zerg/roach-ravager.test.ts",
+        "tests/showcases/zerg/roach-ravager.ts",
+        "reference/implementation-ledger/zerg/roach-ravager.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z08",
+      "title": "Complete Hydralisk and Lurker",
+      "status": "PENDING",
+      "rank": 61,
+      "dependsOn": [
+        "Z07"
+      ],
+      "functionalDependencies": [
+        "Z07"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/hydra-lurker.ts",
+        "tests/reference/zerg/hydra-lurker.test.ts",
+        "tests/integration/zerg/hydra-lurker.test.ts",
+        "tests/showcases/zerg/hydra-lurker.ts",
+        "reference/implementation-ledger/zerg/hydra-lurker.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/hydra-lurker.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/hydra-lurker.test.ts",
+        "tests/integration/zerg/hydra-lurker.test.ts",
+        "tests/showcases/zerg/hydra-lurker.ts",
+        "reference/implementation-ledger/zerg/hydra-lurker.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z09",
+      "title": "Complete Infestor and Viper spell sets",
+      "status": "PENDING",
+      "rank": 62,
+      "dependsOn": [
+        "Z08"
+      ],
+      "functionalDependencies": [
+        "Z08"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/infestor-viper.ts",
+        "tests/reference/zerg/infestor-viper.test.ts",
+        "tests/integration/zerg/infestor-viper.test.ts",
+        "tests/showcases/zerg/infestor-viper.ts",
+        "reference/implementation-ledger/zerg/infestor-viper.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/infestor-viper.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/infestor-viper.test.ts",
+        "tests/integration/zerg/infestor-viper.test.ts",
+        "tests/showcases/zerg/infestor-viper.ts",
+        "reference/implementation-ledger/zerg/infestor-viper.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z10",
+      "title": "Complete Mutalisk, Corruptor, and Brood Lord",
+      "status": "PENDING",
+      "rank": 63,
+      "dependsOn": [
+        "Z09"
+      ],
+      "functionalDependencies": [
+        "Z09"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/air-combat.ts",
+        "tests/reference/zerg/air-combat.test.ts",
+        "tests/integration/zerg/air-combat.test.ts",
+        "tests/showcases/zerg/air-combat.ts",
+        "reference/implementation-ledger/zerg/air-combat.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/air-combat.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/air-combat.test.ts",
+        "tests/integration/zerg/air-combat.test.ts",
+        "tests/showcases/zerg/air-combat.ts",
+        "reference/implementation-ledger/zerg/air-combat.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z11",
+      "title": "Implement Swarm Host and Locusts",
+      "status": "PENDING",
+      "rank": 64,
+      "dependsOn": [
+        "Z10"
+      ],
+      "functionalDependencies": [
+        "Z10"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/swarm-host.ts",
+        "tests/reference/zerg/swarm-host.test.ts",
+        "tests/integration/zerg/swarm-host.test.ts",
+        "tests/showcases/zerg/swarm-host.ts",
+        "reference/implementation-ledger/zerg/swarm-host.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/swarm-host.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/swarm-host.test.ts",
+        "tests/integration/zerg/swarm-host.test.ts",
+        "tests/showcases/zerg/swarm-host.ts",
+        "reference/implementation-ledger/zerg/swarm-host.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z12",
+      "title": "Complete Ultralisk and generic burrow coverage",
+      "status": "PENDING",
+      "rank": 65,
+      "dependsOn": [
+        "Z11"
+      ],
+      "functionalDependencies": [
+        "Z11"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/ultralisk-burrow.ts",
+        "tests/reference/zerg/ultralisk-burrow.test.ts",
+        "tests/integration/zerg/ultralisk-burrow.test.ts",
+        "tests/showcases/zerg/ultralisk-burrow.ts",
+        "reference/implementation-ledger/zerg/ultralisk-burrow.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/ultralisk-burrow.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/ultralisk-burrow.test.ts",
+        "tests/integration/zerg/ultralisk-burrow.test.ts",
+        "tests/showcases/zerg/ultralisk-burrow.ts",
+        "reference/implementation-ledger/zerg/ultralisk-burrow.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z13",
+      "title": "Complete Spine/Spore rooted and mobile forms",
+      "status": "PENDING",
+      "rank": 66,
+      "dependsOn": [
+        "Z12"
+      ],
+      "functionalDependencies": [
+        "Z12"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/crawlers.ts",
+        "tests/reference/zerg/crawlers.test.ts",
+        "tests/integration/zerg/crawlers.test.ts",
+        "tests/showcases/zerg/crawlers.ts",
+        "reference/implementation-ledger/zerg/crawlers.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/crawlers.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/crawlers.test.ts",
+        "tests/integration/zerg/crawlers.test.ts",
+        "tests/showcases/zerg/crawlers.ts",
+        "reference/implementation-ledger/zerg/crawlers.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z14",
+      "title": "Implement Nydus Network and Worm",
+      "status": "PENDING",
+      "rank": 67,
+      "dependsOn": [
+        "Z13"
+      ],
+      "functionalDependencies": [
+        "Z13"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/nydus.ts",
+        "tests/reference/zerg/nydus.test.ts",
+        "tests/integration/zerg/nydus.test.ts",
+        "tests/showcases/zerg/nydus.ts",
+        "reference/implementation-ledger/zerg/nydus.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/nydus.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/nydus.test.ts",
+        "tests/integration/zerg/nydus.test.ts",
+        "tests/showcases/zerg/nydus.ts",
+        "reference/implementation-ledger/zerg/nydus.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Z15",
+      "title": "Close all Zerg research and content coverage",
+      "status": "PENDING",
+      "rank": 68,
+      "dependsOn": [
+        "Z14"
+      ],
+      "functionalDependencies": [
+        "Z14"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/content/zerg/index.ts"
+      ],
+      "exclusiveFiles": [
+        "src/content/zerg/research-closure.ts",
+        "tests/reference/zerg/research-closure.test.ts",
+        "tests/integration/zerg/research-closure.test.ts",
+        "tests/showcases/zerg/research-closure.ts",
+        "reference/implementation-ledger/zerg/research-closure.json"
+      ],
+      "writeBoundary": [
+        "src/content/zerg/research-closure.ts",
+        "src/content/zerg/index.ts",
+        "tests/reference/zerg/research-closure.test.ts",
+        "tests/integration/zerg/research-closure.test.ts",
+        "tests/showcases/zerg/research-closure.ts",
+        "reference/implementation-ledger/zerg/research-closure.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "M02",
+      "title": "Polish Plains as the default launch map",
+      "status": "PENDING",
+      "rank": 69,
+      "dependsOn": [
+        "M01"
+      ],
+      "functionalDependencies": [
+        "M01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "src/map/maps/plains.ts",
+        "tests/map/plains.test.ts",
+        "tests/showcases/maps/plains.ts"
+      ],
+      "writeBoundary": [
+        "src/map/maps/plains.ts",
+        "tests/map/plains.test.ts",
+        "tests/showcases/maps/plains.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "M03",
+      "title": "Polish Crossfire as an open aggressive map",
+      "status": "PENDING",
+      "rank": 70,
+      "dependsOn": [
+        "M02"
+      ],
+      "functionalDependencies": [
+        "M02"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "src/map/maps/crossfire.ts",
+        "tests/map/crossfire.test.ts",
+        "tests/showcases/maps/crossfire.ts"
+      ],
+      "writeBoundary": [
+        "src/map/maps/crossfire.ts",
+        "tests/map/crossfire.test.ts",
+        "tests/showcases/maps/crossfire.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "M04",
+      "title": "Polish Fortress as a defensive macro map",
+      "status": "PENDING",
+      "rank": 71,
+      "dependsOn": [
+        "M03"
+      ],
+      "functionalDependencies": [
+        "M03"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "src/map/maps/fortress.ts",
+        "tests/map/fortress.test.ts",
+        "tests/showcases/maps/fortress.ts"
+      ],
+      "writeBoundary": [
+        "src/map/maps/fortress.ts",
+        "tests/map/fortress.test.ts",
+        "tests/showcases/maps/fortress.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "A02",
+      "title": "Build reliable Terran opening and macro",
+      "status": "PENDING",
+      "rank": 72,
+      "dependsOn": [
+        "A01",
+        "T14",
+        "M01"
+      ],
+      "functionalDependencies": [
+        "A01",
+        "T14",
+        "M01"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/ai/build-orders.ts",
+        "src/systems/AISystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/ai/terran.ts",
+        "tests/ai/terran.test.ts"
+      ],
+      "writeBoundary": [
+        "src/ai/terran.ts",
+        "src/ai/build-orders.ts",
+        "src/systems/AISystem.ts",
+        "tests/ai/terran.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "A03",
+      "title": "Build reliable Zerg opening and macro",
+      "status": "PENDING",
+      "rank": 73,
+      "dependsOn": [
+        "A01",
+        "Z15",
+        "M01",
+        "A02"
+      ],
+      "functionalDependencies": [
+        "A01",
+        "Z15",
+        "M01"
+      ],
+      "serializationDependencies": [
+        "A02"
+      ],
+      "sharedFiles": [
+        "src/ai/build-orders.ts",
+        "src/systems/AISystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/ai/zerg.ts",
+        "tests/ai/zerg.test.ts"
+      ],
+      "writeBoundary": [
+        "src/ai/zerg.ts",
+        "src/ai/build-orders.ts",
+        "src/systems/AISystem.ts",
+        "tests/ai/zerg.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "A04",
+      "title": "Add army intent, tactical ability use, and difficulty",
+      "status": "PENDING",
+      "rank": 74,
+      "dependsOn": [
+        "A02",
+        "A03"
+      ],
+      "functionalDependencies": [
+        "A02",
+        "A03"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [
+        "src/systems/AISystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/ai/ArmyController.ts",
+        "src/ai/Tactics.ts",
+        "tests/ai/tactics.test.ts"
+      ],
+      "writeBoundary": [
+        "src/ai/ArmyController.ts",
+        "src/ai/Tactics.ts",
+        "src/systems/AISystem.ts",
+        "src/constants.ts",
+        "tests/ai/tactics.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "A05",
+      "title": "Certify live AI separately from replay",
+      "status": "PENDING",
+      "rank": 75,
+      "dependsOn": [
+        "A04",
+        "E11"
+      ],
+      "functionalDependencies": [
+        "A04",
+        "E11"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "tools/ai-qualification.ts",
+        "tests/ai/qualification.test.ts",
+        "reference/ai-coverage.json"
+      ],
+      "writeBoundary": [
+        "tools/ai-qualification.ts",
+        "tests/ai/qualification.test.ts",
+        "reference/ai-coverage.json"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "M05",
+      "title": "Make outcomes and practice scenarios simulation-owned",
+      "status": "PENDING",
+      "rank": 76,
+      "dependsOn": [
+        "A01",
+        "M04",
+        "T14",
+        "Z15",
+        "E10"
+      ],
+      "functionalDependencies": [
+        "A01",
+        "M04",
+        "T14",
+        "Z15"
+      ],
+      "serializationDependencies": [
+        "E10"
+      ],
+      "sharedFiles": [
+        "src/scenarios/ScenarioManager.ts",
+        "src/rendering/GameOverRenderer.ts"
+      ],
+      "exclusiveFiles": [
+        "src/simulation/MatchOutcome.ts",
+        "tests/integration/outcomes.test.ts"
+      ],
+      "writeBoundary": [
+        "src/simulation/MatchOutcome.ts",
+        "src/scenarios/ScenarioManager.ts",
+        "src/rendering/GameOverRenderer.ts",
+        "src/scenarios/scenarios.ts",
+        "src/stats/GameStats.ts",
+        "tests/integration/outcomes.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V03",
+      "title": "Produce Terran unit/form sprites and icons",
+      "status": "PENDING",
+      "rank": 77,
+      "dependsOn": [
+        "V02",
+        "T14"
+      ],
+      "functionalDependencies": [
+        "V02",
+        "T14"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "assets/manifest-terran.json"
+      ],
+      "writeBoundary": [
+        "assets/source/terran/",
+        "assets/packs/terran/",
+        "assets/manifest-terran.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V04",
+      "title": "Produce Zerg unit/form sprites and icons",
+      "status": "PENDING",
+      "rank": 78,
+      "dependsOn": [
+        "V03",
+        "Z15"
+      ],
+      "functionalDependencies": [
+        "V03",
+        "Z15"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "assets/manifest-zerg.json"
+      ],
+      "writeBoundary": [
+        "assets/source/zerg/",
+        "assets/packs/zerg/",
+        "assets/manifest-zerg.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V05",
+      "title": "Produce structures, addons, resources, and terrain",
+      "status": "PENDING",
+      "rank": 79,
+      "dependsOn": [
+        "V04",
+        "M04"
+      ],
+      "functionalDependencies": [
+        "V04",
+        "M04"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "assets/manifest-environment.json"
+      ],
+      "writeBoundary": [
+        "assets/source/structures/",
+        "assets/source/terrain/",
+        "assets/packs/environment/",
+        "assets/manifest-environment.json",
+        "src/rendering/TilemapRenderer.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "V07",
+      "title": "Complete command feedback, spell VFX, and sound",
+      "status": "PENDING",
+      "rank": 80,
+      "dependsOn": [
+        "V05",
+        "V06",
+        "M05",
+        "E10",
+        "E01"
+      ],
+      "functionalDependencies": [
+        "V05",
+        "V06",
+        "M05"
+      ],
+      "serializationDependencies": [
+        "E10",
+        "E01"
+      ],
+      "sharedFiles": [
+        "src/rendering/WaypointRenderer.ts",
+        "src/audio/SoundManager.ts"
+      ],
+      "exclusiveFiles": [
+        "tests/showcases/feedback.ts",
+        "assets/manifest-effects.json"
+      ],
+      "writeBoundary": [
+        "src/rendering/SelectionRenderer.ts",
+        "src/rendering/WaypointRenderer.ts",
+        "src/rendering/ProjectileRenderer.ts",
+        "src/rendering/ModeIndicatorRenderer.ts",
+        "src/audio/SoundManager.ts",
+        "tests/showcases/feedback.ts",
+        "assets/source/vfx/",
+        "assets/source/audio/",
+        "assets/packs/effects/",
+        "assets/manifest-effects.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": true
+    },
+    {
+      "id": "V08",
+      "title": "Finish desktop layout, menus, loading, and persistence",
+      "status": "PENDING",
+      "rank": 81,
+      "dependsOn": [
+        "V07",
+        "E11",
+        "V06"
+      ],
+      "functionalDependencies": [
+        "V07",
+        "E11"
+      ],
+      "serializationDependencies": [
+        "V06"
+      ],
+      "sharedFiles": [
+        "src/main.ts",
+        "src/rendering/HudRenderer.ts",
+        "src/rendering/InfoPanelRenderer.ts"
+      ],
+      "exclusiveFiles": [
+        "src/ui/Settings.ts",
+        "src/ui/Menu.ts",
+        "tests/ui/persistence.test.ts",
+        "src/ui/Layout.ts"
+      ],
+      "writeBoundary": [
+        "index.html",
+        "src/main.ts",
+        "src/ui/Settings.ts",
+        "src/ui/Menu.ts",
+        "src/stats/Achievements.ts",
+        "src/scenarios/ScenarioProgress.ts",
+        "tests/ui/persistence.test.ts",
+        "src/rendering/HudRenderer.ts",
+        "src/rendering/InfoPanelRenderer.ts",
+        "src/ui/theme.ts",
+        "src/ui/Layout.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": true
+    },
+    {
+      "id": "V09",
+      "title": "Certify art and gameplay readability",
+      "status": "PENDING",
+      "rank": 82,
+      "dependsOn": [
+        "V08",
+        "T14",
+        "Z15"
+      ],
+      "functionalDependencies": [
+        "V08",
+        "T14",
+        "Z15"
+      ],
+      "serializationDependencies": [],
+      "sharedFiles": [],
+      "exclusiveFiles": [
+        "tools/visual-qualification.ts",
+        "tests/showcases/roster.ts",
+        "tests/showcases/large-battles.ts",
+        "reference/visual-review.json"
+      ],
+      "writeBoundary": [
+        "tools/visual-qualification.ts",
+        "tests/showcases/roster.ts",
+        "tests/showcases/large-battles.ts",
+        "reference/visual-review.json"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Q01",
+      "title": "Replace cloned-grid A* with bounded reusable navigation",
+      "status": "PENDING",
+      "rank": 83,
+      "dependsOn": [
+        "A05",
+        "M05",
+        "V09",
+        "E08",
+        "E10"
+      ],
+      "functionalDependencies": [
+        "A05",
+        "M05",
+        "V09"
+      ],
+      "serializationDependencies": [
+        "E08",
+        "E10"
+      ],
+      "sharedFiles": [
+        "src/map/Pathfinder.ts",
+        "src/systems/MovementSystem.ts"
+      ],
+      "exclusiveFiles": [
+        "src/map/NavigationScheduler.ts",
+        "tools/performance/navigation.ts",
+        "tests/map/navigation-budget.test.ts"
+      ],
+      "writeBoundary": [
+        "src/map/Pathfinder.ts",
+        "src/map/NavigationScheduler.ts",
+        "src/systems/MovementSystem.ts",
+        "tools/performance/navigation.ts",
+        "tests/map/navigation-budget.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Q02",
+      "title": "Enforce rendering, asset, and input performance budgets",
+      "status": "PENDING",
+      "rank": 84,
+      "dependsOn": [
+        "Q01",
+        "V02",
+        "V08"
+      ],
+      "functionalDependencies": [
+        "Q01"
+      ],
+      "serializationDependencies": [
+        "V02",
+        "V08"
+      ],
+      "sharedFiles": [
+        "src/rendering/SpriteRenderer.ts",
+        "src/rendering/AssetLoader.ts",
+        "src/rendering/HudRenderer.ts"
+      ],
+      "exclusiveFiles": [
+        "tools/performance/browser.ts",
+        "tests/performance/budgets.test.ts"
+      ],
+      "writeBoundary": [
+        "src/rendering/SpriteRenderer.ts",
+        "src/rendering/AssetLoader.ts",
+        "src/rendering/HudRenderer.ts",
+        "tools/performance/browser.ts",
+        "tests/performance/budgets.test.ts"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Q03",
+      "title": "Run cross-browser controls, soak, and fidelity qualification",
+      "status": "PENDING",
+      "rank": 85,
+      "dependsOn": [
+        "Q02",
+        "E11",
+        "B05"
+      ],
+      "functionalDependencies": [
+        "Q02",
+        "E11"
+      ],
+      "serializationDependencies": [
+        "B05"
+      ],
+      "sharedFiles": [
+        "tools/qualification.ts",
+        "reference/release-checklist.json"
+      ],
+      "exclusiveFiles": [
+        "tests/browser/controls.spec.ts",
+        "tests/browser/lifecycle.spec.ts",
+        "tests/soak/matches.test.ts"
+      ],
+      "writeBoundary": [
+        "tests/browser/controls.spec.ts",
+        "tests/browser/lifecycle.spec.ts",
+        "tools/qualification.ts",
+        "tests/soak/matches.test.ts",
+        "reference/release-checklist.json"
+      ],
+      "size": "L",
+      "maxAddedCodeLinesPerSlice": 1000,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Q04",
+      "title": "Add CI and prepare GitHub Pages release artifact",
+      "status": "PENDING",
+      "rank": 86,
+      "dependsOn": [
+        "Q03",
+        "B05"
+      ],
+      "functionalDependencies": [
+        "Q03"
+      ],
+      "serializationDependencies": [
+        "B05"
+      ],
+      "sharedFiles": [
+        "package.json"
+      ],
+      "exclusiveFiles": [
+        ".github/workflows/verify.yml",
+        "tools/release/build-manifest.ts"
+      ],
+      "writeBoundary": [
+        ".github/workflows/verify.yml",
+        ".github/workflows/deploy.yml",
+        "package.json",
+        "vite.config.ts",
+        "README.md",
+        "tools/release/build-manifest.ts"
+      ],
+      "size": "M",
+      "maxAddedCodeLinesPerSlice": 500,
+      "requiresSerialSlices": false
+    },
+    {
+      "id": "Q05",
+      "title": "Review release evidence and package handoff",
+      "status": "PENDING",
+      "rank": 87,
+      "dependsOn": [
+        "Q04",
+        "B01",
+        "B02",
+        "Q03"
+      ],
+      "functionalDependencies": [
+        "Q04"
+      ],
+      "serializationDependencies": [
+        "B01",
+        "B02",
+        "Q03"
+      ],
+      "sharedFiles": [
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
+        ".sdlc/plans/GAPS.md",
+        "reference/release-checklist.json"
+      ],
+      "exclusiveFiles": [
+        "docs/release-notes.md"
+      ],
+      "writeBoundary": [
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
+        ".sdlc/plans/GAPS.md",
+        "reference/release-checklist.json",
+        "docs/release-notes.md"
+      ],
+      "size": "S",
+      "maxAddedCodeLinesPerSlice": 200,
+      "requiresSerialSlices": false
+    }
+  ]
+}

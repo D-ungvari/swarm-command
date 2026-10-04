@@ -1,11 +1,22 @@
 # Progress
 
-## Product Vision
+## Current Dev Session — Revival planning (2026-10-04)
+
+PLANNED — Comprehensive revival roadmap saved with 88 pending work packages, dependency graph, shared-file registry, reference/evidence gaps, and reviewed task specifications. No gameplay implementation has begun.
+
+Read `.sdlc/plans/swarm-command-revival.md` and the graph first. Next: B01 baseline/provenance handoff, B04 failure fixtures, B05 verification infrastructure; proceed through ready control/engine tasks and V00 art proof while exact SC2 reference provisioning is unresolved.
+
+Approved direction: desktop AI skirmish; complete Terran/Zerg SC2 5.0.15 plus hotfix mechanics; TvZ/ZvT; standard economy; three original maps; full stylized sci-fi sprite overhaul. Existing uncommitted gameplay fixes remain preserved. Baseline: 225 tests and production build passed during planning. Browser/reference/performance qualification has not run.
+
+## Prior Dev Session (preserved)
+IDLE - unit-commanding-sophistication.md auto dev verification complete. `npm test` -> 225 passing.
+
+## Historical Product Vision (superseded by revival direction)
 **Two parallel products:**
 1. **Swarm Command** (this repo) — SC2 Mechanics Practice Tool, feature-complete, portfolio piece
 2. **rts.io** (D-ungvari/rts.io) — Multiplayer .io battle arena, original IP, 4+ factions, the active development target
 
-## Current Phase
+## Historical Phase
 PIVOT — Swarm Command is feature-complete. Active development moves to rts.io.
 
 ## What was completed (Swarm Command)
@@ -30,6 +41,6 @@ Engine forked to D-ungvari/rts.io. Foundation complete:
 - SC2 content stripped from all systems ✅
 - Systems in stripped-but-not-rebuilt state — needs full rebuild for new factions
 
-## What to do next
+## Historical Next Steps
 Execute full-backlog-expansion.md ultraplan in the rts.io repo (17 tasks).
 Start with Phase A: rebuild core systems (T1-T7) to make the game playable locally with new factions.

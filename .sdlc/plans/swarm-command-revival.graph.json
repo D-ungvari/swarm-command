@@ -618,7 +618,7 @@
         },
         {
           "id": "E04b",
-          "status": "PENDING",
+          "status": "COMPLETE",
           "writeBoundary": ["tests/integration/commands.test.ts"],
           "dependsOn": ["E04a"]
         },

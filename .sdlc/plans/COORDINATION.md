@@ -103,7 +103,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/harness.ts | B05 -> E01a |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | package.json | B05 -> Q04 |
-| tools/verify.ts | B05 -> B02 |
+| tools/verify.ts | B05 -> B02 -> V00 (B02 ownership is already committed; V00 adds a proof-only route without depending on B02's blocked reference acquisition) |
 | tests/helpers.ts | B05b -> E10 |
 | tests/systems/AISystem.test.ts | B05b -> E10 |
 | tests/systems/DeathSystem.test.ts | B05b -> E10 |

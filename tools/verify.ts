@@ -125,9 +125,23 @@ function runVerify(): number {
 
 async function main(): Promise<number> {
   const command = process.argv[2];
+  const args = process.argv.slice(3);
   if (!command || command === 'help') {
     console.log('Usage: verify.ts <integration|browser|verify|qualify|gate-name>');
     return 0;
+  }
+  if ((command === 'assets:preview' || command === 'assets:validate') && args[0] === 'proof') {
+    if (args.length !== 1) {
+      console.error(`Usage: verify.ts ${command} proof`);
+      return 1;
+    }
+    const previewArgs = command === 'assets:preview' ? ['--preview'] : [];
+    const result = spawnSync(process.execPath, ['--experimental-strip-types', resolve('tools/assets/proof-preview.ts'), ...previewArgs], { stdio: 'inherit' });
+    if (result.error) {
+      console.error(`FAILED: proof ${command}: ${result.error.message}`);
+      return 1;
+    }
+    return result.status ?? 1;
   }
   if (command === 'integration') return runVitest(integrationTestFiles, true);
   if (command === 'browser' || command === 'test:browser') return await runBrowser();

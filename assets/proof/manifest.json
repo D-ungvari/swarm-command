@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "status": "DRAFT_NON_CERTIFYING",
+  "rulesetCertification": "NONE",
+  "styleGuide": "../source/style-guide.md",
+  "promptFile": "prompt.md",
+  "generatedWith": "built-in image_gen",
+  "contactSheet": {
+    "file": "concept-contact-sheet.png",
+    "width": 1774,
+    "height": 887,
+    "columns": 4,
+    "rows": 2,
+    "measuredBytes": 2025470,
+    "developmentOnly": true
+  },
+  "proofs": [
+    { "id": "marine", "label": "Marine concept", "panel": 0, "kind": "unit" },
+    { "id": "zergling", "label": "Zergling concept", "panel": 1, "kind": "unit" },
+    { "id": "siege-tank", "label": "Siege Tank concept", "panel": 2, "kind": "unit" },
+    { "id": "medivac", "label": "Medivac concept", "panel": 3, "kind": "unit" },
+    { "id": "terran-command-center", "label": "Terran command-center concept", "panel": 4, "kind": "structure" },
+    { "id": "zerg-hatchery", "label": "Zerg Hatchery concept", "panel": 5, "kind": "structure" },
+    { "id": "resources", "label": "Mineral and gas concepts", "panel": 6, "kind": "resource" },
+    { "id": "plains-terrain", "label": "Grassland terrain concept", "panel": 7, "kind": "terrain" }
+  ],
+  "capacityScenario": {
+    "label": "Illustrative stress case; not a roster estimate",
+    "forms": 64,
+    "directions": 8,
+    "framesPerForm": 12,
+    "highFramePixels": 128,
+    "lowFramePixels": 64,
+    "estimatedPackedBytesPerFrame": 24576,
+    "estimatedMenuBytes": 4194304,
+    "estimateBasis": "Uncalibrated placeholder; replace after full-catalog inventory and measured V02 packing",
+    "menuEstimateBasis": "Uncalibrated placeholder; match download estimate does not include the development-only contact sheet",
+    "budgetsMiB": {
+      "highDecodedWithMipmaps": 192,
+      "lowDecodedWithMipmaps": 96,
+      "matchDownload": 32,
+      "menuDownload": 5
+    }
+  }
+}

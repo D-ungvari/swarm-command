@@ -501,7 +501,7 @@ Create the complete authoritative content contract before faction implementation
 
 ### Task E01: Extract a headless simulation seam
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** B04, B05
 **Unblocks:** E02, E03, E04, C01, E06, G03, G06, E07, V07
@@ -578,7 +578,7 @@ Each slice follows the prior slice, stays within the eight-file cap, and retains
 - [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
 - [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
 - [x] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm test

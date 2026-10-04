@@ -238,7 +238,7 @@
     {
       "id": "E01",
       "title": "Extract a headless simulation seam",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 5,
       "dependsOn": [
         "B04",
@@ -866,7 +866,7 @@
     {
       "id": "V00",
       "title": "Make reference-independent art direction and proof sheets",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 20,
       "dependsOn": [
         "B05"
@@ -877,7 +877,8 @@
       "serializationDependencies": [],
       "sharedFiles": [
         "assets/source/style-guide.md",
-        "assets/proof/"
+        "assets/proof/",
+        "tools/verify.ts"
       ],
       "exclusiveFiles": [
         "assets/proof/manifest.json",
@@ -889,7 +890,8 @@
         "assets/proof/",
         "assets/proof/manifest.json",
         "tools/assets/proof-preview.ts",
-        "tests/assets/proof.test.ts"
+        "tests/assets/proof.test.ts",
+        "tools/verify.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,

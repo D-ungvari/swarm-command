@@ -4,9 +4,9 @@
 
 SC-REVIVAL: complete desktop Terran/Zerg AI skirmish with reliable controls/state, pinned SC2 5.0.15 plus hotfix melee mechanics, three polished original maps, and a full stylized sci-fi sprite overhaul.
 
-Authoritative plan: `.sdlc/plans/swarm-command-revival.md`; 88 work packages with exact specifications in foundation/content/release companions (B01, B04, and B05 complete; E01 implementation is complete pending independent review; B02 blocked externally; 84 pending). Scheduling/claims: `swarm-command-revival.graph.json` and `COORDINATION.md`. Evidence blockers: `GAPS.md`.
+Authoritative plan: `.sdlc/plans/swarm-command-revival.md`; 88 work packages with exact specifications in foundation/content/release companions (B01, B04, B05, E01, and V00 complete; B02 blocked externally; 82 pending). Scheduling/claims: `swarm-command-revival.graph.json` and `COORDINATION.md`. Evidence blockers: `GAPS.md`.
 
-B02 is blocked on an exact authorized 5.0.15 hotfix installation and verified build/data identity. E01's implementation is complete but its required independent review is pending. Continue with V00, the next ready task whose evidence does not depend on B02/B03 or E01 review. B02/B03 must not silently substitute another ruleset. Shared-file serialization edges are mandatory. Existing movement/command fixes and tests are preserved in the initial checkpoint.
+B02 is blocked on an exact authorized 5.0.15 hotfix installation and verified build/data identity. E01's headless seam and V00's reference-independent art proof are complete. E02 is now the next ready foundation task. B02/B03 must not silently substitute another ruleset. Shared-file serialization edges are mandatory. Existing movement/command fixes and tests are preserved in the initial checkpoint.
 
 Previous rts.io pivot and control-refinement plans are historical evidence; do not execute their old READY/ACTIVE status as this repository's current direction. Keep all completed history below.
 

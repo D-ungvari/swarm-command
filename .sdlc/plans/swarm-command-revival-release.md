@@ -51,13 +51,13 @@ Read [the master](swarm-command-revival.md), [COORDINATION](COORDINATION.md), GA
 
 ### Task V00: Make reference-independent art direction and proof sheets
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** B05
 **Unblocks:** V01
-**Touches shared:** assets/source/style-guide.md, assets/proof/
+**Touches shared:** assets/source/style-guide.md, assets/proof/, tools/verify.ts
 **Exclusive files:** assets/proof/manifest.json, tools/assets/proof-preview.ts, tests/assets/proof.test.ts
-**Write boundary:** assets/source/style-guide.md, assets/proof/, assets/proof/manifest.json, tools/assets/proof-preview.ts, tests/assets/proof.test.ts
+**Write boundary:** assets/source/style-guide.md, assets/proof/, assets/proof/manifest.json, tools/assets/proof-preview.ts, tests/assets/proof.test.ts, tools/verify.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -73,6 +73,7 @@ Allow useful art direction/proof work while reference data is unavailable, witho
 #### Prerequisites
 - Functional prerequisite tasks: B05.
 - Hard shared-file serialization predecessors: none.
+- `tools/verify.ts` already contains B02's committed reference-gate work. V00 adds a proof-only route after that committed edit; do not make V00 functionally depend on B02, whose external reference acquisition remains blocked.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -103,6 +104,8 @@ Allow useful art direction/proof work while reference data is unavailable, witho
 - Pattern: Master authority/interface contracts and existing TypeScript/ECS/test patterns; T/Z leaf modules use G08/C07 registration and shared G01-G07 services.
 - Why: Advance this task's goal without creating a second gameplay authority.
 
+**Runner boundary amendment:** `tools/verify.ts` is shared with B05/B02. Preserve the existing no-argument qualification path; route only `assets:preview proof` and `assets:validate proof` to the proof validator, passing `--preview` only for the preview command. Keep V00 independent of B02's blocked external acquisition.
+
 #### Edge cases
 - Art source may use imagegen skill; release physics/stat data is not inferred from images.
 
@@ -113,18 +116,18 @@ Allow useful art direction/proof work while reference data is unavailable, witho
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Proof visuals and contact-sheet review are available without B03 or E10.
-- [ ] No draft claims final mechanics/form coverage.
-- [ ] Memory/download extrapolation detects an infeasible asset plan before full production.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Proof visuals and contact-sheet review are available without B03 or E10.
+- [x] No draft claims final mechanics/form coverage.
+- [x] Memory/download extrapolation detects an infeasible asset plan before full production.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence covers unsafe paths, malformed capacity, and hostile preview labels.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
-- npm run assets:preview -- proof
-- npm run assets:validate -- proof
+- `npm run assets:preview -- proof` — PASS; writes `assets/proof/preview.html` after successful validation.
+- `npm run assets:validate -- proof` — PASS; confirms proof metadata and reports the illustrative capacity warning.
 - Run narrow tests first and required fast gates afterward. Reference/browser/soak tests are required when declared.
 - Persist exact outcomes and relevant replay/trace/visual artifacts.
 - Missing required evidence is BLOCKED. Supplementary native/platform evidence is labeled unavailable according to master support policy.
@@ -2258,4 +2261,3 @@ Deliver a publishable candidate with honest evidence and a durable continuation 
 - Preserve the shared architecture contracts and attach reproducible evidence.
 - Split before exceeding code/file caps; use named capability/mechanical slices from the master. Parent completion requires every slice.
 - Update the task log/progress only after verification; no source mutation is authorized merely by writing this plan.
-

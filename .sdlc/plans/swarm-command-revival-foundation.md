@@ -1496,13 +1496,13 @@ Separate player intent from navigation paths and temporary combat engagement.
 
 ### Task E06: Centralize order cancellation and reference cleanup
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** IN_PROGRESS
 **Size:** L
 **Depends on:** E05, E01, E03
 **Unblocks:** N01, N02, G04, G05, G07
-**Touches shared:** src/simulation/OrderTransitions.ts, src/systems/GatherSystem.ts, src/systems/BuildSystem.ts, src/systems/CommandSystem.ts, src/ecs/EntityLifecycle.ts
+**Touches shared:** src/simulation/OrderTransitions.ts, src/systems/GatherSystem.ts, src/systems/BuildSystem.ts, src/systems/CommandSystem.ts, src/systems/AbilitySystem.ts, src/systems/MorphSystem.ts, src/ecs/EntityLifecycle.ts, tests/integration/harness.ts
 **Exclusive files:** tests/integration/order-lifecycle.test.ts
-**Write boundary:** src/simulation/OrderTransitions.ts, src/systems/GatherSystem.ts, src/systems/BuildSystem.ts, src/systems/CommandSystem.ts, src/ecs/EntityLifecycle.ts, tests/integration/order-lifecycle.test.ts
+**Write boundary:** src/simulation/OrderTransitions.ts, src/systems/GatherSystem.ts, src/systems/BuildSystem.ts, src/systems/CommandSystem.ts, src/systems/AbilitySystem.ts, src/systems/MorphSystem.ts, src/ecs/EntityLifecycle.ts, tests/integration/order-lifecycle.test.ts, tests/integration/harness.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -1521,6 +1521,7 @@ Release shared relationships exactly once when an order changes or an entity lea
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
+- Reviewed boundary amendment (PASS, `/root/e01_v00_review`, 2026-10-04): E06a owns the seven production adapters; E06b registers and tests lifecycle regressions in the two integration paths. E06b follows E06a and both inherit the E06 parent gate. The amendment adds the actual ability/channel and morph completion adapters and registers the suite with the existing integration runner.
 
 #### Changes (in execution order)
 
@@ -1572,6 +1573,11 @@ Release shared relationships exactly once when an order changes or an entity lea
 - Run narrow tests first and required fast gates afterward. Reference/browser/soak tests are required when declared.
 - Persist exact outcomes and relevant replay/trace/visual artifacts.
 - Missing required evidence is BLOCKED. Supplementary native/platform evidence is labeled unavailable according to master support policy.
+
+#### Serial slices
+- **E06a — cancellation/reference adapters (7 files):** `src/simulation/OrderTransitions.ts`, `src/systems/GatherSystem.ts`, `src/systems/BuildSystem.ts`, `src/systems/CommandSystem.ts`, `src/systems/AbilitySystem.ts`, `src/systems/MorphSystem.ts`, `src/ecs/EntityLifecycle.ts`.
+- **E06b — lifecycle regressions and integration registration (2 files, after E06a):** `tests/integration/order-lifecycle.test.ts`, `tests/integration/harness.ts`.
+- E06b inherits E06's full gate. Parent completion requires both slices and the required independent review. This approved amendment records adapter ownership; it does not authorize guessed reference-defined morph inheritance or release certification.
 
 #### Risk notes
 - Keep changes within the task boundary; preserve existing behavior outside the acceptance criteria.

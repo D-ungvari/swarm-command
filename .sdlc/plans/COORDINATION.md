@@ -105,7 +105,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/simulation.test.ts | E01 -> E03b -> E04a -> E04b -> E04c |
 | tests/integration/commands.test.ts | E04a -> E04b -> C04a -> C04b -> E05b |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04c |
-| tests/integration/harness.ts | B05 -> E01a -> E02b -> C03 -> C06 -> E05b |
+| tests/integration/harness.ts | B05 -> E01a -> E02b -> C03 -> C06 -> E05b -> E06b |
+| tests/integration/order-lifecycle.test.ts | E06b |
 | tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | reference/implementation-ledger.json | B04 -> E03a -> C01 |
@@ -121,18 +122,18 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/Game.ts | E01 -> E02 -> E04a -> C01 -> C02 -> C03 -> C04a -> C04b -> C04c -> C06 -> E05a -> E10 |
 | src/simulation/Simulation.ts | E01 -> E03b -> E04a -> C04b -> E05a -> E07 -> E08 -> E09 -> E10 |
 | src/audio/SoundManager.ts | E01 -> V07 |
-| src/systems/GatherSystem.ts | E01 -> E06 -> G04 -> E09 -> E10 |
+| src/systems/GatherSystem.ts | E01 -> E06a -> G04 -> E09 -> E10 |
 | src/input/CommandQueue.ts | E04a -> C04a |
-| src/systems/CommandSystem.ts | E01 -> E04a -> C04b -> E05a -> E06 -> N02 -> G03 -> G06 -> E07 -> E10 |
+| src/systems/CommandSystem.ts | E01 -> E04a -> C04b -> E05a -> E06a -> N02 -> G03 -> G06 -> E07 -> E10 |
 | src/systems/SelectionSystem.ts | E01 -> E03a -> C01 -> C02 -> E10 |
 | src/systems/CombatSystem.ts | E01 -> N02 -> G01 -> G02 -> E07 -> E09 -> E10 |
-| src/systems/AbilitySystem.ts | E01 -> G06 -> G07 -> E09 -> E10 |
+| src/systems/AbilitySystem.ts | E01 -> E06a -> G06 -> G07 -> E09 -> E10 |
 | src/systems/ProductionSystem.ts | E01 -> G03 -> E09 -> E10 |
 | src/systems/DeathSystem.ts | E01 -> E03a -> N01 -> E10 |
 | src/input/InputManager.ts | E02 -> C01 -> C03 |
 | src/ecs/world.ts | E03a -> E08 |
 | src/ecs/components.ts | E03b -> G02 -> G04 -> G06 -> E08 -> E09 -> E10 |
-| src/ecs/EntityLifecycle.ts | E03a -> E06 -> G07 |
+| src/ecs/EntityLifecycle.ts | E03a -> E06a -> G07 |
 | src/simulation/Commands.ts | E04a -> C04a -> A01 |
 | src/simulation/CommandGateway.ts | E04a -> C04a |
 | src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C02 -> C03 -> C04c -> C05 -> E10 -> C07 |
@@ -148,8 +149,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/simulation/Orders.ts | E05a -> N03 -> G04 -> E10 |
 | src/systems/MovementSystem.ts | E05a -> N03 -> G07 -> E08 -> E10 -> Q01 |
 | tests/systems/UnitCommanding.test.ts | N02 -> E10 |
-| src/simulation/OrderTransitions.ts | E06 -> G05 -> E10 |
-| src/systems/BuildSystem.ts | E06 -> N01 -> G05 -> E09 -> E10 |
+| src/simulation/OrderTransitions.ts | E06a -> G05 -> E10 |
+| src/systems/BuildSystem.ts | E06a -> N01 -> G05 -> E09 -> E10 |
 | src/map/MapData.ts | N01 -> E10 -> M01 |
 | src/map/NavigationGrid.ts | N01 -> N03 |
 | src/map/Pathfinder.ts | N01 -> N02 -> E08 -> Q01 |
@@ -163,7 +164,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/simulation/EconomyTransactions.ts | G03 -> G05 -> E10 |
 | src/systems/UpgradeSystem.ts | G03 -> E09 -> E10 |
 | src/ecs/queries.ts | G04 -> E10 |
-| src/systems/MorphSystem.ts | G05 -> E09 -> E10 |
+| src/systems/MorphSystem.ts | E06a -> G05 -> E09 -> E10 |
 | src/simulation/Abilities.ts | G06 -> E10 |
 | src/simulation/StateHash.ts | E07 -> E11 |
 | src/ecs/SpatialHash.ts | E07 -> E10 |

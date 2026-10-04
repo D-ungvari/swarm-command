@@ -161,7 +161,7 @@
     {
       "id": "B02",
       "title": "Acquire and identify the pinned SC2 reference",
-      "status": "PENDING",
+      "status": "BLOCKED",
       "rank": 3,
       "dependsOn": [
         "B01",
@@ -171,20 +171,28 @@
         "B01",
         "B05"
       ],
-      "serializationDependencies": [],
+      "serializationDependencies": ["B05"],
       "sharedFiles": [
-        ".sdlc/plans/GAPS.md"
+        ".sdlc/plans/GAPS.md",
+        "tools/verify.ts",
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md"
       ],
       "exclusiveFiles": [
         "tools/sc2-reference/config.ts",
         "tools/sc2-reference/discover.ts",
-        "tools/sc2-reference/README.md"
+        "tools/sc2-reference/README.md",
+        ".sdlc/log/017-reference-probe-blocked.md"
       ],
       "writeBoundary": [
         "tools/sc2-reference/config.ts",
         "tools/sc2-reference/discover.ts",
         "tools/sc2-reference/README.md",
-        ".sdlc/plans/GAPS.md"
+        ".sdlc/plans/GAPS.md",
+        "tools/verify.ts",
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
+        ".sdlc/log/017-reference-probe-blocked.md"
       ],
       "size": "M",
       "maxAddedCodeLinesPerSlice": 500,

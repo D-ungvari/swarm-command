@@ -2,7 +2,7 @@
 
 Date: 2026-10-04  
 Task: B05  
-Commits: `3f3ab08` (B05a infrastructure); `fa979b4` (B05b type-fixture closure).
+Commits: `3f3ab08` (B05a infrastructure); `fa979b4` (B05b type-fixture closure); `f68d198` (task closeout).
 
 ## Delivered
 

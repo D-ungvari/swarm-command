@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { chromium, firefox } from '@playwright/test';
 import { integrationTestFiles } from '../tests/integration/harness.ts';
 import { qualificationRequirements, reportQualification } from './qualification.ts';
+import { probeReference, selfTest as selfTestReferenceProbe } from './sc2-reference/discover.ts';
 
 interface VitestReport {
   success: boolean;
@@ -130,6 +131,15 @@ async function main(): Promise<number> {
   }
   if (command === 'integration') return runVitest(integrationTestFiles, true);
   if (command === 'browser' || command === 'test:browser') return await runBrowser();
+  if (command === 'reference:probe') {
+    if (process.argv.includes('--self-test')) {
+      selfTestReferenceProbe();
+      return 0;
+    }
+    const report = await probeReference();
+    console.log(JSON.stringify(report, null, 2));
+    return report.status.startsWith('REJECTED_') ? 1 : report.status === 'CANDIDATE_MATCHES_PATCH' ? 0 : 2;
+  }
   if (command === 'verify') return runVerify();
   if (command === 'qualify') {
     const names = Object.keys(qualificationRequirements) as Array<keyof typeof qualificationRequirements>;

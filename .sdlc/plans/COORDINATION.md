@@ -93,8 +93,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 
 | Path | Packages in serialized order |
 |---|---|
-| .sdlc/PROGRESS.md | B01 -> B05 -> Q05 |
-| .sdlc/BACKLOG.md | B01 -> B05 -> Q05 |
+| .sdlc/PROGRESS.md | B01 -> B05 -> B02 -> Q05 |
+| .sdlc/BACKLOG.md | B01 -> B05 -> B02 -> Q05 |
 | .sdlc/plans/COORDINATION.md | B01 -> B03 |
 | .sdlc/plans/GAPS.md | B01 -> B02 -> Q05 |
 | tests/integration/input-ordering.test.ts | B04 -> C01 |
@@ -102,7 +102,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | package.json | B05 -> Q04 |
-| tools/qualification.ts | B05 -> Q03 |
+| tools/verify.ts | B05 -> B02 |
 | tests/helpers.ts | B05b -> E10 |
 | tests/systems/AISystem.test.ts | B05b -> E10 |
 | tests/systems/DeathSystem.test.ts | B05b -> E10 |

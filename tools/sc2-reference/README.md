@@ -1,0 +1,9 @@
+# StarCraft II reference probe
+
+Run `npm run reference:probe` to inspect an already installed client and, if one is already running with its local API enabled, request version metadata. The probe never installs, launches, authenticates, or patches the game. Set `SC2_PATH` to an install root, or `SC2_PATHS` to a path-separated list of additional roots. Set `SC2_API_HOST` and `SC2_API_PORT` only when the local API is listening somewhere other than `127.0.0.1:6119`.
+
+The report includes the SC2 API's game version, data version, data build and base build, plus SHA-256 hashes for discovered client executables and `.build.info`. A patch string match is only a candidate. It is not a verified 5.0.15 hotfix match until the base build, data build and data version are pinned from an authorized reference; those expected identity fields intentionally remain null today. A missing local client returns `BLOCKED_NO_INSTALL`; a nonmatching patch is rejected.
+
+`npm run reference:probe -- --self-test` exercises protobuf ping decoding and wrong-patch rejection without a game installation. `reference:probe` is diagnostic and can run while B02 is pending; `reference:validate` and `test:reference` remain qualification gates and stay blocked until B02/B03 evidence is complete.
+
+The implementation follows Blizzard's [SC2 protocol documentation](https://github.com/Blizzard/s2client-proto/blob/master/docs/protocol.md) and [protocol definitions](https://github.com/Blizzard/s2client-proto/blob/master/s2clientprotocol/sc2api.proto). The protocol uses protobuf messages over WebSockets; `/sc2api` is the endpoint path, and RequestPing reports game version, data version, data build and base build. The documented Faster simulation speed is 22.4 game loops per second. The precise upstream protocol commit still needs to be frozen with B03 evidence.

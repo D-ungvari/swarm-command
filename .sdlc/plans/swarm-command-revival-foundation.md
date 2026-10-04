@@ -327,13 +327,13 @@ Make every task gate runnable before implementation starts, with clear pass/fail
 
 ### Task B02: Acquire and identify the pinned SC2 reference
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** BLOCKED
 **Size:** M
 **Depends on:** B01, B05
 **Unblocks:** B03, Q05
-**Touches shared:** .sdlc/plans/GAPS.md
-**Exclusive files:** tools/sc2-reference/config.ts, tools/sc2-reference/discover.ts, tools/sc2-reference/README.md
-**Write boundary:** tools/sc2-reference/config.ts, tools/sc2-reference/discover.ts, tools/sc2-reference/README.md, .sdlc/plans/GAPS.md
+**Touches shared:** .sdlc/plans/GAPS.md, tools/verify.ts, .sdlc/PROGRESS.md, .sdlc/BACKLOG.md
+**Exclusive files:** tools/sc2-reference/config.ts, tools/sc2-reference/discover.ts, tools/sc2-reference/README.md, .sdlc/log/017-reference-probe-blocked.md
+**Write boundary:** tools/sc2-reference/config.ts, tools/sc2-reference/discover.ts, tools/sc2-reference/README.md, .sdlc/plans/GAPS.md, tools/verify.ts, .sdlc/PROGRESS.md, .sdlc/BACKLOG.md, .sdlc/log/017-reference-probe-blocked.md
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -352,6 +352,7 @@ Identify a usable 5.0.15 plus hotfix reference and make unavailable evidence exp
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
+- Boundary amendment: `reference:probe` was initially impossible to run because its own B02-completion gate rejected it. B02 now claims `tools/verify.ts` so probing remains diagnostic while qualification stays blocked until exact evidence is pinned. Ownership is serialized B05 -> B02.
 
 #### Changes (in execution order)
 

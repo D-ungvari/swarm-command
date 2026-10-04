@@ -1005,6 +1005,7 @@ export class Game {
         if (fac === this.playerFaction) this.stats.recordUnitProduced();
         return eid;
       },
+      spawnBuilding: (type, fac, col, row) => this.spawnBuilding(type as BuildingType, fac as Faction, col, row),
       spawnUnit: (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y),
       clearEntity: (eid) => { hpCurrent[eid] = 0; },
       afterGather: (gatheredResources, damageDealt, damageTaken) => {

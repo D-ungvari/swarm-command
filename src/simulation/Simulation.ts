@@ -9,6 +9,7 @@ import type { Faction } from '../constants';
 import { SimulationEventQueue, type SimulationEvent, type SimulationEventSink } from './SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
 import { commandSystem } from '../systems/CommandSystem';
+import type { CommandEffectResult } from './Commands';
 import { buildSystem } from '../systems/BuildSystem';
 import { productionSystem } from '../systems/ProductionSystem';
 import { upgradeSystem } from '../systems/UpgradeSystem';
@@ -38,6 +39,8 @@ export interface SimulationStep {
   fogEnabled: boolean;
   spawnUnit: (type: number, faction: number, x: number, y: number) => number;
   spawnProducedUnit: (type: number, faction: number, x: number, y: number) => number;
+  /** Optional in headless or non-building sessions; BuildPlace rejects when absent. */
+  spawnBuilding?: (type: number, faction: number, col: number, row: number) => number;
   clearEntity: (eid: number) => void;
   afterGather?: (gatheredResources: number, damageDealt: number, damageTaken: number) => void;
   afterDeath?: () => void;
@@ -89,8 +92,16 @@ export class Simulation {
     const executionTick = this.tick + 1;
     const commandBatch = this.commandGateway.execute(input.commands, executionTick, input.playerFaction, resources);
     this.tick = executionTick;
-    this.lastCommandResults = commandBatch.results;
-    commandSystem(world, commandBatch.commands, input.viewport, map, gameTime, resources, input.playerFaction, tickEvents);
+    const effects = commandSystem(
+      world, commandBatch.commands, input.viewport, map, gameTime, resources, input.playerFaction,
+      tickEvents, input.spawnBuilding,
+    );
+    let dispatchedIndex = 0;
+    this.lastCommandResults = commandBatch.results.map((result) => {
+      if (result.status !== 'dispatched') return result;
+      const effect: CommandEffectResult | undefined = effects[dispatchedIndex++];
+      return effect ? { ...result, effect } : result;
+    });
     // Commands such as cancel and lethal targeted abilities can kill an entity.
     // Make that death logical before build/production systems inspect it.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);

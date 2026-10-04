@@ -823,7 +823,7 @@
         },
         {
           "id": "C04b",
-          "status": "IN_PROGRESS",
+          "status": "COMPLETE",
           "order": 2,
           "dependsOn": ["C04a"],
           "writeBoundary": [
@@ -836,7 +836,7 @@
         },
         {
           "id": "C04c",
-          "status": "PENDING",
+          "status": "IN_PROGRESS",
           "order": 3,
           "dependsOn": ["C04b"],
           "writeBoundary": [

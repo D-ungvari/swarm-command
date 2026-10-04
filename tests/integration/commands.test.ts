@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime } from '../../src/ecs/components';
-import { Faction, UnitType, BuildingType, BuildState } from '../../src/constants';
+import { addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
+import { Faction, UnitType, BuildingType, BuildState, TILE_SIZE } from '../../src/constants';
+import { BUILDING_DEFS } from '../../src/data/buildings';
 import { addEntity, createWorld, entityIsAlive } from '../../src/ecs/world';
 import { disposeEntity } from '../../src/ecs/EntityLifecycle';
 import { GameCommandQueue, CommandType } from '../../src/input/CommandQueue';
+import { markBuildingTiles } from '../../src/map/MapData';
 import { CommandGateway } from '../../src/simulation/CommandGateway';
 import { isCommandEnvelope } from '../../src/simulation/Commands';
 import { Simulation } from '../../src/simulation/Simulation';
@@ -453,6 +455,58 @@ describe('E04 canonical command envelopes', () => {
 
     expect(simulation.lastCommandResults[0].status).toBe('dispatched');
     expect(simulation.lastCommandResults[0].actors[0].actor.id).toBe(actor);
+    simulation.dispose();
+  });
+
+  it('rejects a second same-tick building placement while its SCV is committed elsewhere', () => {
+    const world = createWorld();
+    const worker = spawnWorker(world, { x: 48, y: 48, factionId: Faction.Terran });
+    const gameMap = {
+      ...map,
+      tiles: map.tiles.slice(), walkable: map.walkable.slice(), destructibleHP: map.destructibleHP.slice(),
+      creepMap: map.creepMap.slice(), elevation: map.elevation.slice(),
+    };
+    const economy = {
+      [Faction.Terran]: { ...resources[Faction.Terran], upgrades: new Uint8Array(16) },
+      [Faction.Zerg]: { ...resources[Faction.Zerg], upgrades: new Uint8Array(16) },
+    };
+    const simulation = new Simulation({ world, map: gameMap as never, resources: economy });
+    const first = simulation.commandGateway.admit({
+      type: CommandType.BuildPlace, wx: 6 * TILE_SIZE + TILE_SIZE / 2, wy: 6 * TILE_SIZE + TILE_SIZE / 2,
+      data: BuildingType.SupplyDepot, units: [worker],
+    }, { playerFaction: Faction.Terran });
+    const second = simulation.commandGateway.admit({
+      type: CommandType.BuildPlace, wx: 2 * TILE_SIZE + TILE_SIZE / 2, wy: 2 * TILE_SIZE + TILE_SIZE / 2,
+      data: BuildingType.SupplyDepot, units: [worker],
+    }, { playerFaction: Faction.Terran });
+    expect(first.status).toBe('accepted');
+    expect(second.status).toBe('accepted');
+    if (first.status !== 'accepted' || second.status !== 'accepted') return;
+
+    const buildings: number[] = [];
+    simulation.step({
+      dt: 1 / 60, gameTime: 1 / 60, commands: [first.envelope, second.envelope], viewport: null as never,
+      playerFaction: Faction.Terran, fogEnabled: false,
+      spawnUnit: () => 0, spawnProducedUnit: () => 0, clearEntity: () => {},
+      spawnBuilding: (type, fac, col, row) => {
+        const building = spawnBuilding(world, {
+          factionId: fac, buildingTypeId: type, buildStateId: BuildState.UnderConstruction,
+          x: col * TILE_SIZE + TILE_SIZE / 2, y: row * TILE_SIZE + TILE_SIZE / 2, builder: -1,
+        });
+        const def = BUILDING_DEFS[type];
+        markBuildingTiles(gameMap, col, row, def.tileWidth, def.tileHeight);
+        buildings.push(building);
+        return building;
+      },
+    });
+
+    expect(buildings).toHaveLength(1);
+    expect(builderEid[buildings[0]]).toBe(worker);
+    expect(workerTargetEid[worker]).toBe(buildings[0]);
+    expect(economy[Faction.Terran].minerals).toBe(resources[Faction.Terran].minerals - 100);
+    expect(simulation.lastCommandResults.map((result) => result.effect)).toEqual([
+      { status: 'applied' }, { status: 'rejected', reason: 'invalid-state' },
+    ]);
     simulation.dispose();
   });
 });

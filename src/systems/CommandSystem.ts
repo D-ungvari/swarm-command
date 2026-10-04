@@ -8,8 +8,9 @@ import {
   stimEndTime, hpCurrent, moveSpeed, atkCooldown,
   siegeMode, siegeTransitionEnd,
   workerState, workerTargetEid, resourceType, resourceRemaining,
-  rallyX, rallyY, rallyTargetEid, buildState, buildingType, prodUnitType, prodProgress, prodTimeTotal,
-  prodQueue, prodQueueLen, PROD_QUEUE_MAX,
+  rallyX, rallyY, rallyTargetEid, buildState, buildingType, builderEid, prodUnitType, prodProgress, prodTimeTotal,
+  prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal, PROD_QUEUE_MAX,
+  addonType, upgradingTo, upgradeProgress, upgradeTimeTotal,
   cloaked, burrowed,
   energy, injectTimer, larvaCount, larvaRegenTimer,
   isAir, canTargetGround, canTargetAir, atkRange, atkDamage, bonusDmg, bonusVsTag,
@@ -35,11 +36,11 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
-import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles } from '../map/MapData';
+import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, isBuildable, isGeyserTile } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
 import {
-  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, ArmorClass, TILE_SIZE, isHatchType, UpgradeType, getMorphDef, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
-  STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT,
+  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, UpgradeType, getMorphDef, TileType, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
+  STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS,
   SIEGE_PACK_TIME,
   INJECT_LARVA_COST, INJECT_LARVA_TIME, LARVA_MAX, LARVA_REGEN_TIME,
   SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_RANGE,
@@ -58,6 +59,8 @@ import type { Viewport } from 'pixi-viewport';
 import { simplifyPath } from '../utils/pathUtils';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
+import { canBuildingResearch, encodeResearch, getUpgradeCost } from './UpgradeSystem';
+import type { CommandEffectResult } from '../simulation/Commands';
 
 /**
  * Translates queued game commands into move/attack/attack-move commands for selected units.
@@ -72,8 +75,11 @@ export function commandSystem(
   resources?: Record<number, PlayerResources>,
   playerFaction: Faction = Faction.Terran,
   events?: SimulationEventSink,
-): void {
+  createBuilding?: (type: BuildingType, factionId: Faction, col: number, row: number) => number,
+): Array<CommandEffectResult | undefined> {
+  const effects: Array<CommandEffectResult | undefined> = [];
   for (const cmd of commands) {
+    let effect: CommandEffectResult | undefined;
     switch (cmd.type) {
       case CommandType.Stop:
         if (cmd.units) stopUnits(world, cmd.units);
@@ -822,11 +828,31 @@ export function commandSystem(
       }
 
       case CommandType.Cancel:
-        if (resources) cancelSelectedBuildings(world, resources, cmd.units);
+        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units)
+          ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
+        else effect = { status: 'rejected', reason: 'unavailable' };
         break;
 
       case CommandType.Produce:
-        if (resources) handleProductionCommand(world, cmd, resources);
+        effect = resources
+          ? handleProductionCommand(world, cmd, resources)
+          : { status: 'rejected', reason: 'unavailable' };
+        break;
+
+      case CommandType.BuildPlace:
+        effect = executeBuildPlacement(world, cmd, map, resources, playerFaction, createBuilding);
+        break;
+
+      case CommandType.Research:
+        effect = executeResearch(world, cmd, resources, playerFaction);
+        break;
+
+      case CommandType.Addon:
+        effect = executeAddon(world, cmd, resources, playerFaction);
+        break;
+
+      case CommandType.BuildingUpgrade:
+        effect = executeBuildingUpgrade(world, cmd, resources, playerFaction);
         break;
 
       case CommandType.Morph: {
@@ -1154,7 +1180,9 @@ export function commandSystem(
         break;
       }
     }
+    effects.push(effect);
   }
+  return effects;
 }
 
 function capturedTarget(
@@ -1350,21 +1378,206 @@ const UNIT_TECH_REQS: Partial<Record<number, number>> = {
   [UnitType.Ultralisk]: BuildingType.InfestationPit,
 };
 
+function effectRejected(reason: 'insufficient-resources' | 'insufficient-supply' | 'queue-full' | 'missing-prerequisite' | 'invalid-location' | 'invalid-state' | 'unavailable'): CommandEffectResult {
+  return { status: 'rejected', reason };
+}
+
+function executeBuildPlacement(
+  world: World,
+  cmd: GameCommand,
+  map: MapData,
+  resources: Record<number, PlayerResources> | undefined,
+  playerFaction: Faction,
+  createBuilding?: (type: BuildingType, factionId: Faction, col: number, row: number) => number,
+): CommandEffectResult {
+  const builder = cmd.units?.[0];
+  const type = cmd.data as BuildingType;
+  const def = BUILDING_DEFS[type];
+  const expectedWorker = playerFaction === Faction.Zerg ? UnitType.Drone : UnitType.SCV;
+  if (!builder || (cmd.units?.length ?? 0) !== 1 || !def || def.faction !== playerFaction ||
+    unitType[builder] !== expectedWorker || faction[builder] !== playerFaction) return effectRejected('invalid-state');
+  if (playerFaction === Faction.Terran && hasUnfinishedConstruction(world, builder)) return effectRejected('invalid-state');
+  if (!createBuilding) return effectRejected('unavailable');
+  const res = resources?.[playerFaction];
+  if (!res) return effectRejected('unavailable');
+  if (def.requires !== null && !hasCompletedBuilding(world, playerFaction, def.requires)) return effectRejected('missing-prerequisite');
+  if (res.minerals < def.costMinerals || res.gas < def.costGas) return effectRejected('insufficient-resources');
+  if (!Number.isFinite(cmd.wx) || !Number.isFinite(cmd.wy)) return effectRejected('invalid-location');
+
+  let tile = worldToTile(cmd.wx!, cmd.wy!);
+  const isGasBuilding = type === BuildingType.Refinery || type === BuildingType.Extractor;
+  if (isGasBuilding) {
+    let bestDist = Infinity;
+    for (let dr = -3; dr <= 3; dr++) {
+      for (let dc = -3; dc <= 3; dc++) {
+        const col = tile.col + dc;
+        const row = tile.row + dr;
+        if (col < 0 || col >= map.cols || row < 0 || row >= map.rows) continue;
+        if (map.tiles[row * map.cols + col] !== TileType.Gas) continue;
+        const distance = dc * dc + dr * dr;
+        if (distance < bestDist) {
+          bestDist = distance;
+          tile = { col, row };
+        }
+      }
+    }
+  }
+  const placementValid = isGasBuilding
+    ? isGeyserTile(map, tile.col, tile.row, def.tileWidth, def.tileHeight)
+    : isBuildable(map, tile.col, tile.row, def.tileWidth, def.tileHeight);
+  if (!placementValid) return effectRejected('invalid-location');
+  if (playerFaction === Faction.Zerg && type !== BuildingType.Hatchery && !isGasBuilding &&
+    !map.creepMap[tile.row * map.cols + tile.col]) return effectRejected('invalid-location');
+
+  const building = createBuilding(type, playerFaction, tile.col, tile.row);
+  if (!Number.isInteger(building) || building <= 0 || !hasComponents(world, building, BUILDING)) {
+    return effectRejected('unavailable');
+  }
+  res.minerals -= def.costMinerals;
+  res.gas -= def.costGas;
+  if (playerFaction === Faction.Zerg) {
+    hpCurrent[builder] = 0;
+  } else {
+    builderEid[building] = builder;
+    workerTargetEid[builder] = building;
+    workerState[builder] = WorkerState.Idle;
+    targetEntity[builder] = -1;
+    const buildTile = worldToTile(posX[building], posY[building]);
+    const walkable = findNearestWalkableTile(map, buildTile.col, buildTile.row);
+    if (walkable) {
+      const target = tileToWorld(walkable.col, walkable.row);
+      issuePathCommand(world, [builder], target.x, target.y, map, CommandMode.Move);
+      commandMode[builder] = CommandMode.Build;
+      workerTargetEid[builder] = building;
+    }
+  }
+  return { status: 'applied' };
+}
+
+function hasUnfinishedConstruction(world: World, worker: number): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING)) continue;
+    if (builderEid[eid] === worker && buildState[eid] === BuildState.UnderConstruction && hpCurrent[eid] > 0) return true;
+  }
+  return false;
+}
+
+function executeResearch(
+  world: World,
+  cmd: GameCommand,
+  resources: Record<number, PlayerResources> | undefined,
+  playerFaction: Faction,
+): CommandEffectResult {
+  const eid = cmd.units?.[0];
+  if (!eid || (cmd.units?.length ?? 0) !== 1 || faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete) {
+    return effectRejected('invalid-state');
+  }
+  const type = cmd.data as UpgradeType;
+  const res = resources?.[playerFaction];
+  if (!res) return effectRejected('unavailable');
+  if (!canResearchAtBuilding(eid, type)) return effectRejected('missing-prerequisite');
+  if (prodUnitType[eid] !== 0) return effectRejected('invalid-state');
+  const cost = getUpgradeCost(type, res.upgrades[type]);
+  if (!cost) return effectRejected('unavailable');
+  if (res.minerals < cost.minerals || res.gas < cost.gas) return effectRejected('insufficient-resources');
+
+  res.minerals -= cost.minerals;
+  res.gas -= cost.gas;
+  prodUnitType[eid] = encodeResearch(type);
+  prodProgress[eid] = cost.time;
+  prodTimeTotal[eid] = cost.time;
+  return { status: 'applied' };
+}
+
+/** Includes both unit research and the levelled upgrades shown by the existing HUD. */
+function canResearchAtBuilding(eid: number, type: UpgradeType): boolean {
+  const building = buildingType[eid];
+  if (canBuildingResearch(eid, type)) return true;
+  switch (building) {
+    case BuildingType.EngineeringBay:
+      return type === UpgradeType.InfantryWeapons || type === UpgradeType.InfantryArmor;
+    case BuildingType.Armory:
+      return type === UpgradeType.VehicleWeapons || type === UpgradeType.VehicleArmor;
+    case BuildingType.EvolutionChamber:
+      return type === UpgradeType.ZergMelee || type === UpgradeType.ZergRanged || type === UpgradeType.ZergCarapace;
+    default:
+      return false;
+  }
+}
+
+function executeAddon(
+  world: World,
+  cmd: GameCommand,
+  resources: Record<number, PlayerResources> | undefined,
+  playerFaction: Faction,
+): CommandEffectResult {
+  const eid = cmd.units?.[0];
+  if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
+    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete ||
+    ![BuildingType.Barracks, BuildingType.Factory, BuildingType.Starport].includes(buildingType[eid])) {
+    return effectRejected('invalid-state');
+  }
+  const res = resources?.[playerFaction];
+  if (!res) return effectRejected('unavailable');
+  if (addonType[eid] !== AddonType.None) return effectRejected('invalid-state');
+  if (res.minerals < 50 || res.gas < 25) return effectRejected('insufficient-resources');
+
+  res.minerals -= 50;
+  res.gas -= 25;
+  addonType[eid] = cmd.data!;
+  return { status: 'applied' };
+}
+
+function executeBuildingUpgrade(
+  world: World,
+  cmd: GameCommand,
+  resources: Record<number, PlayerResources> | undefined,
+  playerFaction: Faction,
+): CommandEffectResult {
+  const eid = cmd.units?.[0];
+  if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
+    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || upgradingTo[eid] !== 0) {
+    return effectRejected('invalid-state');
+  }
+  const type = cmd.data as BuildingType;
+  const current = buildingType[eid];
+  if (!((current === BuildingType.Hatchery && type === BuildingType.Lair) ||
+    (current === BuildingType.Lair && type === BuildingType.Hive))) return effectRejected('invalid-state');
+  const res = resources?.[playerFaction];
+  const def = BUILDING_DEFS[type];
+  if (!res || !def) return effectRejected('unavailable');
+  if (def.requires !== null && !hasCompletedBuilding(world, playerFaction, def.requires)) return effectRejected('missing-prerequisite');
+  if (res.minerals < def.costMinerals || res.gas < def.costGas) return effectRejected('insufficient-resources');
+
+  res.minerals -= def.costMinerals;
+  res.gas -= def.costGas;
+  upgradingTo[eid] = type;
+  upgradeProgress[eid] = def.buildTime;
+  upgradeTimeTotal[eid] = def.buildTime;
+  return { status: 'applied' };
+}
+
 function handleProductionCommand(
   world: World,
   cmd: GameCommand,
   resources: Record<number, PlayerResources>,
-): void {
+): CommandEffectResult {
   const buildings = getSelectedBuildings(world, cmd.units);
-  if (buildings.length === 0) return;
+  if (buildings.length === 0) return effectRejected('invalid-state');
 
   const slotIndex = cmd.data ?? 0;
+  let rejection: CommandEffectResult = effectRejected('unavailable');
 
   for (const eid of buildings) {
     // Check if queue is full (current production + queue items)
     const qLen = prodQueueLen[eid];
-    const totalQueued = (prodUnitType[eid] !== 0 ? 1 : 0) + qLen;
-    if (totalQueued >= PROD_QUEUE_MAX) continue; // Queue full
+    const hasReactor = addonType[eid] === AddonType.Reactor;
+    const totalQueued = (prodUnitType[eid] !== 0 ? 1 : 0) +
+      (hasReactor && prodSlot2UnitType[eid] !== 0 ? 1 : 0) + qLen;
+    if (totalQueued >= PROD_QUEUE_MAX) {
+      rejection = effectRejected('queue-full');
+      continue;
+    }
 
     const bDef = BUILDING_DEFS[buildingType[eid]];
     if (!bDef || slotIndex >= bDef.produces.length) continue;
@@ -1379,20 +1592,37 @@ function handleProductionCommand(
 
     // Check tech requirement
     const techReq = UNIT_TECH_REQS[uType];
-    if (techReq !== undefined && !hasCompletedBuilding(world, fac as Faction, techReq as BuildingType)) continue;
+    if (techReq !== undefined && !hasCompletedBuilding(world, fac as Faction, techReq as BuildingType)) {
+      rejection = effectRejected('missing-prerequisite');
+      continue;
+    }
 
     // Check resources
-    if (res.minerals < uDef.costMinerals || res.gas < uDef.costGas) continue;
+    if (res.minerals < uDef.costMinerals || res.gas < uDef.costGas) {
+      rejection = effectRejected('insufficient-resources');
+      continue;
+    }
 
     // Check supply
-    if (uDef.supply > 0 && res.supplyUsed + uDef.supply > res.supplyProvided) continue;
+    if (uDef.supply > 0 && res.supplyUsed + uDef.supply > res.supplyProvided) {
+      rejection = effectRejected('insufficient-supply');
+      continue;
+    }
 
-    // Deduct cost
-    res.minerals -= uDef.costMinerals;
-    res.gas -= uDef.costGas;
+    if (TECHLAB_UNITS.has(uType) && addonType[eid] !== AddonType.TechLab) {
+      rejection = effectRejected('missing-prerequisite');
+      continue;
+    }
 
     // Zerg Hatchery/Lair/Hive: check larva availability
-    if (isHatchType(buildingType[eid]) && larvaCount[eid] <= 0) continue;
+    if (isHatchType(buildingType[eid]) && larvaCount[eid] <= 0) {
+      rejection = effectRejected('unavailable');
+      continue;
+    }
+
+    // Payment follows all gameplay validation so rejected orders are transactional.
+    res.minerals -= uDef.costMinerals;
+    res.gas -= uDef.costGas;
 
     // If nothing is currently producing, start immediately
     if (prodUnitType[eid] === 0) {
@@ -1406,18 +1636,32 @@ function handleProductionCommand(
       prodUnitType[eid] = uType;
       prodProgress[eid] = uDef.buildTime;
       prodTimeTotal[eid] = uDef.buildTime;
+    } else if (hasReactor && prodSlot2UnitType[eid] === 0) {
+      prodSlot2UnitType[eid] = uType;
+      prodSlot2Progress[eid] = uDef.buildTime;
+      prodSlot2TimeTotal[eid] = uDef.buildTime;
     } else {
       // Add to queue
       const qBase = eid * PROD_QUEUE_MAX;
       prodQueue[qBase + qLen] = uType;
       prodQueueLen[eid] = qLen + 1;
+      if (isHatchType(buildingType[eid])) {
+        larvaCount[eid]--;
+        if (larvaRegenTimer[eid] <= 0 && larvaCount[eid] < LARVA_MAX) {
+          larvaRegenTimer[eid] = LARVA_REGEN_TIME;
+        }
+        prodQueueProgress[qBase + qLen] = uDef.buildTime;
+        prodQueueTimeTotal[qBase + qLen] = uDef.buildTime;
+      }
     }
-    break; // Only queue on the first available building
+    return { status: 'applied' }; // Only queue on the first available building
   }
+  return rejection;
 }
 
 /** Cancel selected buildings under construction — refund 75% of cost, destroy the building */
-function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors?: readonly number[]): void {
+function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors?: readonly number[]): boolean {
+  let canceled = false;
   const bits = SELECTABLE | POSITION | BUILDING;
   const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
   for (const eid of candidates) {
@@ -1438,7 +1682,9 @@ function cancelSelectedBuildings(world: World, resources: Record<number, PlayerR
 
     // Kill the building (DeathSystem will clean up tiles, release builder)
     hpCurrent[eid] = 0;
+    canceled = true;
   }
+  return canceled;
 }
 
 export function issuePathCommand(

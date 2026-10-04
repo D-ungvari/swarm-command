@@ -1054,13 +1054,13 @@ Make selection one authority, preserve membership while cycling, and prevent con
 
 ### Task C03: Unify interaction modes and input routing
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** M
 **Depends on:** C02, C01
 **Unblocks:** C04
-**Touches shared:** src/input/InputProcessor.ts, src/Game.ts
+**Touches shared:** src/input/InputProcessor.ts, src/Game.ts, src/input/InputManager.ts, tests/integration/harness.ts
 **Exclusive files:** src/input/InteractionMode.ts, tests/integration/targeting.test.ts
-**Write boundary:** src/input/InputProcessor.ts, src/input/InteractionMode.ts, src/Game.ts, tests/integration/targeting.test.ts
+**Write boundary:** src/input/InputProcessor.ts, src/input/InteractionMode.ts, src/Game.ts, src/input/InputManager.ts, tests/integration/harness.ts, tests/integration/targeting.test.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -1076,6 +1076,7 @@ Prevent build menus, targeting, selection, and global shortcuts from interpretin
 #### Prerequisites
 - Functional prerequisite tasks: C02.
 - Hard shared-file serialization predecessors: C01.
+- Reviewed boundary amendment (PASS): add `src/input/InputManager.ts` for the declared 300 ms / 6 CSS-pixel double-click rule, and `tests/integration/harness.ts` so the new targeting scenarios are included in the integration qualification suite. Independent review confirmed ordering preserves existing writers: InputManager `E02 -> C01 -> C03`; integration harness `B05 -> E01a -> E02b -> C03`. The six-path boundary remains within the eight-file cap.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -1116,15 +1117,15 @@ Prevent build menus, targeting, selection, and global shortcuts from interpretin
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Build-menu keys cannot recall control groups.
-- [ ] A targeting cancel cannot also issue a contextual order.
-- [ ] Rapid clicks on distant units never become a false double-click.
-- [ ] HUD/minimap clicks cannot fall through into world selection.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Build-menu keys cannot recall control groups.
+- [x] A targeting cancel cannot also issue a contextual order.
+- [x] Rapid clicks on distant units never become a false double-click.
+- [x] HUD/minimap clicks cannot fall through into world selection.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm run test:integration -- targeting

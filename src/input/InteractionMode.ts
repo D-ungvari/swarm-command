@@ -1,0 +1,82 @@
+export type CommandTarget =
+  | 'attackMove' | 'patrol' | 'corrosiveBile' | 'fungal' | 'snipe' | 'yamato'
+  | 'abduct' | 'transfuse' | 'lockOn' | 'causticSpray' | 'blindingCloud'
+  | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump';
+
+export type InteractionMode =
+  | { kind: 'normal' }
+  | { kind: 'command-targeting'; command: CommandTarget }
+  | { kind: 'build-menu' }
+  | { kind: 'build-placement'; buildingType: number }
+  | { kind: 'modal'; modal: string };
+
+/** One session's mutually exclusive pointer/keyboard interaction state. */
+export class InteractionModeController {
+  private mode: InteractionMode = { kind: 'normal' };
+
+  get current(): InteractionMode {
+    return this.mode;
+  }
+
+  isTargeting(command: CommandTarget): boolean {
+    return this.mode.kind === 'command-targeting' && this.mode.command === command;
+  }
+
+  setTargeting(command: CommandTarget, enabled: boolean): void {
+    if (enabled) {
+      this.mode = { kind: 'command-targeting', command };
+    } else if (this.isTargeting(command)) {
+      this.mode = { kind: 'normal' };
+    }
+  }
+
+  cancelTargeting(): void {
+    if (this.mode.kind === 'command-targeting') this.mode = { kind: 'normal' };
+  }
+
+  enterBuildMenu(): void {
+    this.mode = { kind: 'build-menu' };
+  }
+
+  enterBuildPlacement(buildingType: number): void {
+    this.mode = { kind: 'build-placement', buildingType };
+  }
+
+  returnToBuildMenu(): void {
+    if (this.mode.kind === 'build-placement') this.mode = { kind: 'build-menu' };
+  }
+
+  exitBuildMode(): void {
+    if (this.mode.kind === 'build-menu' || this.mode.kind === 'build-placement') {
+      this.mode = { kind: 'normal' };
+    }
+  }
+
+  enterModal(modal: string): void {
+    this.mode = { kind: 'modal', modal };
+  }
+
+  closeModal(): void {
+    if (this.mode.kind === 'modal') this.mode = { kind: 'normal' };
+  }
+}
+
+export const DOUBLE_CLICK_MS = 300;
+export const DOUBLE_CLICK_DISTANCE_CSS_PX = 6;
+
+export interface ClickSample {
+  readonly x: number;
+  readonly y: number;
+  readonly time: number;
+  readonly source: 'mouse' | 'touch';
+}
+
+/** True only when two presses are close in both time and CSS-pixel position. */
+export function isDoubleClick(previous: ClickSample | null, next: ClickSample): boolean {
+  if (!previous || previous.source !== next.source) return false;
+  const elapsed = next.time - previous.time;
+  if (elapsed < 0 || elapsed >= DOUBLE_CLICK_MS) return false;
+  const dx = next.x - previous.x;
+  const dy = next.y - previous.y;
+  return dx * dx + dy * dy <= DOUBLE_CLICK_DISTANCE_CSS_PX * DOUBLE_CLICK_DISTANCE_CSS_PX;
+}

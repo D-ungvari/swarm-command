@@ -1,5 +1,6 @@
 import { isTouchDevice } from '../utils/DeviceDetect';
 import type { OrderedInputEvent } from './InputEvents';
+import { isDoubleClick, type ClickSample } from './InteractionMode';
 
 /** Tracks mouse and keyboard state each frame */
 export interface MouseState {
@@ -52,6 +53,7 @@ export class InputManager {
   private rawKeysDown = new Set<string>();
   private rawKeysJustPressed = new Set<string>();
   private lastClickTime = 0;
+  private lastClick: ClickSample | null = null;
   private lastTouchX = 0;
   private lastTouchY = 0;
   private touchStarted2Fingers = false;
@@ -131,8 +133,10 @@ export class InputManager {
       if (pe.button === 0) {
         this.rawLeftDown = true;
         const now = performance.now();
-        const isDouble = now - this.lastClickTime < 300;
+        const click: ClickSample = { x: pe.clientX, y: pe.clientY, time: now, source: 'mouse' };
+        const isDouble = isDoubleClick(this.lastClick, click);
         this.lastClickTime = now;
+        this.lastClick = click;
         this.pushPointerEvent('leftdown', pe.clientX, pe.clientY, now, `mouse:${pe.pointerId}`, 'mouse', modifiers, isDouble);
       }
       if (pe.button === 2) {
@@ -203,8 +207,10 @@ export class InputManager {
           this.touch1StartY = t.clientY;
           this.touchPointerId = `touch:${t.identifier}`;
           const now = performance.now();
-          const isDouble = now - this.lastClickTime < 300;
+          const click: ClickSample = { x: t.clientX, y: t.clientY, time: now, source: 'touch' };
+          const isDouble = isDoubleClick(this.lastClick, click);
           this.lastClickTime = now;
+          this.lastClick = click;
           this.pushPointerEvent('leftdown', t.clientX, t.clientY, now, this.touchPointerId, 'touch', { shift: false, ctrl: false, alt: false }, isDouble);
         } else if (te.touches.length === 2) {
           if (!this.touchStarted2Fingers) {
@@ -356,6 +362,7 @@ export class InputManager {
     this.pendingMouseEvents.length = 0;
     this.activePointers?.clear();
     this.lastClickTime = Number.NEGATIVE_INFINITY;
+    this.lastClick = null;
     this.rawKeysDown.clear();
     this.rawKeysJustPressed.clear();
     this.rawLeftDown = false;

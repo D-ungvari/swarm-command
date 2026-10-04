@@ -721,7 +721,7 @@
     {
       "id": "C03",
       "title": "Unify interaction modes and input routing",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 11,
       "dependsOn": [
         "C02",
@@ -732,11 +732,14 @@
       ],
       "serializationDependencies": [
         "C01",
-        "C02"
+        "C02",
+        "E02b"
       ],
       "sharedFiles": [
         "src/input/InputProcessor.ts",
-        "src/Game.ts"
+        "src/Game.ts",
+        "src/input/InputManager.ts",
+        "tests/integration/harness.ts"
       ],
       "exclusiveFiles": [
         "src/input/InteractionMode.ts",
@@ -746,6 +749,8 @@
         "src/input/InputProcessor.ts",
         "src/input/InteractionMode.ts",
         "src/Game.ts",
+        "src/input/InputManager.ts",
+        "tests/integration/harness.ts",
         "tests/integration/targeting.test.ts"
       ],
       "size": "M",

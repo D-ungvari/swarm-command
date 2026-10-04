@@ -102,7 +102,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/simulation.test.ts | E01 -> E03b -> E04a -> E04b -> E04c |
 | tests/integration/commands.test.ts | E04a -> E04b |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
-| tests/integration/harness.ts | B05 -> E01a -> E02b |
+| tests/integration/harness.ts | B05 -> E01a -> E02b -> C03 |
 | tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | reference/implementation-ledger.json | B04 -> E03a -> C01 |
@@ -126,7 +126,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/systems/AbilitySystem.ts | E01 -> G06 -> G07 -> E09 -> E10 |
 | src/systems/ProductionSystem.ts | E01 -> G03 -> E09 -> E10 |
 | src/systems/DeathSystem.ts | E01 -> E03a -> N01 -> E10 |
-| src/input/InputManager.ts | E02 -> C01 |
+| src/input/InputManager.ts | E02 -> C01 -> C03 |
 | src/ecs/world.ts | E03a -> E08 |
 | src/ecs/components.ts | E03b -> E05 -> G02 -> G04 -> G06 -> E08 -> E09 -> E10 |
 | src/ecs/EntityLifecycle.ts | E03a -> E06 -> G07 |

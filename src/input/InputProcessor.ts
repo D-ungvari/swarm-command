@@ -1,34 +1,29 @@
-import { type World, hasComponents } from '../ecs/world';
-import { selected, faction, BUILDING, unitType } from '../ecs/components';
+import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
+import {
+  selected, faction, BUILDING, unitType, POSITION, SELECTABLE, RENDERABLE,
+  UNIT_TYPE, posX, posY, renderWidth, renderHeight,
+} from '../ecs/components';
 import { InputManager, type InputState } from './InputManager';
 import type { KeyInputEvent, OrderedInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
 import { Faction, UnitType } from '../constants';
 import type { Viewport } from 'pixi-viewport';
+import { InteractionModeController } from './InteractionMode';
+
+interface DoubleClickTarget {
+  entity: EntityRef;
+  unitType: number;
+}
 
 export class InputProcessor {
-  private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>();
-  private attackMovePending = false;
-  private patrolPending = false;
-  private corrosiveBilePending = false;
-  private fungalPending = false;
-  private snipePending = false;
-  private yamatoPending = false;
-  private abductPending = false;
-  private transfusePending = false;
-  private lockOnPending = false;
-  private causticSprayPending = false;
-  private blindingCloudPending = false;
-  private parasiticBombPending = false;
-  private empPending = false;
-  private kd8ChargePending = false;
-  private neuralParasitePending = false;
-  private tacticalJumpPending = false;
+  private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; target: DoubleClickTarget | null }>();
+  private readonly mode: InteractionModeController;
   private lastRecalledGroup = -1;
   private lastRecalledTime = 0;
   private pendingDoubleClick = false;
   private pendingDoubleClickPointerId: string | null = null;
+  private lastCompletedClickTarget: DoubleClickTarget | null = null;
   private acceptSimulationCommands = true;
   private lastCommandAdmission: CommandAdmission | null = null;
 
@@ -44,7 +39,45 @@ export class InputProcessor {
     private readonly handleOrderedPointerEvent: (event: PointerInputEvent) => boolean = () => false,
     private readonly isOrderedKeyClaimed: (event: KeyInputEvent) => boolean = () => false,
     private readonly getCommandableSelection?: () => readonly number[],
-  ) {}
+    interactionMode?: InteractionModeController,
+  ) {
+    this.mode = interactionMode ?? new InteractionModeController();
+  }
+
+  private get attackMovePending(): boolean { return this.mode.isTargeting('attackMove'); }
+  private set attackMovePending(value: boolean) { this.mode.setTargeting('attackMove', value); }
+  private get patrolPending(): boolean { return this.mode.isTargeting('patrol'); }
+  private set patrolPending(value: boolean) { this.mode.setTargeting('patrol', value); }
+  private get corrosiveBilePending(): boolean { return this.mode.isTargeting('corrosiveBile'); }
+  private set corrosiveBilePending(value: boolean) { this.mode.setTargeting('corrosiveBile', value); }
+  private get fungalPending(): boolean { return this.mode.isTargeting('fungal'); }
+  private set fungalPending(value: boolean) { this.mode.setTargeting('fungal', value); }
+  private get snipePending(): boolean { return this.mode.isTargeting('snipe'); }
+  private set snipePending(value: boolean) { this.mode.setTargeting('snipe', value); }
+  private get yamatoPending(): boolean { return this.mode.isTargeting('yamato'); }
+  private set yamatoPending(value: boolean) { this.mode.setTargeting('yamato', value); }
+  private get abductPending(): boolean { return this.mode.isTargeting('abduct'); }
+  private set abductPending(value: boolean) { this.mode.setTargeting('abduct', value); }
+  private get transfusePending(): boolean { return this.mode.isTargeting('transfuse'); }
+  private set transfusePending(value: boolean) { this.mode.setTargeting('transfuse', value); }
+  private get lockOnPending(): boolean { return this.mode.isTargeting('lockOn'); }
+  private set lockOnPending(value: boolean) { this.mode.setTargeting('lockOn', value); }
+  private get causticSprayPending(): boolean { return this.mode.isTargeting('causticSpray'); }
+  private set causticSprayPending(value: boolean) { this.mode.setTargeting('causticSpray', value); }
+  private get blindingCloudPending(): boolean { return this.mode.isTargeting('blindingCloud'); }
+  private set blindingCloudPending(value: boolean) { this.mode.setTargeting('blindingCloud', value); }
+  private get parasiticBombPending(): boolean { return this.mode.isTargeting('parasiticBomb'); }
+  private set parasiticBombPending(value: boolean) { this.mode.setTargeting('parasiticBomb', value); }
+  private get empPending(): boolean { return this.mode.isTargeting('emp'); }
+  private set empPending(value: boolean) { this.mode.setTargeting('emp', value); }
+  private get kd8ChargePending(): boolean { return this.mode.isTargeting('kd8Charge'); }
+  private set kd8ChargePending(value: boolean) { this.mode.setTargeting('kd8Charge', value); }
+  private get neuralParasitePending(): boolean { return this.mode.isTargeting('neuralParasite'); }
+  private set neuralParasitePending(value: boolean) { this.mode.setTargeting('neuralParasite', value); }
+  private get tacticalJumpPending(): boolean { return this.mode.isTargeting('tacticalJump'); }
+  private set tacticalJumpPending(value: boolean) { this.mode.setTargeting('tacticalJump', value); }
+
+  get interactionMode(): InteractionModeController { return this.mode; }
 
   setPlayerFaction(f: Faction): void { this.playerFaction = f; }
 
@@ -121,30 +154,14 @@ export class InputProcessor {
 
   /** Cancel all pending ability modes */
   cancelAllPending(): void {
-    this.attackMovePending = false;
-    this.patrolPending = false;
-    this.corrosiveBilePending = false;
-    this.fungalPending = false;
-    this.snipePending = false;
-    this.yamatoPending = false;
-    this.abductPending = false;
-    this.transfusePending = false;
-    this.lockOnPending = false;
-    this.causticSprayPending = false;
-    this.blindingCloudPending = false;
-    this.parasiticBombPending = false;
-    this.empPending = false;
-    this.kd8ChargePending = false;
-    this.neuralParasitePending = false;
-    this.tacticalJumpPending = false;
+    this.mode.cancelTargeting();
   }
 
   /** Clear input gestures that cannot safely survive a pause or browser-tab transition. */
   resetTransientInput(): void {
     this.cancelAllPending();
     this.pointerGestures.clear();
-    this.pendingDoubleClick = false;
-    this.pendingDoubleClickPointerId = null;
+    this.clearDoubleClickSequence();
     this.lastRecalledGroup = -1;
     this.lastRecalledTime = 0;
   }
@@ -153,10 +170,7 @@ export class InputProcessor {
   cancelPointerGesture(pointerId: string | undefined): void {
     if (!pointerId) return;
     this.pointerGestures.delete(pointerId);
-    if (this.pendingDoubleClickPointerId === pointerId) {
-      this.pendingDoubleClick = false;
-      this.pendingDoubleClickPointerId = null;
-    }
+    this.clearDoubleClickSequence(pointerId);
   }
 
   get lastAdmission(): CommandAdmission | null {
@@ -184,6 +198,7 @@ export class InputProcessor {
     // Compatibility for older test/input adapters; the browser InputManager always supplies ordered events.
     if (!events) this.processKeys(frameState);
     for (const event of [...(events ?? [])]) {
+      const modeBeforeEvent = this.mode.current;
       const state: InputState = {
         ...frameState,
         shiftHeld: event.shift,
@@ -193,11 +208,26 @@ export class InputProcessor {
       };
       if (event.kind === 'key') {
         if (!event.repeat) {
-          if (!this.isOrderedKeyClaimed(event)) this.processKeys(state, event.time);
+          const mode = this.mode.current.kind;
+          const normalMode = mode === 'normal';
+          const targetingCancel = mode === 'command-targeting' && event.code === 'Escape';
+          if (!this.isOrderedKeyClaimed(event) && (normalMode || targetingCancel)) this.processKeys(state, event.time);
           this.handleOrderedKeyEvent(event);
         }
       } else {
-        if (!this.handleOrderedPointerEvent(event)) this.processPointerEvent(event, state);
+        const routed = this.handleOrderedPointerEvent(event);
+        if (routed) {
+          this.pointerGestures.delete(event.pointerId);
+          this.clearDoubleClickSequence(event.pointerId);
+        } else if (this.mode.current.kind !== 'modal') {
+          this.processPointerEvent(event, state);
+        }
+      }
+      if (this.mode.current !== modeBeforeEvent) {
+        // A press belongs to the mode that received its down edge. Never reinterpret
+        // its eventual release after keyboard, UI, or pointer handling changes that mode.
+        this.pointerGestures.clear();
+        this.clearDoubleClickSequence();
       }
       // Selection is state for later events, so apply it at its exact place in the stream.
       if (this.selectionQueue.length > 0) this.applySelectionCommands();
@@ -407,7 +437,12 @@ export class InputProcessor {
 
   private processPointerEvent(evt: PointerInputEvent, state: InputState): void {
     if (evt.type === 'leftdown') {
-      this.pointerGestures.set(evt.pointerId, { x: evt.x, y: evt.y, source: evt.source });
+      this.pointerGestures.set(evt.pointerId, {
+        x: evt.x,
+        y: evt.y,
+        source: evt.source,
+        target: this.findDoubleClickTarget(evt.x, evt.y),
+      });
       if (evt.isDouble) {
         this.pendingDoubleClick = true;
         this.pendingDoubleClickPointerId = evt.pointerId;
@@ -416,7 +451,8 @@ export class InputProcessor {
         const gesture = this.pointerGestures.get(evt.pointerId);
         if (!gesture) return;
         this.pointerGestures.delete(evt.pointerId);
-        const isDouble = this.pendingDoubleClick && this.pendingDoubleClickPointerId === evt.pointerId;
+        const doubleClickSignal = this.pendingDoubleClick && this.pendingDoubleClickPointerId === evt.pointerId;
+        const isDouble = doubleClickSignal && this.sameTarget(gesture.target, this.lastCompletedClickTarget);
         if (this.pendingDoubleClickPointerId === evt.pointerId) {
           this.pendingDoubleClick = false;
           this.pendingDoubleClickPointerId = null;
@@ -436,8 +472,10 @@ export class InputProcessor {
             sx2: evt.x,    sy2: evt.y,
             shiftHeld: state.shiftHeld,
           });
+          this.lastCompletedClickTarget = null;
         } else if (isDrag && gesture.source === 'touch') {
           // Touch drag = pan (handled by viewport). No-op here.
+          this.lastCompletedClickTarget = null;
         } else if (this.attackMovePending) {
           // Attack-move: convert to world space now
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -447,6 +485,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.attackMovePending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.patrolPending) {
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
           this.pushSimulation({
@@ -455,6 +494,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.patrolPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.corrosiveBilePending) {
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
           this.pushSimulation({
@@ -463,6 +503,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.corrosiveBilePending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.fungalPending) {
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
           this.pushSimulation({
@@ -471,6 +512,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.fungalPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.snipePending) {
           // Snipe: click on enemy to snipe
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -480,6 +522,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.snipePending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.yamatoPending) {
           // Yamato Cannon: click on enemy to fire
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -489,6 +532,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.yamatoPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.abductPending) {
           // Abduct: click on enemy to pull
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -498,6 +542,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.abductPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.transfusePending) {
           // Transfuse: click on friendly to heal
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -507,6 +552,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.transfusePending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.lockOnPending) {
           // Lock-On: click on enemy to lock onto
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -516,6 +562,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.lockOnPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.causticSprayPending) {
           // Caustic Spray: click on enemy building to channel
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -525,6 +572,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.causticSprayPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.empPending) {
           // EMP Round: ground-targeted AoE
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -534,6 +582,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.empPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.kd8ChargePending) {
           // KD8 Charge: ground-targeted AoE
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -543,6 +592,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.kd8ChargePending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.blindingCloudPending) {
           // Blinding Cloud: ground-targeted AoE
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -552,6 +602,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.blindingCloudPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.parasiticBombPending) {
           // Parasitic Bomb: click on enemy air unit
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -561,6 +612,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.parasiticBombPending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.neuralParasitePending) {
           // Neural Parasite: click on enemy to mind-control (stun)
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -570,6 +622,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.neuralParasitePending = false;
+          this.lastCompletedClickTarget = null;
         } else if (this.tacticalJumpPending) {
           // BC Tactical Jump: click on ground to teleport
           const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -579,6 +632,7 @@ export class InputProcessor {
             units: this.snapshotSelection(),
           });
           this.tacticalJumpPending = false;
+          this.lastCompletedClickTarget = null;
         } else {
           // Single click — select (isDouble is on leftdown, not leftup)
           const type: CommandType = isDouble
@@ -590,15 +644,22 @@ export class InputProcessor {
             shiftHeld: state.shiftHeld,
             data: (state.ctrlHeld && type === CommandType.Select) ? 1 : undefined,
           });
+          this.lastCompletedClickTarget = gesture.target;
         }
     } else if (evt.type === 'cancel') {
       this.pointerGestures.delete(evt.pointerId);
+      this.lastCompletedClickTarget = null;
       if (this.pendingDoubleClickPointerId === evt.pointerId) {
         this.pendingDoubleClick = false;
         this.pendingDoubleClickPointerId = null;
       }
       this.cancelAllPending();
     } else if (evt.type === 'rightdown') {
+        if (this.mode.current.kind === 'command-targeting') {
+          this.cancelAllPending();
+          this.lastCompletedClickTarget = null;
+          return;
+        }
         // Right-click: issue move/attack/gather command
         // CommandSystem reclassifies based on what's at wx/wy
         const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -609,7 +670,46 @@ export class InputProcessor {
           shiftHeld: state.shiftHeld,
         });
         this.cancelAllPending();
+        this.lastCompletedClickTarget = null;
       }
+  }
+
+  private findDoubleClickTarget(screenX: number, screenY: number): DoubleClickTarget | null {
+    const worldPos = this.viewport.toWorld(screenX, screenY);
+    const bits = POSITION | SELECTABLE | RENDERABLE | UNIT_TYPE;
+    let closestEid = 0;
+    let closestDist = Infinity;
+    const tolerance = 12;
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (!hasComponents(this.world, eid, bits) || faction[eid] !== this.playerFaction) continue;
+      if (hasComponents(this.world, eid, BUILDING)) continue;
+      const dx = posX[eid] - worldPos.x;
+      const dy = posY[eid] - worldPos.y;
+      const halfWidth = renderWidth[eid] / 2 + tolerance;
+      const halfHeight = renderHeight[eid] / 2 + tolerance;
+      if (Math.abs(dx) > halfWidth || Math.abs(dy) > halfHeight) continue;
+      const distance = dx * dx + dy * dy;
+      if (distance < closestDist) {
+        closestDist = distance;
+        closestEid = eid;
+      }
+    }
+    const entity = closestEid > 0 ? entityRef(this.world, closestEid) : null;
+    return entity ? { entity, unitType: unitType[closestEid] } : null;
+  }
+
+  private sameTarget(a: DoubleClickTarget | null, b: DoubleClickTarget | null): boolean {
+    return a !== null && b !== null && a.entity.id === b.entity.id && a.entity.generation === b.entity.generation &&
+      a.unitType === b.unitType && resolveEntityRef(this.world, a.entity) !== null &&
+      resolveEntityRef(this.world, b.entity) !== null && unitType[a.entity.id] === a.unitType;
+  }
+
+  private clearDoubleClickSequence(pointerId?: string): void {
+    this.lastCompletedClickTarget = null;
+    if (pointerId === undefined || pointerId === this.pendingDoubleClickPointerId) {
+      this.pendingDoubleClick = false;
+      this.pendingDoubleClickPointerId = null;
+    }
   }
 
   /** Snapshot the eligible player selection at the instant intent is issued. */

@@ -73,6 +73,7 @@ import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
 import { getSelectionController, type SelectionController } from './input/SelectionController';
+import { InteractionModeController, type InteractionMode } from './input/InteractionMode';
 import type { KeyInputEvent } from './input/InputEvents';
 import type { PointerInputEvent } from './input/InputEvents';
 import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
@@ -116,9 +117,7 @@ export class Game {
     [Faction.Zerg]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: STARTING_SUPPLY, upgrades: new Uint8Array(UpgradeType.COUNT) },
   };
 
-  // Building placement state
-  placementMode = false;
-  placementBuildingType: number = 0;
+  private interactionMode?: InteractionModeController;
   playerFaction: Faction = Faction.Terran;
   private scenarioManager?: ScenarioManager;
   private scenarioResult?: ScenarioResultRenderer;
@@ -129,6 +128,37 @@ export class Game {
   private lastSelectionCameraRevision = 0;
   private selectionController: SelectionController;
   private containerEl?: HTMLElement;
+
+  get placementMode(): boolean {
+    const kind = this.getInteractionModeController().current.kind;
+    return kind === 'build-menu' || kind === 'build-placement';
+  }
+
+  set placementMode(active: boolean) {
+    if (active) {
+      if (!this.placementMode) this.getInteractionModeController().enterBuildMenu();
+    } else {
+      this.getInteractionModeController().exitBuildMode();
+    }
+  }
+
+  get placementBuildingType(): number {
+    const mode = this.getInteractionModeController().current;
+    return mode.kind === 'build-placement'
+      ? mode.buildingType
+      : 0;
+  }
+
+  set placementBuildingType(buildingType: number) {
+    const mode = this.getInteractionModeController();
+    if (buildingType > 0) mode.enterBuildPlacement(buildingType);
+    else mode.returnToBuildMenu();
+  }
+
+  private getInteractionModeController(): InteractionModeController {
+    this.interactionMode ??= new InteractionModeController();
+    return this.interactionMode;
+  }
 
   setPlayerFaction(f: Faction): void {
     this.playerFaction = f;
@@ -180,7 +210,7 @@ export class Game {
   private simulationQueue!: GameCommandQueue;
   private inputProcessor!: InputProcessor;
   private minimapPointerGestures = new Map<string, { x: number; y: number }>();
-  private buildPlacementPointerStarts = new Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>();
+  private buildPlacementPointerStarts = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; mode: InteractionMode }>();
   private ghostGraphics!: Graphics;
 
   // Game speed
@@ -333,6 +363,7 @@ export class Game {
       (event) => this.handleOrderedPointerEvent(event),
       (event) => this.isBuildPlacementKeyClaimed(event),
       () => this.selectionController.getCommandableEntityIds(this.playerFaction),
+      this.getInteractionModeController(),
     );
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
@@ -777,7 +808,10 @@ export class Game {
   /** Selection hotkeys must take effect before later browser events snapshot actors. */
   private handleOrderedKeyEvent(event: KeyInputEvent): void {
     if (this.scenarioCountdown > 0) return;
+    const activeMode = this.getInteractionModeController().current;
+    if (activeMode.kind === 'modal' || (activeMode.kind === 'command-targeting' && event.code !== 'Escape')) return;
     if (!this.paused) this.handleBuildPlacementInputEvent(event);
+    if (this.getInteractionModeController().current.kind !== 'normal') return;
     switch (event.code) {
       case 'F1': this.selectIdleWorkers(); break;
       case 'F2': this.selectAllCombatUnits(); break;
@@ -815,9 +849,17 @@ export class Game {
       return true;
     }
 
+    if (this.placementMode && event.type === 'rightdown') {
+      this.placementMode = false;
+      this.placementBuildingType = 0;
+      this.buildPlacementPointerStarts.clear();
+      return true;
+    }
+
     if (!this.paused && this.scenarioCountdown <= 0) {
       const consumed = this.handleBuildPlacementInputEvent(event);
       if (consumed) return true;
+      if (this.placementMode && event.type === 'leftdown') return true;
     }
     return false;
   }
@@ -847,7 +889,12 @@ export class Game {
     }
 
     if (event.type === 'leftdown') {
-      this.buildPlacementPointerStarts.set(event.pointerId, { x: event.x, y: event.y, source: event.source });
+      this.buildPlacementPointerStarts.set(event.pointerId, {
+        x: event.x,
+        y: event.y,
+        source: event.source,
+        mode: this.getInteractionModeController().current,
+      });
       return false;
     }
     if (event.type === 'cancel') {
@@ -858,6 +905,7 @@ export class Game {
     const start = this.buildPlacementPointerStarts.get(event.pointerId);
     if (!start) return false;
     this.buildPlacementPointerStarts.delete(event.pointerId);
+    if (start.mode !== this.getInteractionModeController().current) return false;
 
     const oldX = mouse.x;
     const oldY = mouse.y;
@@ -883,7 +931,7 @@ export class Game {
       mouse.leftReleaseSequence = oldSequence;
       mouse.leftReleasePointerId = oldPointerId;
     }
-    return !this.input.rawEvents.some((pending) => pending.sequence === event.sequence);
+    return this.placementMode || !this.input.rawEvents.some((pending) => pending.sequence === event.sequence);
   }
 
   private isMinimapPoint(x: number, y: number): boolean {

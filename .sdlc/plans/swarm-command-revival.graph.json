@@ -38,7 +38,7 @@
     {
       "id": "B04",
       "title": "Create failure fixtures and content completeness ledger",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 1,
       "dependsOn": [
         "B01"

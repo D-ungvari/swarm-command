@@ -2,11 +2,11 @@
 
 ## Current Dev Session — Revival implementation (2026-10-04)
 
-IN PROGRESS — Revival roadmap committed. B01 baseline/provenance checkpoint is complete; B04 failure fixtures and the content completeness ledger are next. Exact SC2 reference provisioning remains unresolved.
+IN PROGRESS — Revival roadmap committed. B01 baseline/provenance and B04 failure fixtures/content ledger are complete. B05 reproducible verification and browser test infrastructure is next. Exact SC2 reference provisioning remains unresolved.
 
-Baseline validation on Node v22.20.0 / npm 10.9.3: `npm test` PASS (225 tests); `npm run build` PASS (Vite production bundle; existing large-chunk advisory). Commit `bd04e72` preserves the roadmap, prior unit-commanding fixes, and regression tests.
+Baseline validation on Node v22.20.0 / npm 10.9.3: `npm test` PASS (225 tests); `npm run build` PASS (Vite production bundle; existing large-chunk advisory). Commit `bd04e72` preserves the roadmap, prior unit-commanding fixes, and regression tests. B04 validation: `npm test` PASS (229 tests; 13 pending cases), `npm run build` PASS, known-failure lane PASS (C01/E03 reproduced; zero credit), ledger validator reports 11 tracked requirements and 7 known source gaps; exhaustive inventory waits for B02/B03.
 
-Read `.sdlc/plans/swarm-command-revival.md` and the graph before implementation. Next: B04 failure fixtures, then B05 verification infrastructure; proceed through ready control/engine tasks and V00 art proof while exact SC2 reference provisioning is unresolved.
+Read `.sdlc/plans/swarm-command-revival.md` and the graph before implementation. Next: B05 verification infrastructure; proceed through ready control/engine tasks and V00 art proof while exact SC2 reference provisioning is unresolved.
 
 Approved direction: desktop AI skirmish; complete Terran/Zerg SC2 5.0.15 plus hotfix mechanics; TvZ/ZvT; standard economy; three original maps; full stylized sci-fi sprite overhaul. Existing uncommitted gameplay fixes remain preserved. Baseline: 225 tests and production build passed during planning. Browser/reference/performance qualification has not run.
 

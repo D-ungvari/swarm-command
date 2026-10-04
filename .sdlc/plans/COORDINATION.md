@@ -10,7 +10,7 @@ status: PLANNING_REGISTRY
 
 ## 1. Authority and claims
 
-The revival master and graph are authoritative. All packages are PENDING. This registry is available before B01/B04/B05 or reference-dependent work starts. B01 reconciles it with execution claims; B03 populates actual reference allocations. Prior rts.io/stance/lead-path plans do not allocate new behavior in this repository.
+The revival master and graph are authoritative. B01 and B04 are COMPLETE; the other 86 packages are PENDING. This registry is available before B05 or reference-dependent work starts. B01 reconciled it with execution claims; B03 populates actual reference allocations. Prior rts.io/stance/lead-path plans do not allocate new behavior in this repository.
 
 One agent owns engine integration through E10. Shared paths serialize according to graph edges. Claims must identify exact child files for aggregate packages; maximum8 files and200/500/1000 added code lines per S/M/L implementation slice. Generated raster outputs and lockfiles are separately counted/reviewed. A parent cannot complete while any child is pending.
 

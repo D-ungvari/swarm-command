@@ -146,7 +146,7 @@ Establish the approved product direction without discarding the existing working
 
 ### Task B04: Create failure fixtures and content completeness ledger
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** B01
 **Unblocks:** B05, E01, E03, C01, C04
@@ -208,14 +208,14 @@ Turn discovered defects and all parity requirements into measurable work.
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Every audited P0 issue has an executable reproduction or clearly identified pending test.
-- [ ] Known-bad direct-path fallback test is marked for deliberate replacement in N02.
-- [ ] Completeness reports include missing source items, not just current enums.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Every audited P0 issue has an executable reproduction or clearly identified pending test.
+- [x] Known-bad direct-path fallback test is marked for deliberate replacement in N02.
+- [x] Completeness reports include missing source items, not just current enums.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm test

@@ -505,9 +505,9 @@ Create the complete authoritative content contract before faction implementation
 **Size:** L
 **Depends on:** B04, B05
 **Unblocks:** E02, E03, E04, C01, E06, G03, G06, E07, V07
-**Touches shared:** src/Game.ts, src/simulation/Simulation.ts, tests/fixtures/revival.ts, src/audio/SoundManager.ts, src/systems/GatherSystem.ts, src/systems/CommandSystem.ts, src/systems/SelectionSystem.ts, src/systems/CombatSystem.ts, src/systems/AbilitySystem.ts, src/systems/ProductionSystem.ts, src/systems/DeathSystem.ts
+**Touches shared:** src/Game.ts, src/simulation/Simulation.ts, tests/integration/harness.ts, tests/fixtures/revival.ts, src/audio/SoundManager.ts, src/systems/GatherSystem.ts, src/systems/CommandSystem.ts, src/systems/SelectionSystem.ts, src/systems/CombatSystem.ts, src/systems/AbilitySystem.ts, src/systems/ProductionSystem.ts, src/systems/DeathSystem.ts
 **Exclusive files:** src/simulation/SimulationEvents.ts, tests/integration/simulation.test.ts
-**Write boundary:** src/Game.ts, src/simulation/Simulation.ts, src/simulation/SimulationEvents.ts, tests/integration/simulation.test.ts, tests/fixtures/revival.ts, src/audio/SoundManager.ts, src/systems/GatherSystem.ts, src/systems/CommandSystem.ts, src/systems/SelectionSystem.ts, src/systems/CombatSystem.ts, src/systems/AbilitySystem.ts, src/systems/ProductionSystem.ts, src/systems/DeathSystem.ts
+**Write boundary:** src/Game.ts, src/simulation/Simulation.ts, src/simulation/SimulationEvents.ts, tests/integration/simulation.test.ts, tests/integration/harness.ts, tests/fixtures/revival.ts, src/audio/SoundManager.ts, src/systems/GatherSystem.ts, src/systems/CommandSystem.ts, src/systems/SelectionSystem.ts, src/systems/CombatSystem.ts, src/systems/AbilitySystem.ts, src/systems/ProductionSystem.ts, src/systems/DeathSystem.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -557,7 +557,7 @@ Run the actual game systems without initializing DOM, Pixi, or audio.
 - Stale references, invalid/repeated/canceled requests, disposal and dependency failure: use the shared contracts rather than local bypasses.
 
 #### Serial implementation slices
-- **E01a — facade seam (5 files):** `src/Game.ts`, `src/simulation/Simulation.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`, `tests/fixtures/revival.ts`.
+- **E01a — facade seam (6 files):** `src/Game.ts`, `src/simulation/Simulation.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`, `tests/integration/harness.ts`, `tests/fixtures/revival.ts`.
 - **E01b — command/selection/audio effects (5 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/SelectionSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.
 - **E01c — combat/ability effects (4 files):** `src/Game.ts`, `src/systems/CombatSystem.ts`, `src/systems/AbilitySystem.ts`, `src/simulation/SimulationEvents.ts`.
 - **E01d — economy/death effects (6 files):** `src/Game.ts`, `src/systems/GatherSystem.ts`, `src/systems/ProductionSystem.ts`, `src/systems/DeathSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.

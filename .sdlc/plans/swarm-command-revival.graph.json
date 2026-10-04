@@ -83,6 +83,7 @@
       "serializationDependencies": [],
       "sharedFiles": [
         "package.json",
+        "tests/integration/harness.ts",
         "tools/qualification.ts",
         ".sdlc/PROGRESS.md",
         ".sdlc/BACKLOG.md",
@@ -99,7 +100,6 @@
         "tsconfig.tests.json",
         "tools/verify.ts",
         "tests/browser/harness.ts",
-        "tests/integration/harness.ts",
         ".sdlc/log/016-reproducible-verification-browser-infrastructure.md"
       ],
       "writeBoundary": [
@@ -252,6 +252,7 @@
       "sharedFiles": [
         "src/Game.ts",
         "src/simulation/Simulation.ts",
+        "tests/integration/harness.ts",
         "tests/fixtures/revival.ts",
         "src/audio/SoundManager.ts",
         "src/systems/GatherSystem.ts",
@@ -271,6 +272,7 @@
         "src/simulation/Simulation.ts",
         "src/simulation/SimulationEvents.ts",
         "tests/integration/simulation.test.ts",
+        "tests/integration/harness.ts",
         "tests/fixtures/revival.ts",
         "src/audio/SoundManager.ts",
         "src/systems/GatherSystem.ts",
@@ -294,6 +296,7 @@
             "src/simulation/Simulation.ts",
             "src/simulation/SimulationEvents.ts",
             "tests/integration/simulation.test.ts",
+            "tests/integration/harness.ts",
             "tests/fixtures/revival.ts"
           ]
         },

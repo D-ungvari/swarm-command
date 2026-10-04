@@ -1,5 +1,22 @@
 # Progress
 
+## Current Phase
+DEVELOPING E06a of E06 (approved boundary; source implementation not started)
+
+## Current Work Item
+E06 — Centralize order cancellation and reference cleanup
+
+## Context for Next Session
+- Begin E06a source implementation under the independently approved seven-file boundary; E06b follows with `order-lifecycle.test.ts` and integration harness registration.
+- Preserve the existing local user changes in `src/systems/CombatSystem.ts`, `tests/integration/input-ordering.test.ts`, `artifacts/`, and `debug.log`; none are part of the E06 boundary.
+- Focus on exact-once mining reservation release, builder unlinking when replaced/stopped, generation-checked persistent relationship references, channel/cargo cleanup, and lifecycle invalidation.
+- B03's ledger-driven morph inheritance remains BLOCKED on B02's exact reference evidence. Do not infer it; keep E06 scoped to reference-independent behavior and record any remaining blocker.
+- Boundary, ownership, graph, and reviewer PASS are committed as `74732eb`. The graph JSON parsed and `git diff --check` passed; code tests were not rerun because this checkpoint changed planning documents only.
+
+## Completed
+- 2026-10-04 E06 boundary amendment and independent review — `74732eb`
+- 2026-10-04 E05 semantic order queues and integration regressions — `65429cb`, `46397b2`
+
 ## Current Dev Session — Revival implementation (2026-10-04)
 
 IN PROGRESS — Revival roadmap committed. B01 baseline/provenance, B04 failure fixtures/content ledger, B05 reproducible verification/browser infrastructure, and E01 headless simulation seam are complete. B02 reference discovery is implemented but BLOCKED because no authorized exact-version client is installed and hotfix identity is not pinned.

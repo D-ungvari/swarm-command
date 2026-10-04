@@ -16,3 +16,7 @@ Each slice is within the eight-path boundary. E06b depends on E06a, E05b, and C0
 The amendment adds adapter ownership only. It does not authorize inferring patch-sensitive rules or ledger-driven morph inheritance without B03's required reference evidence. If E06's scope cannot be completed without that blocked evidence, retain an explicit blocker and continue only independent roadmap work.
 
 **Independent review:** PASS. Review confirmed the two requested registry corrections, the exact nine-path parent union, the seven-file/two-file serial split, and coherent serialization dependencies. No further paths are required for the E06 scope. The reviewer confirmed that B03 morph-inheritance/reference evidence remains blocked and must not be inferred.
+
+## Session checkpoint
+
+2026-10-04: Approved boundary committed as `74732eb`. No E06 source edits have started. Resume with E06a; the first implementation concerns are exact-once mining reservation release, builder unlink on replacement/stop, generation-checked persistent relationships, and lifecycle cleanup. E06b and parent acceptance remain pending. Morph inheritance remains blocked by B03 reference evidence. Planning-only validation passed (graph JSON parse and `git diff --check`); code tests were not rerun. Preserve the pre-existing local changes in `CombatSystem.ts`, `input-ordering.test.ts`, `artifacts/`, and `debug.log`.

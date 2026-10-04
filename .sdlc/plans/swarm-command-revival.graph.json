@@ -923,7 +923,7 @@
     {
       "id": "E05",
       "title": "Introduce semantic unit-order queues",
-      "status": "IN_PROGRESS",
+      "status": "COMPLETE",
       "rank": 15,
       "dependsOn": [
         "C04",
@@ -985,7 +985,7 @@
         },
         {
           "id": "E05b",
-          "status": "IN_PROGRESS",
+          "status": "COMPLETE",
           "order": 2,
           "dependsOn": ["E05a", "C04b", "C06"],
           "writeBoundary": [
@@ -1011,7 +1011,8 @@
       ],
       "serializationDependencies": [
         "E01",
-        "E03"
+        "E03",
+        "E05"
       ],
       "sharedFiles": [
         "src/simulation/OrderTransitions.ts",

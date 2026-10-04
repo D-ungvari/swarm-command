@@ -1142,7 +1142,7 @@ Prevent build menus, targeting, selection, and global shortcuts from interpretin
 
 ### Task C04: Route all player entrypoints through command gateway
 **Parent:** SC-REVIVAL
-**Status:** IN_PROGRESS
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** C03, B04
 **Unblocks:** C05, C06, E05, E10, C07
@@ -1407,7 +1407,7 @@ Keep camera speed and pointer picking consistent across refresh rates, zoom, and
 
 ### Task E05: Introduce semantic unit-order queues
 **Parent:** SC-REVIVAL
-**Status:** IN_PROGRESS
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** C04, E04, E03
 **Unblocks:** E06, N02, N03, G02
@@ -1470,15 +1470,15 @@ Separate player intent from navigation paths and temporary combat engagement.
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Move A then Shift Move B travels A-to-B without returning to the original position.
-- [ ] Shift Move from Idle activates movement.
-- [ ] Attack-move resumes after a kill and terminates once; patrol resumes both legs.
-- [ ] Stop clears active/queued orders and temporary engagement.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Move A then Shift Move B travels A-to-B without returning to the original position.
+- [x] Shift Move from Idle activates movement.
+- [x] Attack-move resumes after a kill and terminates once; patrol resumes both legs.
+- [x] Stop clears active/queued orders and temporary engagement.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm run test:integration -- orders
@@ -1517,7 +1517,7 @@ Release shared relationships exactly once when an order changes or an entity lea
 
 #### Prerequisites
 - Functional prerequisite tasks: E05.
-- Hard shared-file serialization predecessors: E01, E03.
+- Hard shared-file serialization predecessors: E01, E03, E05.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.

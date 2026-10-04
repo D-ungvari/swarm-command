@@ -9,6 +9,7 @@ import { markBuildingTiles } from '../../src/map/MapData';
 import { CommandGateway } from '../../src/simulation/CommandGateway';
 import { isCommandEnvelope } from '../../src/simulation/Commands';
 import { Simulation } from '../../src/simulation/Simulation';
+import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import { spawnBuilding, spawnWorker } from '../helpers';
 
@@ -22,6 +23,7 @@ const resources = {
 };
 
 function spawnActor(world: ReturnType<typeof createWorld>, factionId = Faction.Terran): number {
+  configureUnitOrders(world, DEVELOPMENT_MAX_UNIT_ORDERS);
   const eid = addEntity(world);
   addUnitComponents(world, eid);
   faction[eid] = factionId;

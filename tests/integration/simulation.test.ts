@@ -142,7 +142,7 @@ describe('simulation session', () => {
       gameTime: 1 / 60,
       commands: [{ type: CommandType.Cancel }],
       viewport: null as never,
-      playerFaction: Faction.Terran,
+      playerFaction: Faction.Zerg,
       fogEnabled: false,
       spawnUnit: () => { throw new Error('cancelled construction should not spawn'); },
       spawnProducedUnit: () => { throw new Error('cancelled construction should not produce'); },

@@ -845,16 +845,16 @@ Give every gameplay action explicit actors, timing, identity, and outcomes.
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Selection changes after issuance never change command recipients.
-- [ ] Malformed, duplicate, stale-session, foreign, dead, and incapable actor cases have deterministic results.
-- [ ] Actions without a handler on the authoritative Simulation command route reject as unsupported instead of appearing dispatched.
-- [ ] Actor results distinguish deterministic route dispatch from gameplay effects and filter missing upgrades/incompatible producer structures.
-- [ ] A canceled/completed token never refunds or executes twice.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Selection changes after issuance never change command recipients.
+- [x] Malformed, duplicate, stale-session, foreign, dead, and incapable actor cases have deterministic results.
+- [x] Actions without a handler on the authoritative Simulation command route reject as unsupported instead of appearing dispatched.
+- [x] Actor results distinguish deterministic route dispatch from gameplay effects and filter missing upgrades/incompatible producer structures.
+- [x] A canceled/completed token never refunds or executes twice.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Serial child slices
 - **E04a — Command envelope and gateway implementation:** `src/input/CommandQueue.ts`, `src/simulation/Commands.ts`, `src/simulation/CommandGateway.ts`, `src/systems/CommandSystem.ts`, `src/Game.ts`, `src/input/InputProcessor.ts`, `src/simulation/Simulation.ts`.

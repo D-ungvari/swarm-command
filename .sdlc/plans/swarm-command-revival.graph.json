@@ -558,7 +558,7 @@
     {
       "id": "E04",
       "title": "Introduce canonical immutable command envelopes",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 8,
       "dependsOn": [
         "E02",
@@ -624,7 +624,7 @@
         },
         {
           "id": "E04c",
-          "status": "PENDING",
+          "status": "COMPLETE",
           "writeBoundary": ["tests/integration/simulation.test.ts"],
           "dependsOn": ["E04b"]
         }

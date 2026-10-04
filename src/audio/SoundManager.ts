@@ -68,6 +68,8 @@ class SoundManager {
       case 'yamato': this.playYamato(); break;
       case 'snipe': this.playSnipe(); break;
       case 'transfuse': this.playTransfuse(); break;
+      case 'bile-impact': this.playBileImpact(); break;
+      case 'fungal-growth': this.playFungalGrowth(); break;
       case 'attack-at': if (event.x !== undefined && event.y !== undefined) this.playAttackAt(event.x, event.y); break;
       case 'voice-line': if (event.unitType !== undefined && event.action) this.playVoiceLine(event.unitType, event.action); break;
       case 'select-unit': if (event.unitType !== undefined) this.playSelectUnit(event.unitType); break;

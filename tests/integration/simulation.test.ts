@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { addEntity, createWorld } from '../../src/ecs/world';
 import { Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { CommandType } from '../../src/input/CommandQueue';
-import { addUnitComponents, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, selected, setPath, unitType } from '../../src/ecs/components';
+import { addUnitComponents, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, selected, setPath, targetEntity, unitType } from '../../src/ecs/components';
 import { Simulation } from '../../src/simulation/Simulation';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
 import { selectionSystem } from '../../src/systems/SelectionSystem';
+import { spawnUnit } from '../helpers';
 
 const resources = {
   [Faction.Terran]: { minerals: 50, gas: 0, supplyUsed: 0, supplyProvided: 15, upgrades: new Uint8Array(16) },
@@ -121,5 +122,46 @@ describe('simulation session', () => {
 
     expect(selected[unit]).toBe(1);
     expect(events.drain()).toEqual([{ type: 'sound', cue: 'select' }]);
+  });
+
+  it('emits combat audio, projectile and damage visuals without mutating presentation stores', () => {
+    const world = createWorld();
+    const attacker = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marine, range: 128, damage: 6, hp: 45 });
+    const target = spawnUnit(world, { x: 64, y: 32, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, damage: 0, hp: 35 });
+    targetEntity[attacker] = target;
+
+    const events = new SimulationEventQueue();
+    simulation = new Simulation({ world, map, resources, events });
+    simulation.step({
+      dt: 1 / 60,
+      gameTime: 1 / 60,
+      commands: [],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => { throw new Error('combat should not spawn'); },
+      spawnProducedUnit: () => { throw new Error('combat should not produce'); },
+      clearEntity: () => {},
+    });
+
+    const emitted = events.drain();
+    expect(hpCurrent[target], JSON.stringify(emitted)).toBeLessThan(35);
+    expect(emitted).toContainEqual({ type: 'sound', cue: 'attack-at', x: 32, y: 32 });
+    expect(emitted.some((event) => event.type === 'projectile')).toBe(true);
+    expect(emitted.some((event) => event.type === 'damage-indicator')).toBe(true);
+  });
+
+  it('bounds cosmetic event bursts without interrupting simulation work', () => {
+    const events = new SimulationEventQueue(2);
+    events.emit({ type: 'sound', cue: 'select' });
+    events.emit({ type: 'sound', cue: 'stim-activation' });
+    events.emit({ type: 'sound', cue: 'siege-mode' });
+
+    expect(events.length).toBe(2);
+    expect(events.droppedCount).toBe(1);
+    expect(events.drain()).toEqual([
+      { type: 'sound', cue: 'stim-activation' },
+      { type: 'sound', cue: 'siege-mode' },
+    ]);
   });
 });

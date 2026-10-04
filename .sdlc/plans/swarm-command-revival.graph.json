@@ -322,7 +322,10 @@
             "src/systems/CommandSystem.ts",
             "src/systems/CombatSystem.ts",
             "src/systems/AbilitySystem.ts",
-            "src/simulation/SimulationEvents.ts"
+            "src/simulation/SimulationEvents.ts",
+            "src/simulation/Simulation.ts",
+            "src/audio/SoundManager.ts",
+            "tests/integration/simulation.test.ts"
           ]
         },
         {
@@ -335,7 +338,9 @@
             "src/systems/ProductionSystem.ts",
             "src/systems/DeathSystem.ts",
             "src/audio/SoundManager.ts",
-            "src/simulation/SimulationEvents.ts"
+            "src/simulation/SimulationEvents.ts",
+            "src/simulation/Simulation.ts",
+            "tests/integration/simulation.test.ts"
           ]
         }
       ]

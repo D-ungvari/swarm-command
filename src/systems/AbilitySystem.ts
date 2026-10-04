@@ -38,17 +38,18 @@ import {
   KD8_DAMAGE, KD8_RADIUS,
   NEURAL_PARASITE_RANGE,
 } from '../constants';
-import { soundManager } from '../audio/SoundManager';
-import { triggerCameraShake } from '../rendering/CameraShake';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
-import { emitProjectile } from '../rendering/ProjectileRenderer';
-import { damageEvents } from './CombatSystem';
+
+function emitDamageIndicator(events: SimulationEventSink | undefined, damage: { x: number; y: number; amount: number; time: number; color: number }): void {
+  events?.emit({ type: 'damage-indicator', damage });
+}
 
 /**
  * Processes all unit abilities each tick.
  * Runs after CombatSystem and before DeathSystem.
  */
-export function abilitySystem(world: World, dt: number, gameTime: number): void {
+export function abilitySystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   processStimExpiry(world, gameTime);
   processSlowExpiry(world, gameTime);
   processSiegeTransitions(world, gameTime);
@@ -58,15 +59,15 @@ export function abilitySystem(world: World, dt: number, gameTime: number): void 
   processGhostCloak(world, dt);
   processQueenEnergyRegen(world, dt);
   processWidowMineBurrow(world);
-  processWidowMineSentinel(world, gameTime);
+  processWidowMineSentinel(world, gameTime, events);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
-  processCorrosiveBile(world, gameTime);
-  processKD8Charge(world, gameTime);
-  processFungalGrowth(world, gameTime);
-  processCausticSpray(world, dt, gameTime);
-  processLockOn(world, dt, gameTime);
-  processParasiticBomb(world, dt, gameTime);
+  processCorrosiveBile(world, gameTime, events);
+  processKD8Charge(world, gameTime, events);
+  processFungalGrowth(world, gameTime, events);
+  processCausticSpray(world, dt, gameTime, events);
+  processLockOn(world, dt, gameTime, events);
+  processParasiticBomb(world, dt, gameTime, events);
   processNeuralParasite(world, gameTime);
   processBoostExpiry(world, gameTime);
   processTacticalJump(world, gameTime);
@@ -291,7 +292,7 @@ function processWidowMineBurrow(world: World): void {
 }
 
 /** Widow Mine Sentinel Missile: auto-fires at nearest enemy while burrowed, 29s cooldown */
-function processWidowMineSentinel(world: World, gameTime: number): void {
+function processWidowMineSentinel(world: World, gameTime: number, events?: SimulationEventSink): void {
   const SENTINEL_DAMAGE = 125;
   const SENTINEL_RANGE = 5 * TILE_SIZE;       // 5 tiles in pixels
   const SENTINEL_SPLASH = 2.0 * TILE_SIZE;    // 2 tile splash radius in pixels
@@ -341,15 +342,13 @@ function processWidowMineSentinel(world: World, gameTime: number): void {
     // Push damage event for floating indicator
     const victimFac = faction[nearestEid] as Faction;
     const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-    if (damageEvents.length < 64) {
-      damageEvents.push({
+    emitDamageIndicator(events, {
         x: posX[nearestEid],
         y: posY[nearestEid],
         amount: SENTINEL_DAMAGE,
         time: gameTime,
         color: dmgColor,
-      });
-    }
+    });
 
     // Splash: deal 125 raw damage to ALL units within 2.0 tiles (SC2: friendly fire enabled)
     const splashSq = SENTINEL_SPLASH * SENTINEL_SPLASH;
@@ -363,22 +362,20 @@ function processWidowMineSentinel(world: World, gameTime: number): void {
       const sdy = posY[other] - posY[nearestEid];
       if (sdx * sdx + sdy * sdy <= splashSq) {
         hpCurrent[other] = Math.max(0, hpCurrent[other] - SENTINEL_DAMAGE);
-        if (damageEvents.length < 64) {
-          const splashFac = faction[other] as Faction;
-          const splashColor = splashFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-          damageEvents.push({
+        const splashFac = faction[other] as Faction;
+        const splashColor = splashFac === Faction.Terran ? 0xff4444 : 0xaaddff;
+        emitDamageIndicator(events, {
             x: posX[other],
             y: posY[other],
             amount: SENTINEL_DAMAGE,
             time: gameTime,
             color: splashColor,
-          });
-        }
+        });
       }
     }
 
     // Emit projectile visual
-    emitProjectile({
+    events?.emit({ type: 'projectile',
       fromX: mx, fromY: my,
       toX: posX[nearestEid], toY: posY[nearestEid],
       unitType: UnitType.WidowMine,
@@ -387,8 +384,8 @@ function processWidowMineSentinel(world: World, gameTime: number): void {
     });
 
     // Sound + camera shake
-    soundManager.playAttackAt(mx, my);
-    triggerCameraShake(4); // Medium shake for sentinel missile
+    events?.emit({ type: 'sound', cue: 'attack-at', x: mx, y: my });
+    events?.emit({ type: 'camera-shake', amount: 4 }); // Medium shake for sentinel missile
   }
 }
 
@@ -418,7 +415,7 @@ function processViperEnergyRegen(world: World, dt: number): void {
   }
 }
 
-function processCorrosiveBile(world: World, gameTime: number): void {
+function processCorrosiveBile(world: World, gameTime: number, events?: SimulationEventSink): void {
   const BILE_DAMAGE = 60;
   const BILE_RADIUS = 1.5 * TILE_SIZE;
   const BILE_RADIUS_SQ = BILE_RADIUS * BILE_RADIUS;
@@ -443,8 +440,8 @@ function processCorrosiveBile(world: World, gameTime: number): void {
       }
     }
 
-    soundManager.playBileImpact();
-    triggerCameraShake(5); // Bile impact — medium shake
+    events?.emit({ type: 'sound', cue: 'bile-impact' });
+    events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
 
     // Reset bile state
     bileLandTime[eid] = 0;
@@ -453,7 +450,7 @@ function processCorrosiveBile(world: World, gameTime: number): void {
   }
 }
 
-function processKD8Charge(world: World, gameTime: number): void {
+function processKD8Charge(world: World, gameTime: number, events?: SimulationEventSink): void {
   const KD8_RADIUS_PX = KD8_RADIUS * TILE_SIZE;
   const KD8_RADIUS_SQ = KD8_RADIUS_PX * KD8_RADIUS_PX;
 
@@ -477,8 +474,8 @@ function processKD8Charge(world: World, gameTime: number): void {
       }
     }
 
-    soundManager.playAttackAt(kx, ky);
-    triggerCameraShake(3); // KD8 Charge — light shake
+    events?.emit({ type: 'sound', cue: 'attack-at', x: kx, y: ky });
+    events?.emit({ type: 'camera-shake', amount: 3 }); // KD8 Charge — light shake
 
     // Reset KD8 state
     kd8LandTime[eid] = 0;
@@ -487,7 +484,7 @@ function processKD8Charge(world: World, gameTime: number): void {
   }
 }
 
-function processFungalGrowth(world: World, gameTime: number): void {
+function processFungalGrowth(world: World, gameTime: number, events?: SimulationEventSink): void {
   const FUNGAL_DAMAGE = 30;
   const FUNGAL_RADIUS = 2.25 * TILE_SIZE;
   const FUNGAL_RADIUS_SQ = FUNGAL_RADIUS * FUNGAL_RADIUS;
@@ -518,8 +515,8 @@ function processFungalGrowth(world: World, gameTime: number): void {
       }
     }
 
-    soundManager.playFungalGrowth();
-    triggerCameraShake(3); // Fungal — light shake
+    events?.emit({ type: 'sound', cue: 'fungal-growth' });
+    events?.emit({ type: 'camera-shake', amount: 3 }); // Fungal — light shake
 
     // Reset fungal state
     fungalLandTime[eid] = 0;
@@ -529,7 +526,7 @@ function processFungalGrowth(world: World, gameTime: number): void {
 }
 
 /** Caustic Spray: Corruptor channels DPS against a single enemy building */
-function processCausticSpray(world: World, dt: number, gameTime: number): void {
+function processCausticSpray(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   const rangePx = CAUSTIC_SPRAY_RANGE * TILE_SIZE;
   const rangeSq = rangePx * rangePx;
   const dmg = CAUSTIC_SPRAY_DPS * dt;
@@ -559,10 +556,10 @@ function processCausticSpray(world: World, dt: number, gameTime: number): void {
     hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dmg);
 
     // Push periodic damage events (throttle to once per second for visual clarity)
-    if (damageEvents.length < 64 && Math.random() < dt * 2) {
+    if (Math.random() < dt * 2) {
       const victimFac = faction[tgt] as Faction;
       const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-      damageEvents.push({
+      emitDamageIndicator(events, {
         x: posX[tgt],
         y: posY[tgt],
         amount: CAUSTIC_SPRAY_DPS,
@@ -579,7 +576,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number): void {
 }
 
 /** Cyclone Lock-On: channeled damage over time while allowing movement. Breaks on range or death. */
-function processLockOn(world: World, dt: number, gameTime: number): void {
+function processLockOn(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   const BREAK_RANGE_PX = LOCKON_BREAK_RANGE * TILE_SIZE;
   const BREAK_RANGE_SQ = BREAK_RANGE_PX * BREAK_RANGE_PX;
   const DPS = LOCKON_TOTAL_DAMAGE / LOCKON_DURATION;
@@ -624,10 +621,10 @@ function processLockOn(world: World, dt: number, gameTime: number): void {
     hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dmg);
 
     // Push damage event (throttled for visual clarity)
-    if (damageEvents.length < 64 && Math.random() < dt * 2) {
+    if (Math.random() < dt * 2) {
       const victimFac = faction[tgt] as Faction;
       const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-      damageEvents.push({
+      emitDamageIndicator(events, {
         x: posX[tgt],
         y: posY[tgt],
         amount: Math.round(DPS),
@@ -645,7 +642,7 @@ function processLockOn(world: World, dt: number, gameTime: number): void {
 }
 
 /** Parasitic Bomb: ticking AoE damage centered on a tagged enemy air unit */
-function processParasiticBomb(world: World, dt: number, gameTime: number): void {
+function processParasiticBomb(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   const PB_RADIUS_PX = PARASITIC_BOMB_RADIUS * TILE_SIZE;
   const PB_RADIUS_SQ = PB_RADIUS_PX * PB_RADIUS_PX;
   const dmgThisTick = PARASITIC_BOMB_DPS * dt;
@@ -685,10 +682,10 @@ function processParasiticBomb(world: World, dt: number, gameTime: number): void 
       hpCurrent[other] = Math.max(0, hpCurrent[other] - dmgThisTick);
 
       // Push damage event (throttled for visual clarity)
-      if (damageEvents.length < 64 && Math.random() < dt * 2) {
+      if (Math.random() < dt * 2) {
         const victimFac = faction[other] as Faction;
         const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-        damageEvents.push({
+        emitDamageIndicator(events, {
           x: posX[other],
           y: posY[other],
           amount: Math.round(PARASITIC_BOMB_DPS),

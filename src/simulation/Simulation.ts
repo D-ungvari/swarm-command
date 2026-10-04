@@ -79,8 +79,8 @@ export class Simulation {
     const playerResources = resources[input.playerFaction];
     const resourcesBefore = playerResources.minerals + playerResources.gas;
     detectionSystem(world);
-    combatSystem(world, dt, gameTime, map, resources);
-    abilitySystem(world, dt, gameTime);
+    combatSystem(world, dt, gameTime, map, resources, this.events);
+    abilitySystem(world, dt, gameTime, this.events);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
     gatherSystem(world, dt, map, resources);
     const resourcesAfter = playerResources.minerals + playerResources.gas;

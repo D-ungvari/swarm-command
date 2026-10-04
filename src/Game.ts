@@ -72,18 +72,18 @@ import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFro
 import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
-import { getLastTerranHit, damageEvents } from './systems/CombatSystem';
+import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
 import { aiSystem, initAI, getAIState } from './systems/AISystem';
 import { resetCreepSystem } from './systems/CreepSystem';
 import { encodeResearch, getUpgradeCost, UPGRADE_RESEARCH_OFFSET } from './systems/UpgradeSystem';
 import { resetFogSystem } from './systems/FogSystem';
 import { FogRenderer } from './rendering/FogRenderer';
 import { WaypointRenderer } from './rendering/WaypointRenderer';
-import { ProjectileRenderer } from './rendering/ProjectileRenderer';
+import { ProjectileRenderer, emitProjectile } from './rendering/ProjectileRenderer';
 import type { PlayerResources } from './types';
 import { soundManager } from './audio/SoundManager';
 import { GameStats } from './stats/GameStats';
-import { consumeCameraShake } from './rendering/CameraShake';
+import { consumeCameraShake, triggerCameraShake } from './rendering/CameraShake';
 import { seedRng } from './utils/SeededRng';
 import { CommandRecorder, type ReplayFrame } from './replay/CommandRecorder';
 import { isTouchDevice } from './utils/DeviceDetect';
@@ -720,7 +720,27 @@ export class Game {
   }
 
   private flushSimulationEvents(): void {
-    for (const event of this.simulationEvents?.drain() ?? []) soundManager.playSimulationEvent(event);
+    for (const event of this.simulationEvents?.drain() ?? []) {
+      switch (event.type) {
+        case 'sound':
+          soundManager.playSimulationEvent(event);
+          break;
+        case 'projectile':
+          emitProjectile(event);
+          break;
+        case 'camera-shake':
+          triggerCameraShake(event.amount);
+          break;
+        case 'command-ping':
+          addCommandPing(event.x, event.y, event.color, event.time);
+          break;
+        case 'damage-indicator':
+          while (damageEvents.length >= MAX_DAMAGE_EVENTS) damageEvents.shift();
+          damageEvents.push(event.damage);
+          break;
+      }
+    }
+    while (damageEvents.length > 0 && this.gameTime - damageEvents[0].time > DAMAGE_EVENT_LIFETIME) damageEvents.shift();
   }
 
   private tick(dt: number): void {
@@ -760,10 +780,10 @@ export class Game {
       clearEntity: (eid) => { hpCurrent[eid] = 0; },
       afterGather: (gatheredResources) => {
         if (gatheredResources > 0) this.stats.recordResourceGathered(gatheredResources);
-        for (const evt of damageEvents) {
-          if (evt.time === this.gameTime) {
-            if (evt.color === 0xaaddff) this.stats.recordDamageDealt(evt.amount);
-            else this.stats.recordDamageTaken(evt.amount);
+        for (const event of this.simulationEvents?.snapshot() ?? []) {
+          if (event.type === 'damage-indicator' && event.damage.time === this.gameTime) {
+            if (event.damage.color === 0xaaddff) this.stats.recordDamageDealt(event.damage.amount);
+            else this.stats.recordDamageTaken(event.damage.amount);
           }
         }
       },

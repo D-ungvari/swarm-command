@@ -55,13 +55,9 @@ import {
 } from '../constants';
 import type { PlayerResources } from '../types';
 import type { Viewport } from 'pixi-viewport';
-import { addCommandPing } from '../rendering/UnitRenderer';
-import { emitProjectile } from '../rendering/ProjectileRenderer';
 import { simplifyPath } from '../utils/pathUtils';
-import { damageEvents } from './CombatSystem';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
-import { triggerCameraShake } from '../rendering/CameraShake';
 
 /**
  * Translates queued game commands into move/attack/attack-move commands for selected units.
@@ -96,7 +92,7 @@ export function commandSystem(
           patrolOriginY[eid] = posY[eid];
         }
         issuePathCommand(world, units, cmd.wx!, cmd.wy!, map, CommandMode.Patrol, cmd.shiftHeld ?? false);
-        addCommandPing(cmd.wx!, cmd.wy!, 0xffaa00, gameTime);
+        emitCommandPing(events, cmd.wx!, cmd.wy!, 0xffaa00, gameTime);
         break;
       }
 
@@ -239,7 +235,7 @@ export function commandSystem(
           atkLastTime[eid] = gameTime;
           hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - YAMATO_DAMAGE);
           // Emit a large orange-red projectile visual
-          emitProjectile({
+          events?.emit({ type: 'projectile',
             fromX: posX[eid], fromY: posY[eid],
             toX: posX[bestTgt], toY: posY[bestTgt],
             unitType: UnitType.Battlecruiser,
@@ -247,15 +243,15 @@ export function commandSystem(
             time: gameTime,
           });
           // Push a distinctive damage event so it's visible
-          damageEvents.push({
+          events?.emit({ type: 'damage-indicator', damage: {
             x: posX[bestTgt],
             y: posY[bestTgt],
             amount: YAMATO_DAMAGE,
             time: gameTime,
             color: 0xff6600,
-          });
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0xff6600, gameTime);
-          triggerCameraShake(8); // Yamato is the biggest gun — heavy shake
+          } });
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff6600, gameTime);
+          events?.emit({ type: 'camera-shake', amount: 8 }); // Yamato is the biggest gun — heavy shake
           events?.emit({ type: 'sound', cue: 'yamato' });
         }
         break;
@@ -274,7 +270,7 @@ export function commandSystem(
           bileLandX[eid] = cmd.wx!;
           bileLandY[eid] = cmd.wy!;
         }
-        addCommandPing(cmd.wx!, cmd.wy!, 0x88ff00, gameTime);
+        emitCommandPing(events, cmd.wx!, cmd.wy!, 0x88ff00, gameTime);
         break;
       }
 
@@ -296,7 +292,7 @@ export function commandSystem(
           kd8LandX[eid] = cmd.wx!;
           kd8LandY[eid] = cmd.wy!;
         }
-        addCommandPing(cmd.wx!, cmd.wy!, 0xff6622, gameTime);
+        emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff6622, gameTime);
         break;
       }
 
@@ -315,7 +311,7 @@ export function commandSystem(
           fungalLandX[eid] = cmd.wx!;
           fungalLandY[eid] = cmd.wy!;
         }
-        addCommandPing(cmd.wx!, cmd.wy!, 0x00ff44, gameTime);
+        emitCommandPing(events, cmd.wx!, cmd.wy!, 0x00ff44, gameTime);
         break;
       }
 
@@ -359,7 +355,7 @@ export function commandSystem(
           posX[tgt] = posX[eid] + 2 * TILE_SIZE;
           posY[tgt] = posY[eid];
           movePathIndex[tgt] = -1; // stop movement
-          addCommandPing(posX[eid], posY[eid], 0xcc44ff, gameTime);
+          emitCommandPing(events, posX[eid], posY[eid], 0xcc44ff, gameTime);
         }
         break;
       }
@@ -390,7 +386,7 @@ export function commandSystem(
               energy[other] = Math.max(0, energy[other] - EMP_ENERGY_DRAIN);
             }
           }
-          addCommandPing(cmd.wx!, cmd.wy!, 0x00ccff, gameTime);
+          emitCommandPing(events, cmd.wx!, cmd.wy!, 0x00ccff, gameTime);
           break; // only one Ghost casts per command
         }
         break;
@@ -424,7 +420,7 @@ export function commandSystem(
               blindingCloudEndTime[other] = gameTime + BLINDING_CLOUD_DURATION;
             }
           }
-          addCommandPing(cmd.wx!, cmd.wy!, 0x8844ff, gameTime);
+          emitCommandPing(events, cmd.wx!, cmd.wy!, 0x8844ff, gameTime);
           break; // only one Viper casts per command
         }
         break;
@@ -467,7 +463,7 @@ export function commandSystem(
           energy[eid] -= PARASITIC_BOMB_COST;
           parasiticBombEndTime[bestTgt] = gameTime + PARASITIC_BOMB_DURATION;
           parasiticBombCasterFaction[bestTgt] = myFac;
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0xff4488, gameTime);
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4488, gameTime);
           break; // only one Viper casts per command
         }
         break;
@@ -505,7 +501,7 @@ export function commandSystem(
           // Drain HP from building, restore energy to Viper
           hpCurrent[bestTgt] -= VIPER_CONSUME_HP_COST;
           energy[eid] = Math.min(200, energy[eid] + VIPER_CONSUME_ENERGY);
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0x66ff44, gameTime);
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x66ff44, gameTime);
           break; // one Viper per command
         }
         break;
@@ -547,21 +543,21 @@ export function commandSystem(
           if (bestTgt === 0) continue;
           energy[eid] -= SNIPE_ENERGY_COST;
           hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - SNIPE_DAMAGE);
-          emitProjectile({
+          events?.emit({ type: 'projectile',
             fromX: posX[eid], fromY: posY[eid],
             toX: posX[bestTgt], toY: posY[bestTgt],
             unitType: UnitType.Ghost,
             speed: 400,
             time: gameTime,
           });
-          damageEvents.push({
+          events?.emit({ type: 'damage-indicator', damage: {
             x: posX[bestTgt],
             y: posY[bestTgt],
             amount: SNIPE_DAMAGE,
             time: gameTime,
             color: 0x00ccff,
-          });
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0x00ccff, gameTime);
+          } });
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x00ccff, gameTime);
           events?.emit({ type: 'sound', cue: 'snipe' });
         }
         break;
@@ -601,7 +597,7 @@ export function commandSystem(
           if (bestTgt === 0) continue;
           energy[eid] -= TRANSFUSE_ENERGY_COST;
           hpCurrent[bestTgt] = Math.min(hpMax[bestTgt], hpCurrent[bestTgt] + TRANSFUSE_HEAL);
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0x44ff44, gameTime);
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x44ff44, gameTime);
           events?.emit({ type: 'sound', cue: 'transfuse' });
         }
         break;
@@ -646,7 +642,7 @@ export function commandSystem(
           movePathIndex[eid] = -1;
           velX[eid] = 0;
           velY[eid] = 0;
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0x88ff22, gameTime);
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x88ff22, gameTime);
         }
         break;
       }
@@ -689,7 +685,7 @@ export function commandSystem(
           lockOnTarget[eid] = bestTgt;
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
           atkLastTime[eid] = gameTime; // set cooldown start
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
           events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
         }
         break;
@@ -741,7 +737,7 @@ export function commandSystem(
           movePathIndex[eid] = -1;
           velX[eid] = 0;
           velY[eid] = 0;
-          addCommandPing(posX[bestTgt], posY[bestTgt], 0xcc44ff, gameTime);
+          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xcc44ff, gameTime);
           break; // only one Infestor casts per command
         }
         break;
@@ -876,7 +872,7 @@ export function commandSystem(
           movePathIndex[eid] = -1;
           velX[eid] = 0;
           velY[eid] = 0;
-          addCommandPing(cmd.wx, cmd.wy, 0xff4444, gameTime);
+          emitCommandPing(events, cmd.wx, cmd.wy, 0xff4444, gameTime);
           break; // one BC per command
         }
         break;
@@ -895,7 +891,7 @@ export function commandSystem(
         } else {
           issuePathCommand(world, units, cmd.wx!, cmd.wy!, map, CommandMode.AttackMove, cmd.shiftHeld ?? false);
         }
-        addCommandPing(cmd.wx!, cmd.wy!, 0xff8844, gameTime);
+        emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff8844, gameTime);
         break;
       }
 
@@ -948,7 +944,7 @@ export function commandSystem(
             }
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
-          if (workers.length > 0) addCommandPing(wx, wy, 0x44bbff, gameTime);
+          if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44bbff, gameTime);
           break;
         }
 
@@ -978,7 +974,7 @@ export function commandSystem(
             }
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
-          if (workers.length > 0) addCommandPing(wx, wy, 0x44ff66, gameTime);
+          if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44ff66, gameTime);
           break;
         }
 
@@ -1006,7 +1002,7 @@ export function commandSystem(
             }
           }
           if (others.length > 0) issuePathCommand(world, others, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
-          if (scvs.length > 0) addCommandPing(wx, wy, 0x44ff44, gameTime);
+          if (scvs.length > 0) emitCommandPing(events, wx, wy, 0x44ff44, gameTime);
           break;
         }
 
@@ -1023,7 +1019,7 @@ export function commandSystem(
           }
           if (medivacs.length > 0) {
             issuePathCommand(world, medivacs, posX[friendly], posY[friendly], map, CommandMode.Move);
-            addCommandPing(posX[friendly], posY[friendly], 0x00ffff, gameTime);
+            emitCommandPing(events, posX[friendly], posY[friendly], 0x00ffff, gameTime);
           }
           // SCV repair: target must be damaged and Terran faction (mechanical)
           if (scvs.length > 0 && hpCurrent[friendly] < hpMax[friendly] && faction[friendly] === Faction.Terran) {
@@ -1040,13 +1036,13 @@ export function commandSystem(
               workerTargetEid[eid] = friendly;
               commandMode[eid] = CommandMode.Gather;
             }
-            addCommandPing(posX[friendly], posY[friendly], 0x44ff44, gameTime);
+            emitCommandPing(events, posX[friendly], posY[friendly], 0x44ff44, gameTime);
           } else if (scvs.length > 0) {
             others.push(...scvs);
           }
           if (others.length > 0) {
             issuePathCommand(world, others, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
-            addCommandPing(wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
+            emitCommandPing(events, wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
           }
           break;
         }
@@ -1075,18 +1071,22 @@ export function commandSystem(
               movePathIndex[eid] = -1;
             }
           }
-          addCommandPing(wx, wy, 0xff4444, gameTime);
+          emitCommandPing(events, wx, wy, 0xff4444, gameTime);
           break;
         }
 
         // Plain move
         issuePathCommand(world, units, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
-        addCommandPing(wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
+        emitCommandPing(events, wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
         if (units.length > 0) events?.emit({ type: 'sound', cue: 'voice-line', unitType: unitType[units[0]], action: 'command' });
         break;
       }
     }
   }
+}
+
+function emitCommandPing(events: SimulationEventSink | undefined, x: number, y: number, color: number, time: number): void {
+  events?.emit({ type: 'command-ping', x, y, color, time });
 }
 
 function applyStim(world: World, units: number[], gameTime: number): void {

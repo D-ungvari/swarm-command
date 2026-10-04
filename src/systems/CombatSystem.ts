@@ -20,10 +20,8 @@ import { getBonusDamage } from '../combat/damageCalc';
 import { findPath } from '../map/Pathfinder';
 import { worldToTile, tileToWorld, type MapData } from '../map/MapData';
 import { isTileVisible } from './FogSystem';
-import { soundManager } from '../audio/SoundManager';
 import { type PlayerResources } from '../types';
-import { emitProjectile } from '../rendering/ProjectileRenderer';
-import { triggerCameraShake } from '../rendering/CameraShake';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
 import { simplifyPath } from '../utils/pathUtils';
 
@@ -90,8 +88,8 @@ export interface DamageEvent {
   isMiss?: boolean;
 }
 
-const MAX_DAMAGE_EVENTS = 64;
-const DAMAGE_EVENT_LIFETIME = 0.8; // seconds
+export const MAX_DAMAGE_EVENTS = 64;
+export const DAMAGE_EVENT_LIFETIME = 0.8; // seconds
 export const damageEvents: DamageEvent[] = [];
 
 // ── Under-attack tracking (for player alerts) ──
@@ -138,11 +136,7 @@ function getArmorBonus(resources: Record<number, PlayerResources>, defenderFacti
  * Handles target acquisition, attack execution, damage, splash, and chase logic.
  * Runs every tick after MovementSystem.
  */
-export function combatSystem(world: World, dt: number, gameTime: number, map: MapData, resources: Record<number, PlayerResources> = {}): void {
-  // Clean up expired damage events
-  while (damageEvents.length > 0 && gameTime - damageEvents[0].time > DAMAGE_EVENT_LIFETIME) {
-    damageEvents.shift();
-  }
+export function combatSystem(world: World, dt: number, gameTime: number, map: MapData, resources: Record<number, PlayerResources> = {}, events?: SimulationEventSink): void {
 
   const combatBits = POSITION | HEALTH | ATTACK;
 
@@ -295,17 +289,17 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Fire!
     atkLastTime[eid] = gameTime;
     atkFlashTimer[eid] = FLASH_DURATION;
-    soundManager.playAttackAt(posX[eid], posY[eid]);
+    events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
 
     // Camera shake for splash-damage units (Siege Tank, Baneling)
     if (atkSplash[eid] > 0) {
-      triggerCameraShake(atkSplash[eid] * 1.5);
+      events?.emit({ type: 'camera-shake', amount: atkSplash[eid] * 1.5 });
     }
 
     // Emit projectile visual (cosmetic only — damage already applied below)
     const projSpeed = PROJECTILE_SPEEDS[unitType[eid] as UnitType] ?? 500;
     if (projSpeed > 0) {
-      emitProjectile({
+      events?.emit({ type: 'projectile',
         fromX: posX[eid], fromY: posY[eid],
         toX: posX[tgt], toY: posY[tgt],
         unitType: unitType[eid],
@@ -325,9 +319,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (aElev < tElev && Math.random() < 0.3) {
       // MISS — push miss event and skip damage
       pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
-      if (damageEvents.length < MAX_DAMAGE_EVENTS) {
-        damageEvents.push({ x: posX[tgt], y: posY[tgt], amount: 0, time: gameTime, color: 0xffffff, isMiss: true });
-      }
+      events?.emit({ type: 'damage-indicator', damage: { x: posX[tgt], y: posY[tgt], amount: 0, time: gameTime, color: 0xffffff, isMiss: true } });
       continue;
     }
 
@@ -379,18 +371,12 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - rawDmg);
 
     // Push damage event for floating indicator
-    if (damageEvents.length < MAX_DAMAGE_EVENTS) {
-      // Color based on victim faction: red if Terran got hit, blue-white if Zerg got hit
-      const victimFac = faction[tgt] as Faction;
-      const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-      damageEvents.push({
-        x: posX[tgt],
-        y: posY[tgt],
-        amount: rawDmg,
-        time: gameTime,
-        color: dmgColor,
-      });
-    }
+    // Color based on victim faction: red if Terran got hit, blue-white if Zerg got hit
+    const victimFac = faction[tgt] as Faction;
+    const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
+    events?.emit({ type: 'damage-indicator', damage: {
+      x: posX[tgt], y: posY[tgt], amount: rawDmg, time: gameTime, color: dmgColor,
+    } });
 
     if (hpCurrent[tgt] <= 0) {
       killCount[eid]++;
@@ -449,7 +435,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         if (nearestEid === 0) break;
 
         // Emit bounce projectile from previous bounce position
-        emitProjectile({
+        events?.emit({ type: 'projectile',
           fromX: lastX, fromY: lastY,
           toX: posX[nearestEid], toY: posY[nearestEid],
           unitType: UnitType.Mutalisk,
@@ -465,17 +451,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         lastCombatTime[nearestEid] = gameTime;
 
         // Floating damage indicator for bounce hit
-        if (damageEvents.length < MAX_DAMAGE_EVENTS) {
-          const bounceVicFac = faction[nearestEid] as Faction;
-          const bounceColor = bounceVicFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-          damageEvents.push({
-            x: posX[nearestEid],
-            y: posY[nearestEid],
-            amount: bounceDmg,
-            time: gameTime,
-            color: bounceColor,
-          });
-        }
+        const bounceVicFac = faction[nearestEid] as Faction;
+        const bounceColor = bounceVicFac === Faction.Terran ? 0xff4444 : 0xaaddff;
+        events?.emit({ type: 'damage-indicator', damage: {
+          x: posX[nearestEid], y: posY[nearestEid], amount: bounceDmg, time: gameTime, color: bounceColor,
+        } });
 
         // Track Terran under-attack for bounce hits too
         if (faction[nearestEid] === Faction.Terran) {
@@ -545,17 +525,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
           hpCurrent[other] -= sDmg;
           lastCombatTime[other] = gameTime;
 
-          if (damageEvents.length < MAX_DAMAGE_EVENTS) {
-            const splashVictimFac = faction[other] as Faction;
-            const splashColor = splashVictimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-            damageEvents.push({
-              x: posX[other],
-              y: posY[other],
-              amount: Math.round(sDmg),
-              time: gameTime,
-              color: splashColor,
-            });
-          }
+          const splashVictimFac = faction[other] as Faction;
+          const splashColor = splashVictimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
+          events?.emit({ type: 'damage-indicator', damage: {
+            x: posX[other], y: posY[other], amount: Math.round(sDmg), time: gameTime, color: splashColor,
+          } });
 
           if (hpCurrent[other] <= 0) {
             killCount[eid]++;
@@ -592,17 +566,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
           hpCurrent[other] -= sDmg;
           lastCombatTime[other] = gameTime;
 
-          if (damageEvents.length < MAX_DAMAGE_EVENTS) {
-            const splashVictimFac = faction[other] as Faction;
-            const splashColor = splashVictimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-            damageEvents.push({
-              x: posX[other],
-              y: posY[other],
-              amount: Math.round(sDmg),
-              time: gameTime,
-              color: splashColor,
-            });
-          }
+          const splashVictimFac = faction[other] as Faction;
+          const splashColor = splashVictimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
+          events?.emit({ type: 'damage-indicator', damage: {
+            x: posX[other], y: posY[other], amount: Math.round(sDmg), time: gameTime, color: splashColor,
+          } });
 
           if (hpCurrent[other] <= 0) {
             killCount[eid]++;

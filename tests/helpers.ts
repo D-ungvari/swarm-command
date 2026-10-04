@@ -185,7 +185,7 @@ export function createTestMap(): MapData {
   const destructibleHP = new Uint16Array(cols * rows);
   const creepMap = new Uint8Array(cols * rows);
   const elevation = new Uint8Array(cols * rows);
-  return { tiles, walkable, destructibleHP, creepMap, elevation, cols, rows };
+  return { tiles, walkable, destructibleHP, creepMap, elevation, watchtowerPositions: [], cols, rows };
 }
 
 export interface SpawnResourceOpts {

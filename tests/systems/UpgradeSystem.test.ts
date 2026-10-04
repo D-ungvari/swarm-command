@@ -196,7 +196,7 @@ describe('ProductionSystem ignores Engineering Bay', () => {
     prodProgress[eid] = 0.1;
     prodTimeTotal[eid] = 80;
 
-    productionSystem(world, 1, resources, map, spawnCallback);
+    productionSystem(world, 1, resources, map, spawnCallback, 0);
 
     expect(prodUnitType[eid]).toBe(encodeResearch(UpgradeType.InfantryArmor));
     expect(spawnCallback).not.toHaveBeenCalled();

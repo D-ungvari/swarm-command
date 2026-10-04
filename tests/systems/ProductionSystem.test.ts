@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 import {
   createTestWorld,
   spawnBuilding,
@@ -25,14 +25,14 @@ describe('ProductionSystem', () => {
   let world: World;
   let map: MapData;
   let resources: Record<number, PlayerResources>;
-  let spawnFn: ReturnType<typeof vi.fn>;
+  let spawnFn: Mock<(type: number, faction: number, x: number, y: number) => number>;
   const eids: number[] = [];
 
   beforeEach(() => {
     world = createTestWorld();
     map = createTestMap();
     resources = createPlayerResources();
-    spawnFn = vi.fn().mockReturnValue(99); // mock returns a fake eid
+    spawnFn = vi.fn((_type: number, _faction: number, _x: number, _y: number) => 99); // mock returns a fake eid
     eids.length = 0;
   });
 
@@ -63,7 +63,7 @@ describe('ProductionSystem', () => {
       prodTimeTotal[building] = 18.0;
 
       const dt = 1.0;
-      productionSystem(world, dt, resources, map, spawnFn);
+      productionSystem(world, dt, resources, map, spawnFn, 0);
 
       expect(prodProgress[building]).toBeCloseTo(17.0, 4);
       expect(spawnFn).not.toHaveBeenCalled(); // timer hasn't reached 0
@@ -85,7 +85,7 @@ describe('ProductionSystem', () => {
       prodTimeTotal[building] = 18.0;
 
       // dt = 1.0 makes timer go to -0.5, which is <= 0
-      productionSystem(world, 1.0, resources, map, spawnFn);
+      productionSystem(world, 1.0, resources, map, spawnFn, 0);
 
       expect(spawnFn).toHaveBeenCalledTimes(1);
       // spawnFn(unitType, faction, x, y)
@@ -111,7 +111,7 @@ describe('ProductionSystem', () => {
       prodProgress[building] = 0.1;
       prodTimeTotal[building] = 18.0;
 
-      productionSystem(world, 1.0, resources, map, spawnFn);
+      productionSystem(world, 1.0, resources, map, spawnFn, 0);
 
       expect(prodUnitType[building]).toBe(0);
       expect(prodProgress[building]).toBe(0);
@@ -148,7 +148,7 @@ describe('ProductionSystem', () => {
         return 99;
       });
 
-      productionSystem(world, 1.0, resources, map, realishSpawnFn);
+      productionSystem(world, 1.0, resources, map, realishSpawnFn, 0);
 
       expect(resources[Faction.Terran].supplyUsed).toBe(startSupplyUsed + 1);
       expect(realishSpawnFn).toHaveBeenCalled();
@@ -171,7 +171,7 @@ describe('ProductionSystem', () => {
       prodUnitType[building] = 0; // no production queued
       prodProgress[building] = 0;
 
-      productionSystem(world, 1.0, resources, map, spawnFn);
+      productionSystem(world, 1.0, resources, map, spawnFn, 0);
 
       expect(spawnFn).not.toHaveBeenCalled();
     });
@@ -190,7 +190,7 @@ describe('ProductionSystem', () => {
       prodProgress[building] = 0.1;
       prodTimeTotal[building] = 18.0;
 
-      productionSystem(world, 1.0, resources, map, spawnFn);
+      productionSystem(world, 1.0, resources, map, spawnFn, 0);
 
       expect(spawnFn).not.toHaveBeenCalled();
       // prodProgress should NOT have been decremented (system skips this entity)

@@ -56,7 +56,7 @@ function createElevationTestMap(): MapData {
     elevation[7 * MAP_COLS + c] = 2;
   }
 
-  return { tiles, walkable, destructibleHP, creepMap, elevation, cols: MAP_COLS, rows: MAP_ROWS };
+  return { tiles, walkable, destructibleHP, creepMap, elevation, watchtowerPositions: [], cols: MAP_COLS, rows: MAP_ROWS };
 }
 
 /** Call fogSystem enough times to trigger the throttled update. */

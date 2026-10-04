@@ -100,5 +100,5 @@ export function classifyKnownFailure<T>(caseInfo: {
   const desired = JSON.stringify(caseInfo.desired);
   if (actual === desired) throw new Error(`[${caseInfo.id}] unexpected pass before owner ${caseInfo.owner}: ${caseInfo.defect}`);
   if (actual !== knownBad) throw new Error(`[${caseInfo.id}] unrelated failure; expected ${knownBad}, observed ${actual}`);
-  return { ...caseInfo, status: 'EXPECTED_FAILURE', observed: 'known defect reproduced; no certification credit' };
+  return { ...caseInfo, test: registration.test, status: 'EXPECTED_FAILURE', observed: 'known defect reproduced; no certification credit' };
 }

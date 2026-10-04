@@ -127,8 +127,8 @@ describe('DeathSystem', () => {
 
     it('cleans up old death events beyond lifetime', () => {
       // Manually push an old event
-      deathEvents.push({ x: 0, y: 0, faction: 1, time: 0.0 });
-      deathEvents.push({ x: 1, y: 1, faction: 2, time: 0.1 });
+      deathEvents.push({ x: 0, y: 0, faction: 1, time: 0.0, size: 0, unitType: 0 });
+      deathEvents.push({ x: 1, y: 1, faction: 2, time: 0.1, size: 0, unitType: 0 });
 
       // Run at a time where both old events have expired (lifetime = 0.5s)
       deathSystem(world, 1.0);
@@ -137,7 +137,7 @@ describe('DeathSystem', () => {
     });
 
     it('keeps recent death events', () => {
-      deathEvents.push({ x: 0, y: 0, faction: 1, time: 0.8 });
+      deathEvents.push({ x: 0, y: 0, faction: 1, time: 0.8, size: 0, unitType: 0 });
 
       // Run at t=1.0 — the event at t=0.8 is only 0.2s old (< 0.5s lifetime)
       deathSystem(world, 1.0);

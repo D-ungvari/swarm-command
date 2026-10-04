@@ -345,7 +345,7 @@ export class Game {
           return out;
         },
       );
-      this.touchCommandBar.setSimulationCommandsEnabled(!this.paused);
+      this.setSimulationCommandsEnabled(!this.paused);
     }
 
     const textureGen = new TextureGenerator();
@@ -571,8 +571,7 @@ export class Game {
       const sc = this.scenarioManager.getScenario();
       const difficultyDefault = sc ? [5, 5, 7, 10][sc.difficulty] ?? 10 : 10;
       const countdownDuration = sc?.setup.countdownDuration ?? difficultyDefault;
-      this.scenarioCountdown = countdownDuration;
-      this.paused = true;
+      this.beginScenarioCountdown(countdownDuration);
       // Disable viewport interaction during countdown
       this.viewport.plugins.pause('drag');
       this.viewport.plugins.pause('wheel');
@@ -755,8 +754,15 @@ export class Game {
   }
 
   private setSimulationCommandsEnabled(enabled: boolean): void {
-    this.inputProcessor?.setSimulationCommandsEnabled(enabled);
-    this.touchCommandBar?.setSimulationCommandsEnabled(enabled);
+    const canAccept = enabled && this.scenarioCountdown <= 0 && !this.backgroundSuspended;
+    this.inputProcessor?.setSimulationCommandsEnabled(canAccept);
+    this.touchCommandBar?.setSimulationCommandsEnabled(canAccept);
+  }
+
+  private beginScenarioCountdown(durationSeconds: number): void {
+    this.scenarioCountdown = durationSeconds;
+    this.paused = true;
+    this.setSimulationCommandsEnabled(false);
   }
 
   /** Drain selectionQueue and apply selection changes immediately (frame-rate). */

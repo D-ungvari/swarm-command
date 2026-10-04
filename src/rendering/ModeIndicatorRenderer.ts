@@ -31,6 +31,7 @@ export class ModeIndicatorRenderer {
   }
 
   showPaused(): void {
+    this.lastText = '\u23f8 PAUSED';
     this.el.style.display = 'block';
     this.el.textContent = '\u23f8 PAUSED';
     this.el.style.color = '#ffffff';

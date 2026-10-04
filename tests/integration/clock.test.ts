@@ -6,6 +6,7 @@ import { GameCommandQueue, CommandType } from '../../src/input/CommandQueue';
 import { InputManager, type InputState } from '../../src/input/InputManager';
 import { MAX_CATCHUP_TICKS, SIM_DT, SimulationClock } from '../../src/simulation/SimulationClock';
 import { TouchCommandBar } from '../../src/rendering/TouchCommandBar';
+import { Game } from '../../src/Game';
 
 class FakeElement {
   style = { cssText: '', display: '' };
@@ -157,7 +158,7 @@ describe('fixed simulation clock', () => {
     expect(internals.lastRecalledTime).toBe(0);
   });
 
-  it('blocks touch command buttons and targeting modes while paused', () => {
+  it('rejects touch commands during a countdown and does not replay them after resume', () => {
     const selectionQueue = new GameCommandQueue();
     const simulationQueue = new GameCommandQueue();
     const input = {
@@ -178,19 +179,38 @@ describe('fixed simulation clock', () => {
     vi.stubGlobal('document', { createElement: () => new FakeElement() });
     try {
       const touchBar = new TouchCommandBar(container as unknown as HTMLElement, processor, () => [7]);
-      processor.setSimulationCommandsEnabled(false);
-      touchBar.setSimulationCommandsEnabled(false);
+      // Exercise the production transition that starts a scenario countdown after bar construction.
+      const game = Object.create(Game.prototype) as Game;
+      const gameInternals = game as unknown as {
+        paused: boolean;
+        scenarioCountdown: number;
+        backgroundSuspended: boolean;
+        inputProcessor: InputProcessor;
+        touchCommandBar: TouchCommandBar;
+        beginScenarioCountdown(durationSeconds: number): void;
+        setSimulationCommandsEnabled(enabled: boolean): void;
+      };
+      Object.assign(gameInternals, {
+        paused: false,
+        scenarioCountdown: 0,
+        backgroundSuspended: false,
+        inputProcessor: processor,
+        touchCommandBar: touchBar,
+      });
+      gameInternals.beginScenarioCountdown(5);
 
       const row = container.children[0].children[0];
-      row.children[1].click(); // Stop is admitted from the touch command row.
-      row.children[0].click(); // Attack arms a future order rather than queuing one now.
+      row.children[1].click(); // Countdown-time Stop must not enter the simulation queue.
+      row.children[0].click(); // Countdown-time Attack must not arm a delayed world order.
 
       expect(simulationQueue.length).toBe(0);
       expect(processor.isAttackMovePending).toBe(false);
 
-      touchBar.setSimulationCommandsEnabled(true);
-      row.children[0].click();
-      expect(processor.isAttackMovePending).toBe(true);
+      gameInternals.paused = false;
+      gameInternals.scenarioCountdown = 0;
+      gameInternals.setSimulationCommandsEnabled(true);
+      expect(simulationQueue.length).toBe(0);
+      expect(processor.isAttackMovePending).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

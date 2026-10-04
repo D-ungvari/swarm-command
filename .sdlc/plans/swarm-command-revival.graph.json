@@ -144,7 +144,9 @@
         {
           "id": "B05b",
           "order": 2,
-          "dependsOn": ["B05a"],
+          "dependsOn": [
+            "B05a"
+          ],
           "writeBoundary": [
             "tests/fixtures/revival.ts",
             "tests/helpers.ts",
@@ -154,7 +156,10 @@
             "tests/systems/ProductionSystem.test.ts",
             "tests/systems/UpgradeSystem.test.ts"
           ],
-          "serializationSuccessors": ["E01", "E10"]
+          "serializationSuccessors": [
+            "E01",
+            "E10"
+          ]
         }
       ]
     },
@@ -171,7 +176,9 @@
         "B01",
         "B05"
       ],
-      "serializationDependencies": ["B05"],
+      "serializationDependencies": [
+        "B05"
+      ],
       "sharedFiles": [
         ".sdlc/plans/GAPS.md",
         "tools/verify.ts",
@@ -303,7 +310,9 @@
         {
           "id": "E01b",
           "order": 2,
-          "dependsOn": ["E01a"],
+          "dependsOn": [
+            "E01a"
+          ],
           "writeBoundary": [
             "src/Game.ts",
             "src/systems/CommandSystem.ts",
@@ -316,7 +325,9 @@
         {
           "id": "E01c",
           "order": 3,
-          "dependsOn": ["E01b"],
+          "dependsOn": [
+            "E01b"
+          ],
           "writeBoundary": [
             "src/Game.ts",
             "src/systems/CommandSystem.ts",
@@ -331,7 +342,9 @@
         {
           "id": "E01d1",
           "order": 4,
-          "dependsOn": ["E01c"],
+          "dependsOn": [
+            "E01c"
+          ],
           "writeBoundary": [
             "src/Game.ts",
             "src/systems/GatherSystem.ts",
@@ -344,7 +357,9 @@
         {
           "id": "E01d2",
           "order": 5,
-          "dependsOn": ["E01d1"],
+          "dependsOn": [
+            "E01d1"
+          ],
           "writeBoundary": [
             "src/Game.ts",
             "src/systems/DeathSystem.ts",
@@ -359,7 +374,7 @@
     {
       "id": "E02",
       "title": "Correct clock, pause, speed, and background behavior",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 6,
       "dependsOn": [
         "E01"
@@ -367,14 +382,19 @@
       "functionalDependencies": [
         "E01"
       ],
-      "serializationDependencies": ["E01"],
+      "serializationDependencies": [
+        "E01",
+        "B05"
+      ],
       "sharedFiles": [
         "src/Game.ts",
         "src/input/InputManager.ts",
         "src/input/InputProcessor.ts",
         "src/rendering/TouchCommandBar.ts",
+        "src/rendering/ModeIndicatorRenderer.ts",
         "tests/integration/harness.ts",
-        "tests/integration/input-ordering.test.ts"
+        "tests/integration/input-ordering.test.ts",
+        "tests/browser/harness.ts"
       ],
       "exclusiveFiles": [
         "src/simulation/SimulationClock.ts",
@@ -386,9 +406,11 @@
         "src/input/InputManager.ts",
         "src/input/InputProcessor.ts",
         "src/rendering/TouchCommandBar.ts",
+        "src/rendering/ModeIndicatorRenderer.ts",
         "tests/integration/clock.test.ts",
         "tests/integration/harness.ts",
-        "tests/integration/input-ordering.test.ts"
+        "tests/integration/input-ordering.test.ts",
+        "tests/browser/harness.ts"
       ],
       "size": "M",
       "maxAddedCodeLinesPerSlice": 500,
@@ -406,17 +428,49 @@
             "src/rendering/TouchCommandBar.ts",
             "tests/integration/clock.test.ts"
           ],
-          "serializationSuccessors": ["E02b"]
+          "serializationSuccessors": [
+            "E02b"
+          ]
         },
         {
           "id": "E02b",
           "order": 2,
-          "dependsOn": ["E02a"],
+          "dependsOn": [
+            "E02a"
+          ],
           "writeBoundary": [
             "tests/integration/harness.ts",
             "tests/integration/input-ordering.test.ts"
           ],
-          "serializationSuccessors": ["C01"]
+          "serializationSuccessors": [
+            "C01"
+          ]
+        },
+        {
+          "id": "E02c",
+          "order": 3,
+          "dependsOn": [
+            "E02b"
+          ],
+          "writeBoundary": [
+            "tests/browser/harness.ts"
+          ],
+          "serializationSuccessors": [
+            "E02d"
+          ]
+        },
+        {
+          "id": "E02d",
+          "order": 4,
+          "dependsOn": [
+            "E02c"
+          ],
+          "writeBoundary": [
+            "src/rendering/ModeIndicatorRenderer.ts"
+          ],
+          "serializationSuccessors": [
+            "V07"
+          ]
         }
       ]
     },
@@ -3159,11 +3213,13 @@
       ],
       "serializationDependencies": [
         "E10",
-        "E01"
+        "E01",
+        "E02"
       ],
       "sharedFiles": [
         "src/rendering/WaypointRenderer.ts",
-        "src/audio/SoundManager.ts"
+        "src/audio/SoundManager.ts",
+        "src/rendering/ModeIndicatorRenderer.ts"
       ],
       "exclusiveFiles": [
         "tests/showcases/feedback.ts",

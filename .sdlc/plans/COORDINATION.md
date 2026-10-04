@@ -101,6 +101,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/lifecycle.test.ts | B04 -> E03 |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
 | tests/integration/harness.ts | B05 -> E01a -> E02b |
+| tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | package.json | B05 -> Q04 |
 | tools/verify.ts | B05 -> B02 -> V00 (B02 ownership is already committed; V00 adds a proof-only route without depending on B02's blocked reference acquisition) |
@@ -127,6 +128,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/simulation/Commands.ts | E04 -> A01 |
 | src/input/InputProcessor.ts | E02 -> C01 -> C03 -> C04 -> C05 -> E10 -> C07 |
 | src/rendering/TouchCommandBar.ts | E02a -> C01 |
+| src/rendering/ModeIndicatorRenderer.ts | E02d -> V07 |
 | src/input/SelectionController.ts | C02 -> E10 |
 | src/rendering/ControlGroupRenderer.ts | C02 -> V06 |
 | tests/systems/SelectionSystem.test.ts | C02 -> E10 |

@@ -597,13 +597,13 @@ Each slice follows the prior slice, stays within the eight-file cap, and retains
 
 ### Task E02: Correct clock, pause, speed, and background behavior
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** M
 **Depends on:** E01
 **Unblocks:** E03, E04, C01
-**Touches shared:** src/Game.ts, src/input/InputManager.ts, src/input/InputProcessor.ts, src/rendering/TouchCommandBar.ts, tests/integration/harness.ts, tests/integration/input-ordering.test.ts
+**Touches shared:** src/Game.ts, src/input/InputManager.ts, src/input/InputProcessor.ts, src/rendering/TouchCommandBar.ts, src/rendering/ModeIndicatorRenderer.ts, tests/integration/harness.ts, tests/integration/input-ordering.test.ts, tests/browser/harness.ts
 **Exclusive files:** src/simulation/SimulationClock.ts, tests/integration/clock.test.ts
-**Write boundary:** src/Game.ts, src/simulation/SimulationClock.ts, src/input/InputManager.ts, src/input/InputProcessor.ts, src/rendering/TouchCommandBar.ts, tests/integration/clock.test.ts, tests/integration/harness.ts, tests/integration/input-ordering.test.ts
+**Write boundary:** src/Game.ts, src/simulation/SimulationClock.ts, src/input/InputManager.ts, src/input/InputProcessor.ts, src/rendering/TouchCommandBar.ts, src/rendering/ModeIndicatorRenderer.ts, tests/integration/clock.test.ts, tests/integration/harness.ts, tests/integration/input-ordering.test.ts, tests/browser/harness.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -618,10 +618,12 @@ Keep fixed simulation time independent of rendering frequency and wall-time paus
 
 #### Prerequisites
 - Functional prerequisite tasks: E01.
-- Hard shared-file serialization predecessor: E01, because E02b extends the integration harness introduced by E01a.
-- Proposed boundary amendment for independent approval: `src/input/InputProcessor.ts` gates newly generated world orders while paused while continuing to accept selection/inspection input; existing admitted commands remain queued. `src/rendering/TouchCommandBar.ts` is another command adapter and must route orders through the same gate, including pending-target modes. `InputManager` and `InputProcessor` clear stale click/double-click/control-group gesture state on pause and visibility transitions. The E02 clock suite is registered in `tests/integration/harness.ts`; the two E02-owned TODOs in `tests/integration/input-ordering.test.ts` become ordinary regressions. Shared adapter ordering is E02 -> C01, and test harness ordering is E01 -> E02. Independent review must approve this expanded scope before E02 closes.
+- Hard shared-file serialization predecessors: B05 for the browser harness and E01 for the integration harness.
+- Reviewed boundary amendment: `src/input/InputProcessor.ts` gates newly generated world orders while paused while continuing to accept selection/inspection input; existing admitted commands remain queued. `src/rendering/TouchCommandBar.ts` is another command adapter and routes orders through the same gate, including pending-target modes. `InputManager` and `InputProcessor` clear stale click/double-click/control-group gesture state on pause and visibility transitions. `ModeIndicatorRenderer` synchronizes its cached mode with the visible paused label so resume hides it. The E02 clock suite is registered in `tests/integration/harness.ts`; the two E02-owned TODOs in `tests/integration/input-ordering.test.ts` become ordinary regressions. `tests/browser/harness.ts` verifies a hidden-tab transition suspends the live game until explicit resume. Shared adapter ordering is E02 -> C01; integration registration follows E01; browser coverage follows B05; renderer cleanup precedes V07 feedback work. Independent review must approve the completed implementation before E02 closes.
 - **E02a — clock, pause, and command adapters (6 files):** `src/Game.ts`, `src/simulation/SimulationClock.ts`, `src/input/InputManager.ts`, `src/input/InputProcessor.ts`, `src/rendering/TouchCommandBar.ts`, `tests/integration/clock.test.ts`.
 - **E02b — integration registration and assigned regressions (2 files, after E02a):** `tests/integration/harness.ts`, `tests/integration/input-ordering.test.ts`. Register the clock suite, replace both E02-owned TODOs with executable assertions, and retain C01 ownership of its remaining cases. E02b completes before C01 takes the shared input-ordering file.
+- **E02c — live browser visibility regression (1 file, after E02b):** `tests/browser/harness.ts`. Start a skirmish, synthesize hidden/visible document transitions, assert the visible paused mode remains until Escape, then verify explicit resume.
+- **E02d — pause-indicator resume state (1 file, after E02c):** `src/rendering/ModeIndicatorRenderer.ts`. Keep its cached rendered mode consistent when `showPaused()` writes the pause label; the next normal-mode update must hide it. E02d completes before V07's shared renderer work.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -662,18 +664,19 @@ Keep fixed simulation time independent of rendering frequency and wall-time paus
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Ten wall seconds advance 5/10/15/20 simulated seconds at 0.5/1/1.5/2x.
-- [ ] A 30-second pause never advances economy/combat or creates a resume burst.
-- [ ] Countdown/modal events cannot become delayed world actions.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Ten wall seconds advance 5/10/15/20 simulated seconds at 0.5/1/1.5/2x.
+- [x] A 30-second pause never advances economy/combat or creates a resume burst.
+- [x] Countdown/modal events cannot become delayed world actions.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm test -- tests/integration/clock.test.ts
 - npm run test:integration (the aggregate may remain BLOCKED by unrelated TODOs; the E02 suite must be included and pass)
+- npm run test:browser (the new visibility lifecycle case must pass in each supported browser project)
 - Run narrow tests first and required fast gates afterward. Reference/browser/soak tests are required when declared.
 - Persist exact outcomes and relevant replay/trace/visual artifacts.
 - Missing required evidence is BLOCKED. Supplementary native/platform evidence is labeled unavailable according to master support policy.

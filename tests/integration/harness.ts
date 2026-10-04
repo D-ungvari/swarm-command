@@ -4,4 +4,5 @@ export const integrationTestFiles = [
   'tests/integration/input-ordering.test.ts',
   'tests/integration/lifecycle.test.ts',
   'tests/integration/economy-entrypoints.test.ts',
+  'tests/integration/clock.test.ts',
 ] as const;

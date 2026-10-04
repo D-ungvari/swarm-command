@@ -4,6 +4,7 @@ import { addUnitComponents, selected, faction } from '../../src/ecs/components';
 import { classifyKnownFailure, createInputFrameFixture } from '../fixtures/revival';
 import { CommandType } from '../../src/input/CommandQueue';
 import { Faction } from '../../src/constants';
+import { SIM_DT, SimulationClock } from '../../src/simulation/SimulationClock';
 
 describe('revival integration: ordered player input', () => {
   it('[C01] reproduces same-frame select/order snapshot loss (EXPECTED_FAILURE)', () => {
@@ -35,8 +36,35 @@ describe('revival integration: ordered player input', () => {
   });
 
   it.todo('[C01] same-frame select then order snapshots the newly selected friendly actors');
-  it.todo('[E02] pause and hidden-tab gaps do not accumulate simulated elapsed time');
-  it.todo('[E02] speed changes wall-clock scheduling without changing simulated dt');
+  it('[E02] pause and hidden-tab gaps do not accumulate simulated elapsed time', () => {
+    const clock = new SimulationClock();
+    let simulatedSteps = 0;
+    clock.advance(0.01, 1);
+
+    const suspended = clock.advance(30, 2, true);
+    for (let i = 0; i < suspended.ticks; i++) simulatedSteps++;
+    expect(suspended.ticks).toBe(0);
+    expect(simulatedSteps).toBe(0);
+
+    const resumed = clock.advance(1 / 60, 1);
+    for (let i = 0; i < resumed.ticks; i++) simulatedSteps++;
+    expect(resumed.ticks).toBe(1);
+    expect(simulatedSteps * SIM_DT).toBeCloseTo(SIM_DT, 8);
+    expect(clock.droppedTicks).toBe(0);
+  });
+
+  it('[E02] speed changes wall-clock scheduling without changing simulated dt', () => {
+    const slowClock = new SimulationClock();
+    const fastClock = new SimulationClock();
+    const slowSteps = Array.from({ length: 60 }, () => slowClock.advance(1 / 60, 0.5).ticks).reduce((a, b) => a + b, 0);
+    const fastSteps = Array.from({ length: 60 }, () => fastClock.advance(1 / 60, 2).ticks).reduce((a, b) => a + b, 0);
+
+    expect(slowSteps).toBe(30);
+    expect(fastSteps).toBe(120);
+    expect(slowSteps * SIM_DT).toBeCloseTo(0.5, 8);
+    expect(fastSteps * SIM_DT).toBeCloseTo(2, 8);
+    expect(SIM_DT).toBe(1 / 60);
+  });
   it.todo('[E05/N02] attack-move resumes its semantic order after target loss');
   it.todo('[G03] rejected production leaves minerals, gas, and supply unchanged');
   it.todo('[Z01] queued Zerg production consumes one larva and creates one egg per item');

@@ -68,24 +68,15 @@ import { MinimapRenderer } from './rendering/MinimapRenderer';
 import { GameOverRenderer } from './rendering/GameOverRenderer';
 import { AlertRenderer } from './rendering/AlertRenderer';
 import { DebugOverlay } from './rendering/DebugOverlay';
-import { movementSystem } from './systems/MovementSystem';
-import { spatialHash } from './ecs/SpatialHash';
 import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFromControlGroup, controlGroupCenterX, controlGroupCenterY, controlGroupCenterFrame } from './systems/SelectionSystem';
-import { commandSystem, issuePathCommand } from './systems/CommandSystem';
+import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
-import { buildSystem } from './systems/BuildSystem';
-import { productionSystem } from './systems/ProductionSystem';
-import { combatSystem, getLastTerranHit, damageEvents } from './systems/CombatSystem';
-import { abilitySystem } from './systems/AbilitySystem';
-import { gatherSystem } from './systems/GatherSystem';
-import { deathSystem } from './systems/DeathSystem';
+import { getLastTerranHit, damageEvents } from './systems/CombatSystem';
 import { aiSystem, initAI, getAIState } from './systems/AISystem';
-import { creepSystem, resetCreepSystem } from './systems/CreepSystem';
-import { upgradeSystem, encodeResearch, getUpgradeCost, UPGRADE_RESEARCH_OFFSET } from './systems/UpgradeSystem';
-import { fogSystem, resetFogSystem } from './systems/FogSystem';
-import { detectionSystem } from './systems/DetectionSystem';
-import { morphSystem } from './systems/MorphSystem';
+import { resetCreepSystem } from './systems/CreepSystem';
+import { encodeResearch, getUpgradeCost, UPGRADE_RESEARCH_OFFSET } from './systems/UpgradeSystem';
+import { resetFogSystem } from './systems/FogSystem';
 import { FogRenderer } from './rendering/FogRenderer';
 import { WaypointRenderer } from './rendering/WaypointRenderer';
 import { ProjectileRenderer } from './rendering/ProjectileRenderer';
@@ -102,12 +93,14 @@ import type { Scenario } from './scenarios/ScenarioTypes';
 import { ScenarioResultRenderer } from './rendering/ScenarioResultRenderer';
 import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
 import { checkAchievements, showAchievementToast } from './stats/Achievements';
+import { Simulation } from './simulation/Simulation';
 
 export class Game {
   app!: Application;
   viewport!: Viewport;
   world: World;
   map: MapData;
+  private simulation?: Simulation;
   input!: InputManager;
 
   // Per-player resource state
@@ -271,6 +264,7 @@ export class Game {
   }
 
   async init(container: HTMLElement): Promise<void> {
+    this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources });
     this.containerEl = container;
     this.app = new Application();
     await this.app.init({
@@ -526,6 +520,8 @@ export class Game {
     } else {
       this.map = generateMap(this.mapType);
     }
+    this.simulation!.context.map = this.map;
+    this.simulation!.context.resources = this.resources;
 
     // Minimap (screen space, bottom-right corner)
     this.minimapRenderer = new MinimapRenderer(this.app.stage, this.viewport, this.map);
@@ -735,61 +731,42 @@ export class Game {
     }
 
     // Rebuild spatial hash once per tick — must run before any system that queries it
-    spatialHash.rebuild(this.world);
 
     // APM: count simulation commands issued this tick
     if (this.simulationQueue.length > 0) {
       this.stats.recordAction();
     }
-    commandSystem(this.world, this.simulationQueue.flushWithRecord(this.replayMode ? null : this.recorder, this.tickCount, this.gameTime), this.viewport, this.map, this.gameTime, this.resources, this.playerFaction);
-    buildSystem(this.world, dt, this.resources, this.gameTime, this.map);
-    productionSystem(this.world, dt, this.resources, this.map,
-      (type, fac, x, y) => {
+    this.simulation!.step({
+      dt,
+      gameTime: this.gameTime,
+      commands: this.simulationQueue.flushWithRecord(this.replayMode ? null : this.recorder, this.tickCount, this.gameTime),
+      viewport: this.viewport,
+      playerFaction: this.playerFaction,
+      fogEnabled: this.fogEnabled,
+      spawnProducedUnit: (type, fac, x, y) => {
         const eid = this.spawnUnitAt(type, fac, x, y);
         if (fac === this.playerFaction) this.stats.recordUnitProduced();
         return eid;
-      }, this.gameTime);
-    upgradeSystem(this.world, dt, this.resources);
-    movementSystem(this.world, dt, this.map, this.gameTime);
-
-    // Fog must update BEFORE combat so Terran auto-acquire sees current visibility
-    if (this.fogEnabled) fogSystem(this.world, this.map);
-
-    // Snapshot resources before gather to calculate income delta
-    const res = this.resources[this.playerFaction];
-    const resBefore = res.minerals + res.gas;
-    detectionSystem(this.world);
-    combatSystem(this.world, dt, this.gameTime, this.map, this.resources);
-    abilitySystem(this.world, dt, this.gameTime);
-    morphSystem(this.world, dt,
-      (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y),
-      (eid) => { hpCurrent[eid] = 0; },
-    );
-    gatherSystem(this.world, dt, this.map, this.resources);
-    const resAfter = res.minerals + res.gas;
-    const gathered = resAfter - resBefore;
-    if (gathered > 0) this.stats.recordResourceGathered(gathered);
-
-    // Tally damage dealt/taken from this tick's damage events
-    for (const evt of damageEvents) {
-      if (evt.time === this.gameTime) {
-        if (evt.color === 0xaaddff) {
-          // Zerg victim = damage dealt by Terran
-          this.stats.recordDamageDealt(evt.amount);
-        } else {
-          // Terran victim = damage taken
-          this.stats.recordDamageTaken(evt.amount);
+      },
+      spawnUnit: (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y),
+      clearEntity: (eid) => { hpCurrent[eid] = 0; },
+      afterGather: (gatheredResources) => {
+        if (gatheredResources > 0) this.stats.recordResourceGathered(gatheredResources);
+        for (const evt of damageEvents) {
+          if (evt.time === this.gameTime) {
+            if (evt.color === 0xaaddff) this.stats.recordDamageDealt(evt.amount);
+            else this.stats.recordDamageTaken(evt.amount);
+          }
         }
-      }
-    }
-
-    deathSystem(this.world, this.gameTime, this.map, this.resources, dt);
-    if (!this.scenarioManager?.getScenario()?.setup.disableAI) {
-      aiSystem(this.world, dt, this.gameTime, this.map,
-        (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y), this.resources,
-        (type, fac, col, row) => this.spawnBuilding(type as BuildingType, fac as Faction, col, row));
-    }
-    creepSystem(this.world, this.map, dt);
+      },
+      afterDeath: () => {
+        if (!this.scenarioManager?.getScenario()?.setup.disableAI) {
+          aiSystem(this.world, dt, this.gameTime, this.map,
+            (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y), this.resources,
+            (type, fac, col, row) => this.spawnBuilding(type as BuildingType, fac as Faction, col, row));
+        }
+      },
+    });
 
     // Scenario wave scripting — issue attack-move commands at scheduled times
     if (this.scenarioManager) {
@@ -2290,6 +2267,8 @@ export class Game {
   }
 
   destroy(): void {
+    this.simulation?.dispose();
+    this.simulation = undefined;
     if (this.resizeHandler) {
       window.removeEventListener('resize', this.resizeHandler);
       this.resizeHandler = null;

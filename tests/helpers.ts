@@ -38,6 +38,7 @@ import {
 } from '../src/ecs/components';
 import type { MapData } from '../src/map/MapData';
 import type { PlayerResources } from '../src/types';
+import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../src/simulation/Orders';
 
 // Re-export const enum values as plain numbers so tests can use them
 // (const enums are erased at compile time and can't be imported in tests)
@@ -106,7 +107,9 @@ export interface SpawnOpts {
 
 /** Create a fresh world for a single test. */
 export function createTestWorld(): World {
-  return createWorld();
+  const world = createWorld();
+  configureUnitOrders(world, DEVELOPMENT_MAX_UNIT_ORDERS);
+  return world;
 }
 
 /**

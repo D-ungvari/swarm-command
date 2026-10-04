@@ -158,6 +158,7 @@
           ],
           "serializationSuccessors": [
             "E01",
+            "E05a",
             "E10"
           ]
         }
@@ -922,7 +923,7 @@
     {
       "id": "E05",
       "title": "Introduce semantic unit-order queues",
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "rank": 15,
       "dependsOn": [
         "C04",
@@ -934,14 +935,20 @@
       ],
       "serializationDependencies": [
         "E04",
-        "E03"
+        "E03",
+        "C06",
+        "C04b",
+        "B05b"
       ],
       "sharedFiles": [
         "src/simulation/Orders.ts",
         "src/systems/CommandSystem.ts",
         "src/systems/MovementSystem.ts",
-        "src/ecs/components.ts",
-        "tests/systems/UnitCommanding.test.ts"
+        "src/simulation/Simulation.ts",
+        "src/Game.ts",
+        "tests/helpers.ts",
+        "tests/integration/commands.test.ts",
+        "tests/integration/harness.ts"
       ],
       "exclusiveFiles": [
         "tests/integration/orders.test.ts"
@@ -950,13 +957,44 @@
         "src/simulation/Orders.ts",
         "src/systems/CommandSystem.ts",
         "src/systems/MovementSystem.ts",
-        "src/ecs/components.ts",
-        "tests/systems/UnitCommanding.test.ts",
-        "tests/integration/orders.test.ts"
+        "tests/integration/orders.test.ts",
+        "src/simulation/Simulation.ts",
+        "src/Game.ts",
+        "tests/helpers.ts",
+        "tests/integration/commands.test.ts",
+        "tests/integration/harness.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
-      "requiresSerialSlices": false
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "E05a",
+          "status": "COMPLETE",
+          "order": 1,
+          "dependsOn": ["C04", "E04", "E03", "C06", "C04b", "B05b"],
+          "writeBoundary": [
+            "src/simulation/Orders.ts",
+            "src/systems/CommandSystem.ts",
+            "src/systems/MovementSystem.ts",
+            "src/simulation/Simulation.ts",
+            "src/Game.ts",
+            "tests/helpers.ts"
+          ],
+          "serializationSuccessors": ["E05b"]
+        },
+        {
+          "id": "E05b",
+          "status": "IN_PROGRESS",
+          "order": 2,
+          "dependsOn": ["E05a", "C04b", "C06"],
+          "writeBoundary": [
+            "tests/integration/orders.test.ts",
+            "tests/integration/harness.ts",
+            "tests/integration/commands.test.ts"
+          ]
+        }
+      ]
     },
     {
       "id": "E06",
@@ -1435,7 +1473,8 @@
         "E01",
         "G02",
         "G06",
-        "E03"
+        "E03",
+        "E05"
       ],
       "sharedFiles": [
         "src/simulation/Simulation.ts",
@@ -1581,7 +1620,8 @@
         "C04",
         "E08",
         "G06",
-        "G05"
+        "G05",
+        "E05"
       ],
       "functionalDependencies": [
         "E09"
@@ -1600,7 +1640,8 @@
         "C04",
         "E08",
         "G06",
-        "G05"
+        "G05",
+        "E05"
       ],
       "sharedFiles": [
         "src/simulation/MatchSession.ts",

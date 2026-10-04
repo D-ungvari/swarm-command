@@ -414,7 +414,7 @@ Identify a usable 5.0.15 plus hotfix reference and make unavailable evidence exp
 
 ### Task B03: Freeze complete ruleset and behavior evidence
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** BLOCKED
 **Size:** L
 **Depends on:** B02, B01
 **Unblocks:** C05, G01, G08, M01, V01, T01, Z01
@@ -1407,18 +1407,18 @@ Keep camera speed and pointer picking consistent across refresh rates, zoom, and
 
 ### Task E05: Introduce semantic unit-order queues
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** IN_PROGRESS
 **Size:** L
 **Depends on:** C04, E04, E03
 **Unblocks:** E06, N02, N03, G02
-**Touches shared:** src/simulation/Orders.ts, src/systems/CommandSystem.ts, src/systems/MovementSystem.ts, src/ecs/components.ts, tests/systems/UnitCommanding.test.ts
+**Touches shared:** src/simulation/Orders.ts, src/systems/CommandSystem.ts, src/systems/MovementSystem.ts, src/simulation/Simulation.ts, src/Game.ts, tests/helpers.ts, tests/integration/harness.ts, tests/integration/commands.test.ts
 **Exclusive files:** tests/integration/orders.test.ts
-**Write boundary:** src/simulation/Orders.ts, src/systems/CommandSystem.ts, src/systems/MovementSystem.ts, src/ecs/components.ts, tests/systems/UnitCommanding.test.ts, tests/integration/orders.test.ts
+**Write boundary:** src/simulation/Orders.ts, src/systems/CommandSystem.ts, src/systems/MovementSystem.ts, src/simulation/Simulation.ts, src/Game.ts, tests/helpers.ts, tests/integration/orders.test.ts, tests/integration/harness.ts, tests/integration/commands.test.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
   - tick slot: none
-  - constants: MAX_UNIT_ORDERS is frozen from B03 reference evidence; development fixture default64 only, no release fallback.
+  - constants: MAX_UNIT_ORDERS is frozen from B03 reference evidence; development fixtures may explicitly use64, and runtime must fail closed if no configured limit is available.
   - protocol fields: none
 **Port offset:** base; parallel preview requires a registry claim
 **Max LOC added:** 1000 per implementation slice (generated assets/lockfile separately reviewed)
@@ -1428,16 +1428,17 @@ Separate player intent from navigation paths and temporary combat engagement.
 
 #### Prerequisites
 - Functional prerequisite tasks: C04.
-- Hard shared-file serialization predecessors: E04, E03.
+- Hard shared-file serialization predecessors: E04, E03, C06, C04b, B05b.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
+- Serial slices: E05a owns Orders/CommandSystem/MovementSystem/Simulation/Game plus tests/helpers.ts; E05b follows E05a and owns orders.test.ts, integration harness registration, and direct-command fixture setup in commands.test.ts. Parent completion requires both slices.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
 
 #### Changes (in execution order)
 
 **Step 1: Establish the contract**
 - File: src/simulation/Orders.ts plus the explicitly claimed adapters inside the write boundary.
-- Change: Implement bounded per-unit queues with stable order tokens and replace/append behavior; load the queue limit from ruleset configuration. Development fixtures may use64, but B03 must certify the release limit.
+- Change: Implement bounded per-unit queues with stable order tokens and replace/append behavior; load the queue limit from the active session/ruleset configuration. Development fixtures may explicitly use64, but the runtime must fail closed until B03 supplies the certified release limit.
 - Pattern: Master authority/interface contracts and existing TypeScript/ECS/test patterns; T/Z leaf modules use G08/C07 registration and shared G01-G07 services.
 - Why: Advance this task's goal without creating a second gameplay authority.
 

@@ -98,6 +98,7 @@ import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
 import { checkAchievements, showAchievementToast } from './stats/Achievements';
 import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
+import { DEVELOPMENT_MAX_UNIT_ORDERS } from './simulation/Orders';
 import type { CommandAdmission } from './simulation/Commands';
 import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 
@@ -349,7 +350,15 @@ export class Game {
     }
 
     // Simulation must receive the final resource table; Zerg setup replaces it above.
-    this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources, events: this.simulationEvents });
+    this.simulation = new Simulation({
+      world: this.world,
+      map: this.map,
+      resources: this.resources,
+      events: this.simulationEvents,
+      unitOrderCapacity: (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV === true
+        ? DEVELOPMENT_MAX_UNIT_ORDERS
+        : undefined,
+    });
 
     this.input = new InputManager(this.app.canvas as HTMLCanvasElement);
 

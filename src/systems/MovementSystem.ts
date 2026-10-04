@@ -1,4 +1,4 @@
-import { type World, hasComponents } from '../ecs/world';
+import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
   POSITION, MOVEMENT, BUILDING, RESOURCE,
   posX, posY, velX, velY,
@@ -17,6 +17,7 @@ import type { MapData } from '../map/MapData';
 import { worldToTile, tileToWorld } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
 import { simplifyPath } from '../utils/pathUtils';
+import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 
 const ARRIVAL_THRESHOLD = 8; // px — close enough to waypoint (generous to prevent oscillation)
 
@@ -59,6 +60,15 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
 
     let pathIdx = movePathIndex[eid];
 
+    const activeOrder = unitOrders(world).active(eid);
+    if (pathIdx < 0 && activeOrder?.kind === 'AttackTarget' && activeOrder.target) {
+      const targetAlive = resolveEntityRef(world, activeOrder.target);
+      if (targetAlive === null) {
+        const next = finishActiveOrder(world, eid);
+        if (next && map) activateUnitOrder(world, eid, map);
+      }
+    }
+
     // Stuck detection: if has a path but hasn't moved in 1.5s, repath to destination
     if (gameTime > 0 && pathIdx >= 0 && gameTime - lastMovedTime[eid] > 1.5) {
       // Try to repath to the final waypoint instead of just stopping
@@ -91,6 +101,38 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       lastMovedTime[eid] = gameTime;
       pathIdx = movePathIndex[eid]; // re-read after potential repath
     }
+    if (pathIdx < 0) {
+      const order = unitOrders(world).active(eid);
+      if (map && order?.kind === 'Patrol' && targetEntity[eid] < 1) {
+        commandMode[eid] = CommandMode.Patrol;
+        const goalX = moveTargetX[eid] >= 0 ? moveTargetX[eid] : order.x;
+        const goalY = moveTargetY[eid] >= 0 ? moveTargetY[eid] : order.y;
+        activateOrderRoute(world, eid, map, goalX, goalY);
+        pathIdx = movePathIndex[eid];
+      } else if (map && order?.kind === 'AttackMove' && targetEntity[eid] < 1) {
+        commandMode[eid] = CommandMode.AttackMove;
+        const remaining = Math.hypot(order.x - posX[eid], order.y - posY[eid]);
+        if (remaining <= TILE_SIZE) {
+          const next = finishActiveOrder(world, eid);
+          if (next) activateUnitOrder(world, eid, map);
+          else nextAutoAcquireTime[eid] = 0;
+          continue;
+        }
+        activateOrderRoute(world, eid, map);
+        pathIdx = movePathIndex[eid];
+      } else if (map && order?.kind === 'Move') {
+        commandMode[eid] = CommandMode.Move;
+        if (Math.hypot(order.x - posX[eid], order.y - posY[eid]) <= ARRIVAL_THRESHOLD) {
+          const next = finishActiveOrder(world, eid);
+          if (next) activateUnitOrder(world, eid, map);
+          else nextAutoAcquireTime[eid] = 0;
+          continue;
+        }
+        activateOrderRoute(world, eid, map);
+        pathIdx = movePathIndex[eid];
+      }
+    }
+
     if (pathIdx < 0) {
       // If patrolling and idle (path cleared by combat), re-issue path toward origin
       if (commandMode[eid] === CommandMode.Patrol && map && targetEntity[eid] < 1) {
@@ -140,6 +182,13 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       movePathIndex[eid] = -1;
       velX[eid] = 0;
       velY[eid] = 0;
+      const active = unitOrders(world).active(eid);
+      if (active?.kind === 'Move') {
+        const next = finishActiveOrder(world, eid);
+        if (next && map) activateUnitOrder(world, eid, map);
+        nextAutoAcquireTime[eid] = 0;
+        continue;
+      }
       if (commandMode[eid] === CommandMode.Move) {
         commandMode[eid] = CommandMode.Idle;
         nextAutoAcquireTime[eid] = 0;
@@ -156,12 +205,34 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       movePathIndex[eid]++;
       if (movePathIndex[eid] >= pathLengths[eid]) {
         // Path complete
+        const active = unitOrders(world).active(eid);
+        if (active?.kind === 'Move') {
+          const next = finishActiveOrder(world, eid);
+          velX[eid] = 0;
+          velY[eid] = 0;
+          if (next && map) activateUnitOrder(world, eid, map);
+          nextAutoAcquireTime[eid] = 0;
+          continue;
+        }
+        if (active?.kind === 'AttackMove' && targetEntity[eid] < 1) {
+          const remaining = Math.hypot(active.x - posX[eid], active.y - posY[eid]);
+          if (remaining <= TILE_SIZE) {
+            const next = finishActiveOrder(world, eid);
+            velX[eid] = 0;
+            velY[eid] = 0;
+            if (next && map) activateUnitOrder(world, eid, map);
+            else nextAutoAcquireTime[eid] = 0;
+            continue;
+          }
+        }
         if (commandMode[eid] === CommandMode.Patrol && map) {
           // Swap endpoints: use waypoint destination (not current pos) to prevent drift
           const newTargetX = patrolOriginX[eid];
           const newTargetY = patrolOriginY[eid];
           patrolOriginX[eid] = tx;
           patrolOriginY[eid] = ty;
+          moveTargetX[eid] = newTargetX;
+          moveTargetY[eid] = newTargetY;
           // Re-path to the old origin
           const startTile = worldToTile(posX[eid], posY[eid]);
           const endTile = worldToTile(newTargetX, newTargetY);

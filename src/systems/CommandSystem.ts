@@ -2,9 +2,8 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, SELECTABLE, RENDERABLE, MOVEMENT, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
   posX, posY, selected, moveTargetX, moveTargetY, hpMax,
-  setPath, appendPath, getPathWaypoint, pathLengths, faction, movePathIndex, unitType, velX, velY,
+  setPath, getPathWaypoint, pathLengths, faction, movePathIndex, unitType, velX, velY,
   targetEntity, commandMode,
-  patrolOriginX, patrolOriginY,
   stimEndTime, hpCurrent, moveSpeed, atkCooldown,
   siegeMode, siegeTransitionEnd,
   workerState, workerTargetEid, resourceType, resourceRemaining,
@@ -56,11 +55,11 @@ import {
 } from '../constants';
 import type { PlayerResources } from '../types';
 import type { Viewport } from 'pixi-viewport';
-import { simplifyPath } from '../utils/pathUtils';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { canBuildingResearch, encodeResearch, getUpgradeCost } from './UpgradeSystem';
 import type { CommandEffectResult } from '../simulation/Commands';
+import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
 
 /**
  * Translates queued game commands into move/attack/attack-move commands for selected units.
@@ -82,22 +81,27 @@ export function commandSystem(
     let effect: CommandEffectResult | undefined;
     switch (cmd.type) {
       case CommandType.Stop:
-        if (cmd.units) stopUnits(world, cmd.units);
+        if (cmd.units) {
+          for (const eid of cmd.units) unitOrders(world).clear(eid);
+          stopUnits(world, cmd.units);
+        }
         break;
 
       case CommandType.HoldPosition:
-        if (cmd.units) holdUnits(world, cmd.units);
+        if (cmd.units) {
+          for (const eid of cmd.units) {
+            const queued = issueSemanticOrder(world, eid, 'HoldPosition', posX[eid], posY[eid], false);
+            if (queued.activated) holdUnits(world, [eid]);
+          }
+        }
         break;
 
       case CommandType.Patrol: {
         const units = cmd.units ?? [];
         if (units.length === 0) break;
-        // Record current position as patrol origin for each unit
-        for (const eid of units) {
-          patrolOriginX[eid] = posX[eid];
-          patrolOriginY[eid] = posY[eid];
+        if (!issuePathCommand(world, units, cmd.wx!, cmd.wy!, map, CommandMode.Patrol, cmd.shiftHeld ?? false)) {
+          effect = effectRejected('queue-full');
         }
-        issuePathCommand(world, units, cmd.wx!, cmd.wy!, map, CommandMode.Patrol, cmd.shiftHeld ?? false);
         emitCommandPing(events, cmd.wx!, cmd.wy!, 0xffaa00, gameTime);
         break;
       }
@@ -969,12 +973,22 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
           : findEnemyAt(world, cmd.wx!, cmd.wy!, playerFaction);
         if (enemy > 0) {
-          for (const eid of units) {
-            targetEntity[eid] = enemy;
-            commandMode[eid] = CommandMode.AttackTarget;
+          if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
+            effect = effectRejected('queue-full');
+          } else {
+            for (const eid of units) {
+              const queued = issueSemanticOrder(world, eid, 'AttackMove', posX[enemy], posY[enemy], cmd.shiftHeld ?? false, enemy);
+              if (!queued.accepted) effect = effectRejected('queue-full');
+              else if (queued.activated) {
+                targetEntity[eid] = enemy;
+                commandMode[eid] = CommandMode.AttackTarget;
+              }
+            }
           }
         } else {
-          issuePathCommand(world, units, cmd.wx!, cmd.wy!, map, CommandMode.AttackMove, cmd.shiftHeld ?? false);
+          if (!issuePathCommand(world, units, cmd.wx!, cmd.wy!, map, CommandMode.AttackMove, cmd.shiftHeld ?? false)) {
+            effect = effectRejected('queue-full');
+          }
         }
         emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff8844, gameTime);
         break;
@@ -1148,25 +1162,13 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
           : findEnemyAt(world, wx, wy, playerFaction);
         if (enemy > 0) {
-          let firstPathed = false;
-          for (const eid of units) {
-            targetEntity[eid] = enemy;
-            commandMode[eid] = CommandMode.AttackTarget;
-            // Path only the first unit immediately; others chase via CombatSystem next tick
-            if (!firstPathed) {
-              const startTile = worldToTile(posX[eid], posY[eid]);
-              const endTile = worldToTile(posX[enemy], posY[enemy]);
-              const chasePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-              if (chasePath.length > 0) {
-                const wp = chasePath.map(([c, r]) => {
-                  const p = tileToWorld(c, r);
-                  return [p.x, p.y] as [number, number];
-                });
-                setPath(eid, wp);
-              }
-              firstPathed = true;
-            } else {
-              movePathIndex[eid] = -1;
+          if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
+            effect = effectRejected('queue-full');
+          } else {
+            for (const eid of units) {
+              const queued = issueSemanticOrder(world, eid, 'AttackTarget', posX[enemy], posY[enemy], cmd.shiftHeld ?? false, enemy);
+              if (!queued.accepted) effect = effectRejected('queue-full');
+              else if (queued.activated) activateUnitOrder(world, eid, map);
             }
           }
           emitCommandPing(events, wx, wy, 0xff4444, gameTime);
@@ -1174,7 +1176,9 @@ export function commandSystem(
         }
 
         // Plain move
-        issuePathCommand(world, units, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
+        if (!issuePathCommand(world, units, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false)) {
+          effect = effectRejected('queue-full');
+        }
         emitCommandPing(events, wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
         if (units.length > 0) events?.emit({ type: 'sound', cue: 'voice-line', unitType: unitType[units[0]], action: 'command' });
         break;
@@ -1695,8 +1699,11 @@ export function issuePathCommand(
   map: MapData,
   mode: CommandMode,
   shiftQueue: boolean = false,
-): void {
-  if (units.length === 0) return;
+): boolean {
+  if (units.length === 0) return true;
+  if (shiftQueue && units.some((eid) =>
+    siegeMode[eid] !== SiegeMode.Sieged && siegeMode[eid] !== SiegeMode.Packing && siegeMode[eid] !== SiegeMode.Unpacking &&
+    unitOrders(world).count(eid) >= unitOrders(world).capacity)) return false;
 
   // Compute relative position offsets from lead unit (SC2-style position preservation)
   const leadEidForOffset = units[0];
@@ -1739,64 +1746,14 @@ export function issuePathCommand(
       offsetY *= scale;
     }
 
-    // Every unit paths individually from its own position to its offset destination
-    let unitPath: Array<[number, number]>;
-    const unitStart = worldToTile(posX[eid], posY[eid]);
+    // Store player intent, not precomputed waypoints. The next path is calculated
+    // only when this order becomes active, using that then-current position.
     const destX = formationTargetX + offsetX;
     const destY = formationTargetY + offsetY;
-    let unitEnd = worldToTile(destX, destY);
-    // Ensure destination is walkable
-    if (unitEnd.col >= 0 && unitEnd.col < map.cols && unitEnd.row >= 0 && unitEnd.row < map.rows) {
-      if (map.walkable[unitEnd.row * map.cols + unitEnd.col] !== 1) {
-        const wk = findNearestWalkableTile(map, unitEnd.col, unitEnd.row);
-        if (wk) unitEnd = wk;
-      }
-    }
-    const indivPath = (unitStart.col === unitEnd.col && unitStart.row === unitEnd.row)
-      ? [[unitEnd.col, unitEnd.row] as [number, number]]
-      : findPath(map, unitStart.col, unitStart.row, unitEnd.col, unitEnd.row);
-    if (indivPath.length > 0) {
-      unitPath = simplifyPath(indivPath.map(([c, r]) => {
-        const wp = tileToWorld(c, r);
-        return [wp.x, wp.y] as [number, number];
-      }));
-    } else {
-      // Fallback: direct line to destination (stuck detection will repath if needed)
-      unitPath = [[destX, destY] as [number, number]];
-    }
-
-    // Verify final waypoint is walkable; snap to nearest walkable if not
-    if (unitPath.length > 0) {
-      const lastIdx = unitPath.length - 1;
-      const [lastX, lastY] = unitPath[lastIdx];
-      const lastTile = worldToTile(lastX, lastY);
-      if (lastTile.col >= 0 && lastTile.col < map.cols && lastTile.row >= 0 && lastTile.row < map.rows) {
-        if (map.walkable[lastTile.row * map.cols + lastTile.col] !== 1) {
-          const wk = findNearestWalkableTile(map, lastTile.col, lastTile.row);
-          if (wk) {
-            const wp = tileToWorld(wk.col, wk.row);
-            unitPath[lastIdx] = [wp.x, wp.y];
-          }
-        }
-      }
-    }
-
-    if (shiftQueue) {
-      appendPath(eid, unitPath);
-    } else {
-      setPath(eid, unitPath);
-    }
-
-    moveTargetX[eid] = destX;
-    moveTargetY[eid] = destY;
-    if (!shiftQueue) {
-      targetEntity[eid] = -1;
-      commandMode[eid] = mode;
-      velX[eid] = 0;
-      velY[eid] = 0;
-      workerState[eid] = WorkerState.Idle;
-      workerTargetEid[eid] = -1;
-      causticTarget[eid] = -1;
-    }
+    const kind = mode === CommandMode.AttackMove ? 'AttackMove' : mode === CommandMode.Patrol ? 'Patrol' : 'Move';
+    const queued = issueSemanticOrder(world, eid, kind, destX, destY, shiftQueue);
+    if (!queued.accepted) return false;
+    if (queued.activated) activateUnitOrder(world, eid, map, destX, destY);
   }
+  return true;
 }

@@ -22,11 +22,14 @@ import { morphSystem } from '../systems/MorphSystem';
 import { gatherSystem } from '../systems/GatherSystem';
 import { deathSystem } from '../systems/DeathSystem';
 import { creepSystem } from '../systems/CreepSystem';
+import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from './Orders';
 
 export interface SimulationContext {
   world: World;
   map: MapData;
   resources: Record<number, PlayerResources>;
+  /** Maximum queued intents from the active ruleset; required outside development fixtures. */
+  unitOrderCapacity?: number;
   events?: SimulationEventSink;
 }
 
@@ -64,6 +67,12 @@ export class Simulation {
 
   constructor(readonly context: SimulationContext) {
     if (Simulation.activeSession) throw new Error('Only one active simulation session is supported until E10');
+    const devBuild = (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV === true;
+    const orderCapacity = context.unitOrderCapacity ?? (devBuild ? DEVELOPMENT_MAX_UNIT_ORDERS : undefined);
+    if (orderCapacity === undefined) {
+      throw new Error('A ruleset-certified unit order capacity is required before production simulation can start');
+    }
+    configureUnitOrders(context.world, orderCapacity);
     this.events = context.events ?? new SimulationEventQueue();
     this.commandGateway = new CommandGateway(context.world);
     Simulation.activeSession = this;

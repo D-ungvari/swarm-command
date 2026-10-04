@@ -829,7 +829,8 @@
           "writeBoundary": [
             "src/systems/CommandSystem.ts",
             "src/simulation/Simulation.ts",
-            "src/Game.ts"
+            "src/Game.ts",
+            "tests/integration/commands.test.ts"
           ],
           "serializationSuccessors": ["C04c"]
         },

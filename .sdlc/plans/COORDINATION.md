@@ -105,7 +105,7 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/simulation.test.ts | E01 -> E03b -> E04a -> E04b -> E04c |
 | tests/integration/commands.test.ts | E04a -> E04b -> C04a -> C04b |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04c |
-| tests/integration/harness.ts | B05 -> E01a -> E02b -> C03 |
+| tests/integration/harness.ts | B05 -> E01a -> E02b -> C03 -> C06 |
 | tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
 | reference/implementation-ledger.json | B04 -> E03a -> C01 |

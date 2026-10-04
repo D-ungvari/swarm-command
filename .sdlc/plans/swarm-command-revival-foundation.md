@@ -1321,13 +1321,13 @@ Replace hardcoded mixed bindings with one versioned, context-aware control catal
 
 ### Task C06: Correct camera transforms, scaling, and lifecycle
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** M
 **Depends on:** C04
 **Unblocks:** E10
-**Touches shared:** src/Game.ts, src/input/CameraController.ts
+**Touches shared:** src/Game.ts, src/input/CameraController.ts, tests/integration/harness.ts
 **Exclusive files:** tests/integration/camera.test.ts
-**Write boundary:** src/Game.ts, src/input/CameraController.ts, src/utils/DeviceDetect.ts, tests/integration/camera.test.ts
+**Write boundary:** src/Game.ts, src/input/CameraController.ts, src/utils/DeviceDetect.ts, tests/integration/camera.test.ts, tests/integration/harness.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes

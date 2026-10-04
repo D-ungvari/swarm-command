@@ -2,7 +2,6 @@ import { Application, Container, Graphics } from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import {
   MAP_WIDTH, MAP_HEIGHT, MAP_COLS, MAP_ROWS, TILE_SIZE,
-  EDGE_SCROLL_ZONE, EDGE_SCROLL_SPEED,
   MIN_ZOOM, MAX_ZOOM,
   Faction, UnitType, ResourceType, BuildingType, BuildState,
   MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, GAS_PER_GEYSER, MINERAL_COLOR, GAS_COLOR, BUILDING_COLOR,
@@ -71,6 +70,7 @@ import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFro
 import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue, type GameCommand } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
+import { CameraController, type CameraSettings } from './input/CameraController';
 import { getSelectionController, type SelectionController } from './input/SelectionController';
 import { InteractionModeController, type InteractionMode } from './input/InteractionMode';
 import type { KeyInputEvent } from './input/InputEvents';
@@ -104,6 +104,7 @@ import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 export class Game {
   app!: Application;
   viewport!: Viewport;
+  private cameraController?: CameraController;
   world: World;
   map: MapData;
   private simulation?: Simulation;
@@ -337,6 +338,7 @@ export class Game {
 
     const startPos = tileToWorld(15, 15);
     this.viewport.moveCenter(startPos.x, startPos.y);
+    this.cameraController = new CameraController(this.viewport, this.app.canvas as HTMLCanvasElement);
 
     // Re-initialize resources based on player faction
     if (this.playerFaction === Faction.Zerg) {
@@ -357,7 +359,7 @@ export class Game {
       this.input,
       this.selectionQueue,
       this.simulationQueue,
-      this.viewport,
+      this.cameraController.viewportForInput,
       this.world,
       this.playerFaction,
       () => this.applySelectionCommands(),
@@ -708,7 +710,12 @@ export class Game {
     }
 
     this.handleMinimapClick();         // runs first — consumes minimap clicks
-    this.handleEdgeScroll();
+    this.cameraController?.update(
+      frameTime / 1000,
+      this.input.state.keys,
+      (x, y) => this.isCameraHudPoint(x, y),
+      isTouchDevice && this.input.state.mouse.isDragging,
+    );
     if (!this.replayMode) {
       this.setSimulationCommandsEnabled(!this.paused);
       this.inputProcessor.processFrame(); // processes remaining raw events into queues
@@ -767,7 +774,8 @@ export class Game {
     if (cmds.length > 0) {
       this.stats.recordAction();
       const touchExtra = isTouchDevice ? 8 / this.viewport.scale.x : 0;
-      selectionSystem(this.world, cmds, this.viewport, this.playerFaction, touchExtra, this.simulationEvents, this.selectionController);
+      selectionSystem(this.world, cmds, this.cameraController?.viewportForInput ?? this.viewport,
+        this.playerFaction, touchExtra, this.simulationEvents, this.selectionController);
       this.flushSimulationEvents();
     }
   }
@@ -805,7 +813,10 @@ export class Game {
         this.minimapPointerGestures.delete(event.pointerId);
         const dx = event.x - start.x;
         const dy = event.y - start.y;
-        if (dx * dx + dy * dy <= 100) this.minimapRenderer.handleClick(event.x, event.y);
+        if (dx * dx + dy * dy <= 100) {
+          const screen = this.toViewportPoint(event.x, event.y);
+          this.minimapRenderer.handleClick(screen.x, screen.y);
+        }
         return true;
       }
     }
@@ -818,7 +829,8 @@ export class Game {
         this.buildPlacementPointerStarts.clear();
         return true;
       }
-      const dest = this.minimapRenderer.handleRightClick(event.x, event.y);
+      const screen = this.toViewportPoint(event.x, event.y);
+      const dest = this.minimapRenderer.handleRightClick(screen.x, screen.y);
       if (dest) this.issueMinimapCommand(dest.x, dest.y, event.shift);
       return true;
     }
@@ -910,10 +922,19 @@ export class Game {
 
   private isMinimapPoint(x: number, y: number): boolean {
     const renderer = this.minimapRenderer as MinimapRenderer & { containsScreenPoint?: (screenX: number, screenY: number) => boolean };
-    if (renderer.containsScreenPoint) return renderer.containsScreenPoint(x, y);
-    const localX = x - renderer.container.x;
-    const localY = y - renderer.container.y;
+    const screen = this.toViewportPoint(x, y);
+    if (renderer.containsScreenPoint) return renderer.containsScreenPoint(screen.x, screen.y);
+    const localX = screen.x - renderer.container.x;
+    const localY = screen.y - renderer.container.y;
     return localX >= 0 && localX <= 200 && localY >= 0 && localY <= 200;
+  }
+
+  private toViewportPoint(clientX: number, clientY: number): { x: number; y: number } {
+    return this.cameraController?.toViewportPoint(clientX, clientY) ?? { x: clientX, y: clientY };
+  }
+
+  private toWorld(clientX: number, clientY: number): { x: number; y: number } {
+    return this.cameraController?.toWorld(clientX, clientY) ?? this.viewport.toWorld(clientX, clientY);
   }
 
   private issueMinimapCommand(wx: number, wy: number, shiftHeld = false): void {
@@ -1092,7 +1113,7 @@ export class Game {
     else setAbilityPendingRange(0, -1, 0);
     // AoE cursor preview for location-targeted abilities
     if (this.inputProcessor.isCorrosiveBilePending || this.inputProcessor.isFungalPending || this.inputProcessor.isBlindingCloudPending || this.inputProcessor.isEmpPending || this.inputProcessor.isKD8ChargePending) {
-      const mouseWorld = this.viewport.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
+      const mouseWorld = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
       const radius = this.inputProcessor.isCorrosiveBilePending ? 1.5 * TILE_SIZE
         : this.inputProcessor.isBlindingCloudPending ? BLINDING_CLOUD_RADIUS * TILE_SIZE
         : this.inputProcessor.isEmpPending ? EMP_RADIUS * TILE_SIZE
@@ -1461,7 +1482,7 @@ export class Game {
           this.alertRenderer.show('SELECT A WORKER TO BUILD', 2, this.gameTime);
           return;
         }
-        const worldPos = this.viewport.toWorld(input.mouse.x, input.mouse.y);
+        const worldPos = this.toWorld(input.mouse.x, input.mouse.y);
         const admission = this.inputProcessor.pushSimulation({
           type: CommandType.BuildPlace, data: this.placementBuildingType,
           wx: worldPos.x, wy: worldPos.y, units: [builder],
@@ -1637,7 +1658,7 @@ export class Game {
     const def = BUILDING_DEFS[this.placementBuildingType];
     if (!def) return;
 
-    const worldPos = this.viewport.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
+    const worldPos = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
     const tile = worldToTile(worldPos.x, worldPos.y);
     const center = tileToWorld(tile.col, tile.row);
 
@@ -1658,7 +1679,8 @@ export class Game {
   /** Keep camera movement responsive while a minimap pointer remains held. */
   private handleMinimapClick(): void {
     const m = this.input.state.mouse;
-    this.minimapRenderer.handleDrag(m.x, m.y, m.leftDown);
+    const screen = this.toViewportPoint(m.x, m.y);
+    this.minimapRenderer.handleDrag(screen.x, screen.y, m.leftDown);
   }
 
   private countWorkers(): number {
@@ -1731,32 +1753,21 @@ export class Game {
     this.selectionController.replaceSelection(selection);
   }
 
-  private handleEdgeScroll(): void {
-    // Suppress edge-scroll on touch when finger-dragging (would jump camera unintentionally)
-    if (isTouchDevice && this.input.state.mouse.isDragging) return;
-    const m = this.input.state.mouse;
-    const sw = window.innerWidth;
-    const sh = window.innerHeight;
-    const speed = EDGE_SCROLL_SPEED / this.viewport.scale.x;
+  setCameraSettings(settings: Partial<CameraSettings>): void {
+    this.cameraController?.setSettings(settings);
+    const scale = this.cameraController?.settings.hudScale ?? 1;
+    const panels = this.containerEl?.querySelectorAll<HTMLElement>(
+      '#resource-hud, #info-panel, #build-menu, #hotkey-panel, #mode-indicator, #alert-panel, #game-over',
+    );
+    panels?.forEach((panel) => { panel.style.zoom = String(scale); });
+  }
 
-    let dx = 0;
-    let dy = 0;
-    if (m.x <= EDGE_SCROLL_ZONE) dx = -speed;
-    if (m.x >= sw - EDGE_SCROLL_ZONE) dx = speed;
-    if (m.y <= EDGE_SCROLL_ZONE) dy = -speed;
-    if (m.y >= sh - EDGE_SCROLL_ZONE) dy = speed;
-
-    if (this.input.state.keys.has('ArrowLeft')) dx = -speed;
-    if (this.input.state.keys.has('ArrowRight')) dx = speed;
-    if (this.input.state.keys.has('ArrowUp')) dy = -speed;
-    if (this.input.state.keys.has('ArrowDown')) dy = speed;
-
-    if (dx !== 0 || dy !== 0) {
-      this.viewport.moveCenter(
-        this.viewport.center.x + dx,
-        this.viewport.center.y + dy,
-      );
-    }
+  private isCameraHudPoint(clientX: number, clientY: number): boolean {
+    const screen = this.toViewportPoint(clientX, clientY);
+    if (this.minimapRenderer?.containsScreenPoint(screen.x, screen.y)) return true;
+    const hit = typeof document === 'undefined' ? null : document.elementFromPoint(clientX, clientY);
+    if (!hit) return false;
+    return !!hit && hit !== this.app?.canvas && hit !== document.body && hit !== document.documentElement;
   }
 
   private spawnStartingBase(): void {
@@ -2191,6 +2202,8 @@ export class Game {
 
   destroy(): void {
     this.pendingEconomyCommands.clear();
+    this.cameraController?.destroy();
+    this.cameraController = undefined;
     this.simulation?.dispose();
     this.simulation = undefined;
     this.simulationEvents = undefined;

@@ -1,0 +1,136 @@
+import type { Viewport } from 'pixi-viewport';
+
+export interface CameraSettings {
+  edgeScrollZone: number;
+  edgeScrollSpeed: number;
+  panSpeed: number;
+  zoomSpeed: number;
+  hudScale: number;
+}
+
+export const DEFAULT_CAMERA_SETTINGS: Readonly<CameraSettings> = Object.freeze({
+  edgeScrollZone: 20,
+  edgeScrollSpeed: 720,
+  panSpeed: 720,
+  zoomSpeed: 0.1,
+  hudScale: 1,
+});
+
+type FocusCheck = () => boolean;
+
+/** Converts browser pointer coordinates and advances camera input in CSS-pixel units. */
+export class CameraController {
+  readonly settings: CameraSettings = { ...DEFAULT_CAMERA_SETTINGS };
+  private pointer: { x: number; y: number } | null = null;
+  private hovered = false;
+  private destroyed = false;
+  private readonly viewportAdapter: Viewport;
+  private readonly onPointerEnter = (event: PointerEvent): void => {
+    this.hovered = true;
+    this.pointer = { x: event.clientX, y: event.clientY };
+  };
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    this.pointer = { x: event.clientX, y: event.clientY };
+  };
+  private readonly onPointerLeave = (): void => {
+    this.hovered = false;
+    this.pointer = null;
+  };
+
+  constructor(
+    private readonly viewport: Viewport,
+    private readonly canvas: HTMLCanvasElement,
+    private readonly hasFocus: FocusCheck = () => typeof document === 'undefined' || document.hasFocus(),
+  ) {
+    this.viewportAdapter = new Proxy(viewport, {
+      get: (target, property) => {
+        if (property === 'toWorld') return (x: number, y: number) => this.toWorld(x, y);
+        const value = Reflect.get(target, property, target) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    canvas.addEventListener('pointerenter', this.onPointerEnter);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
+  }
+
+  get viewportForInput(): Viewport {
+    return this.viewportAdapter;
+  }
+
+  setSettings(next: Partial<CameraSettings>): void {
+    if (Number.isFinite(next.edgeScrollZone)) this.settings.edgeScrollZone = Math.max(0, next.edgeScrollZone!);
+    if (Number.isFinite(next.edgeScrollSpeed)) this.settings.edgeScrollSpeed = Math.max(0, next.edgeScrollSpeed!);
+    if (Number.isFinite(next.panSpeed)) this.settings.panSpeed = Math.max(0, next.panSpeed!);
+    if (Number.isFinite(next.zoomSpeed)) this.settings.zoomSpeed = Math.max(0.01, Math.min(1, next.zoomSpeed!));
+    if (Number.isFinite(next.hudScale)) this.settings.hudScale = Math.max(0.5, Math.min(2, next.hudScale!));
+    const wheel = this.viewport.plugins.get('wheel');
+    if (wheel) wheel.options.percent = this.settings.zoomSpeed;
+  }
+
+  toWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const screen = this.toViewportPoint(clientX, clientY);
+    return this.viewport.toWorld(screen.x, screen.y);
+  }
+
+  toViewportPoint(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const width = rect.width || this.viewport.screenWidth;
+    const height = rect.height || this.viewport.screenHeight;
+    return {
+      x: (clientX - rect.left) * (this.viewport.screenWidth / width),
+      y: (clientY - rect.top) * (this.viewport.screenHeight / height),
+    };
+  }
+
+  update(
+    elapsedSeconds: number,
+    keys: ReadonlySet<string>,
+    hudContains: (clientX: number, clientY: number) => boolean = () => false,
+    suspendPointerPan = false,
+  ): void {
+    if (this.destroyed) return;
+    if (!this.hasFocus()) return;
+    const dt = Math.max(0, elapsedSeconds);
+    let dx = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+    let dy = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
+    let edgeX = 0;
+    let edgeY = 0;
+
+    if (this.hovered && this.pointer && !suspendPointerPan && !hudContains(this.pointer.x, this.pointer.y)) {
+      const rect = this.canvas.getBoundingClientRect();
+      const localX = this.pointer.x - rect.left;
+      const localY = this.pointer.y - rect.top;
+      const edge = this.settings.edgeScrollZone;
+      if (localX <= edge) edgeX -= 1;
+      if (localX >= (rect.width || this.viewport.screenWidth) - edge) edgeX += 1;
+      if (localY <= edge) edgeY -= 1;
+      if (localY >= (rect.height || this.viewport.screenHeight) - edge) edgeY += 1;
+    }
+
+    dx += edgeX;
+    dy += edgeY;
+    if (dx === 0 && dy === 0) return;
+    const magnitude = Math.hypot(dx, dy);
+    const screenSpeed = edgeX !== 0 || edgeY !== 0 ? this.settings.edgeScrollSpeed : this.settings.panSpeed;
+    const rect = this.canvas.getBoundingClientRect();
+    const speedX = screenSpeed * (this.viewport.screenWidth / (rect.width || this.viewport.screenWidth)) /
+      Math.max(this.viewport.scale.x, 0.0001);
+    const speedY = screenSpeed * (this.viewport.screenHeight / (rect.height || this.viewport.screenHeight)) /
+      Math.max(this.viewport.scale.y, 0.0001);
+    this.viewport.moveCenter(
+      this.viewport.center.x + (dx / magnitude) * speedX * dt,
+      this.viewport.center.y + (dy / magnitude) * speedY * dt,
+    );
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.canvas.removeEventListener('pointerenter', this.onPointerEnter);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.pointer = null;
+    this.hovered = false;
+  }
+}

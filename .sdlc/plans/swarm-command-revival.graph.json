@@ -889,7 +889,7 @@
     {
       "id": "C06",
       "title": "Correct camera transforms, scaling, and lifecycle",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 14,
       "dependsOn": [
         "C04"
@@ -897,10 +897,13 @@
       "functionalDependencies": [
         "C04"
       ],
-      "serializationDependencies": [],
+      "serializationDependencies": [
+        "C03"
+      ],
       "sharedFiles": [
         "src/Game.ts",
-        "src/input/CameraController.ts"
+        "src/input/CameraController.ts",
+        "tests/integration/harness.ts"
       ],
       "exclusiveFiles": [
         "tests/integration/camera.test.ts"
@@ -909,7 +912,8 @@
         "src/Game.ts",
         "src/input/CameraController.ts",
         "src/utils/DeviceDetect.ts",
-        "tests/integration/camera.test.ts"
+        "tests/integration/camera.test.ts",
+        "tests/integration/harness.ts"
       ],
       "size": "M",
       "maxAddedCodeLinesPerSlice": 500,

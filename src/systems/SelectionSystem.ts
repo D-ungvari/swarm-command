@@ -8,7 +8,7 @@ import {
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { Faction } from '../constants';
 import type { Viewport } from 'pixi-viewport';
-import { soundManager } from '../audio/SoundManager';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 
 // Control groups: 10 groups (0-9), each stores a set of entity IDs
 const controlGroups: Set<number>[] = Array.from({ length: 10 }, () => new Set());
@@ -92,6 +92,7 @@ export function selectionSystem(
   viewport: Viewport,
   playerFaction: Faction = Faction.Terran,
   extraTolerance = 0,
+  events?: SimulationEventSink,
 ): void {
   for (const cmd of commands) {
     switch (cmd.type) {
@@ -235,10 +236,10 @@ export function selectionSystem(
           }
         }
         if (firstType > 0) {
-          soundManager.playSelectUnit(firstType);
-          soundManager.playVoiceLine(firstType, 'select');
+          events?.emit({ type: 'sound', cue: 'select-unit', unitType: firstType });
+          events?.emit({ type: 'sound', cue: 'voice-line', unitType: firstType, action: 'select' });
         } else {
-          soundManager.playSelect();
+          events?.emit({ type: 'sound', cue: 'select' });
         }
         break;
       }
@@ -263,7 +264,7 @@ export function selectionSystem(
               selected[eid2] = 1;
             }
           }
-          soundManager.playSelectUnit(uType);
+          events?.emit({ type: 'sound', cue: 'select-unit', unitType: uType });
         }
         break;
       }
@@ -299,7 +300,7 @@ export function selectionSystem(
         }
         const toSelect = unitEids.length > 0 ? unitEids : buildingEids;
         for (const eid of toSelect) selected[eid] = 1;
-        soundManager.playSelect();
+        events?.emit({ type: 'sound', cue: 'select' });
         break;
       }
 

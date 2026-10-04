@@ -1,10 +1,11 @@
-export type SimulationEventValue = string | number | boolean | null;
+export type SoundCue =
+  | 'stim-activation' | 'siege-mode' | 'cloak-toggle' | 'yamato' | 'snipe' | 'transfuse'
+  | 'attack-at' | 'voice-line' | 'select-unit' | 'select';
 
-/** Data-only effects emitted by the simulation and consumed by presentation adapters. */
-export interface SimulationEvent {
-  readonly type: string;
-  readonly data?: Readonly<Record<string, SimulationEventValue>>;
-}
+/** Data-only effects emitted by simulation/input systems and consumed by presentation adapters. */
+export type SimulationEvent =
+  | { readonly type: 'sound'; readonly cue: SoundCue; readonly unitType?: number; readonly action?: 'select' | 'command'; readonly x?: number; readonly y?: number }
+  | { readonly type: 'projectile' | 'camera-shake' | 'damage-indicator' | 'command-ping' | 'death' | 'gather'; readonly data?: Readonly<Record<string, string | number | boolean | null>> };
 
 export interface SimulationEventSink {
   emit(event: SimulationEvent): void;

@@ -4,6 +4,7 @@ import type { World } from '../ecs/world';
 import type { MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
 import type { Faction } from '../constants';
+import { SimulationEventQueue, type SimulationEventSink } from './SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
 import { commandSystem } from '../systems/CommandSystem';
 import { buildSystem } from '../systems/BuildSystem';
@@ -23,6 +24,7 @@ export interface SimulationContext {
   world: World;
   map: MapData;
   resources: Record<number, PlayerResources>;
+  events?: SimulationEventSink;
 }
 
 export interface SimulationStep {
@@ -50,9 +52,11 @@ export interface SimulationStepResult {
 export class Simulation {
   private static activeSession: Simulation | null = null;
   private disposed = false;
+  readonly events: SimulationEventSink;
 
   constructor(readonly context: SimulationContext) {
     if (Simulation.activeSession) throw new Error('Only one active simulation session is supported until E10');
+    this.events = context.events ?? new SimulationEventQueue();
     Simulation.activeSession = this;
   }
 
@@ -65,7 +69,7 @@ export class Simulation {
     const { world, map, resources } = this.context;
     const { dt, gameTime } = input;
     spatialHash.rebuild(world);
-    commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction);
+    commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction, this.events);
     buildSystem(world, dt, resources, gameTime, map);
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime);
     upgradeSystem(world, dt, resources);

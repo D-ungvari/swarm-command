@@ -60,7 +60,7 @@ import { emitProjectile } from '../rendering/ProjectileRenderer';
 import { simplifyPath } from '../utils/pathUtils';
 import { damageEvents } from './CombatSystem';
 import { activateMedivacBoost } from './AbilitySystem';
-import { soundManager } from '../audio/SoundManager';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { triggerCameraShake } from '../rendering/CameraShake';
 
 /**
@@ -75,6 +75,7 @@ export function commandSystem(
   gameTime: number,
   resources?: Record<number, PlayerResources>,
   playerFaction: Faction = Faction.Terran,
+  events?: SimulationEventSink,
 ): void {
   for (const cmd of commands) {
     switch (cmd.type) {
@@ -102,7 +103,7 @@ export function commandSystem(
       case CommandType.Stim:
         if (cmd.units && resources && resources[playerFaction]?.upgrades[UpgradeType.StimPack]) {
           applyStim(world, cmd.units, gameTime);
-          soundManager.playStimActivation();
+          events?.emit({ type: 'sound', cue: 'stim-activation' });
         }
         break;
 
@@ -114,7 +115,7 @@ export function commandSystem(
           vikingTransform(world, cmd.units);
           hellionTransform(cmd.units);
           thorModeSwitch(cmd.units);
-          soundManager.playSiegeMode();
+          events?.emit({ type: 'sound', cue: 'siege-mode' });
         }
         break;
 
@@ -124,7 +125,7 @@ export function commandSystem(
             if (unitType[eid] !== UnitType.Ghost && unitType[eid] !== UnitType.Banshee) continue;
             cloaked[eid] = cloaked[eid] === 1 ? 0 : 1; // toggle
           }
-          soundManager.playCloakToggle();
+          events?.emit({ type: 'sound', cue: 'cloak-toggle' });
         }
         break;
 
@@ -255,7 +256,7 @@ export function commandSystem(
           });
           addCommandPing(posX[bestTgt], posY[bestTgt], 0xff6600, gameTime);
           triggerCameraShake(8); // Yamato is the biggest gun — heavy shake
-          soundManager.playYamato();
+          events?.emit({ type: 'sound', cue: 'yamato' });
         }
         break;
       }
@@ -561,7 +562,7 @@ export function commandSystem(
             color: 0x00ccff,
           });
           addCommandPing(posX[bestTgt], posY[bestTgt], 0x00ccff, gameTime);
-          soundManager.playSnipe();
+          events?.emit({ type: 'sound', cue: 'snipe' });
         }
         break;
       }
@@ -601,7 +602,7 @@ export function commandSystem(
           energy[eid] -= TRANSFUSE_ENERGY_COST;
           hpCurrent[bestTgt] = Math.min(hpMax[bestTgt], hpCurrent[bestTgt] + TRANSFUSE_HEAL);
           addCommandPing(posX[bestTgt], posY[bestTgt], 0x44ff44, gameTime);
-          soundManager.playTransfuse();
+          events?.emit({ type: 'sound', cue: 'transfuse' });
         }
         break;
       }
@@ -689,7 +690,7 @@ export function commandSystem(
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
           atkLastTime[eid] = gameTime; // set cooldown start
           addCommandPing(posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
-          soundManager.playAttackAt(posX[eid], posY[eid]);
+          events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
         }
         break;
       }
@@ -1081,7 +1082,7 @@ export function commandSystem(
         // Plain move
         issuePathCommand(world, units, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
         addCommandPing(wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
-        if (units.length > 0) soundManager.playVoiceLine(unitType[units[0]], 'command');
+        if (units.length > 0) events?.emit({ type: 'sound', cue: 'voice-line', unitType: unitType[units[0]], action: 'command' });
         break;
       }
     }

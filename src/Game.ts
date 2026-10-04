@@ -94,6 +94,7 @@ import { ScenarioResultRenderer } from './rendering/ScenarioResultRenderer';
 import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
 import { checkAchievements, showAchievementToast } from './stats/Achievements';
 import { Simulation } from './simulation/Simulation';
+import { SimulationEventQueue } from './simulation/SimulationEvents';
 
 export class Game {
   app!: Application;
@@ -101,6 +102,7 @@ export class Game {
   world: World;
   map: MapData;
   private simulation?: Simulation;
+  private simulationEvents?: SimulationEventQueue;
   input!: InputManager;
 
   // Per-player resource state
@@ -264,7 +266,8 @@ export class Game {
   }
 
   async init(container: HTMLElement): Promise<void> {
-    this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources });
+    this.simulationEvents = new SimulationEventQueue();
+    this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources, events: this.simulationEvents });
     this.containerEl = container;
     this.app = new Application();
     await this.app.init({
@@ -711,8 +714,13 @@ export class Game {
     if (cmds.length > 0) {
       this.stats.recordAction();
       const touchExtra = isTouchDevice ? 8 / this.viewport.scale.x : 0;
-      selectionSystem(this.world, cmds, this.viewport, this.playerFaction, touchExtra);
+      selectionSystem(this.world, cmds, this.viewport, this.playerFaction, touchExtra, this.simulationEvents);
+      this.flushSimulationEvents();
     }
+  }
+
+  private flushSimulationEvents(): void {
+    for (const event of this.simulationEvents?.drain() ?? []) soundManager.playSimulationEvent(event);
   }
 
   private tick(dt: number): void {
@@ -767,6 +775,7 @@ export class Game {
         }
       },
     });
+    this.flushSimulationEvents();
 
     // Scenario wave scripting — issue attack-move commands at scheduled times
     if (this.scenarioManager) {
@@ -2269,6 +2278,7 @@ export class Game {
   destroy(): void {
     this.simulation?.dispose();
     this.simulation = undefined;
+    this.simulationEvents = undefined;
     if (this.resizeHandler) {
       window.removeEventListener('resize', this.resizeHandler);
       this.resizeHandler = null;

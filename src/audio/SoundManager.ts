@@ -1,3 +1,5 @@
+import type { SimulationEvent } from '../simulation/SimulationEvents';
+
 /**
  * Voice line lookup keyed by unit-type ID → event → random line array.
  * Uses numeric keys matching const enum UnitType values (inlined at compile time).
@@ -55,6 +57,23 @@ class SoundManager {
   private static readonly MAX_SIMULTANEOUS = 3;
   private static readonly ATTACK_THROTTLE_MS = 100;
   private static readonly MASTER_VOLUME = 0.2;
+
+  /** Apply a queued, data-only simulation or selection sound effect. */
+  playSimulationEvent(event: SimulationEvent): void {
+    if (event.type !== 'sound' || !('cue' in event)) return;
+    switch (event.cue) {
+      case 'stim-activation': this.playStimActivation(); break;
+      case 'siege-mode': this.playSiegeMode(); break;
+      case 'cloak-toggle': this.playCloakToggle(); break;
+      case 'yamato': this.playYamato(); break;
+      case 'snipe': this.playSnipe(); break;
+      case 'transfuse': this.playTransfuse(); break;
+      case 'attack-at': if (event.x !== undefined && event.y !== undefined) this.playAttackAt(event.x, event.y); break;
+      case 'voice-line': if (event.unitType !== undefined && event.action) this.playVoiceLine(event.unitType, event.action); break;
+      case 'select-unit': if (event.unitType !== undefined) this.playSelectUnit(event.unitType); break;
+      case 'select': this.playSelect(); break;
+    }
+  }
 
   private getCtx(): AudioContext | null {
     if (typeof AudioContext === 'undefined') return null;

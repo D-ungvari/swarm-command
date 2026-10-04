@@ -283,7 +283,57 @@
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
-      "requiresSerialSlices": true
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "E01a",
+          "order": 1,
+          "dependsOn": [],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/simulation/Simulation.ts",
+            "src/simulation/SimulationEvents.ts",
+            "tests/integration/simulation.test.ts",
+            "tests/fixtures/revival.ts"
+          ]
+        },
+        {
+          "id": "E01b",
+          "order": 2,
+          "dependsOn": ["E01a"],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/systems/CommandSystem.ts",
+            "src/systems/SelectionSystem.ts",
+            "src/audio/SoundManager.ts",
+            "src/simulation/SimulationEvents.ts"
+          ]
+        },
+        {
+          "id": "E01c",
+          "order": 3,
+          "dependsOn": ["E01b"],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/systems/CombatSystem.ts",
+            "src/systems/AbilitySystem.ts",
+            "src/simulation/SimulationEvents.ts"
+          ]
+        },
+        {
+          "id": "E01d",
+          "order": 4,
+          "dependsOn": ["E01c"],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/systems/GatherSystem.ts",
+            "src/systems/ProductionSystem.ts",
+            "src/systems/DeathSystem.ts",
+            "src/audio/SoundManager.ts",
+            "src/simulation/SimulationEvents.ts"
+          ]
+        }
+      ]
     },
     {
       "id": "E02",

@@ -556,6 +556,13 @@ Run the actual game systems without initializing DOM, Pixi, or audio.
 #### Edge cases
 - Stale references, invalid/repeated/canceled requests, disposal and dependency failure: use the shared contracts rather than local bypasses.
 
+#### Serial implementation slices
+- **E01a — facade seam (5 files):** `src/Game.ts`, `src/simulation/Simulation.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`, `tests/fixtures/revival.ts`.
+- **E01b — command/selection/audio effects (5 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/SelectionSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.
+- **E01c — combat/ability effects (4 files):** `src/Game.ts`, `src/systems/CombatSystem.ts`, `src/systems/AbilitySystem.ts`, `src/simulation/SimulationEvents.ts`.
+- **E01d — economy/death effects (6 files):** `src/Game.ts`, `src/systems/GatherSystem.ts`, `src/systems/ProductionSystem.ts`, `src/systems/DeathSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.
+Each slice follows the prior slice, stays within the eight-file cap, and retains the parent headless-tick/build/integration gates.
+
 #### NOT in scope
 - Unrelated gameplay additions, multiplayer/mirrors/Protoss/campaign/editor/touch.
 - Weakening the frozen ruleset, parent acceptance or certification.

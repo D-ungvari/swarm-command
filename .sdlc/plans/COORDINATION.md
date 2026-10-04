@@ -59,7 +59,7 @@ Stats/costs/times/research/refunds/weapon attributes/queue semantics/SC2 hotkeys
 
 ## 6. Serial migration slices
 
-- E01: tick/callback facade; command/selection/audio event bridge; combat/ability events; economy/death events.
+- E01: E01a tick/callback facade; E01b command/selection/audio event bridge; E01c combat/ability events; E01d economy/death events. Exact per-slice paths and order are in the graph; each child is at most six files.
 - E09: economy/job/cargo storage; combat/target storage; ability/effect storage.
 - E10: core store/session/fixtures; input/selection/controller; navigation/spatial; economy systems; combat/ability/effects; fog/creep/detection; AI/scenarios; renderer/view consumers; test callers. Remove temporary singleton binding only after all consumers and hash equivalence checks pass.
 - V07: command-feedback code; spellVFX sources/packing; sound sources/packing.

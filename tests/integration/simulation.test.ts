@@ -165,6 +165,36 @@ describe('simulation session', () => {
     ]);
   });
 
+  it('keeps authoritative damage totals when cosmetic event retention overflows', () => {
+    const world = createWorld();
+    const target = spawnUnit(world, { x: 64, y: 64, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, damage: 0, hp: 100_000 });
+    const attackers = Array.from({ length: 600 }, () => spawnUnit(world, {
+      x: 32, y: 64, factionId: Faction.Terran, unitTypeId: UnitType.Marine, damage: 1, range: 128, cooldown: 0,
+    }));
+    attackers.forEach((attacker) => { targetEntity[attacker] = target; });
+    const events = new SimulationEventQueue(2);
+    simulation = new Simulation({ world, map, resources, events });
+    let damageDealt = 0;
+    let damageTaken = 0;
+
+    simulation.step({
+      dt: 1 / 60,
+      gameTime: 1 / 60,
+      commands: [],
+      viewport: null as never,
+      playerFaction: Faction.Terran,
+      fogEnabled: false,
+      spawnUnit: () => { throw new Error('combat should not spawn'); },
+      spawnProducedUnit: () => { throw new Error('combat should not produce'); },
+      clearEntity: () => {},
+      afterGather: (_gathered, dealt, taken) => { damageDealt = dealt; damageTaken = taken; },
+    });
+
+    expect(events.droppedCount).toBeGreaterThan(0);
+    expect(damageDealt).toBeGreaterThan(512);
+    expect(damageTaken).toBe(0);
+  });
+
   it('emits death presentation data while still removing gameplay entities on simulation time', () => {
     const world = createWorld();
     const unit = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 0 });

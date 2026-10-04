@@ -787,14 +787,10 @@ export class Game {
       },
       spawnUnit: (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y),
       clearEntity: (eid) => { hpCurrent[eid] = 0; },
-      afterGather: (gatheredResources) => {
+      afterGather: (gatheredResources, damageDealt, damageTaken) => {
         if (gatheredResources > 0) this.stats.recordResourceGathered(gatheredResources);
-        for (const event of this.simulationEvents?.snapshot() ?? []) {
-          if (event.type === 'damage-indicator' && event.damage.time === this.gameTime) {
-            if (event.damage.color === 0xaaddff) this.stats.recordDamageDealt(event.damage.amount);
-            else this.stats.recordDamageTaken(event.damage.amount);
-          }
-        }
+        if (damageDealt > 0) this.stats.recordDamageDealt(damageDealt);
+        if (damageTaken > 0) this.stats.recordDamageTaken(damageTaken);
       },
       afterDeath: () => {
         if (!this.scenarioManager?.getScenario()?.setup.disableAI) {

@@ -4,7 +4,7 @@ import type { World } from '../ecs/world';
 import type { MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
 import type { Faction } from '../constants';
-import { SimulationEventQueue, type SimulationEventSink } from './SimulationEvents';
+import { SimulationEventQueue, type SimulationEvent, type SimulationEventSink } from './SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
 import { commandSystem } from '../systems/CommandSystem';
 import { buildSystem } from '../systems/BuildSystem';
@@ -37,7 +37,7 @@ export interface SimulationStep {
   spawnUnit: (type: number, faction: number, x: number, y: number) => number;
   spawnProducedUnit: (type: number, faction: number, x: number, y: number) => number;
   clearEntity: (eid: number) => void;
-  afterGather?: (gatheredResources: number) => void;
+  afterGather?: (gatheredResources: number, damageDealt: number, damageTaken: number) => void;
   afterDeath?: () => void;
 }
 
@@ -68,10 +68,21 @@ export class Simulation {
     if (this.disposed || Simulation.activeSession !== this) throw new Error('Cannot step a disposed or inactive simulation');
     const { world, map, resources } = this.context;
     const { dt, gameTime } = input;
+    let damageDealt = 0;
+    let damageTaken = 0;
+    const tickEvents: SimulationEventSink = {
+      emit: (event: SimulationEvent) => {
+        this.events.emit(event);
+        if (event.type === 'damage-indicator' && event.damage.time === gameTime) {
+          if (event.damage.color === 0xaaddff) damageDealt += event.damage.amount;
+          else damageTaken += event.damage.amount;
+        }
+      },
+    };
     spatialHash.rebuild(world);
-    commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction, this.events);
+    commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction, tickEvents);
     buildSystem(world, dt, resources, gameTime, map);
-    productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, this.events);
+    productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
     movementSystem(world, dt, map, gameTime);
     if (input.fogEnabled) fogSystem(world, map);
@@ -79,14 +90,14 @@ export class Simulation {
     const playerResources = resources[input.playerFaction];
     const resourcesBefore = playerResources.minerals + playerResources.gas;
     detectionSystem(world);
-    combatSystem(world, dt, gameTime, map, resources, this.events);
-    abilitySystem(world, dt, gameTime, this.events);
+    combatSystem(world, dt, gameTime, map, resources, tickEvents);
+    abilitySystem(world, dt, gameTime, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
-    gatherSystem(world, dt, map, resources, this.events);
+    gatherSystem(world, dt, map, resources, tickEvents);
     const resourcesAfter = playerResources.minerals + playerResources.gas;
     const gatheredResources = resourcesAfter - resourcesBefore;
-    input.afterGather?.(gatheredResources);
-    deathSystem(world, gameTime, map, resources, dt, this.events);
+    input.afterGather?.(gatheredResources, damageDealt, damageTaken);
+    deathSystem(world, gameTime, map, resources, dt, tickEvents);
     input.afterDeath?.();
     creepSystem(world, map, dt);
 

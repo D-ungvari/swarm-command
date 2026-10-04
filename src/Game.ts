@@ -313,7 +313,7 @@ export class Game {
     this.input = new InputManager(this.app.canvas as HTMLCanvasElement);
 
     this.selectionQueue = new GameCommandQueue();
-    this.simulationQueue = new GameCommandQueue();
+    this.simulationQueue = new GameCommandQueue(this.simulation.commandGateway);
     this.inputProcessor = new InputProcessor(
       this.input,
       this.selectionQueue,
@@ -832,7 +832,7 @@ export class Game {
     this.simulation!.step({
       dt,
       gameTime: this.gameTime,
-      commands: this.simulationQueue.flushWithRecord(this.replayMode ? null : this.recorder, this.tickCount, this.gameTime),
+      commands: this.simulationQueue.flushForSimulationWithRecord(this.replayMode ? null : this.recorder, this.tickCount, this.gameTime),
       viewport: this.viewport,
       playerFaction: this.playerFaction,
       fogEnabled: this.fogEnabled,

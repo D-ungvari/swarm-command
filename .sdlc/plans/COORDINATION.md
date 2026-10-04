@@ -99,7 +99,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | .sdlc/plans/GAPS.md | B01 -> B02 -> Q05 |
 | tests/integration/input-ordering.test.ts | B04 -> E02b -> C01 |
 | tests/integration/lifecycle.test.ts | B04 -> E03a |
-| tests/integration/simulation.test.ts | E01 -> E03b |
+| tests/integration/simulation.test.ts | E01 -> E03b -> E04a -> E04b -> E04c |
+| tests/integration/commands.test.ts | E04a -> E04b |
 | tests/integration/economy-entrypoints.test.ts | B04 -> C04 |
 | tests/integration/harness.ts | B05 -> E01a -> E02b |
 | tests/browser/harness.ts | B05 -> E02c |
@@ -113,11 +114,12 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/systems/FogElevation.test.ts | B05b -> E10 |
 | tests/systems/ProductionSystem.test.ts | B05b -> E10 |
 | tests/systems/UpgradeSystem.test.ts | B05b -> E10 |
-| src/Game.ts | E01 -> E02 -> C01 -> C02 -> C03 -> C04 -> C06 -> E10 |
-| src/simulation/Simulation.ts | E01 -> E03b -> E07 -> E08 -> E09 -> E10 |
+| src/Game.ts | E01 -> E02 -> E04a -> C01 -> C02 -> C03 -> C04 -> C06 -> E10 |
+| src/simulation/Simulation.ts | E01 -> E03b -> E04a -> E07 -> E08 -> E09 -> E10 |
 | src/audio/SoundManager.ts | E01 -> V07 |
 | src/systems/GatherSystem.ts | E01 -> E06 -> G04 -> E09 -> E10 |
-| src/systems/CommandSystem.ts | E01 -> E04 -> E05 -> E06 -> N02 -> G03 -> G06 -> E07 -> E10 |
+| src/input/CommandQueue.ts | E04a |
+| src/systems/CommandSystem.ts | E01 -> E04a -> E05 -> E06 -> N02 -> G03 -> G06 -> E07 -> E10 |
 | src/systems/SelectionSystem.ts | E01 -> E03a -> C01 -> C02 -> E10 |
 | src/systems/CombatSystem.ts | E01 -> N02 -> G01 -> G02 -> E07 -> E09 -> E10 |
 | src/systems/AbilitySystem.ts | E01 -> G06 -> G07 -> E09 -> E10 |
@@ -127,8 +129,10 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/ecs/world.ts | E03a -> E08 |
 | src/ecs/components.ts | E03b -> E05 -> G02 -> G04 -> G06 -> E08 -> E09 -> E10 |
 | src/ecs/EntityLifecycle.ts | E03a -> E06 -> G07 |
-| src/simulation/Commands.ts | E04 -> A01 |
-| src/input/InputProcessor.ts | E02 -> C01 -> C03 -> C04 -> C05 -> E10 -> C07 |
+| src/simulation/Commands.ts | E04a -> A01 |
+| src/simulation/CommandGateway.ts | E04a |
+| src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C03 -> C04 -> C05 -> E10 -> C07 |
+| tests/integration/commands.test.ts | E04a -> E04b |
 | src/rendering/TouchCommandBar.ts | E02a -> C01 |
 | src/rendering/ModeIndicatorRenderer.ts | E02d -> V07 |
 | src/input/SelectionController.ts | C02 -> E10 |

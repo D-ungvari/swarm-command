@@ -1,3 +1,6 @@
+import type { CommandGateway, CommandIssueContext } from '../simulation/CommandGateway';
+import { commandFromEnvelope, isCommandEnvelope, type CommandAdmission, type CommandEnvelope } from '../simulation/Commands';
+
 export const enum CommandType {
   Move = 0,
   AttackMove = 1,
@@ -63,17 +66,26 @@ export interface GameCommand {
 }
 
 export class GameCommandQueue {
-  private _commands: GameCommand[] = [];
+  private _commands: Array<GameCommand | CommandEnvelope> = [];
 
-  push(cmd: GameCommand): void {
-    this._commands.push(cmd);
+  constructor(private readonly gateway?: CommandGateway) {}
+
+  push(cmd: GameCommand, context?: CommandIssueContext): CommandAdmission | undefined {
+    if (this.gateway) {
+      const admission = this.gateway.admit(cmd, context);
+      if (admission.status === 'rejected') return admission;
+      this._commands.push(admission.envelope);
+      return admission;
+    }
+    this._commands.push({ ...cmd, units: cmd.units ? [...cmd.units] : undefined });
+    return undefined;
   }
 
   /** Drain and return all queued commands. Queue is empty after this call. */
   flush(): GameCommand[] {
     const out = this._commands;
     this._commands = [];
-    return out;
+    return out.map((command) => isCommandEnvelope(command) ? commandFromEnvelope(command) : command);
   }
 
   /**
@@ -87,7 +99,21 @@ export class GameCommandQueue {
   ): GameCommand[] {
     const out = this._commands;
     if (recorder) {
-      for (const c of out) recorder.record(tick, gt, c);
+      for (const c of out) recorder.record(tick, gt, isCommandEnvelope(c) ? commandFromEnvelope(c) : c);
+    }
+    this._commands = [];
+    return out.map((command) => isCommandEnvelope(command) ? commandFromEnvelope(command) : command);
+  }
+
+  /** Drain admitted envelopes for the authoritative simulation step. */
+  flushForSimulationWithRecord(
+    recorder: { record(tick: number, gameTime: number, command: GameCommand): void } | null,
+    tick: number,
+    gt: number,
+  ): Array<GameCommand | CommandEnvelope> {
+    const out = this._commands;
+    if (recorder) {
+      for (const command of out) recorder.record(tick, gt, isCommandEnvelope(command) ? commandFromEnvelope(command) : command);
     }
     this._commands = [];
     return out;

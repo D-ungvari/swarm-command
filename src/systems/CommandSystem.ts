@@ -1,6 +1,6 @@
 import { type World, hasComponents } from '../ecs/world';
 import {
-  POSITION, SELECTABLE, MOVEMENT, UNIT_TYPE, BUILDING, HEALTH,
+  POSITION, SELECTABLE, RENDERABLE, MOVEMENT, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
   posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   setPath, appendPath, getPathWaypoint, pathLengths, faction, movePathIndex, unitType, velX, velY,
   targetEntity, commandMode,
@@ -212,9 +212,17 @@ export function commandSystem(
           const myFac = faction[eid];
           const yamatoRefX = cmd.wx ?? posX[eid];
           const yamatoRefY = cmd.wy ?? posY[eid];
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | UNIT_TYPE | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 &&
+                !(isAir[other] === 1 && !canTargetAir[eid]) && !(isAir[other] === 0 && !canTargetGround[eid]) &&
+                dx * dx + dy * dy <= YAMATO_RANGE * YAMATO_RANGE;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (!hasComponents(world, other, POSITION | UNIT_TYPE)) continue;
             if (faction[other] === myFac || faction[other] === 0) continue;
             if (hpCurrent[other] <= 0) continue;
@@ -327,8 +335,15 @@ export function commandSystem(
           if (energy[eid] < ABDUCT_ENERGY_COST) continue;
           // Find enemy nearest to click position within range
           const myFac = faction[eid];
-          let tgt = 0;
-          if (abductClickX !== undefined && abductClickY !== undefined) {
+          let tgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 &&
+                dx * dx + dy * dy <= ABDUCT_RANGE * ABDUCT_RANGE;
+            })
+            : 0;
+          if (cmd.targetEid === undefined && abductClickX !== undefined && abductClickY !== undefined) {
             let bestDist = Infinity;
             for (let other = 1; other < world.nextEid; other++) {
               if (!hasComponents(world, other, POSITION | HEALTH)) continue;
@@ -342,7 +357,7 @@ export function commandSystem(
               const distSq = dx * dx + dy * dy;
               if (distSq < bestDist) { bestDist = distSq; tgt = other; }
             }
-          } else {
+          } else if (cmd.targetEid === undefined) {
             tgt = targetEntity[eid]; // fallback: use existing target
           }
           if (tgt < 1) continue;
@@ -437,9 +452,16 @@ export function commandSystem(
           if (energy[eid] < PARASITIC_BOMB_COST) continue;
           const myFac = faction[eid];
           // Find enemy AIR unit nearest to click position within cast range
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 && isAir[other] === 1 &&
+                dx * dx + dy * dy <= PB_RANGE_PX * PB_RANGE_PX;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (!hasComponents(world, other, POSITION | HEALTH)) continue;
             if (faction[other] === myFac || faction[other] === 0) continue;
             if (hpCurrent[other] <= 0) continue;
@@ -518,9 +540,16 @@ export function commandSystem(
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < SNIPE_ENERGY_COST) continue;
           const myFac = faction[eid];
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | UNIT_TYPE | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 &&
+                dx * dx + dy * dy <= SNIPE_RANGE_PX * SNIPE_RANGE_PX;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (!hasComponents(world, other, POSITION | UNIT_TYPE)) continue;
             if (faction[other] === myFac || faction[other] === 0) continue;
             if (hpCurrent[other] <= 0) continue;
@@ -573,9 +602,16 @@ export function commandSystem(
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < TRANSFUSE_ENERGY_COST) continue;
           const myFac = faction[eid];
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return other !== eid && faction[other] === myFac && hpCurrent[other] < hpMax[other] &&
+                dx * dx + dy * dy <= TRANSFUSE_RANGE_PX * TRANSFUSE_RANGE_PX;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (other === eid) continue;
             if (!hasComponents(world, other, POSITION | HEALTH)) continue;
             if (faction[other] !== myFac) continue;
@@ -613,9 +649,16 @@ export function commandSystem(
           if (hpCurrent[eid] <= 0) continue;
           // Find enemy building nearest to click position within range
           const myFac = faction[eid];
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | HEALTH | BUILDING, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 &&
+                dx * dx + dy * dy <= CAUSTIC_RANGE_PX * CAUSTIC_RANGE_PX;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (!hasComponents(world, other, POSITION | HEALTH | BUILDING)) continue;
             if (faction[other] === myFac || faction[other] === 0) continue;
             if (hpCurrent[other] <= 0) continue;
@@ -660,9 +703,16 @@ export function commandSystem(
           // Already locked on? Skip
           if (lockOnTarget[eid] >= 0) continue;
           const myFac = faction[eid];
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | UNIT_TYPE | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 &&
+                dx * dx + dy * dy <= LOCKON_RANGE_PX * LOCKON_RANGE_PX;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (!hasComponents(world, other, POSITION | UNIT_TYPE)) continue;
             if (faction[other] === myFac || faction[other] === 0) continue;
             if (hpCurrent[other] <= 0) continue;
@@ -704,9 +754,16 @@ export function commandSystem(
           if (neuralTarget[eid] >= 0) continue;
           const myFac = faction[eid];
           // Find enemy nearest to click position within cast range
-          let bestTgt = 0;
+          let bestTgt = cmd.targetEid !== undefined
+            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
+              const dx = posX[other] - posX[eid];
+              const dy = posY[other] - posY[eid];
+              return faction[other] !== myFac && faction[other] !== 0 &&
+                dx * dx + dy * dy <= NP_RANGE_PX * NP_RANGE_PX;
+            })
+            : 0;
           let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
+          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
             if (!hasComponents(world, other, POSITION | HEALTH)) continue;
             if (faction[other] === myFac || faction[other] === 0) continue;
             if (hpCurrent[other] <= 0) continue;
@@ -765,7 +822,7 @@ export function commandSystem(
       }
 
       case CommandType.Cancel:
-        if (resources) cancelSelectedBuildings(world, resources);
+        if (resources) cancelSelectedBuildings(world, resources, cmd.units);
         break;
 
       case CommandType.Produce:
@@ -882,7 +939,9 @@ export function commandSystem(
         const units = cmd.units ?? [];
         if (units.length === 0) break;
         // Check if clicking on an enemy
-        const enemy = findEnemyAt(world, cmd.wx!, cmd.wy!, playerFaction);
+        const enemy = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
+          : findEnemyAt(world, cmd.wx!, cmd.wy!, playerFaction);
         if (enemy > 0) {
           for (const eid of units) {
             targetEntity[eid] = enemy;
@@ -902,8 +961,10 @@ export function commandSystem(
         const wy = cmd.wy!;
 
         // Set rally point for selected buildings
-        const selectedBuildings = getSelectedBuildings(world);
-        const rallyResource = findResourceAt(world, wx, wy);
+        const selectedBuildings = getSelectedBuildings(world, cmd.units);
+        const rallyResource = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | RESOURCE | RENDERABLE, (eid) => resourceRemaining[eid] > 0)
+          : findResourceAt(world, wx, wy);
         for (const eid of selectedBuildings) {
           rallyX[eid] = wx;
           rallyY[eid] = wy;
@@ -913,7 +974,9 @@ export function commandSystem(
         if (units.length === 0) break;
 
         // Check if right-clicking on a mineral patch
-        const resource = findResourceAt(world, wx, wy);
+        const resource = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | RESOURCE | RENDERABLE, (eid) => resourceRemaining[eid] > 0)
+          : findResourceAt(world, wx, wy);
         if (resource > 0 && resourceType[resource] === ResourceType.Mineral) {
           const workers: number[] = [];
           const nonWorkers: number[] = [];
@@ -949,8 +1012,11 @@ export function commandSystem(
         }
 
         // Check gas building (Refinery or Extractor)
-        let refinery = findBuildingAt(world, wx, wy, BuildingType.Refinery);
-        if (refinery <= 0) refinery = findBuildingAt(world, wx, wy, BuildingType.Extractor);
+        let refinery = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | BUILDING, (eid) =>
+            (buildingType[eid] === BuildingType.Refinery || buildingType[eid] === BuildingType.Extractor) && resourceRemaining[eid] > 0)
+          : findBuildingAt(world, wx, wy, BuildingType.Refinery);
+        if (refinery <= 0 && cmd.targetEid === undefined) refinery = findBuildingAt(world, wx, wy, BuildingType.Extractor);
         if (refinery > 0 && resourceRemaining[refinery] > 0) {
           const workers: number[] = [];
           const nonWorkers: number[] = [];
@@ -979,7 +1045,9 @@ export function commandSystem(
         }
 
         // Check if right-clicking on a friendly building (SCV repair)
-        const friendlyBuilding = findFriendlyBuildingAt(world, wx, wy, playerFaction);
+        const friendlyBuilding = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | BUILDING | RENDERABLE | HEALTH, (eid) => faction[eid] === playerFaction)
+          : findFriendlyBuildingAt(world, wx, wy, playerFaction);
         if (friendlyBuilding > 0 && hpCurrent[friendlyBuilding] < hpMax[friendlyBuilding]) {
           const scvs: number[] = [];
           const others: number[] = [];
@@ -1007,7 +1075,9 @@ export function commandSystem(
         }
 
         // Check if right-clicking on a friendly unit (Medivac heal-follow, SCV repair)
-        const friendly = findFriendlyAt(world, wx, wy, playerFaction);
+        const friendly = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | HEALTH | UNIT_TYPE, (eid) => faction[eid] === playerFaction && !hasComponents(world, eid, BUILDING))
+          : findFriendlyAt(world, wx, wy, playerFaction);
         if (friendly > 0) {
           const medivacs: number[] = [];
           const scvs: number[] = [];
@@ -1048,7 +1118,9 @@ export function commandSystem(
         }
 
         // Check enemy — set target and path the closest unit immediately; CombatSystem handles the rest
-        const enemy = findEnemyAt(world, wx, wy, playerFaction);
+        const enemy = cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
+          : findEnemyAt(world, wx, wy, playerFaction);
         if (enemy > 0) {
           let firstPathed = false;
           for (const eid of units) {
@@ -1083,6 +1155,18 @@ export function commandSystem(
       }
     }
   }
+}
+
+function capturedTarget(
+  world: World,
+  command: GameCommand,
+  required: number,
+  predicate: (eid: number) => boolean,
+): number {
+  const eid = command.targetEid;
+  if (eid === undefined || eid <= 0 || !hasComponents(world, eid, required) || !predicate(eid)) return 0;
+  if (hasComponents(world, eid, HEALTH) && hpCurrent[eid] <= 0) return 0;
+  return eid;
 }
 
 function emitCommandPing(events: SimulationEventSink | undefined, x: number, y: number, color: number, time: number): void {
@@ -1237,12 +1321,13 @@ function holdUnits(world: World, units: number[]): void {
   }
 }
 
-function getSelectedBuildings(world: World): number[] {
+function getSelectedBuildings(world: World, capturedActors?: readonly number[]): number[] {
   const buildings: number[] = [];
   const bits = SELECTABLE | POSITION | BUILDING;
-  for (let eid = 1; eid < world.nextEid; eid++) {
+  const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
+  for (const eid of candidates) {
     if (!hasComponents(world, eid, bits)) continue;
-    if (selected[eid] !== 1) continue;
+    if (capturedActors === undefined && selected[eid] !== 1) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     buildings.push(eid);
   }
@@ -1270,7 +1355,7 @@ function handleProductionCommand(
   cmd: GameCommand,
   resources: Record<number, PlayerResources>,
 ): void {
-  const buildings = getSelectedBuildings(world);
+  const buildings = getSelectedBuildings(world, cmd.units);
   if (buildings.length === 0) return;
 
   const slotIndex = cmd.data ?? 0;
@@ -1332,12 +1417,14 @@ function handleProductionCommand(
 }
 
 /** Cancel selected buildings under construction — refund 75% of cost, destroy the building */
-function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>): void {
+function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors?: readonly number[]): void {
   const bits = SELECTABLE | POSITION | BUILDING;
-  for (let eid = 1; eid < world.nextEid; eid++) {
+  const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
+  for (const eid of candidates) {
     if (!hasComponents(world, eid, bits)) continue;
-    if (selected[eid] !== 1) continue;
+    if (capturedActors === undefined && selected[eid] !== 1) continue;
     if (buildState[eid] !== BuildState.UnderConstruction) continue;
+    if (hpCurrent[eid] <= 0) continue; // repeated cancellation must not refund twice
 
     const fac = faction[eid];
     const res = resources[fac];

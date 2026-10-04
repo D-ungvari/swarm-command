@@ -1,5 +1,7 @@
 import type { Viewport } from 'pixi-viewport';
 import type { GameCommand } from '../input/CommandQueue';
+import { CommandGateway } from './CommandGateway';
+import { type CommandEnvelope, type CommandExecutionResult } from './Commands';
 import type { World } from '../ecs/world';
 import type { MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
@@ -30,7 +32,7 @@ export interface SimulationContext {
 export interface SimulationStep {
   dt: number;
   gameTime: number;
-  commands: GameCommand[];
+  commands: Array<GameCommand | CommandEnvelope>;
   viewport: Viewport;
   playerFaction: Faction;
   fogEnabled: boolean;
@@ -53,10 +55,14 @@ export class Simulation {
   private static activeSession: Simulation | null = null;
   private disposed = false;
   readonly events: SimulationEventSink;
+  readonly commandGateway: CommandGateway;
+  lastCommandResults: CommandExecutionResult[] = [];
+  private tick = 0;
 
   constructor(readonly context: SimulationContext) {
     if (Simulation.activeSession) throw new Error('Only one active simulation session is supported until E10');
     this.events = context.events ?? new SimulationEventQueue();
+    this.commandGateway = new CommandGateway(context.world);
     Simulation.activeSession = this;
   }
 
@@ -80,7 +86,11 @@ export class Simulation {
       },
     };
     spatialHash.rebuild(world);
-    commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction, tickEvents);
+    const executionTick = this.tick + 1;
+    const commandBatch = this.commandGateway.execute(input.commands, executionTick, input.playerFaction, resources);
+    this.tick = executionTick;
+    this.lastCommandResults = commandBatch.results;
+    commandSystem(world, commandBatch.commands, input.viewport, map, gameTime, resources, input.playerFaction, tickEvents);
     // Commands such as cancel and lethal targeted abilities can kill an entity.
     // Make that death logical before build/production systems inspect it.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);

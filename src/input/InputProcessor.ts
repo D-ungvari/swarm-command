@@ -2,6 +2,7 @@ import { type World, hasComponents } from '../ecs/world';
 import { selected, faction, BUILDING, unitType } from '../ecs/components';
 import { InputManager, type InputState } from './InputManager';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
+import type { CommandAdmission } from '../simulation/Commands';
 import { Faction, UnitType } from '../constants';
 import type { Viewport } from 'pixi-viewport';
 
@@ -26,6 +27,7 @@ export class InputProcessor {
   private lastRecalledTime = 0;
   private pendingDoubleClick = false;
   private acceptSimulationCommands = true;
+  private lastCommandAdmission: CommandAdmission | null = null;
 
   constructor(
     private input: InputManager,
@@ -137,8 +139,20 @@ export class InputProcessor {
     this.lastRecalledTime = 0;
   }
 
-  pushSimulation(cmd: GameCommand): void {
-    if (this.acceptSimulationCommands) this.simulationQueue.push(cmd);
+  get lastAdmission(): CommandAdmission | null {
+    return this.lastCommandAdmission;
+  }
+
+  pushSimulation(cmd: GameCommand): CommandAdmission | undefined {
+    this.lastCommandAdmission = null;
+    if (!this.acceptSimulationCommands) return undefined;
+    const admission = this.simulationQueue.push(cmd, {
+      issuer: 1,
+      source: 'human',
+      playerFaction: this.playerFaction,
+    });
+    if (admission) this.lastCommandAdmission = admission;
+    return admission;
   }
 
   setSimulationCommandsEnabled(enabled: boolean): void { this.acceptSimulationCommands = enabled; }

@@ -1,0 +1,408 @@
+import {
+  BUILDING, HEALTH, MOVEMENT, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
+  buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType,
+} from '../ecs/components';
+import { BuildState, BuildingType, Faction, UnitType, UpgradeType, getMorphDef } from '../constants';
+import { BUILDING_DEFS } from '../data/buildings';
+import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
+import { CommandType, type GameCommand } from '../input/CommandQueue';
+import type { PlayerResources } from '../types';
+import { findBuildingAt, findEnemyAt, findFriendlyAt, findFriendlyBuildingAt, findResourceAt } from '../ecs/queries';
+import {
+  type ActorCommandResult, type CommandAdmission, type CommandEnvelope,
+  type CommandExecutionResult, type CommandRejectionReason, type CommandSource,
+  commandFromEnvelope, isCommandEnvelope,
+} from './Commands';
+
+let fallbackSessionSequence = 0;
+
+export interface CommandIssueContext {
+  issuer?: number;
+  source?: CommandSource;
+  executeTick?: number;
+  playerFaction?: Faction;
+}
+
+export interface CommandBatchResult {
+  readonly commands: GameCommand[];
+  readonly results: CommandExecutionResult[];
+}
+
+const VALID_COMMAND_TYPES = new Set<number>([
+  CommandType.Move, CommandType.AttackMove, CommandType.AttackTarget, CommandType.Stop,
+  CommandType.HoldPosition, CommandType.Patrol, CommandType.Stim, CommandType.SiegeToggle,
+  CommandType.Gather, CommandType.SetRally, CommandType.BuildPlace, CommandType.Produce,
+  CommandType.Cancel, CommandType.Select, CommandType.BoxSelect, CommandType.AddSelect,
+  CommandType.DoubleClickSelect, CommandType.ControlGroupAssign, CommandType.ControlGroupRecall,
+  CommandType.ControlGroupAdd, CommandType.CycleSubgroup, CommandType.Cloak, CommandType.InjectLarva,
+  CommandType.Yamato, CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct,
+  CommandType.Snipe, CommandType.Transfuse, CommandType.DepotLower, CommandType.ControlGroupRecallCenter,
+  CommandType.ControlGroupSteal, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
+  CommandType.ParasiticBomb, CommandType.ViperConsume, CommandType.BanelingBurrow, CommandType.RoachBurrow,
+  CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite, CommandType.Morph,
+  CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump,
+]);
+// Only actions routed by Simulation.step into CommandSystem are admissible here.
+// Selection, build-placement, and standalone economy inputs have separate owners.
+const SIMULATION_COMMAND_TYPES = new Set<number>([
+  CommandType.Move, CommandType.AttackMove, CommandType.Stop, CommandType.HoldPosition, CommandType.Patrol,
+  CommandType.Stim, CommandType.SiegeToggle, CommandType.Cloak, CommandType.InjectLarva, CommandType.Yamato,
+  CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct, CommandType.Snipe,
+  CommandType.Transfuse, CommandType.DepotLower, CommandType.Cancel, CommandType.CausticSpray,
+  CommandType.LockOn, CommandType.BlindingCloud, CommandType.ParasiticBomb, CommandType.ViperConsume,
+  CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.EMP, CommandType.KD8Charge,
+  CommandType.NeuralParasite, CommandType.Morph, CommandType.LoadTransport, CommandType.UnloadTransport,
+  CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce,
+]);
+
+const BUILDING_COMMANDS = new Set<number>([
+  CommandType.Cancel,
+]);
+const WORLD_POINT_COMMANDS = new Set<number>([
+  CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.Yamato,
+  CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct, CommandType.Transfuse,
+  CommandType.Snipe, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
+  CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
+  CommandType.TacticalJump,
+]);
+const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
+  [CommandType.Stim, [UnitType.Marine, UnitType.Marauder]],
+  [CommandType.SiegeToggle, [UnitType.SiegeTank, UnitType.Viking, UnitType.Hellion, UnitType.Thor]],
+  [CommandType.Cloak, [UnitType.Banshee, UnitType.Ghost]],
+  [CommandType.InjectLarva, [UnitType.Queen]],
+  [CommandType.Yamato, [UnitType.Battlecruiser]],
+  [CommandType.CorrosiveBile, [UnitType.Ravager]],
+  [CommandType.FungalGrowth, [UnitType.Infestor]],
+  [CommandType.Abduct, [UnitType.Viper]],
+  [CommandType.Snipe, [UnitType.Ghost]],
+  [CommandType.Transfuse, [UnitType.Queen]],
+  [CommandType.CausticSpray, [UnitType.Corruptor]],
+  [CommandType.LockOn, [UnitType.Cyclone]],
+  [CommandType.BlindingCloud, [UnitType.Viper]],
+  [CommandType.ParasiticBomb, [UnitType.Viper]],
+  [CommandType.ViperConsume, [UnitType.Viper]],
+  [CommandType.BanelingBurrow, [UnitType.Baneling]],
+  [CommandType.RoachBurrow, [UnitType.Roach]],
+  [CommandType.EMP, [UnitType.Ghost]],
+  [CommandType.KD8Charge, [UnitType.Reaper]],
+  [CommandType.NeuralParasite, [UnitType.Infestor]],
+  [CommandType.LoadTransport, [UnitType.Medivac]],
+  [CommandType.UnloadTransport, [UnitType.Medivac]],
+  [CommandType.MedivacBoost, [UnitType.Medivac]],
+  [CommandType.TacticalJump, [UnitType.Battlecruiser]],
+]);
+
+function createSessionId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  fallbackSessionSequence++;
+  return `swarm-session-${Date.now()}-${fallbackSessionSequence}`;
+}
+
+function reject(reason: CommandRejectionReason): CommandAdmission {
+  return { status: 'rejected', reason };
+}
+
+function immutableAction(command: GameCommand): CommandEnvelope['action'] {
+  return Object.freeze({
+    type: command.type,
+    ...(command.wx !== undefined ? { wx: command.wx } : {}),
+    ...(command.wy !== undefined ? { wy: command.wy } : {}),
+    ...(command.data !== undefined && command.type !== CommandType.LoadTransport ? { data: command.data } : {}),
+    ...(command.shiftHeld !== undefined ? { shiftHeld: command.shiftHeld } : {}),
+  });
+}
+
+function isFiniteOptional(value: number | undefined): boolean {
+  return value === undefined || Number.isFinite(value);
+}
+
+export class CommandGateway {
+  readonly sessionId = createSessionId();
+  private nextSequence = 1;
+  private currentTick = 0;
+  private lastConsumedSequence = 0;
+
+  constructor(readonly world: World) {}
+
+  get tick(): number { return this.currentTick; }
+  get nextTick(): number { return this.currentTick + 1; }
+
+  /** Capture immutable intent and generation-stamped identities at issue time. */
+  admit(command: GameCommand, context: CommandIssueContext = {}): CommandAdmission {
+    if (!command || !Number.isInteger(command.type) || !VALID_COMMAND_TYPES.has(command.type) ||
+      !isFiniteOptional(command.wx) || !isFiniteOptional(command.wy) || !isFiniteOptional(command.data) ||
+      (command.units !== undefined && !Array.isArray(command.units)) ||
+      (command.data !== undefined && !Number.isInteger(command.data)) ||
+      (command.shiftHeld !== undefined && typeof command.shiftHeld !== 'boolean') ||
+      (WORLD_POINT_COMMANDS.has(command.type) && (!Number.isFinite(command.wx) || !Number.isFinite(command.wy))) ||
+      (command.targetEid !== undefined && !Number.isInteger(command.targetEid)) ||
+      (context.issuer !== undefined && (!Number.isInteger(context.issuer) || context.issuer <= 0)) ||
+      (context.source !== undefined && !['human', 'ai', 'scenario'].includes(context.source)) ||
+      (context.executeTick !== undefined && !Number.isInteger(context.executeTick))) {
+      return reject('malformed-command');
+    }
+    if (!SIMULATION_COMMAND_TYPES.has(command.type)) return reject('unsupported-command');
+    if (context.executeTick !== undefined && context.executeTick !== this.nextTick) return reject('wrong-tick');
+
+    const actorIds = command.units ?? [];
+    if (actorIds.some((id) => !Number.isInteger(id) || id <= 0)) return reject('invalid-actor');
+    if (new Set(actorIds).size !== actorIds.length) return reject('malformed-command');
+    const actors: EntityRef[] = [];
+    for (const id of actorIds) {
+      const ref = entityRef(this.world, id);
+      if (!ref) return reject('invalid-actor');
+      if (resolveEntityRef(this.world, ref) === null) return reject('dead-actor');
+      actors.push(ref);
+    }
+
+    const capturedTargetId = command.targetEid ??
+      (command.type === CommandType.LoadTransport ? command.data : this.findIssueTarget(command, context.playerFaction));
+    if (command.type === CommandType.LoadTransport && (!Number.isInteger(capturedTargetId) || capturedTargetId! <= 0)) {
+      return reject('invalid-target');
+    }
+    let target: EntityRef | undefined;
+    if (capturedTargetId !== undefined && capturedTargetId > 0) {
+      const ref = entityRef(this.world, capturedTargetId);
+      if (!ref) return reject('invalid-target');
+      if (resolveEntityRef(this.world, ref) === null) return reject('invalid-target');
+      target = ref;
+    }
+
+    const sequence = this.nextSequence++;
+    const envelope: CommandEnvelope = Object.freeze({
+      sessionId: this.sessionId,
+      sequence,
+      token: `${this.sessionId}:${sequence}`,
+      executeTick: context.executeTick ?? this.nextTick,
+      issuer: context.issuer ?? 1,
+      source: context.source ?? 'human',
+      actors: Object.freeze(actors),
+      ...(target ? { target } : {}),
+      action: immutableAction(command),
+    });
+    return { status: 'accepted', envelope };
+  }
+
+  private findIssueTarget(command: GameCommand, playerFaction?: Faction): number | undefined {
+    if (command.wx === undefined || command.wy === undefined || playerFaction === undefined) return undefined;
+    const { wx, wy } = command;
+    switch (command.type) {
+      case CommandType.Move:
+        return findResourceAt(this.world, wx, wy) ||
+          findBuildingAt(this.world, wx, wy, BuildingType.Refinery) ||
+          findBuildingAt(this.world, wx, wy, BuildingType.Extractor) ||
+          findFriendlyBuildingAt(this.world, wx, wy, playerFaction) ||
+          findFriendlyAt(this.world, wx, wy, playerFaction) ||
+          findEnemyAt(this.world, wx, wy, playerFaction) || undefined;
+      case CommandType.AttackMove:
+      case CommandType.AttackTarget:
+      case CommandType.Yamato:
+      case CommandType.Abduct:
+      case CommandType.Snipe:
+      case CommandType.LockOn:
+      case CommandType.NeuralParasite:
+        return findEnemyAt(this.world, wx, wy, playerFaction) || undefined;
+      case CommandType.ParasiticBomb:
+        return findEnemyAirAt(this.world, wx, wy, playerFaction) || undefined;
+      case CommandType.CausticSpray: {
+        const target = findEnemyAt(this.world, wx, wy, playerFaction);
+        return target > 0 && hasComponents(this.world, target, BUILDING) ? target : undefined;
+      }
+      case CommandType.Transfuse:
+        return findFriendlyAt(this.world, wx, wy, playerFaction) || undefined;
+      default:
+        return undefined;
+    }
+  }
+
+  /** Validate once at the authoritative tick, preserving accepted sequence order. */
+  execute(
+    inputs: readonly (GameCommand | CommandEnvelope)[],
+    tick: number,
+    playerFaction: Faction,
+    resources?: Record<number, PlayerResources>,
+  ): CommandBatchResult {
+    if (!Number.isInteger(tick) || tick !== this.nextTick) {
+      return {
+        commands: [],
+        results: inputs.map((input) => this.rejectionResult(
+          isCommandEnvelope(input) ? input.sequence : 0,
+          tick,
+          'wrong-tick',
+          isCommandEnvelope(input) ? input.sessionId : this.sessionId,
+        )),
+      };
+    }
+    const normalized: Array<CommandEnvelope | { raw: GameCommand }> = inputs.map((input) =>
+      isCommandEnvelope(input) ? input : { raw: input });
+    const due: CommandEnvelope[] = [];
+    const rejected: CommandExecutionResult[] = [];
+
+    for (const item of normalized) {
+      if ('raw' in item) {
+        const command = item.raw;
+        // Direct Simulation callers are a compatibility adapter; production queues
+        // already carry issue-time refs. Both paths use the same ownership checks.
+        const legacyUnits = command.units ?? this.selectedActors();
+        const admission = this.admit({ ...command, units: legacyUnits }, { executeTick: tick });
+        if (admission.status === 'accepted') {
+          due.push(admission.envelope);
+        }
+        else rejected.push(this.rejectionResult(0, tick, admission.reason));
+      } else {
+        due.push(item);
+      }
+    }
+
+    due.sort((a, b) => a.executeTick - b.executeTick || a.sequence - b.sequence);
+    const commands: GameCommand[] = [];
+    for (const envelope of due) {
+      const reason = this.validateEnvelope(envelope, tick);
+      if (reason) {
+        rejected.push(this.rejectionResult(envelope.sequence, tick, reason, envelope.sessionId));
+        continue;
+      }
+      if (envelope.sequence <= this.lastConsumedSequence) {
+        rejected.push(this.rejectionResult(envelope.sequence, tick, 'duplicate-sequence', envelope.sessionId));
+        continue;
+      }
+      this.lastConsumedSequence = envelope.sequence;
+
+      const validActors: EntityRef[] = [];
+      const actorResults: ActorCommandResult[] = [];
+      for (const actor of envelope.actors) {
+        const eid = resolveEntityRef(this.world, actor);
+        const actorReason: CommandRejectionReason | undefined = eid === null ? 'dead-actor'
+          : faction[eid] !== playerFaction ? 'foreign-issuer'
+          : !this.canActorExecute(envelope.action.type, eid, envelope.action.data, resources, playerFaction) ? 'incapable-actor'
+          : undefined;
+        if (actorReason) actorResults.push({ actor, status: 'rejected', reason: actorReason });
+        else {
+          validActors.push(actor);
+          actorResults.push({ actor, status: 'dispatched' });
+        }
+      }
+      if (validActors.length === 0) {
+        const reason = actorResults[0]?.reason ?? 'invalid-actor';
+        rejected.push({
+          sessionId: envelope.sessionId, sequence: envelope.sequence, token: envelope.token, executeTick: envelope.executeTick,
+          status: 'rejected', reason, actors: Object.freeze(actorResults),
+        });
+        continue;
+      }
+
+      commands.push(commandFromEnvelope({ ...envelope, actors: Object.freeze(validActors) }));
+      rejected.push({
+        sessionId: envelope.sessionId, sequence: envelope.sequence, token: envelope.token, executeTick: envelope.executeTick,
+        status: 'dispatched', actors: Object.freeze(actorResults),
+      });
+    }
+
+    this.currentTick = Math.max(this.currentTick, tick);
+    rejected.sort((a, b) => a.executeTick - b.executeTick || a.sequence - b.sequence);
+    return { commands, results: rejected };
+  }
+
+  toLegacyCommand(command: GameCommand | CommandEnvelope): GameCommand {
+    return isCommandEnvelope(command) ? commandFromEnvelope(command) : { ...command, units: command.units ? [...command.units] : undefined };
+  }
+
+  private validateEnvelope(envelope: CommandEnvelope, tick: number): CommandRejectionReason | undefined {
+    if (!envelope || typeof envelope !== 'object' || typeof envelope.sessionId !== 'string' ||
+      !Array.isArray(envelope.actors) || !envelope.action || typeof envelope.action !== 'object') return 'malformed-command';
+    if (envelope.sessionId !== this.sessionId) return 'stale-session';
+    if (!Number.isInteger(envelope.sequence) || envelope.sequence <= 0 || envelope.token !== `${envelope.sessionId}:${envelope.sequence}` ||
+      !Number.isInteger(envelope.issuer) || envelope.issuer <= 0 ||
+      !['human', 'ai', 'scenario'].includes(envelope.source)) return 'malformed-command';
+    if (envelope.sequence >= this.nextSequence || envelope.issuer !== 1) return 'foreign-issuer';
+    if (envelope.executeTick !== tick) return 'wrong-tick';
+    if (!Number.isInteger(envelope.action.type) || !VALID_COMMAND_TYPES.has(envelope.action.type)) return 'malformed-command';
+    if (!SIMULATION_COMMAND_TYPES.has(envelope.action.type)) return 'unsupported-command';
+    if (!isFiniteOptional(envelope.action.data) ||
+      (envelope.action.data !== undefined && !Number.isInteger(envelope.action.data)) ||
+      (envelope.action.shiftHeld !== undefined && typeof envelope.action.shiftHeld !== 'boolean')) return 'malformed-command';
+    if (WORLD_POINT_COMMANDS.has(envelope.action.type) &&
+      (!Number.isFinite(envelope.action.wx) || !Number.isFinite(envelope.action.wy))) return 'malformed-command';
+    if (envelope.actors.length === 0) return 'invalid-actor';
+    if (envelope.actors.some((actor) => !actor || !Number.isInteger(actor.id) || !Number.isInteger(actor.generation))) return 'malformed-command';
+    if (envelope.target && (!Number.isInteger(envelope.target.id) || !Number.isInteger(envelope.target.generation))) return 'malformed-command';
+    if (envelope.target && resolveEntityRef(this.world, envelope.target) === null) return 'invalid-target';
+    return undefined;
+  }
+
+  private canActorExecute(
+    commandType: CommandType,
+    eid: number,
+    data: number | undefined,
+    resources: Record<number, PlayerResources> | undefined,
+    playerFaction: Faction,
+  ): boolean {
+    if (commandType === CommandType.Produce) {
+      if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) return false;
+      const produces = BUILDING_DEFS[buildingType[eid]]?.produces;
+      const slotIndex = data ?? 0;
+      return produces !== undefined && Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < produces.length;
+    }
+    if (commandType === CommandType.Cancel) {
+      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.UnderConstruction;
+    }
+    if (commandType === CommandType.DepotLower) {
+      return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.SupplyDepot &&
+        buildState[eid] === BuildState.Complete;
+    }
+    if (commandType === CommandType.SetRally) {
+      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete;
+    }
+    if (BUILDING_COMMANDS.has(commandType)) return hasComponents(this.world, eid, BUILDING);
+    if (commandType === CommandType.BuildPlace) return hasComponents(this.world, eid, WORKER);
+    if (commandType === CommandType.Move) {
+      if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;
+      return hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT);
+    }
+    if (!hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT)) return false;
+    if (commandType === CommandType.Gather) return hasComponents(this.world, eid, WORKER);
+    if (commandType === CommandType.Stim && !resources?.[playerFaction]?.upgrades[UpgradeType.StimPack]) return false;
+    if (commandType === CommandType.Morph) {
+      const morph = data === undefined ? undefined : getMorphDef(data as UnitType);
+      return morph !== undefined && unitType[eid] === morph.from;
+    }
+    const allowedTypes = UNIT_COMMAND_TYPES.get(commandType);
+    return allowedTypes === undefined || allowedTypes.includes(unitType[eid] as UnitType);
+  }
+
+  private selectedActors(): number[] {
+    const actors: number[] = [];
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (selected[eid] === 1 &&
+        (hasComponents(this.world, eid, UNIT_TYPE) || hasComponents(this.world, eid, BUILDING))) actors.push(eid);
+    }
+    return actors;
+  }
+
+  private rejectionResult(
+    sequence: number,
+    tick: number,
+    reason: CommandRejectionReason,
+    sessionId = this.sessionId,
+  ): CommandExecutionResult {
+    return { sessionId, sequence, token: `${sessionId}:${sequence}`, executeTick: tick, status: 'rejected', reason, actors: [] };
+  }
+}
+
+function findEnemyAirAt(world: World, wx: number, wy: number, playerFaction: Faction): number {
+  const required = POSITION | SELECTABLE | RENDERABLE | HEALTH;
+  let closest = 0;
+  let closestDistance = Infinity;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, required) || isAir[eid] !== 1 || faction[eid] === playerFaction || faction[eid] === 0 || hpCurrent[eid] <= 0) continue;
+    const dx = posX[eid] - wx;
+    const dy = posY[eid] - wy;
+    if (Math.abs(dx) > renderWidth[eid] / 2 + 4 || Math.abs(dy) > renderHeight[eid] / 2 + 4) continue;
+    const distance = dx * dx + dy * dy;
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closest = eid;
+    }
+  }
+  return closest;
+}

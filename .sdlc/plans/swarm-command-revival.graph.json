@@ -570,13 +570,20 @@
         "E03"
       ],
       "serializationDependencies": [
-        "E01"
+        "E01",
+        "E02",
+        "E03"
       ],
       "sharedFiles": [
         "src/simulation/Commands.ts",
-        "src/systems/CommandSystem.ts"
+        "src/systems/CommandSystem.ts",
+        "src/Game.ts",
+        "src/input/InputProcessor.ts",
+        "src/simulation/Simulation.ts",
+        "tests/integration/simulation.test.ts"
       ],
       "exclusiveFiles": [
+        "src/input/CommandQueue.ts",
         "src/simulation/CommandGateway.ts",
         "tests/integration/commands.test.ts"
       ],
@@ -585,11 +592,43 @@
         "src/simulation/Commands.ts",
         "src/simulation/CommandGateway.ts",
         "src/systems/CommandSystem.ts",
-        "tests/integration/commands.test.ts"
+        "tests/integration/commands.test.ts",
+        "src/Game.ts",
+        "src/input/InputProcessor.ts",
+        "src/simulation/Simulation.ts",
+        "tests/integration/simulation.test.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,
-      "requiresSerialSlices": false
+      "requiresSerialSlices": true,
+      "serialSlices": [
+        {
+          "id": "E04a",
+          "status": "COMPLETE",
+          "writeBoundary": [
+            "src/input/CommandQueue.ts",
+            "src/simulation/Commands.ts",
+            "src/simulation/CommandGateway.ts",
+            "src/systems/CommandSystem.ts",
+            "src/Game.ts",
+            "src/input/InputProcessor.ts",
+            "src/simulation/Simulation.ts"
+          ],
+          "dependsOn": ["E02", "E03", "E01"]
+        },
+        {
+          "id": "E04b",
+          "status": "PENDING",
+          "writeBoundary": ["tests/integration/commands.test.ts"],
+          "dependsOn": ["E04a"]
+        },
+        {
+          "id": "E04c",
+          "status": "PENDING",
+          "writeBoundary": ["tests/integration/simulation.test.ts"],
+          "dependsOn": ["E04b"]
+        }
+      ]
     },
     {
       "id": "C01",

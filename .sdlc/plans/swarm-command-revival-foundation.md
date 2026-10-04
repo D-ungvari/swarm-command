@@ -785,9 +785,9 @@ Prevent stale entity IDs and dying visuals from participating in gameplay.
 **Size:** L
 **Depends on:** E02, E03, E01
 **Unblocks:** C01, E05, A01
-**Touches shared:** src/simulation/Commands.ts, src/systems/CommandSystem.ts
-**Exclusive files:** src/simulation/CommandGateway.ts, tests/integration/commands.test.ts
-**Write boundary:** src/input/CommandQueue.ts, src/simulation/Commands.ts, src/simulation/CommandGateway.ts, src/systems/CommandSystem.ts, tests/integration/commands.test.ts
+**Touches shared:** src/simulation/Commands.ts, src/systems/CommandSystem.ts, src/Game.ts, src/input/InputProcessor.ts, src/simulation/Simulation.ts, tests/integration/simulation.test.ts
+**Exclusive files:** src/input/CommandQueue.ts, src/simulation/CommandGateway.ts, tests/integration/commands.test.ts
+**Write boundary:** src/input/CommandQueue.ts, src/simulation/Commands.ts, src/simulation/CommandGateway.ts, src/systems/CommandSystem.ts, tests/integration/commands.test.ts, src/Game.ts, src/input/InputProcessor.ts, src/simulation/Simulation.ts, tests/integration/simulation.test.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -802,7 +802,9 @@ Give every gameplay action explicit actors, timing, identity, and outcomes.
 
 #### Prerequisites
 - Functional prerequisite tasks: E02, E03.
-- Hard shared-file serialization predecessors: E01.
+- Hard shared-file serialization predecessors: E01, E02, E03.
+- Reviewed boundary amendment: include `src/input/InputProcessor.ts`, `src/Game.ts`, and `src/simulation/Simulation.ts`. The ingress must capture actor/target generations and world coordinates when the user issues intent; Game supplies stable session/tick/player context; Simulation validates and executes envelopes in its authoritative tick. Without these adapters, the new gateway is not on the production path. This formed the original eight-path proposal before the regression fixture expanded the parent union to nine and the LOC cap required three serial slices.
+- Reviewed boundary amendment (PASS): split E04 into serial child slices to keep each slice below both caps. E04a owns seven production files; E04b owns `tests/integration/commands.test.ts`; E04c owns `tests/integration/simulation.test.ts` and updates the fixture's issuer faction. E04a precedes E04b, then E04c; all retain E04's acceptance gate.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -845,6 +847,8 @@ Give every gameplay action explicit actors, timing, identity, and outcomes.
 #### Acceptance criteria
 - [ ] Selection changes after issuance never change command recipients.
 - [ ] Malformed, duplicate, stale-session, foreign, dead, and incapable actor cases have deterministic results.
+- [ ] Actions without a handler on the authoritative Simulation command route reject as unsupported instead of appearing dispatched.
+- [ ] Actor results distinguish deterministic route dispatch from gameplay effects and filter missing upgrades/incompatible producer structures.
 - [ ] A canceled/completed token never refunds or executes twice.
 - [ ] Existing ordinary tests and required type/build gates pass.
 - [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
@@ -852,8 +856,14 @@ Give every gameplay action explicit actors, timing, identity, and outcomes.
 - [ ] Registry allocations and all shared-file claims match COORDINATION.
 - [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
+#### Serial child slices
+- **E04a — Command envelope and gateway implementation:** `src/input/CommandQueue.ts`, `src/simulation/Commands.ts`, `src/simulation/CommandGateway.ts`, `src/systems/CommandSystem.ts`, `src/Game.ts`, `src/input/InputProcessor.ts`, `src/simulation/Simulation.ts`.
+- **E04b — Command contract regressions:** `tests/integration/commands.test.ts` only; depends on E04a.
+- **E04c — Correct the legacy cancellation fixture's issuer:** `tests/integration/simulation.test.ts` only; depends on E04b.
+
 #### Test plan
-- npm run test:integration -- commands
+- `npx vitest run tests/integration/commands.test.ts tests/integration/simulation.test.ts`
+- `npm run test:integration` for the aggregate executable integration suite and pending-case gate.
 - Run narrow tests first and required fast gates afterward. Reference/browser/soak tests are required when declared.
 - Persist exact outcomes and relevant replay/trace/visual artifacts.
 - Missing required evidence is BLOCKED. Supplementary native/platform evidence is labeled unavailable according to master support policy.

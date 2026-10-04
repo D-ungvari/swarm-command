@@ -309,7 +309,8 @@
             "src/systems/CommandSystem.ts",
             "src/systems/SelectionSystem.ts",
             "src/audio/SoundManager.ts",
-            "src/simulation/SimulationEvents.ts"
+            "src/simulation/SimulationEvents.ts",
+            "tests/integration/simulation.test.ts"
           ]
         },
         {
@@ -318,6 +319,7 @@
           "dependsOn": ["E01b"],
           "writeBoundary": [
             "src/Game.ts",
+            "src/systems/CommandSystem.ts",
             "src/systems/CombatSystem.ts",
             "src/systems/AbilitySystem.ts",
             "src/simulation/SimulationEvents.ts"

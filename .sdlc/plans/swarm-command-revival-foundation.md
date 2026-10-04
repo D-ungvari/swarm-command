@@ -558,8 +558,8 @@ Run the actual game systems without initializing DOM, Pixi, or audio.
 
 #### Serial implementation slices
 - **E01a — facade seam (6 files):** `src/Game.ts`, `src/simulation/Simulation.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`, `tests/integration/harness.ts`, `tests/fixtures/revival.ts`.
-- **E01b — command/selection/audio effects (5 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/SelectionSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.
-- **E01c — combat/ability effects (4 files):** `src/Game.ts`, `src/systems/CombatSystem.ts`, `src/systems/AbilitySystem.ts`, `src/simulation/SimulationEvents.ts`.
+- **E01b — command/selection/audio effects (6 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/SelectionSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`.
+- **E01c — combat/ability and command visuals (5 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/CombatSystem.ts`, `src/systems/AbilitySystem.ts`, `src/simulation/SimulationEvents.ts`.
 - **E01d — economy/death effects (6 files):** `src/Game.ts`, `src/systems/GatherSystem.ts`, `src/systems/ProductionSystem.ts`, `src/systems/DeathSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.
 Each slice follows the prior slice, stays within the eight-file cap, and retains the parent headless-tick/build/integration gates.
 

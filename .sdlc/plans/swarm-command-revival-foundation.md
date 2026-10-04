@@ -877,13 +877,13 @@ Give every gameplay action explicit actors, timing, identity, and outcomes.
 
 ### Task C01: Preserve chronological input and gesture ownership
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** L
 **Depends on:** E04, E02, B04, E03, E01
 **Unblocks:** C02, C03
-**Touches shared:** src/input/InputManager.ts, src/input/InputProcessor.ts, tests/integration/input-ordering.test.ts, src/Game.ts, src/systems/SelectionSystem.ts
+**Touches shared:** src/input/InputManager.ts, src/input/InputProcessor.ts, tests/integration/input-ordering.test.ts, src/Game.ts, src/systems/SelectionSystem.ts, reference/implementation-ledger.json, tools/validate-content.ts
 **Exclusive files:** src/input/InputEvents.ts
-**Write boundary:** src/input/InputManager.ts, src/input/InputProcessor.ts, src/input/InputEvents.ts, tests/integration/input-ordering.test.ts, src/Game.ts, src/systems/SelectionSystem.ts
+**Write boundary:** src/input/InputManager.ts, src/input/InputProcessor.ts, src/input/InputEvents.ts, tests/integration/input-ordering.test.ts, src/Game.ts, src/systems/SelectionSystem.ts, reference/implementation-ledger.json, tools/validate-content.ts
 **Registry allocations:**
   - component bit: none; preserve existing 13 flags
   - enum values: none; content uses B03-frozen namespaced IDs and generated runtime indexes
@@ -899,6 +899,8 @@ Resolve each input event against the selection and modifiers that existed at tha
 #### Prerequisites
 - Functional prerequisite tasks: E04.
 - Hard shared-file serialization predecessors: E02, B04, E03, E01.
+- Reviewed boundary amendment (PASS): add `reference/implementation-ledger.json` so C01 can retire its exact expected-failure entry after the same-frame select/order regression becomes an ordinary passing assertion. It follows existing B04 -> E03a ownership; C01 is serialized after E03a. The resulting seven-path task remains within the aggregate path cap. Independent review also confirmed this allocation and recommended the explicit E04 serialization edge now recorded in the graph.
+- Reviewed boundary amendment (PASS): include `tools/validate-content.ts` so the known-failure gate passes with zero credit when no exact reproductions remain, instead of treating an empty list as an error. It follows B04 -> C01 and brings the exact aggregate boundary to eight paths.
 - Read master, COORDINATION/GAPS, current diff and source evidence before editing.
 - An aggregate boundary above eight files requires named serial child slices before code. Each child claims at most eight exact files and retains the parent's gate.
 - Required reference evidence cannot be replaced with guesses. Unavailable required evidence is BLOCKED.
@@ -939,14 +941,14 @@ Resolve each input event against the selection and modifiers that existed at tha
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Select B then right-click in one frame commands B, not previously selected A.
-- [ ] Recall then Stop and select then ability sequences preserve event order.
-- [ ] Modifier release, drag outside canvas, focus loss, and 100 interleaved inputs cause no duplication or stuck state.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
-- [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
+- [x] Select B then right-click in one frame commands B, not previously selected A.
+- [x] Recall then Stop and select then ability sequences preserve event order.
+- [x] Modifier release, drag outside canvas, focus loss, and 100 interleaved inputs cause no duplication or stuck state.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan
 - npm run test:integration -- input-ordering

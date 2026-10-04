@@ -72,6 +72,8 @@ import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFro
 import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
+import type { KeyInputEvent } from './input/InputEvents';
+import type { PointerInputEvent } from './input/InputEvents';
 import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
 import { aiSystem, initAI, getAIState } from './systems/AISystem';
 import { resetCreepSystem } from './systems/CreepSystem';
@@ -175,6 +177,8 @@ export class Game {
   private selectionQueue!: GameCommandQueue;
   private simulationQueue!: GameCommandQueue;
   private inputProcessor!: InputProcessor;
+  private minimapPointerGestures = new Map<string, { x: number; y: number }>();
+  private buildPlacementPointerStarts = new Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>();
   private ghostGraphics!: Graphics;
 
   // Game speed
@@ -321,6 +325,10 @@ export class Game {
       this.viewport,
       this.world,
       this.playerFaction,
+      () => this.applySelectionCommands(),
+      (event) => this.handleOrderedKeyEvent(event),
+      (event) => this.handleOrderedPointerEvent(event),
+      (event) => this.isBuildPlacementKeyClaimed(event),
     );
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
@@ -714,7 +722,6 @@ export class Game {
     this.handleMinimapClick();         // runs first — consumes minimap clicks
     this.handleEdgeScroll();
     if (!this.replayMode) {
-      if (!this.paused) this.handleBuildPlacement(); // paused inspection never admits build placement
       this.setSimulationCommandsEnabled(!this.paused);
       this.inputProcessor.processFrame(); // processes remaining raw events into queues
       if (this.paused) this.inputProcessor.cancelAllPending(); // paused targeting stays uncommitted
@@ -774,6 +781,124 @@ export class Game {
       selectionSystem(this.world, cmds, this.viewport, this.playerFaction, touchExtra, this.simulationEvents);
       this.flushSimulationEvents();
     }
+  }
+
+  /** Selection hotkeys must take effect before later browser events snapshot actors. */
+  private handleOrderedKeyEvent(event: KeyInputEvent): void {
+    if (this.scenarioCountdown > 0) return;
+    if (!this.paused) this.handleBuildPlacementInputEvent(event);
+    switch (event.code) {
+      case 'F1': this.selectIdleWorkers(); break;
+      case 'F2': this.selectAllCombatUnits(); break;
+      case 'F3': this.selectAllWorkers(); break;
+    }
+  }
+
+  /** Building shortcuts own their key before the same number can recall a control group. */
+  private isBuildPlacementKeyClaimed(event: KeyInputEvent): boolean {
+    if (this.paused || this.scenarioCountdown > 0 || !this.placementMode) return false;
+    if (this.scenarioManager?.getScenario()?.setup.disableBuilding) return false;
+    return /^Digit[0-9]$/.test(event.code) || event.code === 'Minus' || event.code === 'Equal' || event.code === 'Escape';
+  }
+
+  /** Claim minimap pointer gestures in stream order so commands see prior selection changes. */
+  private handleOrderedPointerEvent(event: PointerInputEvent): boolean {
+    if (event.type === 'leftdown' && this.isMinimapPoint(event.x, event.y)) {
+      this.minimapPointerGestures.set(event.pointerId, { x: event.x, y: event.y });
+      return true;
+    }
+    if (event.type === 'leftup') {
+      const start = this.minimapPointerGestures.get(event.pointerId);
+      if (start) {
+        this.minimapPointerGestures.delete(event.pointerId);
+        const dx = event.x - start.x;
+        const dy = event.y - start.y;
+        if (dx * dx + dy * dy <= 100) this.minimapRenderer.handleClick(event.x, event.y);
+        return true;
+      }
+    }
+    if (event.type === 'cancel' && this.minimapPointerGestures.delete(event.pointerId)) return true;
+    if (event.type === 'rightdown' && this.isMinimapPoint(event.x, event.y)) {
+      const dest = this.minimapRenderer.handleRightClick(event.x, event.y);
+      if (dest) this.issueMinimapCommand(dest.x, dest.y);
+      return true;
+    }
+
+    if (!this.paused && this.scenarioCountdown <= 0) {
+      const consumed = this.handleBuildPlacementInputEvent(event);
+      if (consumed) return true;
+    }
+    return false;
+  }
+
+  private handleBuildPlacementInputEvent(event: KeyInputEvent | PointerInputEvent): boolean {
+    if (this.scenarioManager?.getScenario()?.setup.disableBuilding) return false;
+    const input = this.input.state;
+    const mouse = input.mouse;
+    if (event.kind === 'key') {
+      const priorKeys = input.keysJustPressed;
+      const priorRelease = mouse.leftJustReleased;
+      const priorReleaseSequence = mouse.leftReleaseSequence;
+      const priorReleasePointerId = mouse.leftReleasePointerId;
+      input.keysJustPressed = new Set([event.code]);
+      mouse.leftJustReleased = false;
+      mouse.leftReleaseSequence = undefined;
+      mouse.leftReleasePointerId = undefined;
+      try {
+        this.handleBuildPlacement();
+      } finally {
+        input.keysJustPressed = priorKeys;
+        mouse.leftJustReleased = priorRelease;
+        mouse.leftReleaseSequence = priorReleaseSequence;
+        mouse.leftReleasePointerId = priorReleasePointerId;
+      }
+      return false;
+    }
+
+    if (event.type === 'leftdown') {
+      this.buildPlacementPointerStarts.set(event.pointerId, { x: event.x, y: event.y, source: event.source });
+      return false;
+    }
+    if (event.type === 'cancel') {
+      this.buildPlacementPointerStarts.delete(event.pointerId);
+      return false;
+    }
+    if (event.type !== 'leftup') return false;
+    const start = this.buildPlacementPointerStarts.get(event.pointerId);
+    if (!start) return false;
+    this.buildPlacementPointerStarts.delete(event.pointerId);
+
+    const oldX = mouse.x;
+    const oldY = mouse.y;
+    const oldRelease = mouse.leftJustReleased;
+    const oldDragging = mouse.isDragging;
+    const oldSequence = mouse.leftReleaseSequence;
+    const oldPointerId = mouse.leftReleasePointerId;
+    const dx = event.x - start.x;
+    const dy = event.y - start.y;
+    mouse.x = event.x;
+    mouse.y = event.y;
+    mouse.leftJustReleased = true;
+    mouse.isDragging = dx * dx + dy * dy > (start.source === 'touch' ? 400 : 100);
+    mouse.leftReleaseSequence = event.sequence;
+    mouse.leftReleasePointerId = event.pointerId;
+    try {
+      this.handleBuildPlacement();
+    } finally {
+      mouse.x = oldX;
+      mouse.y = oldY;
+      mouse.leftJustReleased = oldRelease;
+      mouse.isDragging = oldDragging;
+      mouse.leftReleaseSequence = oldSequence;
+      mouse.leftReleasePointerId = oldPointerId;
+    }
+    return !this.input.rawEvents.some((pending) => pending.sequence === event.sequence);
+  }
+
+  private isMinimapPoint(x: number, y: number): boolean {
+    const localX = x - this.minimapRenderer.container.x;
+    const localY = y - this.minimapRenderer.container.y;
+    return localX >= 0 && localX <= 160 && localY >= 0 && localY <= 160;
   }
 
   private flushSimulationEvents(): void {
@@ -1168,17 +1293,6 @@ export class Game {
       this.viewport.moveCenter(ccPos.x, ccPos.y);
     }
 
-    // F1 = select idle workers, F2 = select all combat units, F3 = select all workers
-    if (this.input.state.keysJustPressed.has('F1') && this.scenarioCountdown <= 0) {
-      this.selectIdleWorkers();
-    }
-    if (this.input.state.keysJustPressed.has('F2') && this.scenarioCountdown <= 0) {
-      this.selectAllCombatUnits();
-    }
-    if (this.input.state.keysJustPressed.has('F3') && this.scenarioCountdown <= 0) {
-      this.selectAllWorkers();
-    }
-
     // Camera save (Ctrl+F5-F8) / recall (F5-F8)
     const ctrlHeld = this.input.state.ctrlHeld;
     for (let slot = 0; slot < 4; slot++) {
@@ -1451,7 +1565,8 @@ export class Game {
               this.placementMode = false;
               this.placementBuildingType = 0;
               input.mouse.leftJustReleased = false;
-              this.input.consumeLastEvent('leftup');
+              this.input.consumeEvent(input.mouse.leftReleaseSequence);
+              this.inputProcessor.cancelPointerGesture(input.mouse.leftReleasePointerId);
             }
           }
         }
@@ -1591,7 +1706,8 @@ export class Game {
             this.placementBuildingType = 0;
             // Consume click so selection system doesn't also process it
             input.mouse.leftJustReleased = false;
-            this.input.consumeLastEvent('leftup');
+            this.input.consumeEvent(input.mouse.leftReleaseSequence);
+            this.inputProcessor.cancelPointerGesture(input.mouse.leftReleasePointerId);
           }
         }
       }
@@ -1676,65 +1792,31 @@ export class Game {
     this.ghostGraphics.stroke({ color, width: 2, alpha: 0.6 });
   }
 
-  /** If the player clicks/drags on the minimap, move camera and consume the click */
+  /** Keep camera movement responsive while a minimap pointer remains held. */
   private handleMinimapClick(): void {
     const m = this.input.state.mouse;
-
-    // Drag on minimap — continuously pan camera
     this.minimapRenderer.handleDrag(m.x, m.y, m.leftDown);
+  }
 
-    // Click on minimap — jump camera and consume click
-    if (m.leftJustReleased && !m.isDragging) {
-      if (this.minimapRenderer.handleClick(m.x, m.y)) {
-        m.leftJustReleased = false;
-        this.input.consumeLastEvent('leftup');
+  private issueMinimapCommand(x: number, y: number): void {
+    const searchR = 2 * TILE_SIZE;
+    const searchRSq = searchR * searchR;
+    let enemyFound = false;
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (!hasComponents(this.world, eid, POSITION | HEALTH)) continue;
+      if (faction[eid] === this.playerFaction || faction[eid] === Faction.None) continue;
+      if (hpCurrent[eid] <= 0) continue;
+      const dx = posX[eid] - x;
+      const dy = posY[eid] - y;
+      if (dx * dx + dy * dy <= searchRSq) {
+        enemyFound = true;
+        break;
       }
     }
-    // Also consume leftJustPressed on minimap to prevent drag-select
-    if (m.leftJustPressed) {
-      const localX = m.x - this.minimapRenderer.container.x;
-      const localY = m.y - this.minimapRenderer.container.y;
-      if (localX >= 0 && localX <= 160 && localY >= 0 && localY <= 160) {
-        m.leftJustPressed = false;
-        m.leftJustReleased = false;
-        this.input.consumeLastEvent('leftdown');
-        this.input.consumeLastEvent('leftup');
-      }
+    if (enemyFound) {
+      for (const eid of this.getSelectedCombatUnits()) commandMode[eid] = CommandMode.AttackMove;
     }
-
-    // Right-click minimap — smart command (move to ground, attack enemy)
-    if (m.rightJustPressed) {
-      const dest = this.minimapRenderer.handleRightClick(m.x, m.y);
-      if (dest) {
-        // Check if there's an enemy unit near the click point (smart command)
-        let enemyFound = false;
-        const searchR = 2 * TILE_SIZE;
-        const searchRSq = searchR * searchR;
-        for (let eid = 1; eid < this.world.nextEid; eid++) {
-          if (!hasComponents(this.world, eid, POSITION | HEALTH)) continue;
-          if (faction[eid] === this.playerFaction || faction[eid] === Faction.None) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          const edx = posX[eid] - dest.x;
-          const edy = posY[eid] - dest.y;
-          if (edx * edx + edy * edy <= searchRSq) {
-            enemyFound = true;
-            break;
-          }
-        }
-        if (enemyFound) {
-          // Attack-move toward the area
-          const units = this.getSelectedCombatUnits();
-          for (const eid of units) {
-            commandMode[eid] = CommandMode.AttackMove;
-          }
-          this.moveSelectedUnitsTo(dest.x, dest.y);
-        } else {
-          this.moveSelectedUnitsTo(dest.x, dest.y);
-        }
-        m.rightJustPressed = false;
-        this.input.consumeLastEvent('rightdown');
-      }
-    }
+    this.moveSelectedUnitsTo(x, y);
   }
 
   private moveSelectedUnitsTo(wx: number, wy: number): void {

@@ -1,12 +1,14 @@
 import { type World, hasComponents } from '../ecs/world';
 import { selected, faction, BUILDING, unitType } from '../ecs/components';
 import { InputManager, type InputState } from './InputManager';
+import type { KeyInputEvent, OrderedInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
 import { Faction, UnitType } from '../constants';
 import type { Viewport } from 'pixi-viewport';
 
 export class InputProcessor {
+  private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>();
   private attackMovePending = false;
   private patrolPending = false;
   private corrosiveBilePending = false;
@@ -26,6 +28,7 @@ export class InputProcessor {
   private lastRecalledGroup = -1;
   private lastRecalledTime = 0;
   private pendingDoubleClick = false;
+  private pendingDoubleClickPointerId: string | null = null;
   private acceptSimulationCommands = true;
   private lastCommandAdmission: CommandAdmission | null = null;
 
@@ -36,6 +39,10 @@ export class InputProcessor {
     private viewport: Viewport,
     private world: World,
     private playerFaction: Faction = Faction.Terran,
+    private readonly applySelectionCommands: () => void = () => {},
+    private readonly handleOrderedKeyEvent: (event: KeyInputEvent) => void = () => {},
+    private readonly handleOrderedPointerEvent: (event: PointerInputEvent) => boolean = () => false,
+    private readonly isOrderedKeyClaimed: (event: KeyInputEvent) => boolean = () => false,
   ) {}
 
   setPlayerFaction(f: Faction): void { this.playerFaction = f; }
@@ -134,9 +141,21 @@ export class InputProcessor {
   /** Clear input gestures that cannot safely survive a pause or browser-tab transition. */
   resetTransientInput(): void {
     this.cancelAllPending();
+    this.pointerGestures.clear();
     this.pendingDoubleClick = false;
+    this.pendingDoubleClickPointerId = null;
     this.lastRecalledGroup = -1;
     this.lastRecalledTime = 0;
+  }
+
+  /** Stop an in-progress gesture after a UI or minimap claims its pointer. */
+  cancelPointerGesture(pointerId: string | undefined): void {
+    if (!pointerId) return;
+    this.pointerGestures.delete(pointerId);
+    if (this.pendingDoubleClickPointerId === pointerId) {
+      this.pendingDoubleClick = false;
+      this.pendingDoubleClickPointerId = null;
+    }
   }
 
   get lastAdmission(): CommandAdmission | null {
@@ -159,10 +178,30 @@ export class InputProcessor {
 
   /** Call once per frame, after InputManager.update(), before the tick loop. */
   processFrame(): void {
-    const state = this.input.state;
-
-    this.processKeys(state);
-    this.processMouseEvents(state);
+    const frameState = this.input.state;
+    const events = this.input.rawEvents;
+    // Compatibility for older test/input adapters; the browser InputManager always supplies ordered events.
+    if (!events) this.processKeys(frameState);
+    for (const event of [...(events ?? [])]) {
+      const state: InputState = {
+        ...frameState,
+        shiftHeld: event.shift,
+        ctrlHeld: event.ctrl,
+        altHeld: event.alt,
+        keysJustPressed: event.kind === 'key' ? new Set([event.code]) : new Set(),
+      };
+      if (event.kind === 'key') {
+        if (!event.repeat) {
+          if (!this.isOrderedKeyClaimed(event)) this.processKeys(state, event.time);
+          this.handleOrderedKeyEvent(event);
+        }
+      } else {
+        if (!this.handleOrderedPointerEvent(event)) this.processPointerEvent(event, state);
+      }
+      // Selection is state for later events, so apply it at its exact place in the stream.
+      if (this.selectionQueue.length > 0) this.applySelectionCommands();
+    }
+    this.input.clearPendingEvents();
   }
 
   /** Check if any selected entity is a building */
@@ -181,11 +220,11 @@ export class InputProcessor {
     return false;
   }
 
-  private processKeys(state: InputState): void {
+  private processKeys(state: InputState, eventTime = performance.now()): void {
     const keys = state.keysJustPressed;
 
     // Control groups: Ctrl+0–9 assign, Alt+0–9 steal, Shift+0–9 add, 0–9 recall, double-tap centers camera
-    const now = performance.now();
+    const now = eventTime;
     for (let i = 0; i <= 9; i++) {
       const key = `Digit${i}`;
       if (keys.has(key)) {
@@ -359,22 +398,29 @@ export class InputProcessor {
     }
   }
 
-  private processMouseEvents(state: InputState): void {
-    const events = this.input.rawMouseEvents;
-    let dragStartX = state.mouse.dragStartX;
-    let dragStartY = state.mouse.dragStartY;
-
-    for (const evt of events) {
-      if (evt.type === 'leftdown') {
-        dragStartX = evt.x;
-        dragStartY = evt.y;
-        if (evt.isDouble) this.pendingDoubleClick = true;
-      } else if (evt.type === 'leftup') {
+  private processPointerEvent(evt: PointerInputEvent, state: InputState): void {
+    if (evt.type === 'leftdown') {
+      this.pointerGestures.set(evt.pointerId, { x: evt.x, y: evt.y, source: evt.source });
+      if (evt.isDouble) {
+        this.pendingDoubleClick = true;
+        this.pendingDoubleClickPointerId = evt.pointerId;
+      }
+    } else if (evt.type === 'leftup') {
+        const gesture = this.pointerGestures.get(evt.pointerId);
+        if (!gesture) return;
+        this.pointerGestures.delete(evt.pointerId);
+        const isDouble = this.pendingDoubleClick && this.pendingDoubleClickPointerId === evt.pointerId;
+        if (this.pendingDoubleClickPointerId === evt.pointerId) {
+          this.pendingDoubleClick = false;
+          this.pendingDoubleClickPointerId = null;
+        }
+        const dragStartX = gesture.x;
+        const dragStartY = gesture.y;
         const dx = evt.x - dragStartX;
         const dy = evt.y - dragStartY;
         const isDrag = dx * dx + dy * dy > 100; // 10px threshold
 
-        if (isDrag && !evt.fromTouch) {
+        if (isDrag && gesture.source !== 'touch') {
           // Box select — coordinates stay in screen space; SelectionSystem converts
           // Suppressed on touch: single-finger drag pans the viewport instead
           this.selectionQueue.push({
@@ -383,7 +429,7 @@ export class InputProcessor {
             sx2: evt.x,    sy2: evt.y,
             shiftHeld: state.shiftHeld,
           });
-        } else if (isDrag && evt.fromTouch) {
+        } else if (isDrag && gesture.source === 'touch') {
           // Touch drag = pan (handled by viewport). No-op here.
         } else if (this.attackMovePending) {
           // Attack-move: convert to world space now
@@ -528,8 +574,6 @@ export class InputProcessor {
           this.tacticalJumpPending = false;
         } else {
           // Single click — select (isDouble is on leftdown, not leftup)
-          const isDouble = this.pendingDoubleClick;
-          this.pendingDoubleClick = false;
           const type: CommandType = isDouble
             ? CommandType.DoubleClickSelect
             : CommandType.Select;
@@ -540,7 +584,14 @@ export class InputProcessor {
             data: (state.ctrlHeld && type === CommandType.Select) ? 1 : undefined,
           });
         }
-      } else if (evt.type === 'rightdown') {
+    } else if (evt.type === 'cancel') {
+      this.pointerGestures.delete(evt.pointerId);
+      if (this.pendingDoubleClickPointerId === evt.pointerId) {
+        this.pendingDoubleClick = false;
+        this.pendingDoubleClickPointerId = null;
+      }
+      this.cancelAllPending();
+    } else if (evt.type === 'rightdown') {
         // Right-click: issue move/attack/gather command
         // CommandSystem reclassifies based on what's at wx/wy
         const worldPos = this.viewport.toWorld(evt.x, evt.y);
@@ -552,9 +603,6 @@ export class InputProcessor {
         });
         this.cancelAllPending();
       }
-    }
-
-    this.input.clearPendingEvents();
   }
 
   /** Snapshot currently selected Terran unit/building EIDs. */

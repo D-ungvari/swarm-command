@@ -105,7 +105,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | tests/integration/harness.ts | B05 -> E01a -> E02b |
 | tests/browser/harness.ts | B05 -> E02c |
 | tests/fixtures/revival.ts | B04 -> B05 -> E01 |
-| reference/implementation-ledger.json | B04 -> E03a |
+| reference/implementation-ledger.json | B04 -> E03a -> C01 |
+| tools/validate-content.ts | B04 -> C01 |
 | package.json | B05 -> Q04 |
 | tools/verify.ts | B05 -> B02 -> V00 (B02 ownership is already committed; V00 adds a proof-only route without depending on B02's blocked reference acquisition) |
 | tests/helpers.ts | B05b -> E10 |

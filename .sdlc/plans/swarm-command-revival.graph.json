@@ -633,7 +633,7 @@
     {
       "id": "C01",
       "title": "Preserve chronological input and gesture ownership",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 9,
       "dependsOn": [
         "E04",
@@ -648,6 +648,7 @@
       "serializationDependencies": [
         "E02",
         "B04",
+        "E04",
         "E03",
         "E01"
       ],
@@ -656,7 +657,9 @@
         "src/input/InputProcessor.ts",
         "tests/integration/input-ordering.test.ts",
         "src/Game.ts",
-        "src/systems/SelectionSystem.ts"
+        "src/systems/SelectionSystem.ts",
+        "reference/implementation-ledger.json",
+        "tools/validate-content.ts"
       ],
       "exclusiveFiles": [
         "src/input/InputEvents.ts"
@@ -667,7 +670,9 @@
         "src/input/InputEvents.ts",
         "tests/integration/input-ordering.test.ts",
         "src/Game.ts",
-        "src/systems/SelectionSystem.ts"
+        "src/systems/SelectionSystem.ts",
+        "reference/implementation-ledger.json",
+        "tools/validate-content.ts"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,

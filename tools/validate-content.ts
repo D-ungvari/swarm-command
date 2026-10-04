@@ -110,10 +110,11 @@ if (process.argv.includes('--known-failures') && problems.length === 0) {
       caseProblems.push(`${item.id}: test reference does not exist (${item.test}).`);
     }
   }
-  if (cases.length === 0) caseProblems.push('No known-failure cases are registered.');
   for (const problem of caseProblems) console.error(`KNOWN-FAILURE ERROR: ${problem}`);
   if (caseProblems.length > 0) process.exitCode = 1;
-  else {
+  else if (cases.length === 0) {
+    console.log('Known-failure lane: no active exact reproductions; certification credit: 0.');
+  } else {
     const testFiles = [...new Set(cases.map((item) => item.test))];
     const vitest = resolve('node_modules/vitest/vitest.mjs');
     if (!existsSync(vitest)) {

@@ -1,4 +1,5 @@
 import { isTouchDevice } from '../utils/DeviceDetect';
+import type { OrderedInputEvent } from './InputEvents';
 
 /** Tracks mouse and keyboard state each frame */
 export interface MouseState {
@@ -16,6 +17,18 @@ export interface MouseState {
   dragStartX: number;
   dragStartY: number;
   isDragging: boolean;
+  leftPressSequence?: number;
+  leftPressPointerId?: string;
+  leftPressX?: number;
+  leftPressY?: number;
+  leftReleaseSequence?: number;
+  leftReleasePointerId?: string;
+  leftReleaseX?: number;
+  leftReleaseY?: number;
+  rightPressSequence?: number;
+  rightPressPointerId?: string;
+  rightPressX?: number;
+  rightPressY?: number;
 }
 
 export interface InputState {
@@ -46,16 +59,31 @@ export class InputManager {
   private touch1StartX = 0;
   private touch1StartY = 0;
   private touch2StartTime = 0;
+  private touchPointerId = 'touch:0';
+  private nextInputSequence = 1;
+  private activePointers = new Map<string, 'mouse' | 'touch'>();
 
   // Buffered events — survive even if mousedown+mouseup happens between frames
-  private pendingMouseEvents: Array<{
-    type: 'leftdown' | 'leftup' | 'rightdown';
-    x: number;
-    y: number;
-    time: number;
-    isDouble?: boolean;
-    fromTouch?: boolean;
-  }> = [];
+  private pendingMouseEvents: OrderedInputEvent[] = [];
+
+  private pushPointerEvent(
+    type: 'leftdown' | 'leftup' | 'rightdown' | 'cancel',
+    x: number,
+    y: number,
+    time: number,
+    pointerId: string,
+    source: 'mouse' | 'touch',
+    modifiers: { shift: boolean; ctrl: boolean; alt: boolean },
+    isDouble?: boolean,
+  ): void {
+    if (type === 'leftdown') this.activePointers.set(pointerId, source);
+    else if (type === 'leftup' || type === 'cancel') this.activePointers.delete(pointerId);
+    this.pendingMouseEvents.push(Object.freeze({
+      kind: 'pointer', type, x, y, time, pointerId, source, ...modifiers,
+      sequence: this.nextInputSequence++, repeat: false as const,
+      isDouble: isDouble || undefined,
+    }));
+  }
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -89,51 +117,73 @@ export class InputManager {
   private bindEvents(): void {
     const el = this.canvas;
 
-    this.on(el, 'mousemove', (e) => {
-      const me = e as MouseEvent;
-      this.rawX = me.clientX;
-      this.rawY = me.clientY;
+    this.on(el, 'pointermove', (e) => {
+      const pe = e as PointerEvent;
+      this.rawX = pe.clientX;
+      this.rawY = pe.clientY;
     });
 
-    this.on(el, 'mousedown', (e) => {
-      const me = e as MouseEvent;
-      if (me.button === 0) {
+    this.on(el, 'pointerdown', (e) => {
+      const pe = e as PointerEvent;
+      if (pe.pointerType !== 'mouse') return;
+      el.setPointerCapture?.(pe.pointerId);
+      const modifiers = { shift: pe.shiftKey, ctrl: pe.ctrlKey, alt: pe.altKey };
+      if (pe.button === 0) {
         this.rawLeftDown = true;
         const now = performance.now();
         const isDouble = now - this.lastClickTime < 300;
         this.lastClickTime = now;
-        this.pendingMouseEvents.push({ type: 'leftdown', x: me.clientX, y: me.clientY, time: now, isDouble: isDouble || undefined });
+        this.pushPointerEvent('leftdown', pe.clientX, pe.clientY, now, `mouse:${pe.pointerId}`, 'mouse', modifiers, isDouble);
       }
-      if (me.button === 2) {
+      if (pe.button === 2) {
         this.rawRightDown = true;
-        this.pendingMouseEvents.push({ type: 'rightdown', x: me.clientX, y: me.clientY, time: performance.now() });
+        this.pushPointerEvent('rightdown', pe.clientX, pe.clientY, performance.now(), `mouse:${pe.pointerId}`, 'mouse', modifiers);
       }
     });
 
-    this.on(el, 'mouseup', (e) => {
-      const me = e as MouseEvent;
-      if (me.button === 0) {
+    this.on(el, 'pointerup', (e) => {
+      const pe = e as PointerEvent;
+      if (pe.pointerType !== 'mouse') return;
+      const modifiers = { shift: pe.shiftKey, ctrl: pe.ctrlKey, alt: pe.altKey };
+      if (pe.button === 0) {
         this.rawLeftDown = false;
-        this.pendingMouseEvents.push({ type: 'leftup', x: me.clientX, y: me.clientY, time: performance.now() });
+        this.pushPointerEvent('leftup', pe.clientX, pe.clientY, performance.now(), `mouse:${pe.pointerId}`, 'mouse', modifiers);
       }
-      if (me.button === 2) this.rawRightDown = false;
+      if (pe.button === 2) this.rawRightDown = false;
+    });
+
+    this.on(el, 'pointercancel', (e) => {
+      const pe = e as PointerEvent;
+      this.pushPointerEvent('cancel', pe.clientX, pe.clientY, performance.now(), `mouse:${pe.pointerId}`, 'mouse', { shift: pe.shiftKey, ctrl: pe.ctrlKey, alt: pe.altKey });
+      this.rawLeftDown = false;
+      this.rawRightDown = false;
+      this.state.mouse.isDragging = false;
     });
 
     this.on(el, 'contextmenu', (e) => e.preventDefault());
 
     this.on(window, 'keydown', (e) => {
       const ke = e as KeyboardEvent;
+      const target = ke.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       // Prevent browser tab switching on Ctrl+1-9
       if (ke.ctrlKey && ke.code.startsWith('Digit')) {
         ke.preventDefault();
       }
       this.rawKeysDown.add(ke.code);
       this.rawKeysJustPressed.add(ke.code);
+      this.pendingMouseEvents.push(Object.freeze({
+        kind: 'key', code: ke.code, time: performance.now(), source: 'keyboard',
+        shift: ke.shiftKey, ctrl: ke.ctrlKey, alt: ke.altKey,
+        sequence: this.nextInputSequence++, repeat: ke.repeat,
+      }));
     });
 
     this.on(window, 'keyup', (e) => {
       this.rawKeysDown.delete((e as KeyboardEvent).code);
     });
+
+    this.on(window, 'blur', () => this.clearTransientState());
 
     // ── Touch event layer (translates touch → pendingMouseEvents) ──
     if (isTouchDevice) {
@@ -151,26 +201,18 @@ export class InputManager {
           this.touch1StartTime = performance.now();
           this.touch1StartX = t.clientX;
           this.touch1StartY = t.clientY;
+          this.touchPointerId = `touch:${t.identifier}`;
           const now = performance.now();
           const isDouble = now - this.lastClickTime < 300;
           this.lastClickTime = now;
-          this.pendingMouseEvents.push({
-            type: 'leftdown',
-            x: t.clientX, y: t.clientY,
-            time: now, isDouble: isDouble || undefined,
-            fromTouch: true,
-          });
+          this.pushPointerEvent('leftdown', t.clientX, t.clientY, now, this.touchPointerId, 'touch', { shift: false, ctrl: false, alt: false }, isDouble);
         } else if (te.touches.length === 2) {
           if (!this.touchStarted2Fingers) {
             this.touchStarted2Fingers = true;
             this.touch2StartTime = performance.now();
             if (this.rawLeftDown) {
               this.rawLeftDown = false;
-              this.pendingMouseEvents.push({
-                type: 'leftup',
-                x: this.lastTouchX, y: this.lastTouchY,
-                time: performance.now(), fromTouch: true,
-              });
+              this.pushPointerEvent('leftup', this.lastTouchX, this.lastTouchY, performance.now(), this.touchPointerId, 'touch', { shift: false, ctrl: false, alt: false });
             }
           }
         }
@@ -195,22 +237,22 @@ export class InputManager {
           if (this.touchStarted2Fingers) {
             const elapsed = performance.now() - this.touch2StartTime;
             if (elapsed < 300) {
-              this.pendingMouseEvents.push({
-                type: 'rightdown',
-                x: this.lastTouchX, y: this.lastTouchY,
-                time: performance.now(), fromTouch: true,
-              });
+              this.pushPointerEvent('rightdown', this.lastTouchX, this.lastTouchY, performance.now(), this.touchPointerId, 'touch', { shift: false, ctrl: false, alt: false });
             }
             this.touchStarted2Fingers = false;
           } else {
             this.rawLeftDown = false;
-            this.pendingMouseEvents.push({
-              type: 'leftup',
-              x: this.lastTouchX, y: this.lastTouchY,
-              time: performance.now(), fromTouch: true,
-            });
+            this.pushPointerEvent('leftup', this.lastTouchX, this.lastTouchY, performance.now(), this.touchPointerId, 'touch', { shift: false, ctrl: false, alt: false });
           }
         }
+      }, { passive: false });
+
+      this.on(el, 'touchcancel', (e) => {
+        const te = e as TouchEvent;
+        const touch = te.changedTouches[0];
+        if (touch) this.pushPointerEvent('cancel', touch.clientX, touch.clientY, performance.now(), `touch:${touch.identifier}`, 'touch', { shift: false, ctrl: false, alt: false });
+        this.rawLeftDown = false;
+        this.touchStarted2Fingers = false;
       }, { passive: false });
     }
   }
@@ -226,24 +268,42 @@ export class InputManager {
     m.leftJustReleased = false;
     m.rightJustPressed = false;
     m.leftDoubleClick = false;
+    m.leftPressSequence = undefined;
+    m.leftPressPointerId = undefined;
+    m.leftReleaseSequence = undefined;
+    m.leftReleasePointerId = undefined;
+    m.rightPressSequence = undefined;
+    m.rightPressPointerId = undefined;
 
     // Promote first event of each type to InputState flags (backward compat)
     // InputProcessor will handle the full array separately.
     for (const evt of this.pendingMouseEvents) {
-      if (evt.type === 'leftdown' && !m.leftJustPressed) {
+      if (evt.kind === 'pointer' && evt.type === 'leftdown' && !m.leftJustPressed) {
         m.leftJustPressed = true;
+        m.leftPressSequence = evt.sequence;
+        m.leftPressPointerId = evt.pointerId;
+        m.leftPressX = evt.x;
+        m.leftPressY = evt.y;
         m.dragStartX = evt.x;
         m.dragStartY = evt.y;
         m.isDragging = false;
-        m.fromTouch = !!evt.fromTouch;
+        m.fromTouch = evt.source === 'touch';
       }
-      if (evt.type === 'leftup' && !m.leftJustReleased) {
+      if (evt.kind === 'pointer' && evt.type === 'leftup' && !m.leftJustReleased) {
         m.leftJustReleased = true;
+        m.leftReleaseSequence = evt.sequence;
+        m.leftReleasePointerId = evt.pointerId;
+        m.leftReleaseX = evt.x;
+        m.leftReleaseY = evt.y;
       }
-      if (evt.type === 'rightdown' && !m.rightJustPressed) {
+      if (evt.kind === 'pointer' && evt.type === 'rightdown' && !m.rightJustPressed) {
         m.rightJustPressed = true;
+        m.rightPressSequence = evt.sequence;
+        m.rightPressPointerId = evt.pointerId;
+        m.rightPressX = evt.x;
+        m.rightPressY = evt.y;
       }
-      if (evt.isDouble && !m.leftDoubleClick) {
+      if (evt.kind === 'pointer' && evt.isDouble && !m.leftDoubleClick) {
         m.leftDoubleClick = true;
       }
     }
@@ -281,14 +341,7 @@ export class InputManager {
   }
 
   /** Read pending mouse events without draining. InputProcessor calls this. */
-  get rawMouseEvents(): ReadonlyArray<{
-    type: 'leftdown' | 'leftup' | 'rightdown';
-    x: number;
-    y: number;
-    time: number;
-    isDouble?: boolean;
-    fromTouch?: boolean;
-  }> {
+  get rawEvents(): ReadonlyArray<OrderedInputEvent> {
     return this.pendingMouseEvents;
   }
 
@@ -299,7 +352,9 @@ export class InputManager {
 
   /** Drop gestures and held keys when pausing or losing the active browser tab. */
   clearTransientState(): void {
+    const interruptedPointers = [...(this.activePointers?.entries() ?? [])];
     this.pendingMouseEvents.length = 0;
+    this.activePointers?.clear();
     this.lastClickTime = Number.NEGATIVE_INFINITY;
     this.rawKeysDown.clear();
     this.rawKeysJustPressed.clear();
@@ -320,6 +375,9 @@ export class InputManager {
     this.state.mouse.leftJustReleased = false;
     this.state.mouse.leftDoubleClick = false;
     this.state.mouse.isDragging = false;
+    for (const [pointerId, source] of interruptedPointers) {
+      this.pushPointerEvent('cancel', this.rawX, this.rawY, performance.now(), pointerId, source, { shift: false, ctrl: false, alt: false });
+    }
   }
 
   /** Remove all event listeners. Call when the game is destroyed. */
@@ -330,16 +388,14 @@ export class InputManager {
     this.handlers.length = 0;
   }
 
-  /**
-   * Mark the most recent event of the given type as consumed.
-   * Called by handleMinimapClick() / handleBuildPlacement() after they consume a click,
-   * so InputProcessor doesn't emit a duplicate command for the same click.
-   */
-  consumeLastEvent(type: 'leftdown' | 'leftup' | 'rightdown'): void {
+  /** Remove the exact browser event claimed by a UI/minimap adapter. */
+  consumeEvent(sequence: number | undefined): void {
+    if (sequence === undefined) return;
     for (let i = this.pendingMouseEvents.length - 1; i >= 0; i--) {
-      if (this.pendingMouseEvents[i].type === type) {
+      const evt = this.pendingMouseEvents[i];
+      if (evt.sequence === sequence) {
         this.pendingMouseEvents.splice(i, 1);
-        break;
+        return;
       }
     }
   }

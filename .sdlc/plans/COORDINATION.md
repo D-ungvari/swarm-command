@@ -93,8 +93,8 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 
 | Path | Packages in serialized order |
 |---|---|
-| .sdlc/PROGRESS.md | B01 -> Q05 |
-| .sdlc/BACKLOG.md | B01 -> Q05 |
+| .sdlc/PROGRESS.md | B01 -> B05 -> Q05 |
+| .sdlc/BACKLOG.md | B01 -> B05 -> Q05 |
 | .sdlc/plans/COORDINATION.md | B01 -> B03 |
 | .sdlc/plans/GAPS.md | B01 -> B02 -> Q05 |
 | tests/integration/input-ordering.test.ts | B04 -> C01 |

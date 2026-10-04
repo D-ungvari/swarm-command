@@ -6,7 +6,7 @@ SC-REVIVAL: complete desktop Terran/Zerg AI skirmish with reliable controls/stat
 
 Authoritative plan: `.sdlc/plans/swarm-command-revival.md`; 88 work packages with exact specifications in foundation/content/release companions (B01 and B04 complete; 86 pending). Scheduling/claims: `swarm-command-revival.graph.json` and `COORDINATION.md`. Evidence blockers: `GAPS.md`.
 
-Continue B05, then choose the lowest-rank ready task. The reference probe/catalog B02/B03 must not silently substitute another ruleset. Shared-file serialization edges are mandatory. Existing movement/command fixes and tests are preserved in the initial checkpoint.
+Continue with B02, then choose the lowest-rank ready task. The reference probe/catalog B02/B03 must not silently substitute another ruleset. Shared-file serialization edges are mandatory. Existing movement/command fixes and tests are preserved in the initial checkpoint.
 
 Previous rts.io pivot and control-refinement plans are historical evidence; do not execute their old READY/ACTIVE status as this repository's current direction. Keep all completed history below.
 

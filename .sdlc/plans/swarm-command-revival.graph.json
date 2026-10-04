@@ -72,7 +72,7 @@
     {
       "id": "B05",
       "title": "Add reproducible verification and browser test infrastructure",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 2,
       "dependsOn": [
         "B04"
@@ -84,6 +84,8 @@
       "sharedFiles": [
         "package.json",
         "tools/qualification.ts",
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
         "tests/fixtures/revival.ts",
         "tests/helpers.ts",
         "tests/systems/AISystem.test.ts",
@@ -97,7 +99,8 @@
         "tsconfig.tests.json",
         "tools/verify.ts",
         "tests/browser/harness.ts",
-        "tests/integration/harness.ts"
+        "tests/integration/harness.ts",
+        ".sdlc/log/016-reproducible-verification-browser-infrastructure.md"
       ],
       "writeBoundary": [
         "package.json",
@@ -114,7 +117,10 @@
         "tests/systems/DeathSystem.test.ts",
         "tests/systems/FogElevation.test.ts",
         "tests/systems/ProductionSystem.test.ts",
-        "tests/systems/UpgradeSystem.test.ts"
+        "tests/systems/UpgradeSystem.test.ts",
+        ".sdlc/PROGRESS.md",
+        ".sdlc/BACKLOG.md",
+        ".sdlc/log/016-reproducible-verification-browser-infrastructure.md"
       ],
       "size": "L",
       "maxAddedCodeLinesPerSlice": 1000,

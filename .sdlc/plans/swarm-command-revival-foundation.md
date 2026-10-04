@@ -571,13 +571,13 @@ Each slice follows the prior slice, stays within the eight-file cap, and retains
 - Claiming final roster/presentation parity from foundation scaffolding.
 
 #### Acceptance criteria
-- [ ] Headless tick runs under Node with no DOM/Pixi initialization.
-- [ ] Existing tests and live game build remain functional.
-- [ ] A second simultaneous session is rejected until E10 completes.
-- [ ] Existing ordinary tests and required type/build gates pass.
-- [ ] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
-- [ ] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
-- [ ] Registry allocations and all shared-file claims match COORDINATION.
+- [x] Headless tick runs under Node with no DOM/Pixi initialization.
+- [x] Existing tests and live game build remain functional.
+- [x] A second simultaneous session is rejected until E10 completes.
+- [x] Existing ordinary tests and required type/build gates pass.
+- [x] Meaningful regression evidence demonstrates old failure and repaired behavior where applicable.
+- [x] The known-failure lane gives no certification credit; repaired owner cases become ordinary assertions.
+- [x] Registry allocations and all shared-file claims match COORDINATION.
 - [ ] Independent review has no unresolved correctness/requirement gap; all child slices and evidence gates are complete.
 
 #### Test plan

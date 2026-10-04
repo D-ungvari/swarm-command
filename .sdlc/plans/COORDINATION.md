@@ -136,7 +136,6 @@ Exact shared-path ordering is recorded in the graph. This table lists aggregate 
 | src/simulation/Commands.ts | E04a -> C04a -> A01 |
 | src/simulation/CommandGateway.ts | E04a -> C04a |
 | src/input/InputProcessor.ts | E02 -> E04a -> C01 -> C02 -> C03 -> C04c -> C05 -> E10 -> C07 |
-| tests/integration/commands.test.ts | E04a -> E04b |
 | src/rendering/TouchCommandBar.ts | E02a -> C01 |
 | src/rendering/ModeIndicatorRenderer.ts | E02d -> V07 |
 | src/input/SelectionController.ts | C02 -> E10 |

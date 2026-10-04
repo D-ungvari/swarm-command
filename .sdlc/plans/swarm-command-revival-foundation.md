@@ -1154,7 +1154,7 @@ Prevent build menus, targeting, selection, and global shortcuts from interpretin
   - append-only command values: Research=47, Addon=48, BuildingUpgrade=49; retain existing 0–46 values
   - tick slot: none
   - constants: none
-  - protocol fields: none
+  - result API field: optional `CommandExecutionResult.effect?: CommandEffectResult` (internal simulation outcome; no network/replay protocol change)
 **Port offset:** base; parallel preview requires a registry claim
 **Max LOC added:** 1000 per implementation slice (generated assets/lockfile separately reviewed)
 

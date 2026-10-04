@@ -56,7 +56,22 @@ export interface CommandExecutionResult {
   readonly status: 'dispatched' | 'rejected';
   readonly reason?: CommandRejectionReason;
   readonly actors: readonly ActorCommandResult[];
+  /** Tick-level effect outcome. Omitted while the command has only been admitted/dispatched. */
+  readonly effect?: CommandEffectResult;
 }
+
+export type CommandEffectRejectionReason =
+  | 'insufficient-resources'
+  | 'insufficient-supply'
+  | 'queue-full'
+  | 'missing-prerequisite'
+  | 'invalid-location'
+  | 'invalid-state'
+  | 'unavailable';
+
+export type CommandEffectResult =
+  | { readonly status: 'applied' }
+  | { readonly status: 'rejected'; readonly reason: CommandEffectRejectionReason };
 
 export function isCommandEnvelope(value: GameCommand | CommandEnvelope): value is CommandEnvelope {
   return typeof value === 'object' && value !== null &&

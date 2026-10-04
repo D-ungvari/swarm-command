@@ -8,7 +8,7 @@ import { CommandGateway } from '../../src/simulation/CommandGateway';
 import { isCommandEnvelope } from '../../src/simulation/Commands';
 import { Simulation } from '../../src/simulation/Simulation';
 import { commandSystem } from '../../src/systems/CommandSystem';
-import { spawnBuilding } from '../helpers';
+import { spawnBuilding, spawnWorker } from '../helpers';
 
 const map = {
   tiles: new Uint8Array(100), walkable: new Uint8Array(100).fill(1), destructibleHP: new Uint16Array(100),
@@ -58,11 +58,64 @@ describe('E04 canonical command envelopes', () => {
     expect(gateway.admit({ type: 999 as CommandType, units: [] })).toEqual({ status: 'rejected', reason: 'malformed-command' });
   });
 
-  it('rejects actions owned by selection, build-placement, or other non-simulation routes', () => {
+  it('rejects actions owned by selection or other non-simulation routes', () => {
     const gateway = new CommandGateway(createWorld());
-    for (const type of [CommandType.Gather, CommandType.SetRally, CommandType.BuildPlace, CommandType.AttackTarget, CommandType.Select]) {
+    for (const type of [CommandType.Gather, CommandType.SetRally, CommandType.AttackTarget, CommandType.Select]) {
       expect(gateway.admit({ type, units: [] })).toEqual({ status: 'rejected', reason: 'unsupported-command' });
     }
+  });
+
+  it('captures build, research, addon, and building-upgrade actors as simulation commands', () => {
+    const world = createWorld();
+    const worker = spawnWorker(world, { factionId: Faction.Terran });
+    const barracks = spawnBuilding(world, {
+      factionId: Faction.Terran, buildingTypeId: BuildingType.Barracks, buildStateId: BuildState.Complete,
+    });
+    const hatchery = spawnBuilding(world, {
+      factionId: Faction.Terran, buildingTypeId: BuildingType.Hatchery, buildStateId: BuildState.Complete,
+    });
+    const lair = spawnBuilding(world, {
+      factionId: Faction.Terran, buildingTypeId: BuildingType.Lair, buildStateId: BuildState.Complete,
+    });
+    const gateway = new CommandGateway(world);
+    const commands = [
+      { type: CommandType.BuildPlace, wx: 320, wy: 240, data: BuildingType.SupplyDepot, units: [worker] },
+      { type: CommandType.Research, data: 0, units: [barracks] },
+      { type: CommandType.Addon, data: 1, units: [barracks] },
+      { type: CommandType.BuildingUpgrade, data: BuildingType.Lair, units: [hatchery] },
+      { type: CommandType.BuildingUpgrade, data: BuildingType.Hive, units: [lair] },
+    ];
+    const envelopes = commands.map((command) => {
+      const admission = gateway.admit(command, { playerFaction: Faction.Terran });
+      expect(admission.status).toBe('accepted');
+      return admission.status === 'accepted' ? admission.envelope : null;
+    }).filter((envelope) => envelope !== null);
+
+    expect(envelopes.map((envelope) => envelope.actors[0].id)).toEqual([worker, barracks, barracks, hatchery, lair]);
+    const batch = gateway.execute(envelopes, 1, Faction.Terran, resources);
+    expect(batch.commands.map((command) => command.type)).toEqual(commands.map((command) => command.type));
+    expect(batch.results.map((result) => result.status)).toEqual(['dispatched', 'dispatched', 'dispatched', 'dispatched', 'dispatched']);
+
+    const invalidUpgrade = gateway.admit({ type: CommandType.BuildingUpgrade, data: BuildingType.Hive, units: [hatchery] });
+    expect(invalidUpgrade.status).toBe('accepted');
+    if (invalidUpgrade.status !== 'accepted') return;
+    const invalidBatch = gateway.execute([invalidUpgrade.envelope], 2, Faction.Terran, resources);
+    expect(invalidBatch.results[0]).toMatchObject({ status: 'rejected', reason: 'incapable-actor' });
+  });
+
+  it('rejects malformed construction and economy action payloads before capture', () => {
+    const world = createWorld();
+    const worker = spawnWorker(world, { factionId: Faction.Terran });
+    const gateway = new CommandGateway(world);
+
+    expect(gateway.admit({ type: CommandType.BuildPlace, data: BuildingType.Barracks, units: [worker] }))
+      .toEqual({ status: 'rejected', reason: 'malformed-command' });
+    expect(gateway.admit({ type: CommandType.Research, units: [worker] }))
+      .toEqual({ status: 'rejected', reason: 'malformed-command' });
+    expect(gateway.admit({ type: CommandType.Addon, data: 99, units: [worker] }))
+      .toEqual({ status: 'rejected', reason: 'malformed-command' });
+    expect(gateway.admit({ type: CommandType.BuildingUpgrade, data: 99, units: [worker] }))
+      .toEqual({ status: 'rejected', reason: 'malformed-command' });
   });
 
   it('dispatches the captured actors after selection changes', () => {

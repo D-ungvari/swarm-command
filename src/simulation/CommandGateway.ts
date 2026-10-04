@@ -2,7 +2,7 @@ import {
   BUILDING, HEALTH, MOVEMENT, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType,
 } from '../ecs/components';
-import { BuildState, BuildingType, Faction, UnitType, UpgradeType, getMorphDef } from '../constants';
+import { AddonType, BuildState, BuildingType, Faction, UnitType, UpgradeType, getMorphDef } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
@@ -41,9 +41,10 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.ParasiticBomb, CommandType.ViperConsume, CommandType.BanelingBurrow, CommandType.RoachBurrow,
   CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite, CommandType.Morph,
   CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump,
+  CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
-// Selection, build-placement, and standalone economy inputs have separate owners.
+// Selection and control-group inputs remain owned by SelectionController.
 const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.Move, CommandType.AttackMove, CommandType.Stop, CommandType.HoldPosition, CommandType.Patrol,
   CommandType.Stim, CommandType.SiegeToggle, CommandType.Cloak, CommandType.InjectLarva, CommandType.Yamato,
@@ -52,14 +53,16 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.LockOn, CommandType.BlindingCloud, CommandType.ParasiticBomb, CommandType.ViperConsume,
   CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.EMP, CommandType.KD8Charge,
   CommandType.NeuralParasite, CommandType.Morph, CommandType.LoadTransport, CommandType.UnloadTransport,
-  CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce,
+  CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce, CommandType.BuildPlace,
+  CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
   CommandType.Cancel,
+  CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
 ]);
 const WORLD_POINT_COMMANDS = new Set<number>([
-  CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.Yamato,
+  CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.BuildPlace, CommandType.Yamato,
   CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct, CommandType.Transfuse,
   CommandType.Snipe, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
   CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
@@ -143,6 +146,7 @@ export class CommandGateway {
     }
     if (!SIMULATION_COMMAND_TYPES.has(command.type)) return reject('unsupported-command');
     if (context.executeTick !== undefined && context.executeTick !== this.nextTick) return reject('wrong-tick');
+    if (!this.validActionPayload(command.type, command.data)) return reject('malformed-command');
 
     const actorIds = command.units ?? [];
     if (actorIds.some((id) => !Number.isInteger(id) || id <= 0)) return reject('invalid-actor');
@@ -318,6 +322,7 @@ export class CommandGateway {
     if (envelope.executeTick !== tick) return 'wrong-tick';
     if (!Number.isInteger(envelope.action.type) || !VALID_COMMAND_TYPES.has(envelope.action.type)) return 'malformed-command';
     if (!SIMULATION_COMMAND_TYPES.has(envelope.action.type)) return 'unsupported-command';
+    if (!this.validActionPayload(envelope.action.type, envelope.action.data)) return 'malformed-command';
     if (!isFiniteOptional(envelope.action.data) ||
       (envelope.action.data !== undefined && !Number.isInteger(envelope.action.data)) ||
       (envelope.action.shiftHeld !== undefined && typeof envelope.action.shiftHeld !== 'boolean')) return 'malformed-command';
@@ -337,6 +342,7 @@ export class CommandGateway {
     resources: Record<number, PlayerResources> | undefined,
     playerFaction: Faction,
   ): boolean {
+    if (commandType === CommandType.BuildPlace) return hasComponents(this.world, eid, WORKER);
     if (commandType === CommandType.Produce) {
       if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) return false;
       const produces = BUILDING_DEFS[buildingType[eid]]?.produces;
@@ -353,8 +359,19 @@ export class CommandGateway {
     if (commandType === CommandType.SetRally) {
       return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete;
     }
+    if (commandType === CommandType.Research) {
+      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete;
+    }
+    if (commandType === CommandType.Addon) {
+      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete &&
+        [BuildingType.Barracks, BuildingType.Factory, BuildingType.Starport].includes(buildingType[eid]);
+    }
+    if (commandType === CommandType.BuildingUpgrade) {
+      if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) return false;
+      return (buildingType[eid] === BuildingType.Hatchery && data === BuildingType.Lair) ||
+        (buildingType[eid] === BuildingType.Lair && data === BuildingType.Hive);
+    }
     if (BUILDING_COMMANDS.has(commandType)) return hasComponents(this.world, eid, BUILDING);
-    if (commandType === CommandType.BuildPlace) return hasComponents(this.world, eid, WORKER);
     if (commandType === CommandType.Move) {
       if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;
       return hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT);
@@ -368,6 +385,22 @@ export class CommandGateway {
     }
     const allowedTypes = UNIT_COMMAND_TYPES.get(commandType);
     return allowedTypes === undefined || allowedTypes.includes(unitType[eid] as UnitType);
+  }
+
+  private validActionPayload(commandType: CommandType, data: number | undefined): boolean {
+    if (commandType === CommandType.BuildPlace) {
+      return data !== undefined && BUILDING_DEFS[data] !== undefined;
+    }
+    if (commandType === CommandType.Research) {
+      return data !== undefined && data >= 0 && data < UpgradeType.COUNT;
+    }
+    if (commandType === CommandType.Addon) {
+      return data === AddonType.TechLab || data === AddonType.Reactor;
+    }
+    if (commandType === CommandType.BuildingUpgrade) {
+      return data === BuildingType.Lair || data === BuildingType.Hive;
+    }
+    return true;
   }
 
   private selectedActors(): number[] {

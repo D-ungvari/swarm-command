@@ -49,6 +49,9 @@ export const enum CommandType {
   UnloadTransport = 44,
   MedivacBoost = 45,
   TacticalJump = 46,
+  Research = 47,
+  Addon = 48,
+  BuildingUpgrade = 49,
 }
 
 export interface GameCommand {

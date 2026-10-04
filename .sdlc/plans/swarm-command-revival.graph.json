@@ -810,7 +810,7 @@
       "serialSlices": [
         {
           "id": "C04a",
-          "status": "IN_PROGRESS",
+          "status": "COMPLETE",
           "order": 1,
           "dependsOn": ["C03", "B04", "E04b"],
           "writeBoundary": [
@@ -823,7 +823,7 @@
         },
         {
           "id": "C04b",
-          "status": "PENDING",
+          "status": "IN_PROGRESS",
           "order": 2,
           "dependsOn": ["C04a"],
           "writeBoundary": [

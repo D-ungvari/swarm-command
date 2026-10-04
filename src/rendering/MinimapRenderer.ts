@@ -326,6 +326,12 @@ export class MinimapRenderer {
       y: (localY / MINIMAP_SIZE) * MAP_HEIGHT,
     };
   }
+
+  containsScreenPoint(screenX: number, screenY: number): boolean {
+    const localX = screenX - this.container.x;
+    const localY = screenY - this.container.y;
+    return localX >= 0 && localX <= MINIMAP_SIZE && localY >= 0 && localY <= MINIMAP_SIZE;
+  }
 }
 
 /** Add a fixed amount to each RGB channel, clamped to 255 */

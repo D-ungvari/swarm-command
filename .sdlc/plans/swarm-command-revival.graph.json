@@ -760,7 +760,7 @@
     {
       "id": "C04",
       "title": "Route all player entrypoints through command gateway",
-      "status": "IN_PROGRESS",
+      "status": "COMPLETE",
       "rank": 12,
       "dependsOn": [
         "C03",

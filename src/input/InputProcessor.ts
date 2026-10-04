@@ -9,12 +9,31 @@ import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue'
 import type { CommandAdmission } from '../simulation/Commands';
 import { Faction, UnitType } from '../constants';
 import type { Viewport } from 'pixi-viewport';
-import { InteractionModeController } from './InteractionMode';
+import { InteractionModeController, type CommandTarget } from './InteractionMode';
 
 interface DoubleClickTarget {
   entity: EntityRef;
   unitType: number;
 }
+
+const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
+  attackMove: CommandType.AttackMove,
+  patrol: CommandType.Patrol,
+  corrosiveBile: CommandType.CorrosiveBile,
+  fungal: CommandType.FungalGrowth,
+  snipe: CommandType.Snipe,
+  yamato: CommandType.Yamato,
+  abduct: CommandType.Abduct,
+  transfuse: CommandType.Transfuse,
+  lockOn: CommandType.LockOn,
+  causticSpray: CommandType.CausticSpray,
+  blindingCloud: CommandType.BlindingCloud,
+  parasiticBomb: CommandType.ParasiticBomb,
+  emp: CommandType.EMP,
+  kd8Charge: CommandType.KD8Charge,
+  neuralParasite: CommandType.NeuralParasite,
+  tacticalJump: CommandType.TacticalJump,
+};
 
 export class InputProcessor {
   private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; target: DoubleClickTarget | null }>();
@@ -40,6 +59,7 @@ export class InputProcessor {
     private readonly isOrderedKeyClaimed: (event: KeyInputEvent) => boolean = () => false,
     private readonly getCommandableSelection?: () => readonly number[],
     interactionMode?: InteractionModeController,
+    private readonly onSimulationAdmission?: (admission: CommandAdmission | undefined, command: GameCommand) => void,
   ) {
     this.mode = interactionMode ?? new InteractionModeController();
   }
@@ -179,13 +199,30 @@ export class InputProcessor {
 
   pushSimulation(cmd: GameCommand): CommandAdmission | undefined {
     this.lastCommandAdmission = null;
-    if (!this.acceptSimulationCommands) return undefined;
+    if (!this.acceptSimulationCommands) {
+      this.onSimulationAdmission?.(undefined, cmd);
+      return undefined;
+    }
     const admission = this.simulationQueue.push(cmd, {
       issuer: 1,
       source: 'human',
       playerFaction: this.playerFaction,
     });
     if (admission) this.lastCommandAdmission = admission;
+    this.onSimulationAdmission?.(admission, cmd);
+    return admission;
+  }
+
+  /** Issue the same canonical right-click or active targeting order from the minimap. */
+  pushMinimapCommand(wx: number, wy: number, shiftHeld = false): CommandAdmission | undefined {
+    const active = this.mode.current;
+    if (active.kind === 'modal' || active.kind === 'build-menu' || active.kind === 'build-placement') return undefined;
+    const type = active.kind === 'command-targeting' ? TARGET_COMMANDS[active.command] : CommandType.Move;
+    const admission = this.pushSimulation({
+      type, wx, wy, units: this.snapshotSelection(),
+      ...(shiftHeld ? { shiftHeld: true } : {}),
+    });
+    if (active.kind === 'command-targeting') this.cancelAllPending();
     return admission;
   }
 

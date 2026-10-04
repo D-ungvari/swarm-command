@@ -8,7 +8,7 @@ import {
   MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, GAS_PER_GEYSER, MINERAL_COLOR, GAS_COLOR, BUILDING_COLOR,
   STARTING_MINERALS, STARTING_GAS, STARTING_SUPPLY, SUPPLY_PER_UNIT,
   TileType, CommandMode, WorkerState,
-  Difficulty, UpgradeType, AddonType, TECHLAB_UNITS, isHatchType, getMorphDef,
+  Difficulty, UpgradeType, AddonType, isHatchType, getMorphDef,
   GAME_SPEEDS, setActivePlayerFaction,
   SNIPE_RANGE, TRANSFUSE_RANGE, LOCKON_RANGE,
   EMP_RANGE, EMP_RADIUS,
@@ -33,14 +33,13 @@ import {
   resourceType, resourceRemaining,
   buildingType, buildState, buildProgress, buildTimeTotal, builderEid,
   rallyX, rallyY, prodUnitType, prodProgress, prodTimeTotal,
-  prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal,
-  prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, PROD_QUEUE_MAX,
+  prodSlot2UnitType, prodQueueLen, addonType,
   supplyProvided, supplyCost,
   selected, setPath,
   energy, cloaked, veterancyLevel, cargoCapacity, isDetector, detectionRange,
   isAir, canTargetGround, canTargetAir,
   larvaCount, larvaRegenTimer,
-  addonType, workerCountOnResource, RESOURCE,
+  workerCountOnResource, RESOURCE,
   upgradingTo, upgradeProgress, upgradeTimeTotal,
 } from './ecs/components';
 import { UNIT_DEFS } from './data/units';
@@ -70,7 +69,7 @@ import { AlertRenderer } from './rendering/AlertRenderer';
 import { DebugOverlay } from './rendering/DebugOverlay';
 import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFromControlGroup } from './systems/SelectionSystem';
 import { issuePathCommand } from './systems/CommandSystem';
-import { CommandType, GameCommandQueue } from './input/CommandQueue';
+import { CommandType, GameCommandQueue, type GameCommand } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
 import { getSelectionController, type SelectionController } from './input/SelectionController';
 import { InteractionModeController, type InteractionMode } from './input/InteractionMode';
@@ -79,7 +78,6 @@ import type { PointerInputEvent } from './input/InputEvents';
 import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
 import { aiSystem, initAI, getAIState } from './systems/AISystem';
 import { resetCreepSystem } from './systems/CreepSystem';
-import { encodeResearch, getUpgradeCost, UPGRADE_RESEARCH_OFFSET } from './systems/UpgradeSystem';
 import { resetFogSystem } from './systems/FogSystem';
 import { FogRenderer } from './rendering/FogRenderer';
 import { WaypointRenderer } from './rendering/WaypointRenderer';
@@ -100,6 +98,7 @@ import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
 import { checkAchievements, showAchievementToast } from './stats/Achievements';
 import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
+import type { CommandAdmission } from './simulation/Commands';
 import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 
 export class Game {
@@ -128,6 +127,7 @@ export class Game {
   private lastSelectionCameraRevision = 0;
   private selectionController: SelectionController;
   private containerEl?: HTMLElement;
+  private readonly pendingEconomyCommands = new Map<string, CommandType>();
 
   get placementMode(): boolean {
     const kind = this.getInteractionModeController().current.kind;
@@ -308,7 +308,6 @@ export class Game {
 
   async init(container: HTMLElement): Promise<void> {
     this.simulationEvents = new SimulationEventQueue();
-    this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources, events: this.simulationEvents });
     this.containerEl = container;
     this.app = new Application();
     await this.app.init({
@@ -347,6 +346,9 @@ export class Game {
       };
     }
 
+    // Simulation must receive the final resource table; Zerg setup replaces it above.
+    this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources, events: this.simulationEvents });
+
     this.input = new InputManager(this.app.canvas as HTMLCanvasElement);
 
     this.selectionQueue = new GameCommandQueue();
@@ -364,6 +366,7 @@ export class Game {
       (event) => this.isBuildPlacementKeyClaimed(event),
       () => this.selectionController.getCommandableEntityIds(this.playerFaction),
       this.getInteractionModeController(),
+      (admission, command) => this.onSimulationAdmission(admission, command),
     );
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
@@ -463,69 +466,33 @@ export class Game {
     // Wire up production button callback — targets least-busy building of same type
     this.infoPanelRenderer.setProductionCallback((buildingEid, uType) => {
       if (this.paused) return;
+      if (this.scenarioManager?.getScenario()?.setup.disableProduction) return;
       const commandableSelection = this.selectionController.getCommandableEntityIds(this.playerFaction);
-      if (!commandableSelection.includes(buildingEid)) return;
-      // Find least-busy selected building of same type for production
-      const bt = buildingType[buildingEid];
-      let bestEid = buildingEid;
-      let bestQueue = prodQueueLen[buildingEid] + (prodUnitType[buildingEid] !== 0 ? 1 : 0);
-      for (const eid of commandableSelection) {
-        if (eid === buildingEid) continue;
-        if (!hasComponents(this.world, eid, BUILDING)) continue;
-        if (buildingType[eid] !== bt) continue;
-        if (buildState[eid] !== BuildState.Complete) continue;
-        const q = prodQueueLen[eid] + (prodUnitType[eid] !== 0 ? 1 : 0);
-        if (q < bestQueue) { bestQueue = q; bestEid = eid; }
-      }
-      this.handleProductionButtonClick(bestEid, uType);
+      const candidates = this.getProductionCandidates(buildingEid, uType, commandableSelection);
+      if (candidates.length === 0) return;
+      const slotIndex = BUILDING_DEFS[buildingType[buildingEid]]!.produces.indexOf(uType);
+      this.inputProcessor.pushSimulation({ type: CommandType.Produce, data: slotIndex, units: candidates });
     });
 
     // Wire up research button callback (Engineering Bay / Evolution Chamber)
     this.infoPanelRenderer.setResearchCallback((buildingEid, upgradeType) => {
       if (this.paused) return;
       if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
-      const res = this.resources[this.playerFaction];
-      const currentLevel = res.upgrades[upgradeType];
-      const cost = getUpgradeCost(upgradeType as UpgradeType, currentLevel);
-      if (!cost) return; // maxed or invalid
-      if (res.minerals < cost.minerals || res.gas < cost.gas) return;
-      if (prodUnitType[buildingEid] !== 0) return; // already researching
-      if (buildState[buildingEid] !== BuildState.Complete) return;
-      res.minerals -= cost.minerals;
-      res.gas -= cost.gas;
-      prodUnitType[buildingEid] = encodeResearch(upgradeType as UpgradeType);
-      prodProgress[buildingEid] = cost.time;
-      prodTimeTotal[buildingEid] = cost.time;
+      this.inputProcessor.pushSimulation({ type: CommandType.Research, data: upgradeType, units: [buildingEid] });
     });
 
     // Wire up addon button callback (Tech Lab / Reactor for Barracks/Factory/Starport)
     this.infoPanelRenderer.setAddonCallback((buildingEid, addonTypeVal) => {
       if (this.paused) return;
       if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
-      const res = this.resources[this.playerFaction];
-      if (res.minerals < 50 || res.gas < 25) return; // can't afford
-      if (addonType[buildingEid] !== AddonType.None) return; // already has addon
-      res.minerals -= 50;
-      res.gas -= 25;
-      addonType[buildingEid] = addonTypeVal; // 1=TechLab, 2=Reactor
+      this.inputProcessor.pushSimulation({ type: CommandType.Addon, data: addonTypeVal, units: [buildingEid] });
     });
 
     // Wire up building upgrade callback (Hatchery→Lair→Hive)
     this.infoPanelRenderer.setUpgradeCallback((buildingEid, targetType) => {
       if (this.paused) return;
       if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
-      const res = this.resources[this.playerFaction];
-      const def = BUILDING_DEFS[targetType];
-      if (!def) return;
-      if (res.minerals < def.costMinerals || res.gas < def.costGas) return;
-      if (upgradingTo[buildingEid] !== 0) return; // already upgrading
-      // Check tech requirement (Lair needs SpawningPool, Hive needs InfestationPit)
-      if (def.requires !== null && !hasCompletedBuilding(this.world, this.playerFaction, def.requires)) return;
-      res.minerals -= def.costMinerals;
-      res.gas -= def.costGas;
-      upgradingTo[buildingEid] = targetType;
-      upgradeProgress[buildingEid] = def.buildTime;
-      upgradeTimeTotal[buildingEid] = def.buildTime;
+      this.inputProcessor.pushSimulation({ type: CommandType.BuildingUpgrade, data: targetType, units: [buildingEid] });
     });
 
     // Wire up ability button callback (subgroup abilities like Stim, Siege, Cloak, etc.)
@@ -547,11 +514,11 @@ export class Game {
         const firstUnitType = unitType[_unitEids[0]];
         const mdef = getMorphDef(firstUnitType);
         if (mdef) {
-          this.simulationQueue.push({ type: CommandType.Morph, units: _unitEids, data: mdef.to });
+          this.inputProcessor.pushSimulation({ type: CommandType.Morph, units: _unitEids, data: mdef.to });
           return;
         }
       }
-      this.simulationQueue.push({ type: commandType, units: _unitEids });
+      this.inputProcessor.pushSimulation({ type: commandType, units: _unitEids });
     });
 
     // Generate map with selected layout (setMapType is called before init)
@@ -844,8 +811,15 @@ export class Game {
     }
     if (event.type === 'cancel' && this.minimapPointerGestures.delete(event.pointerId)) return true;
     if (event.type === 'rightdown' && this.isMinimapPoint(event.x, event.y)) {
+      if (this.getInteractionModeController().current.kind === 'modal') return true;
+      if (this.placementMode) {
+        this.placementMode = false;
+        this.placementBuildingType = 0;
+        this.buildPlacementPointerStarts.clear();
+        return true;
+      }
       const dest = this.minimapRenderer.handleRightClick(event.x, event.y);
-      if (dest) this.issueMinimapCommand(dest.x, dest.y);
+      if (dest) this.issueMinimapCommand(dest.x, dest.y, event.shift);
       return true;
     }
 
@@ -935,9 +909,19 @@ export class Game {
   }
 
   private isMinimapPoint(x: number, y: number): boolean {
-    const localX = x - this.minimapRenderer.container.x;
-    const localY = y - this.minimapRenderer.container.y;
-    return localX >= 0 && localX <= 160 && localY >= 0 && localY <= 160;
+    const renderer = this.minimapRenderer as MinimapRenderer & { containsScreenPoint?: (screenX: number, screenY: number) => boolean };
+    if (renderer.containsScreenPoint) return renderer.containsScreenPoint(x, y);
+    const localX = x - renderer.container.x;
+    const localY = y - renderer.container.y;
+    return localX >= 0 && localX <= 200 && localY >= 0 && localY <= 200;
+  }
+
+  private issueMinimapCommand(wx: number, wy: number, shiftHeld = false): void {
+    this.moveSelectedUnitsTo(wx, wy, shiftHeld);
+  }
+
+  private moveSelectedUnitsTo(wx: number, wy: number, shiftHeld = false): void {
+    this.inputProcessor.pushMinimapCommand(wx, wy, shiftHeld);
   }
 
   private flushSimulationEvents(): void {
@@ -1021,6 +1005,7 @@ export class Game {
         }
       },
     });
+    this.flushCommandFeedback();
     this.flushSimulationEvents();
 
     // Scenario wave scripting — issue attack-move commands at scheduled times
@@ -1468,6 +1453,29 @@ export class Game {
     }
 
     if (this.placementMode) {
+      if (this.placementBuildingType > 0 && input.mouse.leftJustReleased && !input.mouse.isDragging) {
+        const workerType = this.playerFaction === Faction.Zerg ? UnitType.Drone : UnitType.SCV;
+        const builder = this.selectionController.getCommandableEntityIds(this.playerFaction)
+          .find((eid) => unitType[eid] === workerType);
+        if (!builder) {
+          this.alertRenderer.show('SELECT A WORKER TO BUILD', 2, this.gameTime);
+          return;
+        }
+        const worldPos = this.viewport.toWorld(input.mouse.x, input.mouse.y);
+        const admission = this.inputProcessor.pushSimulation({
+          type: CommandType.BuildPlace, data: this.placementBuildingType,
+          wx: worldPos.x, wy: worldPos.y, units: [builder],
+        });
+        if (admission?.status === 'accepted') {
+          this.placementMode = false;
+          this.placementBuildingType = 0;
+          input.mouse.leftJustReleased = false;
+          this.input.consumeEvent(input.mouse.leftReleaseSequence);
+          this.inputProcessor.cancelPointerGesture(input.mouse.leftReleasePointerId);
+        }
+        return;
+      }
+
       if (this.playerFaction === Faction.Zerg) {
         // Zerg building select: 1=Hatchery, 2=Extractor, 3=SpawningPool,
         // 4=RoachWarren, 5=HydraliskDen, 6=Spire, 7=EvoChamber, 8=InfestationPit, 9=SpineCrawler
@@ -1537,69 +1545,7 @@ export class Game {
           this.placementBuildingType = 0;
           return;
         }
-        if (this.placementBuildingType > 0 && input.mouse.leftJustReleased && !input.mouse.isDragging) {
-          const def = BUILDING_DEFS[this.placementBuildingType];
-          if (!def) return;
-          const worldPos = this.viewport.toWorld(input.mouse.x, input.mouse.y);
-          let tile = worldToTile(worldPos.x, worldPos.y);
-          const isExtractor = this.placementBuildingType === BuildingType.Extractor;
 
-          // Extractor: snap to nearest gas geyser (same as Terran Refinery)
-          if (isExtractor) {
-            let bestDist = Infinity;
-            let bestCol = tile.col;
-            let bestRow = tile.row;
-            for (let dr = -3; dr <= 3; dr++) {
-              for (let dc = -3; dc <= 3; dc++) {
-                const c = tile.col + dc;
-                const r = tile.row + dr;
-                if (c < 0 || c >= this.map.cols || r < 0 || r >= this.map.rows) continue;
-                if (this.map.tiles[r * this.map.cols + c] === TileType.Gas) {
-                  const dist = dc * dc + dr * dr;
-                  if (dist < bestDist) {
-                    bestDist = dist;
-                    bestCol = c;
-                    bestRow = r;
-                  }
-                }
-              }
-            }
-            if (bestDist < Infinity) {
-              tile = { col: bestCol, row: bestRow };
-            }
-          }
-
-          const valid = isExtractor
-            ? isGeyserTile(this.map, tile.col, tile.row, def.tileWidth, def.tileHeight)
-            : isBuildable(this.map, tile.col, tile.row, def.tileWidth, def.tileHeight);
-          if (valid) {
-            // Zerg buildings (except Hatchery and Extractor) require creep
-            if (this.placementBuildingType !== BuildingType.Hatchery && !isExtractor) {
-              const centerIdx = tile.row * this.map.cols + tile.col;
-              if (!this.map.creepMap[centerIdx]) {
-                return; // No creep — can't build here
-              }
-            }
-            const res = this.resources[this.playerFaction];
-            if (res.minerals >= def.costMinerals && res.gas >= def.costGas) {
-              res.minerals -= def.costMinerals;
-              res.gas -= def.costGas;
-              this.spawnBuilding(this.placementBuildingType as BuildingType, this.playerFaction, tile.col, tile.row);
-              soundManager.playBuild();
-              // Find and consume a Drone (Drone morphs into building)
-              for (const eid of this.selectionController.getCommandableEntityIds(this.playerFaction)) {
-                if (unitType[eid] !== UnitType.Drone) continue;
-                hpCurrent[eid] = 0; // Drone consumed — DeathSystem cleans up
-                break; // only consume 1 Drone
-              }
-              this.placementMode = false;
-              this.placementBuildingType = 0;
-              input.mouse.leftJustReleased = false;
-              this.input.consumeEvent(input.mouse.leftReleaseSequence);
-              this.inputProcessor.cancelPointerGesture(input.mouse.leftReleasePointerId);
-            }
-          }
-        }
         return; // Zerg handled — don't fall through to Terran logic
       }
 
@@ -1680,121 +1626,7 @@ export class Game {
       }
 
       // Left click places building
-      if (this.placementBuildingType > 0 && input.mouse.leftJustReleased && !input.mouse.isDragging) {
-        const def = BUILDING_DEFS[this.placementBuildingType];
-        if (!def) return;
 
-        const worldPos = this.viewport.toWorld(input.mouse.x, input.mouse.y);
-        let tile = worldToTile(worldPos.x, worldPos.y);
-
-        // Placement validation: gas buildings need gas geyser, others need normal buildable
-        const isGasBuilding = this.placementBuildingType === BuildingType.Refinery ||
-          this.placementBuildingType === BuildingType.Extractor;
-
-        // Snap-to-geyser: find nearest gas tile within 3 tiles of cursor
-        if (isGasBuilding) {
-          let bestDist = Infinity;
-          let bestCol = tile.col;
-          let bestRow = tile.row;
-          for (let dr = -3; dr <= 3; dr++) {
-            for (let dc = -3; dc <= 3; dc++) {
-              const c = tile.col + dc;
-              const r = tile.row + dr;
-              if (c < 0 || c >= this.map.cols || r < 0 || r >= this.map.rows) continue;
-              if (this.map.tiles[r * this.map.cols + c] === TileType.Gas) {
-                const dist = dc * dc + dr * dr;
-                if (dist < bestDist) {
-                  bestDist = dist;
-                  bestCol = c;
-                  bestRow = r;
-                }
-              }
-            }
-          }
-          if (bestDist < Infinity) {
-            tile = { col: bestCol, row: bestRow };
-          }
-        }
-
-        const valid = isGasBuilding
-          ? isGeyserTile(this.map, tile.col, tile.row, def.tileWidth, def.tileHeight)
-          : isBuildable(this.map, tile.col, tile.row, def.tileWidth, def.tileHeight);
-
-        if (valid) {
-          const res = this.resources[this.playerFaction];
-          if (res.minerals >= def.costMinerals && res.gas >= def.costGas) {
-            res.minerals -= def.costMinerals;
-            res.gas -= def.costGas;
-
-            const bEid = this.spawnBuilding(this.placementBuildingType as BuildingType, this.playerFaction, tile.col, tile.row);
-            soundManager.playBuild();
-
-            // Find nearest selected SCV and command it to build
-            this.assignBuilderToBuilding(bEid);
-
-            this.placementMode = false;
-            this.placementBuildingType = 0;
-            // Consume click so selection system doesn't also process it
-            input.mouse.leftJustReleased = false;
-            this.input.consumeEvent(input.mouse.leftReleaseSequence);
-            this.inputProcessor.cancelPointerGesture(input.mouse.leftReleasePointerId);
-          }
-        }
-      }
-    }
-  }
-
-  private assignBuilderToBuilding(buildingEid: number): void {
-    // Find first selected SCV, or nearest SCV if none selected
-    let bestSCV = 0;
-    let bestDist = Infinity;
-    const bx = posX[buildingEid];
-    const by = posY[buildingEid];
-    const selectedActors = new Set(this.selectionController.getCommandableEntityIds(this.playerFaction));
-
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (unitType[eid] !== UnitType.SCV) continue;
-      if (faction[eid] !== this.playerFaction) continue;
-      if (hpCurrent[eid] <= 0) continue;
-      if (commandMode[eid] === CommandMode.Build) continue; // already building
-
-      const dx = posX[eid] - bx;
-      const dy = posY[eid] - by;
-      const dist = dx * dx + dy * dy;
-
-      // Prefer selected SCVs
-      if (selectedActors.has(eid)) {
-        if (bestSCV === 0 || !selectedActors.has(bestSCV) || dist < bestDist) {
-          bestSCV = eid;
-          bestDist = dist;
-        }
-      } else if (!selectedActors.has(bestSCV) && dist < bestDist) {
-        bestSCV = eid;
-        bestDist = dist;
-      }
-    }
-
-    if (bestSCV > 0) {
-      builderEid[buildingEid] = bestSCV;
-      commandMode[bestSCV] = CommandMode.Build;
-      workerState[bestSCV] = WorkerState.Idle;
-      workerTargetEid[bestSCV] = buildingEid;
-      targetEntity[bestSCV] = -1;
-
-      // Path SCV to building
-      const startTile = worldToTile(posX[bestSCV], posY[bestSCV]);
-      const buildTile = worldToTile(posX[buildingEid], posY[buildingEid]);
-      const walkable = findNearestWalkableTile(this.map, buildTile.col, buildTile.row);
-      if (walkable) {
-        const tilePath = findPath(this.map, startTile.col, startTile.row, walkable.col, walkable.row);
-        if (tilePath.length > 0) {
-          const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-            const wp = tileToWorld(c, r);
-            return [wp.x, wp.y] as [number, number];
-          });
-          setPath(bestSCV, worldPath);
-        }
-      }
     }
   }
 
@@ -1827,69 +1659,6 @@ export class Game {
   private handleMinimapClick(): void {
     const m = this.input.state.mouse;
     this.minimapRenderer.handleDrag(m.x, m.y, m.leftDown);
-  }
-
-  private issueMinimapCommand(x: number, y: number): void {
-    const searchR = 2 * TILE_SIZE;
-    const searchRSq = searchR * searchR;
-    let enemyFound = false;
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (!hasComponents(this.world, eid, POSITION | HEALTH)) continue;
-      if (faction[eid] === this.playerFaction || faction[eid] === Faction.None) continue;
-      if (hpCurrent[eid] <= 0) continue;
-      const dx = posX[eid] - x;
-      const dy = posY[eid] - y;
-      if (dx * dx + dy * dy <= searchRSq) {
-        enemyFound = true;
-        break;
-      }
-    }
-    if (enemyFound) {
-      for (const eid of this.getSelectedCombatUnits()) commandMode[eid] = CommandMode.AttackMove;
-    }
-    this.moveSelectedUnitsTo(x, y);
-  }
-
-  private moveSelectedUnitsTo(wx: number, wy: number): void {
-    const units: number[] = [];
-    for (const eid of this.selectionController.getCommandableEntityIds(this.playerFaction)) {
-      if (!hasComponents(this.world, eid, POSITION | MOVEMENT)) continue;
-      if (hasComponents(this.world, eid, BUILDING)) continue; // Buildings can't move
-      if (hpCurrent[eid] <= 0) continue;
-      units.push(eid);
-    }
-    if (units.length === 0) return;
-
-    const cols = Math.ceil(Math.sqrt(units.length));
-    const spacing = TILE_SIZE * 0.8;
-    for (let i = 0; i < units.length; i++) {
-      const eid = units[i];
-      const row = Math.floor(i / cols);
-      const col = i % cols;
-      const offsetX = (col - (cols - 1) / 2) * spacing;
-      const offsetY = (row - Math.floor(units.length / cols - 1) / 2) * spacing;
-      const destX = wx + offsetX;
-      const destY = wy + offsetY;
-
-      const startTile = worldToTile(posX[eid], posY[eid]);
-      let endTile = worldToTile(destX, destY);
-      if (endTile.col >= 0 && endTile.col < this.map.cols && endTile.row >= 0 && endTile.row < this.map.rows) {
-        if (this.map.walkable[endTile.row * this.map.cols + endTile.col] !== 1) {
-          const walkable = findNearestWalkableTile(this.map, endTile.col, endTile.row);
-          if (walkable) endTile = walkable;
-        }
-      }
-      const tilePath = findPath(this.map, startTile.col, startTile.row, endTile.col, endTile.row);
-      if (tilePath.length > 0) {
-        const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-          const wp = tileToWorld(c, r);
-          return [wp.x, wp.y] as [number, number];
-        });
-        setPath(eid, worldPath);
-      }
-      commandMode[eid] = CommandMode.AttackMove;
-    }
-    addCommandPing(wx, wy, 0x44ff44, this.gameTime);
   }
 
   private countWorkers(): number {
@@ -2356,106 +2125,72 @@ export class Game {
     return eid;
   }
 
-  /** Handle production button click from info panel */
-  private handleProductionButtonClick(buildingEid: number, uType: number): void {
-    if (this.scenarioManager?.getScenario()?.setup.disableProduction) return;
+  private productionQueueLoad(eid: number): number {
+    return prodQueueLen[eid] + (prodUnitType[eid] !== 0 ? 1 : 0) +
+      (addonType[eid] === AddonType.Reactor && prodSlot2UnitType[eid] !== 0 ? 1 : 0);
+  }
 
-    // Must be a completed building
-    if (buildState[buildingEid] !== BuildState.Complete) return;
+  private getProductionCandidates(buildingEid: number, unit: number, selection: readonly number[]): number[] {
+    if (!selection.includes(buildingEid)) return [];
+    const type = buildingType[buildingEid];
+    const slotIndex = BUILDING_DEFS[type]?.produces.indexOf(unit) ?? -1;
+    if (slotIndex < 0) return [];
+    return selection.filter((eid) => hasComponents(this.world, eid, BUILDING) &&
+      buildingType[eid] === type && buildState[eid] === BuildState.Complete &&
+      BUILDING_DEFS[buildingType[eid]]?.produces[slotIndex] === unit)
+      .sort((a, b) => this.productionQueueLoad(a) - this.productionQueueLoad(b) ||
+        (a === buildingEid ? -1 : b === buildingEid ? 1 : 0));
+  }
 
-    // Check if queue is full (account for Reactor slot 2)
-    const qLen = prodQueueLen[buildingEid];
-    const hasReactor = addonType[buildingEid] === AddonType.Reactor;
-    const slot1Active = prodUnitType[buildingEid] !== 0 ? 1 : 0;
-    const slot2Active = hasReactor && prodSlot2UnitType[buildingEid] !== 0 ? 1 : 0;
-    const totalQueued = slot1Active + slot2Active + qLen;
-    if (totalQueued >= PROD_QUEUE_MAX) return;
-
-    const fac = faction[buildingEid];
-    const res = this.resources[fac];
-    if (!res) return;
-
-    const uDef = UNIT_DEFS[uType];
-    if (!uDef) return;
-
-    // Check resources
-    if (res.minerals < uDef.costMinerals || res.gas < uDef.costGas) return;
-
-    // Check supply
-    if (uDef.supply > 0 && res.supplyUsed + uDef.supply > res.supplyProvided) {
-      this.alertRenderer.show('SUPPLY BLOCKED', 2, this.gameTime);
+  private onSimulationAdmission(admission: CommandAdmission | undefined, command: GameCommand): void {
+    const isEconomyCommand = command.type === CommandType.BuildPlace || command.type === CommandType.Produce ||
+      command.type === CommandType.Cancel || command.type === CommandType.Research ||
+      command.type === CommandType.Addon || command.type === CommandType.BuildingUpgrade;
+    if (!isEconomyCommand || !admission) return;
+    if (admission.status === 'rejected') {
+      this.showCommandFailure(admission.reason);
       return;
     }
+    this.pendingEconomyCommands.set(admission.envelope.token, command.type);
+    this.alertRenderer?.show('ORDER QUEUED', 1, this.gameTime);
+  }
 
-    // Deduct cost
-    res.minerals -= uDef.costMinerals;
-    res.gas -= uDef.costGas;
-
-    // Check tech requirement
-    const UNIT_TECH_REQS_MAP: Record<number, number | undefined> = {
-      [UnitType.Ghost]:     BuildingType.GhostAcademy,
-      [UnitType.Thor]:      BuildingType.Armory,
-      [UnitType.Battlecruiser]: BuildingType.FusionCore,
-      [UnitType.Zergling]:  BuildingType.SpawningPool,
-      [UnitType.Queen]:     BuildingType.SpawningPool,
-      [UnitType.Baneling]:  BuildingType.SpawningPool,
-      [UnitType.Roach]:     BuildingType.RoachWarren,
-      [UnitType.Ravager]:   BuildingType.RoachWarren,
-      [UnitType.Hydralisk]: BuildingType.HydraliskDen,
-      [UnitType.Lurker]:    BuildingType.HydraliskDen,
-      [UnitType.Mutalisk]:  BuildingType.Spire,
-      [UnitType.Corruptor]: BuildingType.Spire,
-      [UnitType.Infestor]:  BuildingType.InfestationPit,
-      [UnitType.Viper]:     BuildingType.InfestationPit,
-      [UnitType.Ultralisk]: BuildingType.InfestationPit,
-    };
-    const techReq = UNIT_TECH_REQS_MAP[uType];
-    if (techReq !== undefined && !hasCompletedBuilding(this.world, fac as Faction, techReq as BuildingType)) return;
-
-    // TechLab gating: advanced units require TechLab addon on the producing building
-    if (TECHLAB_UNITS.has(uType) && addonType[buildingEid] !== AddonType.TechLab) return;
-
-    // Zerg Hatchery/Lair/Hive: consume larva when starting production
-    if (isHatchType(buildingType[buildingEid])) {
-      if (larvaCount[buildingEid] <= 0) return;
-    }
-
-    // If nothing is currently producing, start immediately
-    if (prodUnitType[buildingEid] === 0) {
-      // Consume larva for Zerg
-      if (isHatchType(buildingType[buildingEid])) {
-        larvaCount[buildingEid]--;
-        if (larvaRegenTimer[buildingEid] <= 0 && larvaCount[buildingEid] < 3) {
-          larvaRegenTimer[buildingEid] = 11; // LARVA_REGEN_TIME
-        }
+  private flushCommandFeedback(): void {
+    for (const result of this.simulation?.lastCommandResults ?? []) {
+      const type = this.pendingEconomyCommands.get(result.token);
+      if (type === undefined) continue;
+      const reason = result.status === 'rejected'
+        ? result.reason
+        : result.effect?.status === 'rejected' ? result.effect.reason : undefined;
+      if (reason) this.showCommandFailure(reason);
+      else if (result.status === 'dispatched' && result.effect?.status === 'applied') {
+        const acceptedMessage = type === CommandType.BuildPlace ? 'CONSTRUCTION STARTED'
+          : type === CommandType.Produce ? 'PRODUCTION ORDERED'
+          : type === CommandType.Cancel ? 'CANCELLATION ORDERED'
+          : type === CommandType.Research ? 'RESEARCH STARTED'
+          : type === CommandType.Addon ? 'ADD-ON STARTED'
+          : 'UPGRADE STARTED';
+        this.alertRenderer?.show(acceptedMessage, 1.5, this.gameTime);
+        if (type === CommandType.BuildPlace) soundManager.playBuild();
       }
-      prodUnitType[buildingEid] = uType;
-      prodProgress[buildingEid] = uDef.buildTime;
-      prodTimeTotal[buildingEid] = uDef.buildTime;
-    } else if (hasReactor && prodSlot2UnitType[buildingEid] === 0) {
-      // Reactor slot 2: start in parallel slot
-      prodSlot2UnitType[buildingEid] = uType;
-      prodSlot2Progress[buildingEid] = uDef.buildTime;
-      prodSlot2TimeTotal[buildingEid] = uDef.buildTime;
-    } else {
-      // Add to queue
-      const qBase = buildingEid * PROD_QUEUE_MAX;
-      prodQueue[qBase + qLen] = uType;
-      prodQueueLen[buildingEid] = qLen + 1;
-
-      // Zerg instant morph: consume larva and start timer immediately (all morphs run in parallel)
-      if (isHatchType(buildingType[buildingEid])) {
-        larvaCount[buildingEid]--;
-        if (larvaRegenTimer[buildingEid] <= 0 && larvaCount[buildingEid] < 3) {
-          larvaRegenTimer[buildingEid] = 11;
-        }
-        prodQueueProgress[qBase + qLen - 1] = uDef.buildTime;
-        prodQueueTimeTotal[qBase + qLen - 1] = uDef.buildTime;
-      }
+      this.pendingEconomyCommands.delete(result.token);
     }
   }
 
+  private showCommandFailure(reason: string): void {
+    const message = reason === 'insufficient-resources' ? 'NOT ENOUGH RESOURCES'
+      : reason === 'insufficient-supply' ? 'SUPPLY BLOCKED'
+      : reason === 'queue-full' ? 'PRODUCTION QUEUE FULL'
+      : reason === 'missing-prerequisite' ? 'REQUIRES MORE TECH'
+      : reason === 'invalid-location' ? 'INVALID BUILD LOCATION'
+      : reason === 'invalid-state' || reason === 'incapable-actor' ? 'ORDER NO LONGER VALID'
+      : reason === 'unavailable' ? 'ORDER UNAVAILABLE'
+      : 'ORDER REJECTED';
+    this.alertRenderer?.show(message, 2, this.gameTime);
+  }
+
   destroy(): void {
+    this.pendingEconomyCommands.clear();
     this.simulation?.dispose();
     this.simulation = undefined;
     this.simulationEvents = undefined;

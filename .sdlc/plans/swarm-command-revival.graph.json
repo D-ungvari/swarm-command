@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "plan": "swarm-command-revival.md",
   "updated": "2026-10-04",
-  "executionStatus": "PLANNED_NOT_IMPLEMENTED",
+  "executionStatus": "IN_PROGRESS",
   "selectionPolicy": "lowest rank ready task; all functional/shared-file dependencies must pass; pending parent packages require explicit child claims before implementation",
   "tasks": [
     {
       "id": "B01",
       "title": "Preserve baseline and record revival direction",
-      "status": "PENDING",
+      "status": "COMPLETE",
       "rank": 0,
       "dependsOn": [],
       "functionalDependencies": [],

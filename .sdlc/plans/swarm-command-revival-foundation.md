@@ -4,7 +4,7 @@ scope: Foundation, controls, shared mechanics and isolated engine
 created: 2026-10-04
 updated: 2026-10-04
 status: ACTIVE
-execution_status: PLANNED_NOT_IMPLEMENTED
+execution_status: IN_PROGRESS
 advances:
   - approved-revival: Foundation, controls, shared mechanics and isolated engine
 backlog_items: [SC-REVIVAL]
@@ -58,7 +58,7 @@ Read [the master](swarm-command-revival.md), [COORDINATION](COORDINATION.md), GA
 
 ### Task B01: Preserve baseline and record revival direction
 **Parent:** SC-REVIVAL
-**Status:** PENDING
+**Status:** COMPLETE
 **Size:** S
 **Depends on:** none
 **Unblocks:** B04, B02, B03, Q05
@@ -2928,4 +2928,3 @@ Create the action model before full content/UI consumers depend on it.
 - One action model owns legality display; execution remains authoritative and revalidates.
 - Split before exceeding code/file caps; use named capability/mechanical slices from the master. Parent completion requires every slice.
 - Update the task log/progress only after verification; no source mutation is authorized merely by writing this plan.
-

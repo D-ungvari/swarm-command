@@ -559,8 +559,9 @@ Run the actual game systems without initializing DOM, Pixi, or audio.
 #### Serial implementation slices
 - **E01a — facade seam (6 files):** `src/Game.ts`, `src/simulation/Simulation.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`, `tests/integration/harness.ts`, `tests/fixtures/revival.ts`.
 - **E01b — command/selection/audio effects (6 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/SelectionSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`, `tests/integration/simulation.test.ts`.
-- **E01c — combat/ability and command visuals (5 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/CombatSystem.ts`, `src/systems/AbilitySystem.ts`, `src/simulation/SimulationEvents.ts`.
-- **E01d — economy/death effects (6 files):** `src/Game.ts`, `src/systems/GatherSystem.ts`, `src/systems/ProductionSystem.ts`, `src/systems/DeathSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`.
+- **E01c — combat/ability and command visuals (8 files):** `src/Game.ts`, `src/systems/CommandSystem.ts`, `src/systems/CombatSystem.ts`, `src/systems/AbilitySystem.ts`, `src/simulation/SimulationEvents.ts`, `src/simulation/Simulation.ts`, `src/audio/SoundManager.ts`, `tests/integration/simulation.test.ts`.
+- **E01d1 — economy effects (6 files):** `src/Game.ts`, `src/systems/GatherSystem.ts`, `src/systems/ProductionSystem.ts`, `src/audio/SoundManager.ts`, `src/simulation/SimulationEvents.ts`, `src/simulation/Simulation.ts`.
+- **E01d2 — death effects and legacy test migration (6 files):** `src/Game.ts`, `src/systems/DeathSystem.ts`, `src/simulation/SimulationEvents.ts`, `src/simulation/Simulation.ts`, `tests/integration/simulation.test.ts`, `tests/systems/DeathSystem.test.ts`.
 Each slice follows the prior slice, stays within the eight-file cap, and retains the parent headless-tick/build/integration gates.
 
 #### NOT in scope
@@ -588,7 +589,7 @@ Each slice follows the prior slice, stays within the eight-file cap, and retains
 - Missing required evidence is BLOCKED. Supplementary native/platform evidence is labeled unavailable according to master support policy.
 
 #### Risk notes
-- Execute declared serial slices: headless tick/callback facade; command/selection/audio effects; combat/ability effects; economy/death effects. Each slice edits at most eight files.
+- Execute declared serial slices: headless tick/callback facade; command/selection/audio effects; combat/ability effects; economy effects; then death effects and legacy test migration. Each slice edits at most eight files.
 - Split before exceeding code/file caps; use named capability/mechanical slices from the master. Parent completion requires every slice.
 - Update the task log/progress only after verification; no source mutation is authorized merely by writing this plan.
 

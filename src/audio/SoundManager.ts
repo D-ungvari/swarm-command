@@ -63,6 +63,9 @@ class SoundManager {
     if (event.type !== 'sound' || !('cue' in event)) return;
     switch (event.cue) {
       case 'stim-activation': this.playStimActivation(); break;
+      case 'gather': this.playGather(); break;
+      case 'production-complete': this.playProdComplete(); break;
+      case 'death': this.playDeath(); break;
       case 'siege-mode': this.playSiegeMode(); break;
       case 'cloak-toggle': this.playCloakToggle(); break;
       case 'yamato': this.playYamato(); break;

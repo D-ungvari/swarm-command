@@ -329,18 +329,29 @@
           ]
         },
         {
-          "id": "E01d",
+          "id": "E01d1",
           "order": 4,
           "dependsOn": ["E01c"],
           "writeBoundary": [
             "src/Game.ts",
             "src/systems/GatherSystem.ts",
             "src/systems/ProductionSystem.ts",
-            "src/systems/DeathSystem.ts",
             "src/audio/SoundManager.ts",
             "src/simulation/SimulationEvents.ts",
+            "src/simulation/Simulation.ts"
+          ]
+        },
+        {
+          "id": "E01d2",
+          "order": 5,
+          "dependsOn": ["E01d1"],
+          "writeBoundary": [
+            "src/Game.ts",
+            "src/systems/DeathSystem.ts",
+            "src/simulation/SimulationEvents.ts",
             "src/simulation/Simulation.ts",
-            "tests/integration/simulation.test.ts"
+            "tests/integration/simulation.test.ts",
+            "tests/systems/DeathSystem.test.ts"
           ]
         }
       ]

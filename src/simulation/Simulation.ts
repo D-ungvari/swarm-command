@@ -71,7 +71,7 @@ export class Simulation {
     spatialHash.rebuild(world);
     commandSystem(world, input.commands, input.viewport, map, gameTime, resources, input.playerFaction, this.events);
     buildSystem(world, dt, resources, gameTime, map);
-    productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime);
+    productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, this.events);
     upgradeSystem(world, dt, resources);
     movementSystem(world, dt, map, gameTime);
     if (input.fogEnabled) fogSystem(world, map);
@@ -82,7 +82,7 @@ export class Simulation {
     combatSystem(world, dt, gameTime, map, resources, this.events);
     abilitySystem(world, dt, gameTime, this.events);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
-    gatherSystem(world, dt, map, resources);
+    gatherSystem(world, dt, map, resources, this.events);
     const resourcesAfter = playerResources.minerals + playerResources.gas;
     const gatheredResources = resourcesAfter - resourcesBefore;
     input.afterGather?.(gatheredResources);

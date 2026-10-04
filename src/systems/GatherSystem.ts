@@ -18,7 +18,7 @@ import {
 import { findPath } from '../map/Pathfinder';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
-import { soundManager } from '../audio/SoundManager';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 
 const ARRIVAL_THRESHOLD = 96; // px — close enough to base to deposit (~3 tiles, accounts for 3x3 CC footprint)
 
@@ -44,6 +44,7 @@ export function gatherSystem(
   dt: number,
   map: MapData,
   resources: Record<number, PlayerResources>,
+  events?: SimulationEventSink,
 ): void {
   const bits = WORKER | POSITION | MOVEMENT;
 
@@ -58,7 +59,7 @@ export function gatherSystem(
 
     switch (state) {
       case WorkerState.MovingToResource:
-        tickMovingToResource(world, eid, map);
+        tickMovingToResource(world, eid, map, events);
         break;
       case WorkerState.Mining:
         tickMining(world, eid, dt, map);
@@ -92,7 +93,7 @@ function getCarryAmount(world: World, target: number): number {
   return WORKER_CARRY_MINERALS;
 }
 
-function tickMovingToResource(world: World, eid: number, map: MapData): void {
+function tickMovingToResource(world: World, eid: number, map: MapData, events?: SimulationEventSink): void {
   const target = workerTargetEid[eid];
 
   // Validate target still exists and has resources
@@ -138,7 +139,7 @@ function tickMovingToResource(world: World, eid: number, map: MapData): void {
   const distSq = dx * dx + dy * dy;
 
   if (distSq <= mineRange * mineRange) {
-    startMining(eid, target);
+    startMining(eid, target, events);
   } else if (movePathIndex[eid] < 0) {
     // Not moving and not in range — try to path to resource
     const pathed = pathToResource(eid, target, map);
@@ -146,7 +147,7 @@ function tickMovingToResource(world: World, eid: number, map: MapData): void {
       // Path failed — check if we're already at the closest walkable tile
       if (isAtResourceTile(eid, target, map)) {
         // As close as we can get — start mining anyway
-        startMining(eid, target);
+        startMining(eid, target, events);
       } else if (isBuilding) {
         return; // Gas workers: don't fall back to minerals — retry next tick
       } else {
@@ -162,12 +163,12 @@ function tickMovingToResource(world: World, eid: number, map: MapData): void {
 }
 
 /** Enter Mining state for a worker at a resource target. */
-function startMining(eid: number, target: number): void {
+function startMining(eid: number, target: number, events?: SimulationEventSink): void {
   workerState[eid] = WorkerState.Mining;
   workerMineTimer[eid] = MINE_DURATION;
   movePathIndex[eid] = -1;
   workerCountOnResource[target]++;
-  soundManager.playGather();
+  events?.emit({ type: 'sound', cue: 'gather' });
 }
 
 /** Check if a worker is already standing on the nearest walkable tile to the target. */

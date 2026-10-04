@@ -21,7 +21,7 @@ import { findPath } from '../map/Pathfinder';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { findNearestMineral } from '../ecs/queries';
-import { soundManager } from '../audio/SoundManager';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
 
 type SpawnFn = (type: number, fac: number, x: number, y: number) => number;
@@ -37,6 +37,7 @@ export function productionSystem(
   map: MapData,
   spawnFn: SpawnFn,
   gameTime: number,
+  events?: SimulationEventSink,
 ): void {
   const bits = BUILDING | POSITION;
 
@@ -103,7 +104,7 @@ export function productionSystem(
     }
 
     const newEid = spawnFn(uType, fac, sx, sy);
-    soundManager.playProdComplete();
+    events?.emit({ type: 'sound', cue: 'production-complete' });
 
     if (rallyX[eid] >= 0 && newEid > 0) {
       const isWorker = hasComponents(world, newEid, WORKER);

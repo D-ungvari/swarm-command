@@ -1,5 +1,6 @@
 export type SoundCue =
   | 'stim-activation' | 'siege-mode' | 'cloak-toggle' | 'yamato' | 'snipe' | 'transfuse'
+  | 'gather' | 'production-complete' | 'death'
   | 'bile-impact' | 'fungal-growth' | 'attack-at' | 'voice-line' | 'select-unit' | 'select';
 
 export interface DamageIndicatorEvent {
@@ -18,7 +19,7 @@ export type SimulationEvent =
   | { readonly type: 'camera-shake'; readonly amount: number }
   | { readonly type: 'command-ping'; readonly x: number; readonly y: number; readonly color: number; readonly time: number }
   | { readonly type: 'damage-indicator'; readonly damage: DamageIndicatorEvent }
-  | { readonly type: 'death' | 'gather'; readonly data?: Readonly<Record<string, string | number | boolean | null>> };
+  | { readonly type: 'death'; readonly x: number; readonly y: number; readonly faction: number; readonly time: number; readonly size: number; readonly unitType: number };
 
 export interface SimulationEventSink {
   emit(event: SimulationEvent): void;

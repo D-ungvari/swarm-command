@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addEntity, createWorld } from '../../src/ecs/world';
-import { addUnitComponents, selected, faction, posX, posY, unitType } from '../../src/ecs/components';
+import { addUnitComponents, selected, faction, hpCurrent, posX, posY, unitType } from '../../src/ecs/components';
 import { GameCommandQueue, CommandType } from '../../src/input/CommandQueue';
 import { InputProcessor } from '../../src/input/InputProcessor';
 import { InputManager, type InputState } from '../../src/input/InputManager';
@@ -271,6 +271,7 @@ describe('revival integration: ordered player input', () => {
     const world = createWorld();
     const marine = addEntity(world);
     addUnitComponents(world, marine);
+    hpCurrent[marine] = 100;
     faction[marine] = Faction.Terran;
     selected[marine] = 0;
     posX[marine] = 40;
@@ -296,6 +297,7 @@ describe('revival integration: ordered player input', () => {
     const world = createWorld();
     const marine = addEntity(world);
     addUnitComponents(world, marine);
+    hpCurrent[marine] = 100;
     faction[marine] = Faction.Terran;
     selected[marine] = 1;
     const key = (code: string, sequence: number, ctrl = false): OrderedInputEvent => ({

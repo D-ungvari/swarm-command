@@ -7,7 +7,7 @@ import {
   stimEndTime, hpCurrent, moveSpeed, atkCooldown,
   siegeMode, siegeTransitionEnd,
   workerState, workerTargetEid, resourceType, resourceRemaining,
-  rallyX, rallyY, rallyTargetEid, buildState, buildingType, builderEid, prodUnitType, prodProgress, prodTimeTotal,
+  rallyX, rallyY, buildState, buildingType, prodUnitType, prodProgress, prodTimeTotal,
   prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal, PROD_QUEUE_MAX,
   addonType, upgradingTo, upgradeProgress, upgradeTimeTotal,
   cloaked, burrowed,
@@ -60,6 +60,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { canBuildingResearch, encodeResearch, getUpgradeCost } from './UpgradeSystem';
 import type { CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
+import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
 /**
  * Translates queued game commands into move/attack/attack-move commands for selected units.
@@ -689,7 +690,7 @@ export function commandSystem(
           }
           if (bestTgt === 0) continue;
           // Start channeling: set target, stop movement
-          causticTarget[eid] = bestTgt;
+          setOrderRelationship(world, 'caustic', eid, bestTgt);
           targetEntity[eid] = -1;
           commandMode[eid] = CommandMode.Idle;
           movePathIndex[eid] = -1;
@@ -742,7 +743,7 @@ export function commandSystem(
             }
           }
           if (bestTgt === 0) continue;
-          lockOnTarget[eid] = bestTgt;
+          setOrderRelationship(world, 'lock-on', eid, bestTgt);
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
           atkLastTime[eid] = gameTime; // set cooldown start
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
@@ -795,7 +796,7 @@ export function commandSystem(
           if (bestTgt === 0) continue;
           // Start channel: deduct energy, set neural state, stop Infestor movement
           energy[eid] -= NEURAL_PARASITE_COST;
-          neuralTarget[eid] = bestTgt;
+          setOrderRelationship(world, 'neural', eid, bestTgt);
           neuralEndTime[eid] = gameTime + NEURAL_PARASITE_DURATION;
           neuralStunEndTime[bestTgt] = gameTime + NEURAL_PARASITE_DURATION;
           // Stop Infestor movement (must remain stationary)
@@ -903,7 +904,10 @@ export function commandSystem(
           if (hpCurrent[loadTarget] <= 0) break;
           if (hasComponents(world, loadTarget, BUILDING)) break; // can't load buildings
           // Load the unit
-          loadedInto[loadTarget] = eid;
+          cancelWorkerActivity(world, loadTarget);
+          releaseBuilderAssignment(world, loadTarget);
+          cancelChannels(world, loadTarget);
+          setOrderRelationship(world, 'cargo', loadTarget, eid);
           cargoCount[eid]++;
           // Hide loaded unit: stop movement, make idle
           commandMode[loadTarget] = CommandMode.Idle;
@@ -926,7 +930,7 @@ export function commandSystem(
           const uy = posY[eid];
           for (let cargo = 1; cargo < world.nextEid; cargo++) {
             if (loadedInto[cargo] !== eid) continue;
-            loadedInto[cargo] = 0;
+            setOrderRelationship(world, 'cargo', cargo, 0);
             posX[cargo] = ux + (Math.random() - 0.5) * 20;
             posY[cargo] = uy + (Math.random() - 0.5) * 20;
             commandMode[cargo] = CommandMode.Idle;
@@ -980,6 +984,9 @@ export function commandSystem(
               const queued = issueSemanticOrder(world, eid, 'AttackMove', posX[enemy], posY[enemy], cmd.shiftHeld ?? false, enemy);
               if (!queued.accepted) effect = effectRejected('queue-full');
               else if (queued.activated) {
+                cancelWorkerActivity(world, eid);
+                releaseBuilderAssignment(world, eid);
+                cancelChannels(world, eid);
                 targetEntity[eid] = enemy;
                 commandMode[eid] = CommandMode.AttackTarget;
               }
@@ -1008,7 +1015,7 @@ export function commandSystem(
         for (const eid of selectedBuildings) {
           rallyX[eid] = wx;
           rallyY[eid] = wy;
-          rallyTargetEid[eid] = rallyResource > 0 ? rallyResource : 0;
+          setOrderRelationship(world, 'rally', eid, rallyResource);
         }
 
         if (units.length === 0) break;
@@ -1032,7 +1039,9 @@ export function commandSystem(
             const eid = workers[wi];
             // Round-robin assignment: each worker gets the next least-saturated patch
             const patch = patches[wi % patches.length];
-            workerTargetEid[eid] = patch;
+            cancelWorkerActivity(world, eid);
+            releaseBuilderAssignment(world, eid);
+            setOrderRelationship(world, 'worker', eid, patch);
             workerState[eid] = WorkerState.MovingToResource;
             commandMode[eid] = CommandMode.Gather;
             targetEntity[eid] = -1;
@@ -1065,7 +1074,9 @@ export function commandSystem(
             (ut === UnitType.SCV || ut === UnitType.Drone ? workers : nonWorkers).push(eid);
           }
           for (const eid of workers) {
-            workerTargetEid[eid] = refinery;
+            cancelWorkerActivity(world, eid);
+            releaseBuilderAssignment(world, eid);
+            setOrderRelationship(world, 'worker', eid, refinery);
             workerState[eid] = WorkerState.MovingToResource;
             commandMode[eid] = CommandMode.Gather;
             targetEntity[eid] = -1;
@@ -1094,8 +1105,10 @@ export function commandSystem(
           for (const eid of units) {
             (unitType[eid] === UnitType.SCV ? scvs : others).push(eid);
           }
-          for (const eid of scvs) {
-            workerTargetEid[eid] = friendlyBuilding;
+            for (const eid of scvs) {
+              cancelWorkerActivity(world, eid);
+              releaseBuilderAssignment(world, eid);
+              setOrderRelationship(world, 'worker', eid, friendlyBuilding);
             workerState[eid] = WorkerState.Repairing;
             commandMode[eid] = CommandMode.Gather;
             targetEntity[eid] = -1;
@@ -1134,7 +1147,9 @@ export function commandSystem(
           // SCV repair: target must be damaged and Terran faction (mechanical)
           if (scvs.length > 0 && hpCurrent[friendly] < hpMax[friendly] && faction[friendly] === Faction.Terran) {
             for (const eid of scvs) {
-              workerTargetEid[eid] = friendly;
+              cancelWorkerActivity(world, eid);
+              releaseBuilderAssignment(world, eid);
+              setOrderRelationship(world, 'worker', eid, friendly);
               workerState[eid] = WorkerState.Repairing;
               commandMode[eid] = CommandMode.Gather;
               targetEntity[eid] = -1;
@@ -1143,7 +1158,7 @@ export function commandSystem(
             // Re-set worker state after issuePathCommand (it clears workerState to Idle)
             for (const eid of scvs) {
               workerState[eid] = WorkerState.Repairing;
-              workerTargetEid[eid] = friendly;
+              setOrderRelationship(world, 'worker', eid, friendly);
               commandMode[eid] = CommandMode.Gather;
             }
             emitCommandPing(events, posX[friendly], posY[friendly], 0x44ff44, gameTime);
@@ -1168,7 +1183,12 @@ export function commandSystem(
             for (const eid of units) {
               const queued = issueSemanticOrder(world, eid, 'AttackTarget', posX[enemy], posY[enemy], cmd.shiftHeld ?? false, enemy);
               if (!queued.accepted) effect = effectRejected('queue-full');
-              else if (queued.activated) activateUnitOrder(world, eid, map);
+              else if (queued.activated) {
+                cancelWorkerActivity(world, eid);
+                releaseBuilderAssignment(world, eid);
+                cancelChannels(world, eid);
+                activateUnitOrder(world, eid, map);
+              }
             }
           }
           emitCommandPing(events, wx, wy, 0xff4444, gameTime);
@@ -1329,27 +1349,29 @@ function thorModeSwitch(units: number[]): void {
 
 function stopUnits(world: World, units: number[]): void {
   for (const eid of units) {
+    cancelWorkerActivity(world, eid);
+    releaseBuilderAssignment(world, eid);
+    cancelChannels(world, eid);
+    setOrderRelationship(world, 'target', eid, -1);
     targetEntity[eid] = -1;
     commandMode[eid] = CommandMode.Idle;
     moveTargetX[eid] = -1;
     moveTargetY[eid] = -1;
     movePathIndex[eid] = -1;
-    workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
-    causticTarget[eid] = -1;
   }
 }
 
 function holdUnits(world: World, units: number[]): void {
   for (const eid of units) {
+    cancelWorkerActivity(world, eid);
+    releaseBuilderAssignment(world, eid);
+    cancelChannels(world, eid);
+    setOrderRelationship(world, 'target', eid, -1);
     targetEntity[eid] = -1;
     commandMode[eid] = CommandMode.HoldPosition;
     movePathIndex[eid] = -1;
     velX[eid] = 0;
     velY[eid] = 0;
-    workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
-    causticTarget[eid] = -1;
   }
 }
 
@@ -1442,17 +1464,17 @@ function executeBuildPlacement(
   if (playerFaction === Faction.Zerg) {
     hpCurrent[builder] = 0;
   } else {
-    builderEid[building] = builder;
-    workerTargetEid[builder] = building;
+    setOrderRelationship(world, 'builder', building, builder);
+    setOrderRelationship(world, 'worker', builder, building);
     workerState[builder] = WorkerState.Idle;
     targetEntity[builder] = -1;
     const buildTile = worldToTile(posX[building], posY[building]);
     const walkable = findNearestWalkableTile(map, buildTile.col, buildTile.row);
     if (walkable) {
       const target = tileToWorld(walkable.col, walkable.row);
-      issuePathCommand(world, [builder], target.x, target.y, map, CommandMode.Move);
+      issuePathCommand(world, [builder], target.x, target.y, map, CommandMode.Move, false, true);
       commandMode[builder] = CommandMode.Build;
-      workerTargetEid[builder] = building;
+      setOrderRelationship(world, 'worker', builder, building);
     }
   }
   return { status: 'applied' };
@@ -1461,7 +1483,8 @@ function executeBuildPlacement(
 function hasUnfinishedConstruction(world: World, worker: number): boolean {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING)) continue;
-    if (builderEid[eid] === worker && buildState[eid] === BuildState.UnderConstruction && hpCurrent[eid] > 0) return true;
+    if (resolveOrderRelationship(world, 'builder', eid) === worker &&
+      buildState[eid] === BuildState.UnderConstruction && hpCurrent[eid] > 0) return true;
   }
   return false;
 }
@@ -1699,6 +1722,7 @@ export function issuePathCommand(
   map: MapData,
   mode: CommandMode,
   shiftQueue: boolean = false,
+  preserveBuilderLink: boolean = false,
 ): boolean {
   if (units.length === 0) return true;
   if (shiftQueue && units.some((eid) =>
@@ -1753,7 +1777,14 @@ export function issuePathCommand(
     const kind = mode === CommandMode.AttackMove ? 'AttackMove' : mode === CommandMode.Patrol ? 'Patrol' : 'Move';
     const queued = issueSemanticOrder(world, eid, kind, destX, destY, shiftQueue);
     if (!queued.accepted) return false;
-    if (queued.activated) activateUnitOrder(world, eid, map, destX, destY);
+    if (queued.activated) {
+      if (!preserveBuilderLink) {
+        cancelWorkerActivity(world, eid);
+        releaseBuilderAssignment(world, eid);
+        cancelChannels(world, eid);
+      }
+      activateUnitOrder(world, eid, map, destX, destY);
+    }
   }
   return true;
 }

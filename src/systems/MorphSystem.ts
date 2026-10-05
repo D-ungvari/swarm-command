@@ -4,6 +4,7 @@ import {
   posX, posY, faction, hpCurrent,
   morphTarget, morphProgress, morphTimeTotal,
 } from '../ecs/components';
+import { clearOrderRelationships } from '../simulation/OrderTransitions';
 
 type SpawnFn = (type: number, fac: number, x: number, y: number) => number;
 type KillFn = (eid: number) => void;
@@ -34,6 +35,7 @@ export function morphSystem(
       const y = posY[eid];
 
       spawnFn(targetType, fac, x, y);
+      clearOrderRelationships(world, eid);
       killFn(eid);
 
       morphTarget[eid] = 0;

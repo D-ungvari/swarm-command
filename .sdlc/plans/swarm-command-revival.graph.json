@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "plan": "swarm-command-revival.md",
-  "updated": "2026-10-04",
+  "updated": "2026-10-05",
   "executionStatus": "IN_PROGRESS",
   "selectionPolicy": "lowest rank ready task; all functional/shared-file dependencies must pass; pending parent packages require explicit child claims before implementation",
   "tasks": [
@@ -999,7 +999,7 @@
     {
       "id": "E06",
       "title": "Centralize order cancellation and reference cleanup",
-      "status": "IN_PROGRESS",
+      "status": "BLOCKED",
       "rank": 16,
       "dependsOn": [
         "E05",
@@ -1045,7 +1045,7 @@
         {
           "id": "E06a",
           "order": 1,
-          "status": "IN_PROGRESS",
+          "status": "COMPLETE",
           "dependsOn": ["E01", "E03", "E05"],
           "writeBoundary": [
             "src/simulation/OrderTransitions.ts",
@@ -1061,7 +1061,7 @@
         {
           "id": "E06b",
           "order": 2,
-          "status": "PENDING",
+          "status": "COMPLETE",
           "dependsOn": ["E06a", "E05b", "C06"],
           "writeBoundary": [
             "tests/integration/order-lifecycle.test.ts",

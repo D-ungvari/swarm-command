@@ -2,7 +2,7 @@ import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, BUILDING, WORKER, ATTACK,
   posX, posY, faction,
-  buildState, buildProgress, buildTimeTotal, builderEid,
+  buildState, buildProgress, buildTimeTotal,
   buildingType, hpCurrent, hpMax,
   supplyProvided as supplyProvidedArr,
   commandMode, workerState, workerTargetEid, workerBaseX, workerBaseY,
@@ -18,6 +18,7 @@ import { markCreepDirty } from './CreepSystem';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import { findNearestMineral } from '../ecs/queries';
 import { findPath } from '../map/Pathfinder';
+import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
 /**
  * Handles building construction progress.
@@ -37,12 +38,12 @@ export function buildSystem(
     if (buildState[eid] !== BuildState.UnderConstruction) continue;
 
     const isZerg = faction[eid] === Faction.Zerg;
-    const builder = builderEid[eid];
+    const builder = resolveOrderRelationship(world, 'builder', eid) ?? -1;
 
     if (!isZerg) {
       // Terran: Check builder exists and is close enough
       if (builder < 1 || !entityExists(world, builder) || !hasComponents(world, builder, WORKER)) {
-        builderEid[eid] = -1;
+        setOrderRelationship(world, 'builder', eid, -1);
         continue;
       }
 
@@ -111,8 +112,7 @@ export function buildSystem(
       // Release builder SCV (Terran only — Zerg drone was already consumed)
       if (!isZerg && builder > 0 && entityExists(world, builder)) {
         commandMode[builder] = CommandMode.Idle;
-        workerState[builder] = WorkerState.Idle;
-        workerTargetEid[builder] = -1;
+        cancelWorkerActivity(world, builder);
         // Move SCV out of the building footprint to nearest walkable tile
         if (map) {
           const bTile = worldToTile(posX[eid], posY[eid]);
@@ -124,7 +124,7 @@ export function buildSystem(
           }
         }
       }
-      builderEid[eid] = -1;
+      setOrderRelationship(world, 'builder', eid, -1);
 
       // Auto-gather: when a base building completes, assign nearby idle workers to mine
       if (map && (bt === BuildingType.CommandCenter || isHatchType(bt))) {
@@ -142,7 +142,7 @@ export function buildSystem(
             const dx = posX[w] - bx;
             const dy = posY[w] - by;
             if (dx * dx + dy * dy > radiusSq) continue;
-            workerTargetEid[w] = mineral;
+            setOrderRelationship(world, 'worker', w, mineral);
             workerState[w] = WorkerState.MovingToResource;
             commandMode[w] = CommandMode.Gather;
             workerBaseX[w] = bx;

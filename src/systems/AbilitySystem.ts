@@ -40,6 +40,7 @@ import {
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
+import { resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
 function emitDamageIndicator(events: SimulationEventSink | undefined, damage: { x: number; y: number; amount: number; time: number; color: number }): void {
   events?.emit({ type: 'damage-indicator', damage });
@@ -535,12 +536,12 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
     if (unitType[eid] !== UnitType.Corruptor) continue;
     if (hpCurrent[eid] <= 0) continue;
 
-    const tgt = causticTarget[eid];
+    const tgt = resolveOrderRelationship(world, 'caustic', eid) ?? causticTarget[eid];
     if (tgt < 1) continue;
 
     // Validate target is still alive and is a building
     if (hpCurrent[tgt] <= 0 || !hasComponents(world, tgt, BUILDING | HEALTH)) {
-      causticTarget[eid] = -1;
+      setOrderRelationship(world, 'caustic', eid, -1);
       continue;
     }
 
@@ -548,7 +549,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
     const dx = posX[tgt] - posX[eid];
     const dy = posY[tgt] - posY[eid];
     if (dx * dx + dy * dy > rangeSq) {
-      causticTarget[eid] = -1;
+      setOrderRelationship(world, 'caustic', eid, -1);
       continue;
     }
 
@@ -570,7 +571,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
 
     // If target died, clear channel
     if (hpCurrent[tgt] <= 0) {
-      causticTarget[eid] = -1;
+      setOrderRelationship(world, 'caustic', eid, -1);
     }
   }
 }
@@ -583,26 +584,26 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Cyclone) continue;
-    const tgt = lockOnTarget[eid];
+    const tgt = resolveOrderRelationship(world, 'lock-on', eid) ?? lockOnTarget[eid];
     if (tgt < 0) continue;
 
     // Caster dead — break lock
     if (hpCurrent[eid] <= 0) {
-      lockOnTarget[eid] = -1;
+      setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
       continue;
     }
 
     // Target dead or doesn't exist — break lock
     if (!entityExists(world, tgt) || hpCurrent[tgt] <= 0) {
-      lockOnTarget[eid] = -1;
+      setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
       continue;
     }
 
     // Lock expired — break
     if (gameTime >= lockOnEndTime[eid]) {
-      lockOnTarget[eid] = -1;
+      setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
       continue;
     }
@@ -611,7 +612,7 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
     const dx = posX[tgt] - posX[eid];
     const dy = posY[tgt] - posY[eid];
     if (dx * dx + dy * dy > BREAK_RANGE_SQ) {
-      lockOnTarget[eid] = -1;
+      setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
       continue;
     }
@@ -635,7 +636,7 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
 
     // If target died, break lock
     if (hpCurrent[tgt] <= 0) {
-      lockOnTarget[eid] = -1;
+      setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
     }
   }
@@ -704,7 +705,7 @@ function processNeuralParasite(world: World, gameTime: number): void {
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Infestor) continue;
-    const tgt = neuralTarget[eid];
+    const tgt = resolveOrderRelationship(world, 'neural', eid) ?? neuralTarget[eid];
     if (tgt < 0) continue;
 
     let shouldBreak = false;
@@ -733,7 +734,7 @@ function processNeuralParasite(world: World, gameTime: number): void {
       if (entityExists(world, tgt) && hpCurrent[tgt] > 0) {
         neuralStunEndTime[tgt] = gameTime;
       }
-      neuralTarget[eid] = -1;
+      setOrderRelationship(world, 'neural', eid, -1);
       neuralEndTime[eid] = 0;
       continue;
     }

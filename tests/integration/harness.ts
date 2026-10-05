@@ -8,4 +8,5 @@ export const integrationTestFiles = [
   'tests/integration/targeting.test.ts',
   'tests/integration/camera.test.ts',
   'tests/integration/orders.test.ts',
+  'tests/integration/order-lifecycle.test.ts',
 ] as const;

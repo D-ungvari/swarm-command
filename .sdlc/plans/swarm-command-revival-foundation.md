@@ -1496,7 +1496,7 @@ Separate player intent from navigation paths and temporary combat engagement.
 
 ### Task E06: Centralize order cancellation and reference cleanup
 **Parent:** SC-REVIVAL
-**Status:** IN_PROGRESS
+**Status:** BLOCKED — E06a/E06b are complete; parent morph inheritance remains blocked on B02/B03 exact reference evidence.
 **Size:** L
 **Depends on:** E05, E01, E03
 **Unblocks:** N01, N02, G04, G05, G07

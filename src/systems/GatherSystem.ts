@@ -19,6 +19,10 @@ import { findPath } from '../map/Pathfinder';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
+import {
+  beginMiningReservation, recordWorkerCargoKind, releaseMiningReservation,
+  resolveOrderRelationship, setOrderRelationship, takeWorkerCargoKind,
+} from '../simulation/OrderTransitions';
 
 const ARRIVAL_THRESHOLD = 96; // px — close enough to base to deposit (~3 tiles, accounts for 3x3 CC footprint)
 
@@ -94,18 +98,18 @@ function getCarryAmount(world: World, target: number): number {
 }
 
 function tickMovingToResource(world: World, eid: number, map: MapData, events?: SimulationEventSink): void {
-  const target = workerTargetEid[eid];
+  const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];
 
   // Validate target still exists and has resources
   if (target < 1 || !entityExists(world, target)) {
     // Try to find a new mineral patch nearby
     const alt = findNearestMineral(world, posX[eid], posY[eid]);
     if (alt > 0) {
-      workerTargetEid[eid] = alt;
+      setOrderRelationship(world, 'worker', eid, alt);
       pathToResource(eid, alt, map);
     } else {
       workerState[eid] = WorkerState.Idle;
-      workerTargetEid[eid] = -1;
+      setOrderRelationship(world, 'worker', eid, -1);
     }
     return;
   }
@@ -114,18 +118,18 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
   if (hasComponents(world, target, BUILDING)) {
     if (!isGasTarget(world, target)) {
       workerState[eid] = WorkerState.Idle;
-      workerTargetEid[eid] = -1;
+      setOrderRelationship(world, 'worker', eid, -1);
       return;
     }
   } else if (resourceRemaining[target] <= 0) {
     // Mineral patch depleted
     const alt = findNearestMineral(world, posX[eid], posY[eid]);
     if (alt > 0) {
-      workerTargetEid[eid] = alt;
+      setOrderRelationship(world, 'worker', eid, alt);
       pathToResource(eid, alt, map);
     } else {
       workerState[eid] = WorkerState.Idle;
-      workerTargetEid[eid] = -1;
+      setOrderRelationship(world, 'worker', eid, -1);
     }
     return;
   }
@@ -139,7 +143,7 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
   const distSq = dx * dx + dy * dy;
 
   if (distSq <= mineRange * mineRange) {
-    startMining(eid, target, events);
+    startMining(world, eid, target, events);
   } else if (movePathIndex[eid] < 0) {
     // Not moving and not in range — try to path to resource
     const pathed = pathToResource(eid, target, map);
@@ -147,14 +151,14 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
       // Path failed — check if we're already at the closest walkable tile
       if (isAtResourceTile(eid, target, map)) {
         // As close as we can get — start mining anyway
-        startMining(eid, target, events);
+        startMining(world, eid, target, events);
       } else if (isBuilding) {
         return; // Gas workers: don't fall back to minerals — retry next tick
       } else {
         // Can't reach this patch (blocked by other workers/terrain) — try a different one
         const alt = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE);
         if (alt > 0 && alt !== target) {
-          workerTargetEid[eid] = alt;
+          setOrderRelationship(world, 'worker', eid, alt);
           pathToResource(eid, alt, map);
         }
       }
@@ -163,11 +167,10 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
 }
 
 /** Enter Mining state for a worker at a resource target. */
-function startMining(eid: number, target: number, events?: SimulationEventSink): void {
-  workerState[eid] = WorkerState.Mining;
+function startMining(world: World, eid: number, target: number, events?: SimulationEventSink): void {
+  beginMiningReservation(world, eid, target);
   workerMineTimer[eid] = MINE_DURATION;
   movePathIndex[eid] = -1;
-  workerCountOnResource[target]++;
   events?.emit({ type: 'sound', cue: 'gather' });
 }
 
@@ -184,29 +187,26 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
   workerMineTimer[eid] -= dt;
   if (workerMineTimer[eid] > 0) return;
 
-  const target = workerTargetEid[eid];
+  const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];
 
   // Validate target
   if (target < 1 || !entityExists(world, target) || resourceRemaining[target] <= 0) {
     // Decrement saturation counter before going idle
-    if (target >= 1 && workerCountOnResource[target] > 0) {
-      workerCountOnResource[target]--;
-    }
+    releaseMiningReservation(world, eid);
     workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
+    setOrderRelationship(world, 'worker', eid, -1);
     return;
   }
 
   // Decrement saturation — worker is leaving to return to base
-  if (workerCountOnResource[target] > 0) {
-    workerCountOnResource[target]--;
-  }
+  releaseMiningReservation(world, eid);
 
   // Apply efficiency penalty for over-saturated patches (more than 2 workers)
   const currentWorkers = workerCountOnResource[target]; // already decremented
   // saturation check: if 2+ others were mining at same time (i.e. counter was >2 before decrement)
   const totalOnPatch = currentWorkers + 1; // include this worker that just finished
   let carryAmount = getCarryAmount(world, target);
+  const isGasCargo = isGasTarget(world, target);
   if (totalOnPatch > 2) {
     const efficiency = Math.min(1.0, 2.0 / totalOnPatch);
     carryAmount = Math.round(carryAmount * efficiency);
@@ -215,6 +215,7 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
   // Pick up resources (capped at remaining)
   const amount = Math.min(carryAmount, resourceRemaining[target]);
   workerCarrying[eid] = amount;
+  recordWorkerCargoKind(world, eid, isGasCargo);
   resourceRemaining[target] -= amount;
 
   // For non-Refinery resource entities, also reduce HP for depletion visual
@@ -247,8 +248,9 @@ function tickReturningToBase(
   // Close enough OR path finished (worker is as close as it can get) — deposit
   if (distSq <= ARRIVAL_THRESHOLD * ARRIVAL_THRESHOLD || movePathIndex[eid] < 0) {
     // Determine what we're carrying based on target
-    const target = workerTargetEid[eid];
-    const isGas = target >= 1 && entityExists(world, target) && isGasTarget(world, target);
+    const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];
+    const recordedKind = takeWorkerCargoKind(world, eid);
+    const isGas = recordedKind ?? (target >= 1 && entityExists(world, target) && isGasTarget(world, target));
 
     // Deposit
     const fac = faction[eid];
@@ -266,7 +268,7 @@ function tickReturningToBase(
       // For Refinery (gas), stick with the same one
       if (hasComponents(world, target, BUILDING) && !isGasTarget(world, target)) {
         workerState[eid] = WorkerState.Idle;
-        workerTargetEid[eid] = -1;
+        setOrderRelationship(world, 'worker', eid, -1);
         return;
       }
       if (isGas) {
@@ -277,7 +279,7 @@ function tickReturningToBase(
         // Mineral: pick least-saturated nearby patch for balanced gathering
         const better = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE);
         const nextTarget = better > 0 ? better : target;
-        workerTargetEid[eid] = nextTarget;
+        setOrderRelationship(world, 'worker', eid, nextTarget);
         workerState[eid] = WorkerState.MovingToResource;
         pathToResource(eid, nextTarget, map);
       }
@@ -286,12 +288,12 @@ function tickReturningToBase(
       const alt = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE)
         || findNearestMineral(world, posX[eid], posY[eid]);
       if (alt > 0) {
-        workerTargetEid[eid] = alt;
+        setOrderRelationship(world, 'worker', eid, alt);
         workerState[eid] = WorkerState.MovingToResource;
         pathToResource(eid, alt, map);
       } else {
         workerState[eid] = WorkerState.Idle;
-        workerTargetEid[eid] = -1;
+        setOrderRelationship(world, 'worker', eid, -1);
       }
     }
   }
@@ -306,19 +308,19 @@ function tickRepairing(
   map: MapData,
   resources: Record<number, PlayerResources>,
 ): void {
-  const target = workerTargetEid[eid];
+  const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];
 
   // Validate target still exists and is alive
   if (target < 1 || !entityExists(world, target) || hpCurrent[target] <= 0) {
     workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
+    setOrderRelationship(world, 'worker', eid, -1);
     return;
   }
 
   // Check if target is still damaged
   if (hpCurrent[target] >= hpMax[target]) {
     workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
+    setOrderRelationship(world, 'worker', eid, -1);
     return;
   }
 
@@ -327,7 +329,7 @@ function tickRepairing(
   const res = resources[fac];
   if (!res || res.minerals <= 0) {
     workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
+    setOrderRelationship(world, 'worker', eid, -1);
     return;
   }
 
@@ -356,7 +358,7 @@ function tickRepairing(
   const affordable = Math.min(hpToRestore, res.minerals / REPAIR_COST_RATIO);
   if (affordable <= 0) {
     workerState[eid] = WorkerState.Idle;
-    workerTargetEid[eid] = -1;
+    setOrderRelationship(world, 'worker', eid, -1);
     return;
   }
 

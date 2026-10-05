@@ -4,6 +4,7 @@ import {
   rallyTargetEid, resetComponents, selected, targetEntity, workerCountOnResource, workerTargetEid,
 } from './components';
 import { entityAllocated, entityExists, entityIsAlive, removeEntity, type World } from './world';
+import { clearOrderRelationships } from '../simulation/OrderTransitions';
 
 export type EntityLifecycleCleanup = (world: World, eid: number) => void;
 const cleanupHooks = new Set<EntityLifecycleCleanup>();
@@ -17,6 +18,7 @@ export function registerEntityLifecycleCleanup(cleanup: EntityLifecycleCleanup):
 /** Mark logical death once while preserving component data for death presentation. */
 export function markEntityDead(world: World, eid: number): boolean {
   if (!entityIsAlive(world, eid)) return false;
+  clearOrderRelationships(world, eid);
   world.alive[eid] = 0;
   selected[eid] = 0;
   for (const cleanup of [...cleanupHooks]) cleanup(world, eid);

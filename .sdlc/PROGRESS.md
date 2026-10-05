@@ -9,7 +9,7 @@ E06 — Centralize order cancellation and reference cleanup.
 ## Context for Next Session
 - E06a and E06b are implemented, validated, and independently reviewed PASS. The parent remains BLOCKED because ledger-driven morph inheritance requires the exact reference evidence that B02 has not acquired; do not infer it.
 - E06 added a per-world relationship authority, generation-checked worker/builder/cargo/channel links, exact-once mining reservation release, builder interruption cleanup, final-load deposit preservation, and lifecycle regressions.
-- Evidence: `npm test` PASS (339 passed, 7 TODO); typecheck PASS; build PASS; registered integration executes 85 passing cases and remains BLOCKED by 7 unrelated TODOs; known-failure lane reports no active exact reproductions and zero certification credit; independent review PASS.
+- Evidence: `npm test` PASS (339 passed, 7 TODO); typecheck PASS; build PASS; registered integration executes 85 passing cases and remains BLOCKED by 7 unrelated TODOs; known-failure lane reports no active exact reproductions and zero certification credit; independent review PASS. 2026-10-05 `reference:probe` reconfirmed `BLOCKED_NO_INSTALL`; probe self-test PASS.
 - Preserve existing local user changes in `src/systems/CombatSystem.ts`, `tests/integration/input-ordering.test.ts`, `artifacts/`, and `debug.log`.
 - No other task is ready while B02 and E06 remain blocked. Resume when exact authorized 5.0.15 hotfix build/data identity is available, complete B02/B03 evidence, then revisit E06.
 

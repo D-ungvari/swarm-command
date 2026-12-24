@@ -1456,10 +1456,11 @@ export class EntityRenderer implements Bodies {
       s.death = Math.min(1, age / CORPSE_SECONDS);
       const look = this.resetLook(c.faction);
       const sink = Math.max(0, (age - CORPSE_SECONDS) / CORPSE_SINK_SECONDS);
-      look.fade = sink * sink;
+      // They sink into the ground whole; only the last remains dissolve, since that shows as a pattern of dots
+      look.fade = Math.max(0, sink - 0.75) * 4;
       // The dead darken, so that the living stand out
-      look.shimmer = -0.62 * Math.min(1, age / 0.7);
-      const y = c.y - sink * 0.3;
+      look.shimmer = -0.7 * Math.min(1, age / 0.45);
+      const y = c.y - sink * sink * Math.max(0.35, c.model.meta.radius * 1.1);
       // Flyers tumble inside their own death pose; mark the crash
       if (c.air && age >= 0.8 && age - ctx.dt < 0.8) {
         this.effects.explosion({ x: c.x, y: this.field.heightAt(c.x, c.z) + 0.4, z: c.z }, c.model.meta.radius, c.faction === Faction.Zerg);

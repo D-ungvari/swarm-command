@@ -76,6 +76,13 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       continue;
     }
 
+    // On the attack-move a Medivac stays with its patient, then flies on
+    if (unitType[eid] === UnitType.Medivac && commandMode[eid] === CommandMode.AttackMove && targetEntity[eid] > 0) {
+      velX[eid] = velY[eid] = 0;
+      lastMovedTime[eid] = gameTime;
+      continue;
+    }
+
     let pathIdx = movePathIndex[eid];
 
     const activeOrder = unitOrders(world).active(eid);

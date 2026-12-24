@@ -1,4 +1,4 @@
-import { labProgress, labResearch, labTimeTotal } from '../../ecs/components';
+import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker } from '../../systems/CargoSystem';
 import { expiresAt, tumorReadyAt } from '../../ecs/components';
@@ -338,7 +338,7 @@ export class Console {
       sub.textContent = burrowed[eid] === 1 ? `${kind}, burrowed` : siegeMode[eid] === 1 ? `${kind}, sieged` : kind;
     });
     if (atkDamage[eid] > 0) {
-      line('Damage', () => num(atkDamage[eid]) + (def && def.bonusDamage > 0 ? ` (+${def.bonusDamage} vs ${def.bonusVsTag === ArmorClass.Armored ? 'armored' : 'light'})` : ''));
+      line('Damage', () => num(atkDamage[eid]) + (def && bonusDmg[eid] > 0 ? ` (+${bonusDmg[eid]} vs ${bonusVsTag[eid] === ArmorClass.Armored ? 'armored' : 'light'})` : ''));
       line('Weapon cooldown', () => `${num(atkCooldown[eid] / 1000)} s`);
       line('Range', () => num(atkRange[eid] / TILE_SIZE));
     }

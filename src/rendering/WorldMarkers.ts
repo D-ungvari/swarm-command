@@ -177,6 +177,14 @@ export class WorldMarkers {
     if (lockOnEndTime[eid] > time) beam(lockOnTarget[eid], 0xff5040, 0.05);
     if (neuralEndTime[eid] > time) beam(neuralTarget[eid], 0xc060ff, 0.12);
     if (causticTarget[eid] > 0) beam(causticTarget[eid], 0x9be82a, 0.14);
+    if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0) {
+      const patient = targetEntity[eid];
+      beam(patient, 0x6dffb0, 0.1);
+      if (entities.drawn[patient] === 1 && Math.random() < dt * 9) {
+        const r = entities.radius[patient];
+        particles.spawn(Sprite.Glow, { x: entities.x[patient] + (Math.random() - 0.5) * r * 2, y: entities.y[patient] + 0.2, z: entities.z[patient] + (Math.random() - 0.5) * r * 2, vy: 0.9, life: 0.7, size: 0.14, color: 0x7dffc0, gain: 2 });
+      }
+    }
     const drip = (color: number, rate: number, alpha: number): void => {
       if (Math.random() > dt * rate) return;
       const r = entities.radius[eid];

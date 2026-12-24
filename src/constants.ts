@@ -317,7 +317,11 @@ export const SIEGE_COOLDOWN = 2140;        // ms (mobile is 740ms)
 export const SIEGE_MIN_RANGE = 2;          // tiles
 
 // Medivac Heal
-export const MEDIVAC_HEAL_RATE = 9.0;
+/** 12.6 health per second to one patient at a time, three health for each energy. */
+export const MEDIVAC_HEAL_RATE = 12.6;
+export const MEDIVAC_HEAL_PER_ENERGY = 3;
+export const MEDIVAC_ENERGY_MAX = 200;
+export const MEDIVAC_ENERGY_REGEN = 0.7875;
 export const MEDIVAC_HEAL_RANGE = 4;
 
 // Roach Regen

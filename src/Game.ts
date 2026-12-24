@@ -1604,6 +1604,7 @@ export class Game {
     }
     if (type === UnitType.Medivac) {
       cargoCapacity[eid] = 8;
+      energy[eid] = 50;
     }
     // Mobile detectors
     if (type === UnitType.Raven || type === UnitType.Overseer) {

@@ -1,3 +1,5 @@
+import { hellbatMode, targetEntity } from '../ecs/components';
+import { bodyGap } from '../ecs/bodies';
 import { jammed } from './SpecialistSystem';
 import { revealed } from '../ecs/components';
 import { loadedInto } from '../ecs/components';
@@ -28,7 +30,7 @@ import { UNIT_DEFS } from '../data/units';
 import {
   UnitType, Faction, SiegeMode, CommandMode, TILE_SIZE,
   SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
-  MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
+  MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT,
   REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT,
   QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN,
@@ -56,7 +58,7 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processStimExpiry(world, gameTime);
   processSlowExpiry(world, gameTime);
   processSiegeTransitions(world, gameTime);
-  processMedivacHeal(world, dt);
+  processMedivacHeal(world, dt, gameTime);
   processRoachRegen(world, dt, gameTime);
   processReaperRegen(world, dt, gameTime);
   processGhostCloak(world, dt);
@@ -199,43 +201,45 @@ function processSiegeTransitions(world: World, gameTime: number): void {
   }
 }
 
-function processMedivacHeal(world: World, dt: number): void {
-  const healRangePx = MEDIVAC_HEAL_RANGE * TILE_SIZE;
-  const healRangeSq = healRangePx * healRangePx;
-  const healAmount = MEDIVAC_HEAL_RATE * dt;
+const PATIENTS: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.SCV, UnitType.Ghost, UnitType.Reaper]);
 
-  const bits = POSITION | ABILITY | UNIT_TYPE | HEALTH;
+function canHeal(world: World, medivac: number, other: number): boolean {
+  if (other <= 0 || other === medivac || faction[other] !== faction[medivac] || hpCurrent[other] <= 0 || hpCurrent[other] >= hpMax[other] || loadedInto[other] > 0) return false;
+  if (!hasComponents(world, other, POSITION | HEALTH | UNIT_TYPE) || hasComponents(world, other, BUILDING)) return false;
+  if (!PATIENTS.has(unitType[other]) && !(unitType[other] === UnitType.Hellion && hellbatMode[other] === 1)) return false;
+  return bodyGap(medivac, other) <= MEDIVAC_HEAL_RANGE * TILE_SIZE;
+}
 
+/** One patient per Medivac, kept until whole; the patient is its `targetEntity`, so the model turns its emitter that way. */
+function processMedivacHeal(world: World, dt: number, gameTime: number): void {
+  attended.clear();
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, bits)) continue;
-    if (unitType[eid] !== UnitType.Medivac) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    const mx = posX[eid];
-    const my = posY[eid];
-    const myFac = faction[eid];
-
-    // Scan for nearby wounded bio allies
-    for (let other = 1; other < world.nextEid; other++) {
-      if (other === eid) continue;
-      if (!hasComponents(world, other, POSITION | HEALTH | UNIT_TYPE)) continue;
-      if (faction[other] !== myFac) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      if (hpCurrent[other] >= hpMax[other]) continue;
-
-      // Only heal biological units (Marine, Marauder, SCV, Ghost, Reaper)
-      const ut = unitType[other] as UnitType;
-      if (ut !== UnitType.Marine && ut !== UnitType.Marauder && ut !== UnitType.SCV
-        && ut !== UnitType.Ghost && ut !== UnitType.Reaper) continue;
-
-      const dx = posX[other] - mx;
-      const dy = posY[other] - my;
-      if (dx * dx + dy * dy > healRangeSq) continue;
-
-      hpCurrent[other] = Math.min(hpMax[other], hpCurrent[other] + healAmount);
+    if (unitType[eid] !== UnitType.Medivac || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION | ABILITY | UNIT_TYPE | HEALTH) || hasComponents(world, eid, BUILDING)) continue;
+    energy[eid] = Math.min(MEDIVAC_ENERGY_MAX, energy[eid] + MEDIVAC_ENERGY_REGEN * dt);
+    // Out of energy: wait until there is enough for a worthwhile heal instead of flickering
+    let patient = targetEntity[eid];
+    if (!canHeal(world, eid, patient) || attended.has(patient) || energy[eid] <= 0.1) {
+      patient = 0;
+      if (energy[eid] >= 1) {
+        let nearest = Infinity;
+        for (let other = 1; other < world.nextEid; other++) {
+          if (attended.has(other) || !canHeal(world, eid, other)) continue;
+          const gap = bodyGap(eid, other);
+          if (gap < nearest) { nearest = gap; patient = other; }
+        }
+      }
     }
+    if (jammed(eid, gameTime)) patient = 0;
+    targetEntity[eid] = patient > 0 ? patient : -1;
+    if (patient <= 0) continue;
+    attended.add(patient);
+    const amount = Math.min(MEDIVAC_HEAL_RATE * dt, hpMax[patient] - hpCurrent[patient], energy[eid] * MEDIVAC_HEAL_PER_ENERGY);
+    hpCurrent[patient] += amount;
+    energy[eid] -= amount / MEDIVAC_HEAL_PER_ENERGY;
+    atkLastTime[eid] = gameTime;
   }
 }
+const attended = new Set<number>();
 
 function processRoachRegen(world: World, dt: number, gameTime: number): void {
   const bits = ABILITY | UNIT_TYPE | HEALTH;

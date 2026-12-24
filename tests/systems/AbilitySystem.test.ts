@@ -1,3 +1,4 @@
+import { energy } from '../../src/ecs/components';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   createTestWorld,
@@ -361,6 +362,7 @@ describe('AbilitySystem', () => {
         hp: 150,
         damage: 0,
       }));
+      energy[medivac] = 50;
       const marine = track(spawnUnit(world, {
         x: 120, y: 100, // 20px away, well within 4 tiles = 128px
         factionId: Faction.Terran,
@@ -372,8 +374,8 @@ describe('AbilitySystem', () => {
       const dt = 1.0; // 1 second
       abilitySystem(world, dt, 10.0);
 
-      // Should heal by MEDIVAC_HEAL_RATE * dt = 9.0 * 1.0 = 9.0
-      expect(hpCurrent[marine]).toBeCloseTo(39);
+      expect(hpCurrent[marine]).toBeCloseTo(42.6);
+      expect(energy[medivac]).toBeCloseTo(50 + 0.7875 - 4.2);
     });
 
     it('does NOT heal full-HP units', () => {
@@ -384,6 +386,7 @@ describe('AbilitySystem', () => {
         hp: 150,
         damage: 0,
       }));
+      energy[medivac] = 50;
       const marine = track(spawnUnit(world, {
         x: 120, y: 100,
         factionId: Faction.Terran,
@@ -405,6 +408,7 @@ describe('AbilitySystem', () => {
         hp: 150,
         damage: 0,
       }));
+      energy[medivac] = 50;
       const tank = track(spawnUnit(world, {
         x: 120, y: 100,
         factionId: Faction.Terran,
@@ -426,6 +430,7 @@ describe('AbilitySystem', () => {
         hp: 150,
         damage: 0,
       }));
+      energy[medivac] = 50;
       const enemyMarine = track(spawnUnit(world, {
         x: 120, y: 100,
         factionId: Faction.Zerg,
@@ -447,6 +452,7 @@ describe('AbilitySystem', () => {
         hp: 150,
         damage: 0,
       }));
+      energy[medivac] = 50;
       const marine = track(spawnUnit(world, {
         x: 120, y: 100,
         factionId: Faction.Terran,
@@ -459,6 +465,20 @@ describe('AbilitySystem', () => {
       abilitySystem(world, 1.0, 10.0);
 
       expect(hpCurrent[marine]).toBe(45); // capped at hpMax
+    });
+
+    it('treats one patient at a time, never the same one twice, and stops without energy', () => {
+      const medivacs = [100, 110].map((x) => track(spawnUnit(world, { x, y: 100, factionId: Faction.Terran, unitTypeId: UnitType.Medivac, hp: 150, damage: 0 })));
+      const marines = [90, 120, 130].map((x) => track(spawnUnit(world, { x, y: 100, factionId: Faction.Terran, unitTypeId: UnitType.Marine, hp: 45 })));
+      for (const eid of marines) hpCurrent[eid] = 10;
+      energy[medivacs[0]] = energy[medivacs[1]] = 50;
+      abilitySystem(world, 1, 10);
+      expect(marines.filter((eid) => hpCurrent[eid] > 10)).toHaveLength(2);
+
+      for (const eid of marines) hpCurrent[eid] = 10;
+      energy[medivacs[0]] = energy[medivacs[1]] = 0;
+      abilitySystem(world, 0.01, 11);
+      expect(marines.every((eid) => hpCurrent[eid] === 10)).toBe(true);
     });
   });
 

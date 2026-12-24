@@ -7,9 +7,10 @@
  *   strip   film strip of one cycle of a pose; attacks have one frame exactly at contact and a dummy where the target's body begins
  *   duel    unit:11,unit:2: two units fight by the real rules with the real effects; see viewer/duel.ts
  *   clip    unit:2*8,unit:11*16: two armies attack each other; tools/film-clip.mjs makes a video of it, see viewer/clip.ts
+ *   match   0:21: a computer match, photographed at chosen moments by tools/match-shot.mjs; see viewer/match.ts
  *   frames  number of pictures in a strip or duel (default 10)
  *   poses   comma list of idle, walk, turn, first (attack that opens a fight), attack (one that follows another), contact, alt,
- *           altwalk, altattack, altcontact, work, cargo, death, build, busy (default idle). Timing and speed are the unit's own.
+ *           altwalk, altattack, altcontact, work, cargo, death, build, busy, open, scan (default idle). Timing and speed are the unit's own.
  *           attack@0.2 is 0.2 s after its start, attack40 is 40 % of its cycle.
  *   t       seconds, frozen when given
  *   view    front (default) | back | left | right (default of strips) | top | under, or a yaw in degrees; the upper row
@@ -27,6 +28,7 @@ async function open(): Promise<void> {
   const params = new URLSearchParams(location.search);
   if (params.has('duel')) await import('./viewer/duel');
   else if (params.has('clip')) await import('./viewer/clip');
+  else if (params.has('match')) await import('./viewer/match');
   else await import('./viewer/models');
 }
 

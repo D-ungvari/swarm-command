@@ -87,7 +87,7 @@ function burst(p: Poses, death: number): void {
   resize(p.gauge, 0);
   resize(p.screens, death < 0.12 ? 1 : 0);
   p.lamps.y = -0.05;
-  resize(p.arcA, 0); resize(p.arcC, 0);
+  resize(p.arcA, 0);
   resize(p.arcB, death > 0.02 && death < 0.1 ? 1 : 0);
 }
 
@@ -121,14 +121,14 @@ export function techLab(): Model {
   b.part('body').part('vat', AXIS).part('swell', AXIS).part('helix', AXIS).part('gantry', AXIS)
     .part('capL', [TANK.x - TANK.half, TANK.y, TANK.z]).part('capR', [TANK.x + TANK.half, TANK.y, TANK.z])
     .part('screens').part('lamps').part('gauge', [GAUGE.x, GAUGE.y, GAUGE.z]).part('door', [0.5, 0.2, 0.72])
-    .part('arcA').part('arcB').part('arcC').part('pool', [TANK.x, DECK_Y + 0.02, TANK.z + 0.2]);
+    .part('arcA', AXIS).part('arcB', AXIS).part('arms').part('pool', [TANK.x, DECK_Y + 0.02, TANK.z + 0.2]);
   const put: Put = (g, s) => { b.add('body', g, s); };
   const on = (part: string): Put => (g, s) => { b.add(part, g, s); };
   /** Shapes turned around +Y, laid along the axis of the tank with +Y toward +X. */
   const lie = (part: string): Put => (g, s) => { b.add(part, g.rotateZ(-Math.PI / 2).translate(...AXIS), s); };
 
   hall();
-  umbilicals(put, SCREEN, [[[-0.66, 0.5, -0.4], [-0.78, 0.5, -0.4]], [[-0.66, 0.5, 0.12], [-0.78, 0.5, 0.12]]], 4);
+  umbilicals(on('arms'), SCREEN, [[[-0.66, 0.5, -0.4], [-0.78, 0.5, -0.4]], [[-0.66, 0.5, 0.12], [-0.78, 0.5, 0.12]]], 4);
   tank();
   scanner();
   bench();
@@ -152,14 +152,20 @@ export function techLab(): Model {
     resize(p.swell, study > 0.02 ? 0.93 + study * (0.1 + 0.012 * Math.sin(t * 6.5)) : 0);
     p.lamps.y = blink(t, s.open > 0.2 ? 0.25 : busy > 0.5 ? 0.5 : 1.3, 0.45, s.seed) ? 0 : -0.05;
     p.door.sy = 1 - 0.85 * s.open;
+    // Under construction the hall comes first, then the tank; then the arms slide out to the parent, and the lights go on at the end
+    const reach = smooth(span(s.build, 0.7, 0.93));
+    p.arms.x = 0.45 * (1 - reach);
+    resize(p.arms, reach > 0 ? 1 : 0);
+    resize(p.screens, live > 0.5 ? 1 : 0);
+    if (live < 1) resize(p.helix, live);
     p.gauge.sx = Math.max(0.0001, s.progress * live);
     resize(p.pool, 0);
     // Discharges run over the glass from cap to cap: one of three bolts at a time, with pauses
     const beat = Math.floor(t * 17);
     const flash = study > 0.6 && (t * 0.9) % 1 < 0.55 ? (beat * 7 + ((beat / 3) | 0)) % 4 : 3;
-    resize(p.arcA, flash === 0 ? 1 : 0);
+    resize(p.arcA, flash === 0 || flash === 2 ? 1 : 0);
+    p.arcA.rx = flash === 2 ? 1.5 : 0;
     resize(p.arcB, flash === 1 ? 1 : 0);
-    resize(p.arcC, flash === 2 ? 1 : 0);
     if (s.death > 0) burst(p, s.death);
   });
 
@@ -278,7 +284,7 @@ export function techLab(): Model {
 
   function arcs(): void {
     const reach = TANK.half + 0.02;
-    for (const [k, part] of ['arcA', 'arcB', 'arcC'].entries()) {
+    for (const [k, part] of ['arcA', 'arcB'].entries()) {
       const at = (i: number): Vec3 => {
         const u = i / 6;
         const inner = i > 0 && i < 6 ? 1 : 0;

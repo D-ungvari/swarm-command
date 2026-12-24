@@ -296,7 +296,7 @@ export function hasCompletedBuilding(world: World, fac: Faction, bType: Building
     if (faction[eid] !== fac) continue;
     const bt = buildingType[eid];
     // A grown hatchery still counts as every stage before it
-    if (bt !== bType && !(bt === BuildingType.OrbitalCommand && bType === BuildingType.CommandCenter) && !(bt === BuildingType.Hive && bType === BuildingType.Lair) && !(bType === BuildingType.Hatchery && isHatchType(bt))) continue;
+    if (bt !== bType && !(bType === BuildingType.CommandCenter && isCommandCenter(bt)) && !(bt === BuildingType.Hive && bType === BuildingType.Lair) && !(bType === BuildingType.Hatchery && isHatchType(bt))) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
     return true;
@@ -402,8 +402,9 @@ export function findFriendlyAt(world: World, wx: number, wy: number, myFaction: 
  *
  * Within each tier, prefer the closest entity.
  * Overkill prevention: skip targets where pendingDamage >= hpCurrent.
+ * Flyers may be looked for further out, since some units have a longer weapon against them.
  */
-export function findBestTarget(world: World, eid: number, range: number): number {
+export function findBestTarget(world: World, eid: number, range: number, airRange = range): number {
   const myFac = faction[eid];
 
   // Track best candidate per priority tier [0..3]
@@ -411,7 +412,7 @@ export function findBestTarget(world: World, eid: number, range: number): number
   const bestDist = [Infinity, Infinity, Infinity, Infinity];
 
   spatialHash.ensureBuilt(world);
-  const candidates = spatialHash.queryRadius(posX[eid], posY[eid], range + bodyRadius[eid] + MAX_BODY_REACH);
+  const candidates = spatialHash.queryRadius(posX[eid], posY[eid], Math.max(range, airRange) + bodyRadius[eid] + MAX_BODY_REACH);
   for (const other of candidates) {
     if (!hasComponents(world, other, POSITION | HEALTH)) continue;
     if (faction[other] === myFac || faction[other] === 0) continue;
@@ -429,7 +430,7 @@ export function findBestTarget(world: World, eid: number, range: number): number
     if (pendingDamage[other] >= hpCurrent[other] * 1.5) continue;
 
     const gap = bodyGap(eid, other);
-    if (gap > range) continue;
+    if (gap > (isAir[other] === 1 ? airRange : range)) continue;
     // Skip targets inside minimum range (e.g., sieged tank can't fire at close targets)
     if (atkMinRange[eid] > 0 && gap < atkMinRange[eid]) continue;
 

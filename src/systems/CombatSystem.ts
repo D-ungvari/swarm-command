@@ -20,6 +20,7 @@ import {
   neuralStunEndTime,
 } from '../ecs/components';
 import { findBestTarget } from '../ecs/queries';
+import { volleyDamage, volleyShots, weaponRange } from './weapons';
 import { bodyGap } from '../ecs/bodies';
 import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
@@ -221,11 +222,14 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const fixed = sm === SiegeMode.Sieged || loadedInto[eid] > 0 || moveSpeed[eid] === 0 || rooted(eid);
 
     const target = targetEntity[eid];
-    let range = atkRange[eid] + (loadedInto[eid] > 0 ? garrisonReach(eid) : 0);
+    const garrison = loadedInto[eid] > 0 ? garrisonReach(eid) : 0;
+    let groundRange = weaponRange(eid, false) + garrison;
+    let airRange = weaponRange(eid, true) + garrison;
 
     // Blinding Cloud: ground units have range clamped to melee (0.5 tiles)
     if (blindingCloudEndTime[eid] > 0 && gameTime < blindingCloudEndTime[eid] && isAir[eid] === 0) {
-      range = Math.min(range, 0.5 * TILE_SIZE);
+      groundRange = Math.min(groundRange, 0.5 * TILE_SIZE);
+      airRange = Math.min(airRange, 0.5 * TILE_SIZE);
     } else if (blindingCloudEndTime[eid] > 0 && gameTime >= blindingCloudEndTime[eid]) {
       blindingCloudEndTime[eid] = 0; // expired — clear
     }
@@ -265,15 +269,13 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
       // SC2 scans at least five tiles around a unit, further when the weapon reaches further.
       // Units holding position, or sieged, only look as far as they can shoot.
-      const aggroRange = commandMode[eid] === CommandMode.HoldPosition || fixed
-        ? range
-        : Math.max(range + TILE_SIZE, MIN_SCAN_RANGE);
-      const enemy = findBestTarget(world, eid, aggroRange);
+      const still = commandMode[eid] === CommandMode.HoldPosition || fixed;
+      const enemy = findBestTarget(world, eid, still ? groundRange : Math.max(groundRange + TILE_SIZE, MIN_SCAN_RANGE), still ? airRange : Math.max(airRange + TILE_SIZE, MIN_SCAN_RANGE));
       if (enemy > 0) {
         // Terran units can't auto-acquire targets hidden in deep fog
         // But allow targeting enemies within weapon range even if fog hasn't refreshed yet
         const myFac = faction[eid] as Faction;
-        if (myFac === Faction.Terran && !isTileVisible(posX[enemy], posY[enemy]) && bodyGap(eid, enemy) > range) {
+        if (myFac === Faction.Terran && !isTileVisible(posX[enemy], posY[enemy]) && bodyGap(eid, enemy) > (isAir[enemy] === 1 ? airRange : groundRange)) {
           continue;
         }
         targetEntity[eid] = enemy;
@@ -290,11 +292,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const tgt = targetEntity[eid];
     if (tgt < 1) continue;
 
-    // Thor has longer range vs air: Javelin=11 tiles, Explosive=10 tiles (ground stays at base range)
-    if (unitType[eid] === UnitType.Thor && isAir[tgt] === 1) {
-      range = (thorMode[eid] === 0 ? 11 : 10) * TILE_SIZE;
-    }
-    if (unitType[eid] === UnitType.Queen && isAir[tgt] === 0) range = 5 * TILE_SIZE;
+    const versusAir = isAir[tgt] === 1;
+    const range = versusAir ? airRange : groundRange;
 
     // --- Range check ---
     const gap = bodyGap(eid, tgt);
@@ -362,31 +361,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // Compute actual damage with SC2 bonus-damage model and armor reduction
     // Multi-hit: armor applies per-hit (Reaper 4×2, Queen ground 4×2, Thor Javelin 6×4)
-    let baseDmg = atkDamage[eid];
-    let hits = atkHitCount[eid] || 1;
-    // Queen dual attack: 4×2=8 vs ground (hitCount=2), 9×1 vs air
-    if (unitType[eid] === UnitType.Queen && isAir[tgt] === 0) {
-      baseDmg = 8;
-    } else if (unitType[eid] === UnitType.Queen && isAir[tgt] === 1) {
-      hits = 1; // air attack is single-hit
-    }
-    if (unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING)) baseDmg = BANELING_BUILDING_DAMAGE;
-    // Thor anti-air: mode 0 = Javelin Missiles (6×4=24, single-target), mode 1 = Explosive Payload (6×1, splash)
-    let thorSplashActive = false;
-    if (unitType[eid] === UnitType.Thor && isAir[tgt] === 1) {
-      if (thorMode[eid] === 0) {
-        baseDmg = 24; // Javelin total (6 per hit × 4 hits)
-      } else {
-        baseDmg = 6;
-        hits = 1; // Explosive Payload is single-hit + splash
-        thorSplashActive = true;
-      }
-    }
-    if (unitType[eid] === UnitType.Battlecruiser && isAir[tgt] === 1) baseDmg = 5;
-    // Thor ground attack is two shells of 30
-    if (unitType[eid] === UnitType.Thor && isAir[tgt] === 0) {
-      hits = 2;
-    }
+    const hits = volleyShots(eid, versusAir);
+    const baseDmg = unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING) ? BANELING_BUILDING_DAMAGE : volleyDamage(eid, versusAir);
+    const thorSplashActive = unitType[eid] === UnitType.Thor && versusAir && thorMode[eid] !== 0;
     const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[tgt]);
     const weaponBonus = getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType);
     const armorBonus = getArmorBonus(resources, faction[tgt], unitType[tgt] as UnitType);

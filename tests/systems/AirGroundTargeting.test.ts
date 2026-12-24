@@ -43,6 +43,16 @@ describe('AirGroundTargeting', () => {
     return eid;
   }
 
+  it('Thor holding position finds flyers with its longer anti-air weapon, but not ground units that far away', () => {
+    const thor = unit({ x: 100, y: 300, factionId: Faction.Terran, unitTypeId: UnitType.Thor, range: 7 * 32, damage: 60, canTargetAirUnit: true });
+    commandMode[thor] = 6;
+    unit({ x: 100 + 9 * 32, y: 340, factionId: Faction.Zerg, unitTypeId: UnitType.Roach, damage: 0 });
+    const mutalisk = unit({ x: 100 + 10 * 32, y: 300, factionId: Faction.Zerg, unitTypeId: UnitType.Mutalisk, damage: 0, isAirUnit: true });
+    combatSystem(world, 1 / 60, 1.0, map);
+    expect(targetEntity[thor]).toBe(mutalisk);
+    expect(atkLastTime[thor]).toBe(1);
+  });
+
   // ── Group 1: Ground-only attacker cannot target air ──
 
   describe('ground-only attacker cannot target air', () => {

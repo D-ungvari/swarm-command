@@ -375,6 +375,8 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
         const together = movePathIndex[eid] >= 0 && movePathIndex[other] >= 0;
         if (!together || distSq > reach * reach * 0.2) continue;
       }
+      // Two on the way to the same spot both have it once they are this close; pushing each other off it would never end
+      if (movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && faction[eid] === faction[other] && nearlyThere(world, eid) && nearlyThere(world, other)) crowded[eid] = crowded[other] = 1;
       let dist = Math.sqrt(distSq);
       if (dist < 0.1) { const angle = eid * 2.4; dx = Math.cos(angle); dy = Math.sin(angle); dist = 1; }
 
@@ -394,6 +396,12 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
       if (b > 0) nudge(other, px * b, py * b, map, gameTime);
     }
   }
+}
+
+/** Whether a unit is all but where it was sent. */
+function nearlyThere(world: World, eid: number): boolean {
+  const order = unitOrders(world).active(eid);
+  return order !== null && order !== undefined && (order.kind === 'Move' || order.kind === 'AttackMove') && Math.hypot(order.x - posX[eid], order.y - posY[eid]) < bodyRadius[eid] * 1.5;
 }
 
 /** Whoever comes to rest under a new structure, a rising depot or the corner of a cliff walks out to the nearest open tile. */

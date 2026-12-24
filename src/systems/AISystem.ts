@@ -310,6 +310,7 @@ function moveTo(world: World, units: number[], x: number, y: number): void {
 
 /** Attack-move, by way of a point if one is given. The units remember where they were going. */
 function march(world: World, units: number[], x: number, y: number, by?: { x: number; y: number }): void {
+  if (units.length === 0) return;
   const goal = { x, y };
   for (const eid of units) brain.goals.set(eid, goal);
   if (by) order(world, CommandType.AttackMove, units, { wx: by.x, wy: by.y });
@@ -415,7 +416,9 @@ function pressOn(world: World, army: Set<number>): void {
     const d = Math.hypot(posX[eid] - posX[lead], posY[eid] - posY[lead]);
     if (d < distance) { distance = d; target = eid; }
   }
-  if (target > 0) march(world, waiting, posX[target], posY[target]);
+  if (target === 0) return;
+  // A Medivac over the structure can do no more than it already does
+  march(world, waiting.filter((eid) => atkDamage[eid] > 0 || Math.hypot(posX[eid] - posX[target], posY[eid] - posY[target]) > 3 * TILE_SIZE), posX[target], posY[target]);
 }
 
 // ─────────────────────────────────────────

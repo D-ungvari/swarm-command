@@ -70,6 +70,7 @@ export class Watchdog {
   private readonly lastX = new Float32Array(MAX_ENTITIES);
   private readonly lastY = new Float32Array(MAX_ENTITIES);
   private readonly travelled = new Float32Array(MAX_ENTITIES);
+  private readonly strayed = new Float32Array(MAX_ENTITIES);
   private readonly windowX = new Float32Array(MAX_ENTITIES);
   private readonly windowY = new Float32Array(MAX_ENTITIES);
   private readonly looks = new Uint8Array(MAX_ENTITIES);
@@ -104,7 +105,7 @@ export class Watchdog {
     for (const row of this.since) row[eid] = 0;
     this.anchorX[eid] = this.lastX[eid] = this.windowX[eid] = posX[eid];
     this.anchorY[eid] = this.lastY[eid] = this.windowY[eid] = posY[eid];
-    this.travelled[eid] = this.looks[eid] = 0;
+    this.travelled[eid] = this.looks[eid] = this.strayed[eid] = 0;
     this.progress[eid] = 0;
     this.goalX[eid] = -1;
   }
@@ -166,14 +167,16 @@ export class Watchdog {
     this.travelled[eid] += Math.hypot(posX[eid] - this.lastX[eid], posY[eid] - this.lastY[eid]);
     this.lastX[eid] = posX[eid];
     this.lastY[eid] = posY[eid];
+    this.strayed[eid] = Math.max(this.strayed[eid], Math.hypot(posX[eid] - this.windowX[eid], posY[eid] - this.windowY[eid]));
     if (++this.looks[eid] >= JITTER_LOOKS) {
       const net = Math.hypot(posX[eid] - this.windowX[eid], posY[eid] - this.windowY[eid]);
-      const restless = this.travelled[eid] > 5 * TILE_SIZE && net < TILE_SIZE && !working && !attacking && !planted && mode !== CommandMode.Patrol;
+      // Out and back again is fine; never getting anywhere is not
+      const restless = this.travelled[eid] > 5 * TILE_SIZE && net < TILE_SIZE && this.strayed[eid] < 2 * TILE_SIZE && !working && !attacking && !planted && mode !== CommandMode.Patrol;
       this.note('jitter', eid, restless, time, facts);
       if (restless) this.note('jitter', eid, true, time + PATIENCE.jitter, facts);
       this.windowX[eid] = posX[eid];
       this.windowY[eid] = posY[eid];
-      this.travelled[eid] = this.looks[eid] = 0;
+      this.travelled[eid] = this.looks[eid] = this.strayed[eid] = 0;
     }
 
     // An order that ended early
@@ -210,7 +213,7 @@ export class Watchdog {
     this.note('no-attack', eid, target > 0 && hpCurrent[target] > 0 && faction[target] !== faction[eid] && still && !queueing && !attacking && !planted, time,
       () => `target ${this.nameOf(target)} ${(bodyGap(eid, target) / TILE_SIZE).toFixed(1)} tiles away, range ${(weaponRange(eid, isAir[target] === 1) / TILE_SIZE).toFixed(1)}; ${facts()}`);
     const foe = attacking || target > 0 || planted ? 0 : this.enemyInReach(eid);
-    this.note('passive', eid, foe > 0 && still, time, () => `${this.nameOf(foe)} ${(bodyGap(eid, foe) / TILE_SIZE).toFixed(1)} tiles away; ${facts()}`);
+    this.note('passive', eid, foe > 0 && still && mode !== CommandMode.Move, time, () => `${this.nameOf(foe)} ${(bodyGap(eid, foe) / TILE_SIZE).toFixed(1)} tiles away; ${facts()}`);
 
     const waiting = mode === CommandMode.Idle && !order && still && !planted && !attacking && unitType[eid] !== UnitType.Overlord && unitType[eid] !== UnitType.Overseer;
     this.note('forgotten', eid, waiting && this.farFromHome(eid) && !this.atTower(eid), time, facts);

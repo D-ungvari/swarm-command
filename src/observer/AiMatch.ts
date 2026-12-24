@@ -1,4 +1,4 @@
-import { type Difficulty, Faction, MAX_ENTITIES, isTownHall, setActivePlayerFaction, STARTING_MINERALS, UpgradeType } from '../constants';
+import { BuildingType, type Difficulty, Faction, MAX_ENTITIES, isTownHall, setActivePlayerFaction, STARTING_MINERALS, UpgradeType } from '../constants';
 import { atkDamage, BUILDING, buildingType, faction, hpCurrent, POSITION, resetComponents, vanished, WORKER } from '../ecs/components';
 import { createWorld, hasComponents, type World } from '../ecs/world';
 import type { CameraView } from '../input/CameraView';
@@ -71,7 +71,7 @@ export class AiMatch {
   winner(): Faction | null {
     const standing = [Faction.Terran, Faction.Zerg].filter((owner) => {
       for (let eid = 1; eid < this.world.nextEid; eid++) {
-        if (faction[eid] === owner && hpCurrent[eid] > 0 && hasComponents(this.world, eid, BUILDING) && buildingType[eid] !== 0) return true;
+        if (faction[eid] === owner && hpCurrent[eid] > 0 && hasComponents(this.world, eid, BUILDING) && buildingType[eid] !== BuildingType.CreepTumor) return true;
       }
       return false;
     });

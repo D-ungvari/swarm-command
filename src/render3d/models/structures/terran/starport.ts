@@ -21,7 +21,7 @@ const SHIP_Y = 1.75;
 /** Flames are modelled this short, so they hide in their nozzles, and stretched in flight. */
 const FOLD = 0.05;
 /** How far the hull climbs when it is airborne. */
-const CLIMB = 1.6;
+const CLIMB = 1.7;
 const FLAT = -Math.PI / 2;
 
 const ASPHALT = tint(S.frame, 0x23272c, { metal: 0.25, rough: 0.8 });
@@ -86,7 +86,9 @@ export function starport(): Model {
   piece('dish', [-1.0, 2.1, -1.0]); piece('fan', [1.0, 1.24, -1.02]);
   piece('lampA', [0, DECK, 0]); piece('lampB', [0, DECK, 0]); piece('lampC', [0, DECK, 0]); piece('beacons', [0, 1, 0]);
   LEAVES.forEach((name) => piece(name, [0, DECK, PZ]));
-  piece('ship', [0, SHIP_Y, PZ]); piece('cradle', [0, SHIP_Y, PZ]); piece('clamps', [0, DECK, PZ]);
+  piece('ship', [0, SHIP_Y, PZ]); piece('cradle', [0, SHIP_Y, PZ]);
+  piece('wings', [0, SHIP_Y + 0.13, PZ - 0.05], 'ship'); piece('nose', [0, SHIP_Y + 0.14, PZ + 0.16], 'ship'); piece('skin', [0, SHIP_Y + 0.16, PZ - 0.1], 'ship'); piece('lit', [0, SHIP_Y + 0.16, PZ], 'ship');
+  piece('clamps', [0, DECK, PZ]);
   piece('doorL', [0.2, 0.98, -0.62]); piece('doorR', [-0.2, 0.98, -0.62]);
   piece('boom', BOOM); piece('hose', [BOOM[0], BOOM[1] + 0.02, BOOM[2] + 0.84], 'boom');
   piece('sockA', [1.24, 1.42, 0.72]); piece('sockB', [1.24, 1.42, 0.9], 'sockA');
@@ -155,12 +157,25 @@ function work(arm: PartPose, fore: PartPose, head: PartPose, weld: PartPose, sid
   weld.sx = weld.sy = weld.sz = arc ? 1.4 + 0.6 * Math.sin(time * 59) : 0.001;
 }
 
+/** Seconds a finished ship takes to get out of sight. */
+const DEPARTURE = 0.5;
+
+/** A piece of the ship is lowered into its place and grows to full size on the way. */
+function fit(part: PartPose, share: number): void {
+  const u = smooth(share);
+  part.y = 0.16 * (1 - u);
+  part.sx = part.sy = part.sz = Math.max(0.001, u);
+}
+
 /** `alt` is flight: 0 stands on its legs, 1 hovers. `open` lets a finished ship go. */
 function animate(p: Poses, s: AnimState): void {
   const t = s.time;
   const w = s.busy;
   const go = s.open;
-  // The lift stays up and open until the ship is away, the machines let go of it at once
+  // A finished ship leaves in half a second; then the lift goes down for the next one, if there is work
+  const since = s.sinceOpen;
+  const gone = clamp01(since / DEPARTURE);
+  const fetch = since < 3 ? smooth((since - DEPARTURE) / 0.3) * (1 - w * smooth((since - 0.95) / 0.7)) : 0;
   const held = Math.min(1, w + go);
   const grip = w * (1 - smooth(go));
   const live = smooth((s.build - 0.93) / 0.07);
@@ -189,7 +204,7 @@ function animate(p: Poses, s: AnimState): void {
 
   // Ship lift: four doors slide under the deck, the hull on its platform comes up, the clamps rise and hold it
   const open = smooth(held * 1.8);
-  const rise = smooth((held - 0.35) / 0.65);
+  const rise = smooth((held - 0.35) / 0.65) * (1 - fetch);
   for (let i = 0; i < 4; i++) {
     const leaf = p[LEAVES[i]];
     leaf.x = open * 0.35 * DIAGONALS[i][0];
@@ -200,14 +215,22 @@ function animate(p: Poses, s: AnimState): void {
   // Folded away it has to fit the shaft
   p.cradle.sx = p.cradle.sz = lerp(0.85, 1.3, rise);
   p.cradle.sy = lerp(0.85, 1.15, rise);
-  // The ship leaves nose up and dwindles; with no other on order there is none to come back when `open` falls
-  const there = Math.max(0.001, (1 - smooth((go - 0.45) / 0.5)) * clamp01((w - 0.1) * 10));
-  p.ship.y = p.cradle.y + 1.7 * go * go;
-  p.ship.z = 0.5 * go * go;
-  p.ship.rx = -0.4 * smooth(go * 1.5);
+  const leaving = gone < 1;
+  // Nose up and away; the next hull is laid on the cradle while that is down in the shaft
+  const there = leaving ? 1 - smooth((gone - 0.55) / 0.45) : since < 0.9 ? 0 : clamp01((w - 0.1) * 10);
+  const away = leaving ? gone * gone : 0;
+  p.ship.y = p.cradle.y + 2 * away;
+  p.ship.z = 0.9 * away;
+  p.ship.rx = leaving ? -0.4 * smooth(gone * 2) : 0;
   p.ship.ry = p.cradle.ry;
-  p.ship.sx = p.ship.sz = p.cradle.sx * there;
-  p.ship.sy = p.cradle.sy * there;
+  p.ship.sx = p.ship.sz = Math.max(0.001, p.cradle.sx * there);
+  p.ship.sy = Math.max(0.001, p.cradle.sy * there);
+  // It grows with the work: frame, wings, nose, back, lights
+  const done = leaving ? 1 : s.progress;
+  fit(p.wings, (done - 0.14) / 0.12);
+  fit(p.nose, (done - 0.38) / 0.12);
+  fit(p.skin, (done - 0.62) / 0.12);
+  fit(p.lit, (done - 0.88) / 0.04);
   p.clamps.y = -0.13 + 0.13 * smooth((grip - 0.7) / 0.3);
   work(p.armL, p.foreL, p.headL, p.weldL, 1, t, grip, hurt);
   work(p.armR, p.foreR, p.headR, p.weldR, -1, t, grip, hurt);
@@ -483,25 +506,37 @@ function cradle(r: Rig): void {
   for (const z of [-0.13, 0.13]) r.add(block(0.2, 0.05, 0.04, { bevel: 0.01, taper: [0.7, 1] }), S.hazard, [0, 0.052, z]);
 }
 
-/** Half-finished ship: nose and wing roots skinned in primer, open ribs behind. Same origin as its cradle. */
+/** Ship in the making, same origin as its cradle: a bare frame, then wings with engines, nose, back plates and lights, each a part of its own. */
 function ship(r: Rig): void {
   r.add(block(0.1, 0.05, 0.56, { bevel: 0.012 }), S.gunmetal, [0, 0.095, -0.02]);
-  for (const z of [-0.2, -0.13, -0.06, 0.01]) {
-    r.add(block(0.17, 0.018, 0.022, { bevel: 0.004 }), S.hull, [0, 0.205, z]);
-    r.add(block(0.02, 0.1, 0.022, { bevel: 0.004 }), S.hull, [0.08, 0.155, z], [0, 0, -0.12], true);
+  for (const z of [-0.2, -0.13, -0.06, 0.01, 0.09, 0.17]) {
+    const k = z > 0.05 ? 0.78 : 1;
+    r.add(block(0.17 * k, 0.018, 0.022, { bevel: 0.004 }), S.hull, [0, 0.205 - (1 - k) * 0.15, z]);
+    r.add(block(0.02, 0.1 * k, 0.022, { bevel: 0.004 }), S.hull, [0.08 * k, 0.155 - (1 - k) * 0.08, z], [0, 0, -0.12], true);
   }
   r.add(chip(0.022, 0.018, 0.26), S.hull, [0, 0.214, -0.09]);
-  r.add(block(0.18, 0.12, 0.15, { bevel: 0.025, taper: [0.8, 0.8] }), S.armor, [0, 0.155, 0.1]);
-  r.add(block(0.15, 0.19, 0.11, { bevel: 0.022, taper: [0.42, 0.45], shear: [0, 0.014] }), PRIMER, [0, 0.145, 0.265], [Math.PI / 2, 0, 0]);
-  r.add(block(0.09, 0.06, 0.13, { bevel: 0.02, taper: [0.7, 0.6], shear: [0, -0.02] }), S.glass, [0, 0.225, 0.12]);
+
+  const nose = r.on('nose');
+  nose.add(block(0.18, 0.12, 0.15, { bevel: 0.025, taper: [0.8, 0.8] }), S.armor, [0, 0.155, 0.1]);
+  nose.add(block(0.15, 0.19, 0.11, { bevel: 0.022, taper: [0.42, 0.45], shear: [0, 0.014] }), PRIMER, [0, 0.145, 0.265], [Math.PI / 2, 0, 0]);
+  nose.add(block(0.09, 0.06, 0.13, { bevel: 0.02, taper: [0.7, 0.6], shear: [0, -0.02] }), S.glass, [0, 0.225, 0.12]);
+
+  const skin = r.on('skin');
+  for (const [z, paint] of [[-0.165, PRIMER], [-0.025, S.armor]] as const) skin.add(block(0.195, 0.11, 0.13, { bevel: 0.02, taper: [0.72, 0.94] }), paint, [0, 0.17, z]);
+
+  const wings = r.on('wings');
+  const lit = r.on('lit');
   for (const s of [1, -1]) {
     const wing: [number, number][] = [[0.09 * s, -0.09], [0.3 * s, 0.04], [0.3 * s, 0.14], [0.09 * s, 0.17]];
-    r.add(plate(wing, 0.024, 0.007), PRIMER, [0, 0.13, 0], [FLAT, 0, 0]);
-    r.add(chip(0.07, 0.014, 0.16), S.armor, [0.2 * s, 0.142, -0.06], [0, 0.5 * s, 0]);
-    r.add(cylinder(0.05, 0.042, 0.2, 12), S.gunmetal, [0.115 * s, 0.15, -0.2], [Math.PI / 2, 0, 0]);
-    r.add(cylinder(0.036, 0.052, 0.05, 12), S.brass, [0.115 * s, 0.15, -0.32], [Math.PI / 2, 0, 0]);
-    r.add(plate([[-0.02, 0], [0.1, 0], [0.0, 0.11], [-0.05, 0.11]], 0.014, 0.004), PRIMER, [0.115 * s, 0.19, -0.2], [0, Math.PI / 2, 0]);
+    wings.add(plate(wing, 0.024, 0.007), PRIMER, [0, 0.13, 0], [FLAT, 0, 0]);
+    wings.add(chip(0.07, 0.014, 0.16), S.armor, [0.2 * s, 0.142, -0.06], [0, 0.5 * s, 0]);
+    wings.add(cylinder(0.05, 0.042, 0.2, 12), S.gunmetal, [0.115 * s, 0.15, -0.2], [Math.PI / 2, 0, 0]);
+    wings.add(cylinder(0.036, 0.052, 0.05, 12), S.brass, [0.115 * s, 0.15, -0.32], [Math.PI / 2, 0, 0]);
+    wings.add(plate([[-0.02, 0], [0.1, 0], [0.0, 0.11], [-0.05, 0.11]], 0.014, 0.004), PRIMER, [0.115 * s, 0.19, -0.2], [0, Math.PI / 2, 0]);
+    lit.add(rod(0.03, 0.05, 10), CORE, [0.115 * s, 0.15, -0.335], [Math.PI / 2, 0, 0]);
+    lit.add(chip(0.03, 0.02, 0.09), S.lightBlue, [0.292 * s, 0.146, -0.085]);
   }
+  lit.add(chip(0.07, 0.016, 0.02), S.lightWarm, [0, 0.262, 0.1]);
 }
 
 /** Yellow lattice boom beside the tower with the filling hose at its tip. Authored level along +Z; the animator parks it upright. */

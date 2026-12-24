@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { block, clamp01, cylinder, lathe, ModelBuilder, Pattern, plate, S, smooth, tint, type AnimState, type Model, type Poses, type Surface, type Vec3 } from '../../../kit';
+import { block, clamp01, cylinder, lathe, ModelBuilder, Pattern, plate, S, smooth, tint, type AnimState, type Model, type PartPose, type Poses, type Surface, type Vec3 } from '../../../kit';
 import { blink, chip, digits, dish, loft, radial, Rig, rod, slab, stripes, T, vent } from './parts';
 
 const ORANGE = tint(S.hazard, 0xdd7d1c, { metal: 0.15, rough: 0.5 });
@@ -92,7 +92,7 @@ function tower(r: Rig, sx: 1 | -1, sz: 1 | -1, claws: string): void {
   low.add(chip(0.16, 0.05, 0.012), T.black, [-0.04 * inner, 0.44, 0.392]).add(chip(0.18, 0.014, 0.03), S.steel, [-0.04 * inner, 0.45, 0.405]);
   low.add(block(0.055, 0.42, 0.04, { bevel: 0.01 }), ORANGE, [0.24 * inner, 0.36, 0.365]);
   low.add(block(0.06, 0.2, 0.04, { bevel: 0.01 }), T.black, [0.17 * inner, 0.3, 0.375]);
-  f.on('glow').add(chip(0.026, 0.14, 0.02), LED, [0.17 * inner, 0.3, 0.4]);
+  f.on('glowLow').add(chip(0.026, 0.14, 0.02), LED, [0.17 * inner, 0.3, 0.4]);
   // Leg structure on both outer sides: corner post, kick plate, hydraulic strut
   for (const [h, side] of [[low, -inner], [leg.frame([0, 0, 0], (Math.PI / 2) * sx), sx * sz]] as const) {
     h.add(block(0.09, 0.5, 0.05, { bevel: 0.014 }), S.steel, [0.325 * side, 0.36, 0.365]);
@@ -190,9 +190,9 @@ export function factory(): Model {
     .part('hook', [0, ROOF + 0.46, PIT_Z], 'trolley').part('billet', [0, ROOF + 0.17, PIT_Z], 'hook')
     .part('stacks', [1.107, 1.3, -0.35], 'body').part('flapA', [STACK_A[0], STACK_A[1], STACK_A[2] - 0.105], 'stacks').part('flapB', [STACK_B[0], STACK_B[1], STACK_B[2] - 0.105], 'stacks')
     .part('dish', [0.46, 1.86, 0.08], 'body').part('fanW', [-1.055, 1.4, 0.96], 'body').part('fanE', [1.055, 1.4, 0.96], 'body')
-    .part('hull', [0, 0.36, TANK_Z], 'body').part('arms', [0, 0.72, 0.93], 'body').part('weld', [0, 0.56, 0.96], 'body')
+    .part('hull', [0, 0.36, TANK_Z], 'body').part('casing', [0, 0.47, TANK_Z], 'hull').part('turret', [0, 0.57, TANK_Z - 0.06], 'hull').part('lit', [0, 0.51, TANK_Z + 0.26], 'hull').part('arms', [0, 0.72, 0.93], 'body').part('weld', [0, 0.56, 0.96], 'body')
     .part('spill', [0, 0.355, 0.74], 'body').part('tread', [0, 0.355, 0.74], 'rampS').part('lamps', [0, 0, 0], 'body')
-    .part('glow', [0, 0.5, 0], 'body').part('bridge', [0.65, 1.5, -0.06], 'body');
+    .part('glow', [0, 0.5, 0], 'body').part('glowLow', [0, 0.5, 0], 'legs').part('bridge', [0.65, 1.5, -0.06], 'body');
   const r = new Rig(b, 'body');
 
   tower(r, -1, -1, 'clawNW');
@@ -396,12 +396,17 @@ export function factory(): Model {
 
   // Half-built tank. It rests out on the ramp, where its baked shading fits, and is drawn back inside while idle
   const car = r.on('hull').frame([0, 0, TANK_Z]);
-  car.add(block(0.34, 0.11, 0.56, { bevel: 0.03, taper: [0.85, 0.78] }), PRIMER, [0, 0.51, 0]);
-  car.add(block(0.115, 0.13, 0.64, { bevel: 0.04 }), S.gunmetal, [0.2, 0.435, 0], [0, 0, 0], true).add(block(0.12, 0.03, 0.5, { bevel: 0.01 }), PRIMER, [0.2, 0.51, 0], [0, 0, 0], true);
+  // Ladder frame, seen until the casing is on
+  for (const x of [-0.1, 0.1]) car.add(block(0.035, 0.04, 0.54, { bevel: 0.008 }), S.gunmetal, [x, 0.47, 0]);
+  for (const z of [-0.22, -0.08, 0.06, 0.2]) car.add(block(0.3, 0.03, 0.035, { bevel: 0.006 }), ORANGE, [0, 0.475, z]);
+  car.on('casing').add(block(0.34, 0.11, 0.56, { bevel: 0.03, taper: [0.85, 0.78] }), PRIMER, [0, 0.51, 0]);
+  car.add(block(0.115, 0.13, 0.64, { bevel: 0.04 }), S.gunmetal, [0.2, 0.435, 0], [0, 0, 0], true);
+  car.on('casing').add(block(0.12, 0.03, 0.5, { bevel: 0.01 }), PRIMER, [0.2, 0.51, 0], [0, 0, 0], true);
   for (const z of [-0.2, 0, 0.2]) car.add(rod(0.045, 0.125, 8), S.steel, [0.2, 0.43, z], [0, 0, Math.PI / 2], true);
-  car.add(block(0.2, 0.075, 0.22, { bevel: 0.025, taper: [0.8, 0.8] }), S.armor, [0, 0.595, -0.06]);
-  car.add(rod(0.022, 0.32, 8), T.pale, [0, 0.6, 0.18], [Math.PI / 2, 0, 0]).add(rod(0.03, 0.06, 8), S.steel, [0, 0.6, 0.33], [Math.PI / 2, 0, 0]);
-  for (const x of [-0.1, 0.1]) car.add(chip(0.05, 0.02, 0.012), BEAM, [x, 0.51, 0.265]);
+  car.on('turret').add(block(0.2, 0.075, 0.22, { bevel: 0.025, taper: [0.8, 0.8] }), S.armor, [0, 0.595, -0.06]);
+  car.on('turret').add(rod(0.022, 0.32, 8), T.pale, [0, 0.6, 0.18], [Math.PI / 2, 0, 0]).add(rod(0.03, 0.06, 8), S.steel, [0, 0.6, 0.33], [Math.PI / 2, 0, 0]);
+  for (const x of [-0.1, 0.1]) car.on('lit').add(chip(0.06, 0.026, 0.014), BEAM, [x, 0.51, 0.268]);
+  car.on('lit').add(chip(0.05, 0.014, 0.05), S.lightRed, [-0.05, 0.64, -0.1]);
   // Firelight in the front opening, spread by `spill` as the line starts up
   const spill = r.on('spill');
   spill.add(chip(1.0, 0.27, 0.01), MOLTEN, [0, 0.5, 0.07]);
@@ -440,6 +445,18 @@ function hammer(u: number): number {
 function louvre(time: number, phase: number): number {
   const u = frac(time * 0.42 + phase);
   return 0.1 + 0.5 * smooth(u * 9) * (1 - smooth((u - 0.3) * 4));
+}
+
+/** The tank moves this far down the ramp while it is being built. */
+const CREEP = 0.3;
+/** Seconds a finished tank takes to roll out of sight. */
+const DEPARTURE = 0.5;
+
+/** A piece of the tank is lowered into its place and grows to full size on the way. */
+function fit(part: PartPose, share: number): void {
+  const u = smooth(share);
+  part.y = 0.14 * (1 - u);
+  part.sx = part.sy = part.sz = Math.max(0.001, u);
 }
 
 /** Seconds in which the crane takes one billet from the melt to the front and comes back. */
@@ -494,17 +511,26 @@ function animate(p: Poses, s: AnimState): void {
   p.dish.rx = hurt * 0.5;
   p.lamps.y = blink(time, 2.2, 0.4, s.seed) ? 0 : -0.045;
 
-  // The tank creeps down the ramp under the welders; when it is done the ramp drops and it rolls off
-  const go = s.open;
-  const off = smooth(go);
-  const jacked = JACKED * w * (1 - smooth(go * 2));
-  const roll = 1.15 * off;
+  // The tank creeps down the ramp under the welders. When it is done the ramp drops and it rolls off; the next one comes out of the hall
+  const jacked = JACKED * w * (1 - smooth(s.open * 2));
+  const since = s.sinceOpen;
+  const leaving = since < DEPARTURE;
+  const off = smooth(s.open);
+  const out = leaving ? 1 : w;
+  const way = clamp01((since - 0.06) / (DEPARTURE - 0.06));
+  // Distance down the ramp: the further the work has come, the further out it stands
+  const roll = leaving ? CREEP + (1.25 - CREEP) * way * (0.35 + 0.65 * way) : CREEP * w * smooth(s.progress);
   const slope = clamp01((0.72 - roll) / 0.3);
-  p.hull.z = (w - 1) * 0.5 * (1 - off) + w * 0.03 * Math.sin(time * 0.7) + roll;
-  p.hull.y = w * (-0.02 + 0.003 * Math.sin(time * 31)) - Math.min(0.32, roll * 0.444) + jacked * 0.35;
-  p.hull.rx = (w * 0.3 + (RAMP_TILT - 0.3) * off) * slope - jacked * 0.6;
-  // Out of the yard it is a real tank's turn; with no other on order there is none to come back when `open` falls
-  p.hull.sx = p.hull.sy = p.hull.sz = Math.max(0.001, (1 - smooth((go - 0.6) / 0.38)) * (go > 0 ? clamp01(w * 8) : 1));
+  p.hull.z = (out - 1) * 0.5 + roll + out * 0.03 * Math.sin(time * 0.7) - (leaving ? 0 : 0.62 * (1 - smooth((since - 0.7) / 0.9)));
+  p.hull.y = out * (-0.02 + 0.003 * Math.sin(time * 31)) - Math.min(0.32, roll * Math.tan(RAMP_TILT - jacked)) + jacked * 0.35;
+  p.hull.rx = (out * 0.3 + (RAMP_TILT - 0.3) * clamp01(roll * 4)) * slope - jacked * (0.6 + 0.4 * clamp01(roll * 4));
+  // Past the ramp it is the real tank's turn
+  p.hull.sx = p.hull.sy = p.hull.sz = Math.max(0.001, leaving ? 1 - smooth((way - 0.7) / 0.3) : since < 0.7 ? 0 : 1);
+  // It grows with the work: frame on tracks, casing, turret, lamps
+  const done = leaving ? 1 : s.progress;
+  fit(p.casing, (done - 0.2) / 0.12);
+  fit(p.turret, (done - 0.55) / 0.12);
+  fit(p.lit, (done - 0.88) / 0.04);
   const reach = w * (1 - off);
   p.arms.y = 0.06 - reach * (0.06 + 0.015 * Math.sin(time * 2.9));
   p.arms.z = 0.05 * w * Math.sin(time * 1.1);
@@ -515,21 +541,21 @@ function animate(p: Poses, s: AnimState): void {
   p.tread.sx = p.spill.sx;
   p.tread.sy = p.tread.sz = p.spill.sy;
   // Windows go dark by drawing back into the walls
-  const out = s.death > 0 || (built < 1 && built < 0.95);
-  p.glow.sx = p.glow.sz = out ? 0.95 : 1;
-  p.bridge.sx = p.bridge.sz = out ? 0.93 : 1;
+  const dark = s.death > 0 || (built < 1 && built < 0.95);
+  p.glow.sx = p.glow.sz = p.glowLow.sx = p.glowLow.sz = dark ? 0.95 : 1;
+  p.bridge.sx = p.bridge.sz = dark ? 0.93 : 1;
 
   // Flight. Springs give under the weight as the legs touch down or push off; no other building rolls this much.
   const air = s.alt;
   const squat = air < 0.16 ? -0.075 * Math.sin((air / 0.16) * Math.PI) : 0;
   const up = ramped(air, 0.14, 1);
-  p.body.y = 1.6 * up + squat + up * 0.05 * Math.sin(time * 0.9);
+  p.body.y = 1.7 * up + squat + up * 0.05 * Math.sin(time * 0.9);
   p.body.rz = up * 0.045 * Math.sin(time * 0.8);
   p.body.rx = up * (0.035 * Math.sin(time * 0.63 + 1) + s.move * 0.09);
   p.legs.y = 0.46 * ramped(air, 0.4, 0.85) - squat;
   const burn = ramped(air, 0.02, 0.14);
   p.flames.y = -0.5 * burn;
-  p.flames.sy = 1 + burn * (0.25 + 0.2 * Math.sin(time * 41) * Math.sin(time * 13));
+  p.flames.sy = 1 + burn * (1.1 + 0.2 * Math.sin(time * 41) * Math.sin(time * 13));
   // Ramps swing up to take off, and hang closed while the building is young
   const shut = Math.max(ramped(air, 0.02, 0.3), 1 - ramped(built, 0.5, 0.64)) * (Math.PI / 2 + RAMP_TILT);
   p.rampS.rx = -Math.max(shut, jacked);

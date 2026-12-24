@@ -261,7 +261,7 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         float rim = pow(1.0 - facing, 3.0);
         totalEmissiveRadiance += vTeam.rgb * rim * 0.16;
         // Hit flash and stim / cloak shimmer
-        totalEmissiveRadiance += vec3(1.0, 0.85, 0.7) * vFx.z * 0.8;
+        totalEmissiveRadiance += vec3(1.0, 0.7, 0.45) * vFx.z * (0.08 + rim * 0.5);
         totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * vFx.w * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));
         // Hot edge where construction is being printed
         float edge = vFx.x - vWorld.y;

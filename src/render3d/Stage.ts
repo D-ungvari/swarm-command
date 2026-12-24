@@ -126,7 +126,12 @@ export class Stage {
     const target = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: this.profile.samples });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.view.camera));
-    if (this.profile.bloom) this.composer.addPass(new UnrealBloomPass(new Vector2(256, 256), 0.42, 0.55, 1.05));
+    if (this.profile.bloom) {
+      const bloom = new UnrealBloomPass(new Vector2(256, 256), 0.42, 0.55, 1.05);
+      // One runaway highlight must not wash out half the screen
+      bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace('65504.0', '9.0');
+      this.composer.addPass(bloom);
+    }
     this.grade = new ShaderPass(GRADE_SHADER);
     this.composer.addPass(this.grade);
   }

@@ -14,7 +14,7 @@ const STYLE = `
 .scenario-countdown #match-hud { display:none; }
 body[data-cursor='target'] { cursor:crosshair; } body[data-cursor='target'] #game-container canvas { cursor:crosshair; }
 body[data-cursor='place'] #game-container canvas { cursor:none; }
-body[data-cursor='enemy'] #game-container canvas { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke='%23ff4a38' stroke-width='2.500'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 3v8M16 21v8M3 16h8M21 16h8'/%3E%3C/svg%3E") 16 16, crosshair; }
+body[data-cursor='enemy'] #game-container canvas { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke='%23ff4a38' stroke-width='2.5'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 3v8M16 21v8M3 16h8M21 16h8'/%3E%3C/svg%3E") 16 16, crosshair; }
 `;
 
 export interface HudState {
@@ -56,8 +56,8 @@ export class HudRenderer {
       hud.appendChild(box);
       return { value, note };
     };
-    const crystal = '<svg viewBox="0 0 32 32"><path d="M10 28L6 13l5-9 5 8 4-6 6 9-4 13z" fill="#4ec5ff" stroke="#d5f3ff" stroke-width="1.500"/><path d="M16 12v16M11 4l1 24" stroke="#d5f3ff" fill="none"/></svg>';
-    const gasIcon = '<svg viewBox="0 0 32 32"><path d="M16 3c5 7 9 11 9 17a9 9 0 01-18 0c0-6 4-10 9-17z" fill="#43d873" stroke="#d3ffdf" stroke-width="1.500"/><circle cx="13" cy="20" r="2.500" fill="#d3ffdf"/></svg>';
+    const crystal = '<svg viewBox="0 0 32 32"><path d="M10 28L6 13l5-9 5 8 4-6 6 9-4 13z" fill="#4ec5ff" stroke="#d5f3ff" stroke-width="1.5"/><path d="M16 12v16M11 4l1 24" stroke="#d5f3ff" fill="none"/></svg>';
+    const gasIcon = '<svg viewBox="0 0 32 32"><path d="M16 3c5 7 9 11 9 17a9 9 0 01-18 0c0-6 4-10 9-17z" fill="#43d873" stroke="#d3ffdf" stroke-width="1.5"/><circle cx="13" cy="20" r="2.5" fill="#d3ffdf"/></svg>';
     const supplyIcon = owner === Faction.Zerg ? glyphSvg('larva') : glyphSvg('techlab');
     const minerals = entry(crystal, '#4ec5ff');
     const gas = entry(gasIcon, '#43d873');

@@ -7,6 +7,7 @@ import { BUILDING, buildingType, faction, hpCurrent } from '../src/ecs/component
 import { hasComponents } from '../src/ecs/world';
 import type { MapType } from '../src/map/MapData';
 import { AiMatch } from '../src/observer/AiMatch';
+import { getAIState } from '../src/systems/AISystem';
 import { TROUBLE_TEXT } from '../src/observer/Watchdog';
 
 /**
@@ -14,12 +15,13 @@ import { TROUBLE_TEXT } from '../src/observer/Watchdog';
  *
  *   npm run observe -- 0:1 2:7:zerg --minutes 12 --level 2
  *
- * Each match is map:number[:side in the upper left]. Without any, every map is played once.
+ * Builds are drawn from the match number unless given as opening/style (data/aiPlans.ts), either of which may be empty:
+ * --terran-build hellion-expand/mech --zerg-build /hydra-lurker. Each match is map:number[:side in the upper left]. Without any, every map is played once.
  * The same three values in the game's "Watch AI vs AI" page replay the match.
  */
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { minutes: { type: 'string', default: '10' }, level: { type: 'string', default: '2' }, zerg: { type: 'string' }, brief: { type: 'boolean', default: false } },
+  options: { minutes: { type: 'string', default: '10' }, level: { type: 'string', default: '2' }, zerg: { type: 'string' }, 'terran-build': { type: 'string' }, 'zerg-build': { type: 'string' }, brief: { type: 'boolean', default: false } },
 });
 const clock = (time: number): string => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
 
@@ -28,8 +30,9 @@ function play(name: string): string {
   const match = new AiMatch({
     map: Number(map) as MapType, seed: Number(seed), home: home === 'zerg' ? Faction.Zerg : Faction.Terran,
     terran: Number(values.level) as Difficulty, zerg: Number(values.zerg ?? values.level) as Difficulty,
+    terranPlan: values['terran-build'], zergPlan: values['zerg-build'],
   });
-  const lines = [`== ${name}`];
+  const lines = [`== ${name}: ${getAIState(Faction.Terran).planName} against ${getAIState(Faction.Zerg).planName}`];
   const seen = new Set<number>();
   const built: Record<number, string[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
   const count = (owner: Faction): string => {

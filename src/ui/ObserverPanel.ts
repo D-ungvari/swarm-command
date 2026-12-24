@@ -3,6 +3,7 @@ import { faction, hpCurrent, posX, posY, supplyCost, UNIT_TYPE, WORKER } from '.
 import { hasComponents, type World } from '../ecs/world';
 import { LEVEL_NAMES } from '../observer/levels';
 import { TROUBLE_TEXT, type Report, type Watchdog } from '../observer/Watchdog';
+import { getAIState } from '../systems/AISystem';
 import type { PlayerResources } from '../types';
 import { clock } from './CoachPanel';
 
@@ -10,7 +11,7 @@ export const OBSERVER_SPEEDS = [0.5, 1, 2, 4, 8] as const;
 const SHOWN = 80;
 
 /** The two computer players of a match without a human. The same number plays the same match again. */
-export interface ObserverSetup { terran: Difficulty; zerg: Difficulty; home: Faction.Terran | Faction.Zerg; number: number; mapName: string }
+export interface ObserverSetup { terran: Difficulty; zerg: Difficulty; home: Faction.Terran | Faction.Zerg; number: number; mapName: string; terranPlan: string; zergPlan: string }
 export type Side = Faction.Terran | Faction.Zerg;
 /** Whose fog of war is on screen; null lifts it. */
 export type Sight = Side | null;
@@ -139,6 +140,7 @@ export class ObserverPanel {
     const { setup } = this;
     const lines = [
       `Swarm Command, AI against AI on ${setup.mapName}. Terran ${LEVEL_NAMES[setup.terran]}, Zerg ${LEVEL_NAMES[setup.zerg]}, ${setup.home === Faction.Zerg ? 'Zerg' : 'Terran'} on the first start, match ${setup.number}, watched to ${clock(this.time)}.`,
+      `Builds: Terran ${getAIState(Faction.Terran).plan}, Zerg ${getAIState(Faction.Zerg).plan}.`,
       ...this.notes.map((note) => `${clock(note.time)} NOTE ${note.text || '(no text)'} [${note.detail}]`),
       ...this.watchdog.reports.map((report) => `${clock(report.since)} ${report.name} #${report.eid} ${TROUBLE_TEXT[report.kind]} [${report.kind}: ${report.detail}]`),
     ];
@@ -199,7 +201,7 @@ export class ObserverPanel {
       : [Math.max(upgrades[UpgradeType.ZergMelee], upgrades[UpgradeType.ZergRanged]), upgrades[UpgradeType.ZergCarapace]];
     const cell = (label: string, value: string, note = ''): string => `<div><small>${label}</small>${value}${note ? `<i>${note}</i>` : ''}</div>`;
     const level = LEVEL_NAMES[side === Faction.Terran ? this.setup.terran : this.setup.zerg];
-    return `<section class="${side === Faction.Terran ? 'terran' : 'zerg'}"><b>${side === Faction.Terran ? 'Terran' : 'Zerg'}<small>${level}</small></b>${[
+    return `<section class="${side === Faction.Terran ? 'terran' : 'zerg'}"><b>${side === Faction.Terran ? 'Terran' : 'Zerg'}<small>${level}</small><small>${getAIState(side).opening}</small></b>${[
       cell('Supply', `${Math.ceil(supplyUsed)}/${Math.min(200, supplyProvided)}`), cell('Workers', String(workers)), cell('Army', String(Math.ceil(army))),
       cell('Minerals', String(Math.floor(minerals)), `+${Math.round(mineralIncome)}`), cell('Gas', String(Math.floor(gas)), `+${Math.round(gasIncome)}`),
       cell('Upgrades', levels.join('/')),

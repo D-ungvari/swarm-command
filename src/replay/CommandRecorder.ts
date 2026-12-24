@@ -6,11 +6,15 @@ export interface ReplayFrame {
   command: GameCommand;
 }
 
+export interface MatchSetup { map: number; minerals: number; win: string; survival: boolean; plan: string }
+
 export interface ReplayData {
   version: number;
   seed: number;
   difficulty: number;
   faction: number;
+  /** What else was set before the match. Replays saved before version 2 lack it. */
+  setup?: MatchSetup;
   frames: ReplayFrame[];
 }
 
@@ -20,13 +24,15 @@ export class CommandRecorder {
   private startSeed = 0;
   private startDifficulty = 0;
   private startFaction = 0;
+  private setup?: MatchSetup;
 
-  startRecording(seed: number, difficulty: number, faction: number): void {
+  startRecording(seed: number, difficulty: number, faction: number, setup: MatchSetup): void {
     this.frames = [];
     this.recording = true;
     this.startSeed = seed;
     this.startDifficulty = difficulty;
     this.startFaction = faction;
+    this.setup = setup;
   }
 
   record(tick: number, gameTime: number, command: GameCommand): void {
@@ -41,10 +47,11 @@ export class CommandRecorder {
   /** Serialize to JSON string for storage */
   toJSON(): string {
     return JSON.stringify({
-      version: 1,
+      version: 2,
       seed: this.startSeed,
       difficulty: this.startDifficulty,
       faction: this.startFaction,
+      setup: this.setup,
       frames: this.frames,
     } satisfies ReplayData);
   }

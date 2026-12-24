@@ -22,6 +22,9 @@ export interface AiMatchSetup {
   home?: Faction.Terran | Faction.Zerg;
   terran?: Difficulty;
   zerg?: Difficulty;
+  /** Builds to play instead of random ones; see data/aiPlans.ts. */
+  terranPlan?: string;
+  zergPlan?: string;
 }
 
 /** Two computer players without a screen, watched by a Watchdog. The same seed plays the same match. */
@@ -34,7 +37,7 @@ export class AiMatch {
   private readonly simulation: Simulation;
   private readonly spawner: Spawner;
 
-  constructor({ map, seed, home = Faction.Terran, terran = 1, zerg = 1 }: AiMatchSetup) {
+  constructor({ map, seed, home = Faction.Terran, terran = 1, zerg = 1, terranPlan, zergPlan }: AiMatchSetup) {
     for (let eid = 0; eid < MAX_ENTITIES; eid++) resetComponents(eid); // component arrays outlive a world
     this.map = generateMap(map);
     const pool = (): PlayerResources => ({ minerals: STARTING_MINERALS, gas: 0, supplyUsed: 0, supplyProvided: 0, upgrades: new Uint8Array(UpgradeType.COUNT) });
@@ -44,8 +47,8 @@ export class AiMatch {
     this.spawner.setUpMatch(home, true);
     seedRng(seed);
     setActivePlayerFaction(Faction.None);
-    initAI(terran, Faction.Terran, this.map, home === Faction.Terran ? 'player' : 'enemy');
-    addAI(zerg, Faction.Zerg, this.map, home === Faction.Zerg ? 'player' : 'enemy');
+    initAI(terran, Faction.Terran, this.map, home === Faction.Terran ? 'player' : 'enemy', terranPlan);
+    addAI(zerg, Faction.Zerg, this.map, home === Faction.Zerg ? 'player' : 'enemy', zergPlan);
     this.watchdog = new Watchdog(this.world, this.map);
   }
 

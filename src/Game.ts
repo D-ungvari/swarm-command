@@ -187,6 +187,13 @@ export class Game {
     this.gameSeed = data.seed;
     this.setDifficulty(data.difficulty as Difficulty);
     this.setPlayerFaction(data.faction as Faction);
+    if (data.setup) {
+      this.setMapType(data.setup.map as MapType);
+      this.setStartingMinerals(data.setup.minerals);
+      this.setWinCondition(data.setup.win);
+      this.setSurvivalMode(data.setup.survival);
+      this.setEnemyPlan(data.setup.plan);
+    }
     this.replayMode = true;
     this.replayFrames = data.frames;
     this.replayFrameIndex = 0;
@@ -237,6 +244,7 @@ export class Game {
   private resizeHandler: (() => void) | null = null;
   private visibilityHandler: (() => void) | null = null;
   private survivalMode = false;
+  private enemyPlan = '';
   private turboMode = false;
   private winCondition: string = 'destroy';
 
@@ -312,6 +320,9 @@ export class Game {
   setStartingMinerals(n: number): void {
     this.startingMinerals = n;
   }
+
+  /** The build the computer plays, as opening/style; what is left empty is drawn at random. */
+  setEnemyPlan(plan: string): void { this.enemyPlan = plan; }
 
   setCoachEnabled(enabled: boolean): void { this.coachEnabled = enabled; }
 
@@ -558,14 +569,16 @@ export class Game {
     }
     seedRng(this.gameSeed);
     if (!this.replayMode && !this.observer) {
-      this.recorder.startRecording(this.gameSeed, this.difficulty, this.playerFaction);
+      this.recorder.startRecording(this.gameSeed, this.difficulty, this.playerFaction, {
+        map: this.mapType, minerals: this.startingMinerals, win: this.winCondition, survival: this.survivalMode, plan: this.enemyPlan,
+      });
     }
 
     // Skip AI in scenario mode when disableAI is set
     const scenarioDisableAI = this.scenarioManager?.getScenario()?.setup.disableAI;
     if (this.observer) this.setUpObserver(container, this.observer);
     else if (!scenarioDisableAI) {
-      initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg, this.map);
+      initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg, this.map, 'enemy', this.enemyPlan);
     }
     resetFogSystem();
 
@@ -1132,8 +1145,8 @@ export class Game {
   private get speeds(): readonly number[] { return this.observer ? OBSERVER_SPEEDS : GAME_SPEEDS; }
 
   private setUpObserver(container: HTMLElement, setup: ObserverSetup): void {
-    initAI(setup.terran, Faction.Terran, this.map, setup.home === Faction.Terran ? 'player' : 'enemy');
-    addAI(setup.zerg, Faction.Zerg, this.map, setup.home === Faction.Zerg ? 'player' : 'enemy');
+    initAI(setup.terran, Faction.Terran, this.map, setup.home === Faction.Terran ? 'player' : 'enemy', setup.terranPlan);
+    addAI(setup.zerg, Faction.Zerg, this.map, setup.home === Faction.Zerg ? 'player' : 'enemy', setup.zergPlan);
     document.body.dataset.observer = '1';
     this.gameSpeedIndex = 1;
     this.minimapRenderer.neutral = true;
@@ -1301,7 +1314,7 @@ export class Game {
     }
     if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded && !this.observer) {
       this.gameEnded = true;
-      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime));
+      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime), getAIState().planName);
       this.recorder.stopRecording();
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
 

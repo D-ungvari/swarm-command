@@ -10,6 +10,7 @@ import { getKeymap } from './input/Keymap';
 import { createOptions } from './ui/OptionsPanel';
 import { LEVEL_NAMES } from './observer/levels';
 import { applyUiScale } from './ui/scale';
+import { OPENINGS, stylesOf } from './data/aiPlans';
 import type { Game } from './Game';
 import { Difficulty, Faction } from './constants';
 import type { MapType } from './map/MapData';
@@ -56,6 +57,40 @@ const describeLevel = (): void => {
 };
 document.getElementById('difficulty-cards')?.addEventListener('click', describeLevel);
 describeLevel();
+
+// ── The computer's build ──
+/** Fill a list with the armies that can follow an opening, and keep the choice if it is still among them. */
+function listStyles(list: HTMLSelectElement, owner: Faction, opening: string): void {
+  const before = list.value;
+  list.replaceChildren(new Option('Random', ''), ...stylesOf(owner, opening).map(({ id, name }) => new Option(name, id)));
+  list.value = before;
+  if (list.selectedIndex < 0) list.value = '';
+}
+const enemyOpenings = document.getElementById('enemy-openings')!;
+const enemyStyle = document.getElementById('enemy-style') as HTMLSelectElement;
+const enemyOpening = (): string => enemyOpenings.querySelector<HTMLElement>('[aria-pressed="true"]')?.dataset.value ?? '';
+const enemyRace = (): Faction => (document.getElementById('faction-zerg')?.getAttribute('aria-pressed') === 'true' ? Faction.Terran : Faction.Zerg);
+function describeBuild(): void {
+  listStyles(enemyStyle, enemyRace(), enemyOpening());
+  document.getElementById('enemy-build-hint')!.textContent = OPENINGS.find(({ id }) => id === enemyOpening())?.note ?? 'A different draw every match, and you are not told which.';
+}
+/** Every race has its own builds, so a change of race starts again at Random. */
+function listOpenings(): void {
+  if (Number(enemyOpenings.dataset.race) === enemyRace()) return;
+  enemyOpenings.dataset.race = String(enemyRace());
+  enemyOpenings.replaceChildren(...[{ id: '', name: 'Random' }, ...OPENINGS.filter(({ owner }) => owner === enemyRace())].map(({ id, name }) => {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.dataset.value = id;
+    button.setAttribute('aria-pressed', String(id === ''));
+    return button;
+  }));
+  document.getElementById('enemy-build-title')!.textContent = `Enemy build (${enemyRace() === Faction.Zerg ? 'Zerg' : 'Terran'})`;
+  describeBuild();
+}
+enemyOpenings.addEventListener('click', describeBuild);
+document.querySelector('.races')?.addEventListener('click', listOpenings);
+listOpenings();
 
 // ── Map choice ──
 const MAPS = [
@@ -190,6 +225,7 @@ function configureMatch(game: Game): void {
 
   game.setCoachEnabled((document.getElementById('coach-enabled') as HTMLSelectElement | null)?.value !== '0');
   const zerg = document.getElementById('faction-zerg')?.getAttribute('aria-pressed') === 'true';
+  game.setEnemyPlan(`${enemyOpening()}/${enemyStyle.value}`);
   game.setPlayerFaction(zerg ? Faction.Zerg : Faction.Terran);
 }
 
@@ -204,6 +240,16 @@ for (const id of ['observe-terran', 'observe-zerg']) {
     document.getElementById(id)?.appendChild(button);
   });
 }
+const observedPlan = (side: string): (() => string) => {
+  const owner = side === 'zerg' ? Faction.Zerg : Faction.Terran;
+  const opening = document.getElementById(`observe-${side}-opening`) as HTMLSelectElement;
+  const style = document.getElementById(`observe-${side}-style`) as HTMLSelectElement;
+  opening.replaceChildren(new Option('Random', ''), ...OPENINGS.filter((one) => one.owner === owner).map(({ id, name }) => new Option(name, id)));
+  opening.addEventListener('change', () => listStyles(style, owner, opening.value));
+  listStyles(style, owner, '');
+  return () => `${opening.value}/${style.value}`;
+};
+const observedPlans = { terran: observedPlan('terran'), zerg: observedPlan('zerg') };
 document.getElementById('observe-btn')?.addEventListener('click', () => {
   const field = document.getElementById('observe-number') as HTMLInputElement;
   field.value ||= String(1 + Math.floor(Math.random() * 99999));
@@ -226,7 +272,7 @@ document.getElementById('observe-start-btn')?.addEventListener('click', () => {
   const mapName = MAPS[map]?.[0] ?? 'Custom map';
   void launch(`${mapName}: Terran vs Zerg`, tips(), (game) => {
     game.setMapType(map as MapType);
-    game.setObserver({ terran: picked('observe-terran'), zerg: picked('observe-zerg'), home: picked('observe-home') === Faction.Zerg ? Faction.Zerg : Faction.Terran, number, mapName });
+    game.setObserver({ terran: picked('observe-terran'), zerg: picked('observe-zerg'), home: picked('observe-home') === Faction.Zerg ? Faction.Zerg : Faction.Terran, number, mapName, terranPlan: observedPlans.terran(), zergPlan: observedPlans.zerg() });
   });
 });
 

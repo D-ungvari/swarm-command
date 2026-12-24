@@ -55,11 +55,14 @@
             <div class="choices" id="difficulty-cards">
               <button data-value="0" aria-pressed="false">Easy</button><button data-value="1" aria-pressed="true">Normal</button><button data-value="2" aria-pressed="false">Hard</button><button data-value="3" aria-pressed="false">Brutal</button></div>
             <p class="hint" id="difficulty-hint"></p>
+            <h3 id="enemy-build-title">Enemy build</h3>
+            <div class="choices builds" id="enemy-openings" role="group" aria-labelledby="enemy-build-title"></div>
+            <div class="build-line"><p class="hint" id="enemy-build-hint"></p><div class="field"><label for="enemy-style">Later army</label><select id="enemy-style"></select></div></div>
             <h3>Rules</h3>
-            <div class="grid2">
+            <div class="grid2 rules">
               <div class="field"><label for="coach-enabled">Build order coach</label><select id="coach-enabled"><option value="1" selected>On</option><option value="0">Off</option></select></div>
               <div class="field"><label for="game-speed">Game speed</label><select id="game-speed"><option value="0">0.5x</option><option value="1" selected>1x</option><option value="2">1.5x</option><option value="3">2x</option></select></div>
-              <div class="field"><label for="win-condition">Victory</label><select id="win-condition"><option value="destroy" selected>Destroy every structure</option><option value="timed">Survive 10 minutes</option><option value="economy">Gather 5000 resources</option></select></div>
+              <div class="field"><label for="win-condition">Victory</label><select id="win-condition"><option value="destroy" selected>Elimination</option><option value="timed">Survive 10:00</option><option value="economy">Gather 5000</option></select></div>
               <div class="field"><label for="fog-enabled">Fog of war</label><select id="fog-enabled"><option value="1" selected>On</option><option value="0">Off</option></select></div>
               <div class="field"><label for="starting-minerals">Starting minerals</label><select id="starting-minerals"><option value="50" selected>50 (standard)</option><option value="200">200</option><option value="500">500</option><option value="1000">1000</option></select></div>
               <div class="field"><label for="survival-mode">Endless waves</label><select id="survival-mode"><option value="0" selected>Off</option><option value="1">On</option></select></div>
@@ -81,8 +84,10 @@
           <div>
             <h3>Terran difficulty</h3>
             <div class="choices" id="observe-terran"></div>
+            <div class="grid2 plans"><div class="field"><label for="observe-terran-opening">Terran opening</label><select id="observe-terran-opening"></select></div><div class="field"><label for="observe-terran-style">Later army</label><select id="observe-terran-style"></select></div></div>
             <h3>Zerg difficulty</h3>
             <div class="choices" id="observe-zerg"></div>
+            <div class="grid2 plans"><div class="field"><label for="observe-zerg-opening">Zerg opening</label><select id="observe-zerg-opening"></select></div><div class="field"><label for="observe-zerg-style">Later army</label><select id="observe-zerg-style"></select></div></div>
             <h3>Upper left start</h3>
             <div class="choices" id="observe-home"><button data-value="1" aria-pressed="true">Terran</button><button data-value="2" aria-pressed="false">Zerg</button></div>
             <div class="field"><label for="observe-number">Match number</label><input id="observe-number" type="number" min="1" max="999999999" step="1"></div>

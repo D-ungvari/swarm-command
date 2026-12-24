@@ -34,5 +34,9 @@ export const rng = new SeededRng();
 
 /** Reset to a specific seed (call at game start; both players use the same seed for determinism) */
 export function seedRng(seed: number): void {
-  rng.seed(seed);
+  // Neighbouring numbers must not start alike: the first draws decide things like the computer's build
+  let h = (seed + 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x21f0aaad);
+  h = Math.imul(h ^ (h >>> 15), 0x735a2d97);
+  rng.seed(h ^ (h >>> 15));
 }

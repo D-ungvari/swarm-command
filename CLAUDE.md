@@ -52,6 +52,7 @@ src/
 - **Hotkeys go through `input/Keymap.ts`**: global commands and card buttons go by StarCraft II's own ids (`input/sc2Ids.ts`), so an imported `.SC2Hotkeys` profile can move them. A new button needs an id there, and a label must come from the keymap, never a written-out key.
 - **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks. Colours, fonts and sizes come from the tokens in `ui/ui.css`; panels are scaled by `--ui` (`ui/scale.ts`), so hit tests on them need `uiScale()`.
 - **Send units with `sendTo` / `routeTo`** (`map/Routes.ts`), not with `findPath` directly: flyers go straight, walkers end on the exact point, and dug-in tanks are walked around (`systems/SiegedGround.ts`).
+- **Computer builds live in `data/aiPlans.ts`**: an opening, then a style (schedule, army shares, patience, raiders, research). `addAI` draws one from the match's random numbers; `observe` takes `--terran-build opening/style --zerg-build ...`. Try a new plan against several others before keeping it.
 - **The computer player plays by the rules**: it gives the same commands as a person through `simulation/AiOrders.ts` and never sets paths or modes itself.
 - **Quality tiers**: `?quality=low|medium|high|ultra` or the start screen; automatic mode steps down on slow machines.
 

@@ -1,13 +1,14 @@
+import { UnitType } from '../constants';
 import { type World, hasComponentsIncludingDead, entityExists } from '../ecs/world';
 import { disposeEntity, markEntityDead } from '../ecs/EntityLifecycle';
 import {
   POSITION, HEALTH, BUILDING, UNIT_TYPE,
   posX, posY, faction, hpCurrent, hpMax,
   unitType,
-  buildingType, buildState, builderEid, supplyProvided, supplyCost,
+  buildingType, buildState, builderEid, supplyProvided, supplyCost, vanished,
   commandMode, workerState, workerTargetEid,
   deathTime, renderWidth, renderHeight,
-  cargoCapacity, cargoCount, loadedInto,
+  cargoCount, loadedInto,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
 import { clearBuildingTiles, worldToTile } from '../map/MapData';
@@ -15,7 +16,6 @@ import { BuildingType, BuildState, CommandMode, WorkerState, Faction } from '../
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
-import { markCreepDirty } from './CreepSystem';
 
 export interface DeathEvent {
   x: number;
@@ -86,6 +86,8 @@ export function deathSystem(
         cargoCount[eid] = 0;
       }
 
+      if (vanished[eid] === 1) continue;
+
       // Record death event for visual effects
       events?.emit({
         type: 'death',
@@ -124,7 +126,6 @@ export function deathSystem(
         clearBuildingTiles(map, tile.col, tile.row, bDef.tileWidth, bDef.tileHeight);
       }
       // Zerg building destroyed — mark creep for re-spread
-      if (faction[eid] === Faction.Zerg) markCreepDirty();
       // Release supply
       if (supplyProvided[eid] > 0 && resources) {
         const fac = faction[eid];
@@ -139,6 +140,11 @@ export function deathSystem(
         workerState[builder] = WorkerState.Idle;
         workerTargetEid[builder] = -1;
       }
+    }
+
+    if (resources && !hasComponentsIncludingDead(world, eid, BUILDING) && (unitType[eid] === UnitType.Overlord || unitType[eid] === UnitType.Overseer)) {
+      const res = resources[faction[eid]];
+      if (res) res.supplyProvided -= 8;
     }
 
     // Release supply used by the unit

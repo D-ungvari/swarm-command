@@ -1,0 +1,122 @@
+import { AddonType, Faction, isHatchType, LARVA_MAX, LARVA_REGEN_TIME, UnitType } from '../constants';
+import { productionOrder } from '../data/techTree';
+import {
+  addonType, BUILDING, buildingType, faction, hpCurrent, larvaCount, larvaRegenTimer, prodProgress, prodQueue, prodQueueLen, prodQueueProgress,
+  prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, PROD_QUEUE_MAX,
+} from '../ecs/components';
+import { hasComponents, type World } from '../ecs/world';
+import type { PlayerResources } from '../types';
+import { UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
+
+export const SUPPLY_CAP = 200;
+const TRAINING_QUEUE = 5;
+const REACTOR_QUEUE = 8;
+
+const needsLarva = (eid: number, type: number): boolean => isHatchType(buildingType[eid]) && type !== UnitType.Queen;
+
+/** Everything being made or waiting here, eggs included. */
+export function queuedCount(eid: number): number {
+  return (prodUnitType[eid] !== 0 ? 1 : 0) + (prodSlot2UnitType[eid] !== 0 ? 1 : 0) + prodQueueLen[eid];
+}
+
+function countOf(eid: number, type: number): number {
+  let count = prodUnitType[eid] === type ? 1 : 0;
+  for (let i = 0; i < prodQueueLen[eid]; i++) if (prodQueue[eid * PROD_QUEUE_MAX + i] === type) count++;
+  return count;
+}
+
+/** Whether another `type` fits; eggs are limited by larvae, everything else by the five-slot queue. */
+export function hasQueueRoom(eid: number, type: number): boolean {
+  if (queuedCount(eid) >= PROD_QUEUE_MAX) return false;
+  if (needsLarva(eid, type)) return true;
+  if (isHatchType(buildingType[eid])) return countOf(eid, UnitType.Queen) < TRAINING_QUEUE;
+  return queuedCount(eid) < (addonType[eid] === AddonType.Reactor ? REACTOR_QUEUE : TRAINING_QUEUE);
+}
+
+export const hasLarvaFor = (eid: number, type: number): boolean => !needsLarva(eid, type) || larvaCount[eid] > 0;
+
+/** Start or queue a unit. The caller has checked and paid for it. */
+export function enqueueProduction(eid: number, type: number): void {
+  const { time } = productionOrder(type);
+  if (needsLarva(eid, type)) {
+    larvaCount[eid]--;
+    if (larvaRegenTimer[eid] <= 0 && larvaCount[eid] < LARVA_MAX) larvaRegenTimer[eid] = LARVA_REGEN_TIME;
+  }
+  if (prodUnitType[eid] === 0) {
+    prodUnitType[eid] = type;
+    prodProgress[eid] = prodTimeTotal[eid] = time;
+  } else if (addonType[eid] === AddonType.Reactor && prodSlot2UnitType[eid] === 0) {
+    prodSlot2UnitType[eid] = type;
+    prodSlot2Progress[eid] = prodSlot2TimeTotal[eid] = time;
+  } else {
+    const slot = eid * PROD_QUEUE_MAX + prodQueueLen[eid];
+    prodQueue[slot] = type;
+    prodQueueProgress[slot] = prodQueueTimeTotal[slot] = time;
+    prodQueueLen[eid]++;
+  }
+}
+
+export function removeQueued(eid: number, index: number): void {
+  const base = eid * PROD_QUEUE_MAX;
+  const last = prodQueueLen[eid] - 1;
+  for (let i = index; i < last; i++) {
+    prodQueue[base + i] = prodQueue[base + i + 1];
+    prodQueueProgress[base + i] = prodQueueProgress[base + i + 1];
+    prodQueueTimeTotal[base + i] = prodQueueTimeTotal[base + i + 1];
+  }
+  prodQueue[base + last] = 0;
+  prodQueueProgress[base + last] = prodQueueTimeTotal[base + last] = 0;
+  prodQueueLen[eid] = last;
+}
+
+/** Take back the most recent order with a full refund. Eggs cannot be recalled into larvae here, but still refund. */
+export function cancelLastProduction(eid: number, res: PlayerResources): boolean {
+  let type = 0;
+  if (prodQueueLen[eid] > 0) {
+    type = prodQueue[eid * PROD_QUEUE_MAX + prodQueueLen[eid] - 1];
+    removeQueued(eid, prodQueueLen[eid] - 1);
+  } else if (prodSlot2UnitType[eid] > 0) {
+    type = prodSlot2UnitType[eid];
+    prodSlot2UnitType[eid] = 0;
+    prodSlot2Progress[eid] = prodSlot2TimeTotal[eid] = 0;
+  } else if (prodUnitType[eid] > 0 && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET) {
+    type = prodUnitType[eid];
+    prodUnitType[eid] = 0;
+    prodProgress[eid] = prodTimeTotal[eid] = 0;
+  }
+  if (type === 0) return false;
+  const order = productionOrder(type);
+  res.minerals += order.minerals;
+  res.gas += order.gas;
+  return true;
+}
+
+/** Supply already taken by units that are being made but have not appeared yet. */
+export function supplyInProduction(world: World, owner: Faction): number {
+  let total = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (prodUnitType[eid] === 0 && prodSlot2UnitType[eid] === 0) continue;
+    if (faction[eid] !== owner || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING)) continue;
+    if (prodUnitType[eid] > 0 && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET) total += productionOrder(prodUnitType[eid]).supply;
+    if (prodSlot2UnitType[eid] > 0) total += productionOrder(prodSlot2UnitType[eid]).supply;
+    if (!isHatchType(buildingType[eid])) continue;
+    for (let i = 0; i < prodQueueLen[eid]; i++) total += productionOrder(prodQueue[eid * PROD_QUEUE_MAX + i]).supply;
+  }
+  return total;
+}
+
+export function hasSupplyFor(world: World, owner: Faction, res: PlayerResources, type: number): boolean {
+  const { supply } = productionOrder(type);
+  return supply === 0 || res.supplyUsed + supplyInProduction(world, owner) + supply <= Math.min(SUPPLY_CAP, res.supplyProvided);
+}
+
+/** Add everything `owner` is making or has queued to `out`, indexed by unit type. Zerglings hatch in pairs. */
+export function addUnitsInProduction(world: World, owner: Faction, out: Uint16Array): void {
+  const add = (type: number): void => { if (type > 0 && type < UPGRADE_RESEARCH_OFFSET) out[type] += productionOrder(type).units; };
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== owner || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING)) continue;
+    add(prodUnitType[eid]);
+    add(prodSlot2UnitType[eid]);
+    for (let i = 0; i < prodQueueLen[eid]; i++) add(prodQueue[eid * PROD_QUEUE_MAX + i]);
+  }
+}

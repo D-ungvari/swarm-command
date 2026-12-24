@@ -286,7 +286,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       const row = Math.floor(posY[eid] / TILE_SIZE);
       if (col >= 0 && col < map.cols && row >= 0 && row < map.rows) {
         if (map.creepMap[row * map.cols + col] === 1) {
-          effectiveSpeed *= 1.3;
+          effectiveSpeed *= unitType[eid] === UnitType.Queen ? 2.67 : 1.3;
         }
       }
     }

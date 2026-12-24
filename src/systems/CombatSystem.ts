@@ -1,21 +1,21 @@
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
-  POSITION, HEALTH, ATTACK, MOVEMENT,
-  posX, posY, faction, hpCurrent, loadedInto,
+  POSITION, HEALTH, ATTACK, BUILDING,
+  posX, posY, faction, hpCurrent, hpMax, loadedInto,
   atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash, atkMinRange, atkHitCount, atkFlashTimer,
   targetEntity, commandMode,
   movePathIndex, setPath,
   unitType,
   slowEndTime, slowFactor, siegeMode, lastCombatTime,
   bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime,
-  cloaked, burrowed,
+  burrowed,
   isAir, canTargetGround, canTargetAir,
   thorMode,
   blindingCloudEndTime,
   neuralStunEndTime,
 } from '../ecs/components';
 import { findBestTarget } from '../ecs/queries';
-import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, Faction, ArmorClass, UpgradeType, veterancyEnabled } from '../constants';
+import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
 import { findPath } from '../map/Pathfinder';
 import { worldToTile, tileToWorld, type MapData } from '../map/MapData';
@@ -242,6 +242,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (unitType[eid] === UnitType.Thor && isAir[tgt] === 1) {
       range = (thorMode[eid] === 0 ? 11 : 10) * TILE_SIZE;
     }
+    if (unitType[eid] === UnitType.Queen && isAir[tgt] === 0) range = 5 * TILE_SIZE;
 
     // --- Range check ---
     const dx = posX[tgt] - posX[eid];
@@ -305,23 +306,12 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         unitType: unitType[eid],
         speed: projSpeed,
         time: gameTime,
+        attacker: eid,
       });
     }
 
     // Stop moving while attacking
     movePathIndex[eid] = -1;
-
-    // Elevation miss chance: 30% miss when attacking from low ground to high ground
-    const aTile = worldToTile(posX[eid], posY[eid]);
-    const tTile = worldToTile(posX[tgt], posY[tgt]);
-    const aElev = map.elevation[aTile.row * map.cols + aTile.col] ?? 0;
-    const tElev = map.elevation[tTile.row * map.cols + tTile.col] ?? 0;
-    if (aElev < tElev && Math.random() < 0.3) {
-      // MISS — push miss event and skip damage
-      pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
-      events?.emit({ type: 'damage-indicator', damage: { x: posX[tgt], y: posY[tgt], amount: 0, time: gameTime, color: 0xffffff, isMiss: true } });
-      continue;
-    }
 
     // Compute actual damage with SC2 bonus-damage model and armor reduction
     // Multi-hit: armor applies per-hit (Reaper 4×2, Queen ground 4×2, Thor Javelin 6×4)
@@ -333,6 +323,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     } else if (unitType[eid] === UnitType.Queen && isAir[tgt] === 1) {
       hits = 1; // air attack is single-hit
     }
+    if (unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING)) baseDmg = BANELING_BUILDING_DAMAGE;
     // Thor anti-air: mode 0 = Javelin Missiles (6×4=24, single-target), mode 1 = Explosive Payload (6×1, splash)
     let thorSplashActive = false;
     if (unitType[eid] === UnitType.Thor && isAir[tgt] === 1) {
@@ -344,9 +335,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         thorSplashActive = true;
       }
     }
-    // Thor ground attack is single-hit (60 damage)
+    // Thor ground attack is two shells of 30
     if (unitType[eid] === UnitType.Thor && isAir[tgt] === 0) {
-      hits = 1;
+      hits = 2;
     }
     const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[tgt]);
     const weaponBonus = getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType);
@@ -357,7 +348,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Multi-hit: split damage evenly, apply armor per hit
     const perHitDmg = baseDmg / hits;
     const perHitBonus = bonus / hits;
-    const perHitWeapon = weaponBonus / hits;
+    // Heavier shots gain more per weapon level: +1 below 15 damage, +2 below 25, +3 below 40
+    const perHitWeapon = weaponBonus * (perHitDmg < 15 ? 1 : perHitDmg < 25 ? 2 : perHitDmg < 40 ? 3 : 4);
     const perHitVet = vetBonus / hits;
     let rawDmg = 0;
     for (let h = 0; h < hits; h++) {
@@ -506,7 +498,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       for (let other = 1; other < world.nextEid; other++) {
         if (other === tgt || other === eid) continue;
         if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-        if (faction[other] === myFac) continue;
+        // Siege shells do not tell friend from foe
+        if (faction[other] === myFac && siegeMode[eid] !== SiegeMode.Sieged) continue;
         if (hpCurrent[other] <= 0) continue;
         // Splash respects air/ground targeting
         if (isAir[other] === 1 && canTargetAir[eid] === 0) continue;
@@ -518,9 +511,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         if (distSq <= splashRangeSq) {
           const sBonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
           const sArmorBonus = getArmorBonus(resources, faction[other], unitType[other] as UnitType);
-          const fullDmg = Math.max(0.5, (atkDamage[eid] + sBonus + weaponBonus) - (baseArmor[other] + sArmorBonus));
+          const base = unitType[eid] === UnitType.Baneling && hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE : atkDamage[eid] + sBonus;
+          const fullDmg = Math.max(0.5, (base + perHitWeapon) - (baseArmor[other] + sArmorBonus));
           // SC2 splash zones: inner 100%, middle 50%, outer 25%
-          const splashMult = distSq <= innerSq ? 1.0 : distSq <= middleSq ? 0.5 : 0.25;
+          // Banelings hit evenly; an ultralisk's cleave is a third
+          const splashMult = unitType[eid] === UnitType.Baneling ? 1 : unitType[eid] === UnitType.Ultralisk ? 0.33 : distSq <= innerSq ? 1.0 : distSq <= middleSq ? 0.5 : 0.25;
           const sDmg = Math.max(0.5, fullDmg * splashMult);
           hpCurrent[other] -= sDmg;
           lastCombatTime[other] = gameTime;
@@ -584,8 +579,37 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Baneling: suicide unit — dies after attacking
     if (unitType[eid] === UnitType.Baneling) {
       hpCurrent[eid] = 0;
+      burst.add(eid);
     }
   }
+  burstDyingBanelings(world, gameTime, resources, events);
+}
+
+const BANELING_BUILDING_DAMAGE = 80;
+/** Banelings that already went off by attacking this tick. */
+const burst = new Set<number>();
+
+/** A baneling shot down still bursts over whatever stands next to it. */
+function burstDyingBanelings(world: World, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (unitType[eid] !== UnitType.Baneling || hpCurrent[eid] > 0 || hpMax[eid] <= 0 || burst.has(eid)
+      || !hasComponents(world, eid, POSITION | HEALTH)) continue;
+    burst.add(eid);
+    const reach = atkSplash[eid] * TILE_SIZE;
+    const weapon = getWeaponBonus(resources, faction[eid], UnitType.Baneling) * 2;
+    for (let other = 1; other < world.nextEid; other++) {
+      if (faction[other] === faction[eid] || faction[other] === Faction.None || hpCurrent[other] <= 0 || isAir[other] === 1
+        || !hasComponents(world, other, POSITION | HEALTH)) continue;
+      if ((posX[other] - posX[eid]) ** 2 + (posY[other] - posY[eid]) ** 2 > reach * reach) continue;
+      const base = hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
+      const armor = baseArmor[other] + getArmorBonus(resources, faction[other], unitType[other] as UnitType);
+      hpCurrent[other] -= Math.max(0.5, base + weapon - armor);
+      lastCombatTime[other] = gameTime;
+      if (hpCurrent[other] <= 0) { killCount[eid]++; pendingDamage[other] = 0; }
+      events?.emit({ type: 'damage-indicator', damage: { x: posX[other], y: posY[other], amount: base, time: gameTime, color: 0xff4444 } });
+    }
+  }
+  burst.clear();
 }
 
 function chaseTarget(eid: number, tgt: number, map: MapData, gameTime: number): void {

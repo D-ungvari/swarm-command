@@ -1,15 +1,15 @@
-import { type World, hasComponents, entityExists } from './world';
+import { type World, hasComponents } from './world';
 import {
-  POSITION, SELECTABLE, RENDERABLE, HEALTH, ATTACK, RESOURCE, BUILDING, UNIT_TYPE, WORKER,
+  POSITION, SELECTABLE, RENDERABLE, HEALTH, RESOURCE, BUILDING, UNIT_TYPE, WORKER,
   workerState, workerTargetEid,
-  posX, posY, renderWidth, renderHeight, faction, hpCurrent, atkRange,
+  posX, posY, renderWidth, renderHeight, faction, hpCurrent,
   resourceRemaining, resourceType, workerCountOnResource,
   buildingType, buildState,
   atkDamage, atkMinRange, targetEntity, pendingDamage,
   cloaked, burrowed, revealed, loadedInto,
   isAir, canTargetGround, canTargetAir,
 } from './components';
-import { type Faction, ResourceType, BuildingType, BuildState, MAX_ENTITIES, WorkerState } from '../constants';
+import { type Faction, ResourceType, BuildingType, isHatchType, BuildState, MAX_ENTITIES, WorkerState } from '../constants';
 import { spatialHash } from './SpatialHash';
 
 /**
@@ -292,8 +292,8 @@ export function hasCompletedBuilding(world: World, fac: Faction, bType: Building
     if (!hasComponents(world, eid, bits)) continue;
     if (faction[eid] !== fac) continue;
     const bt = buildingType[eid];
-    // Hive satisfies Lair requirements (Zerg tech chain)
-    if (bt !== bType && !(bType === BuildingType.Lair && bt === BuildingType.Hive)) continue;
+    // A grown hatchery still counts as every stage before it
+    if (bt !== bType && !(bt === BuildingType.Hive && bType === BuildingType.Lair) && !(bType === BuildingType.Hatchery && isHatchType(bt))) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
     return true;

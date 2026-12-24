@@ -140,7 +140,7 @@ export const TECHLAB_UNITS: ReadonlySet<number> = new Set([
   UnitType.Marauder, UnitType.Ghost,       // Barracks
   UnitType.SiegeTank, UnitType.Thor, UnitType.Cyclone, // Factory
   UnitType.Battlecruiser,                  // Starport
-  UnitType.Banshee, UnitType.Liberator, UnitType.Raven,  // Starport + TechLab
+  UnitType.Banshee, UnitType.Raven,  // Starport + TechLab
 ]);
 
 // ── Addon types ──
@@ -217,7 +217,7 @@ export interface MorphDef {
 
 export const MORPH_DEFS: MorphDef[] = [
   { from: UnitType.Zergling,   to: UnitType.Baneling,   minerals: 25,  gas: 25,  time: 14, requires: BuildingType.BanelingNest },
-  { from: UnitType.Roach,      to: UnitType.Ravager,    minerals: 25,  gas: 75,  time: 9,  requires: BuildingType.RoachWarren },
+  { from: UnitType.Roach,      to: UnitType.Ravager,    minerals: 25,  gas: 75,  time: 12, requires: BuildingType.RoachWarren },
   { from: UnitType.Hydralisk,  to: UnitType.Lurker,     minerals: 50,  gas: 100, time: 18, requires: BuildingType.LurkerDen },
   { from: UnitType.Overlord,   to: UnitType.Overseer,   minerals: 50,  gas: 50,  time: 12, requires: BuildingType.Lair },
   { from: UnitType.Corruptor,  to: UnitType.BroodLord,  minerals: 150, gas: 150, time: 24, requires: BuildingType.Spire },
@@ -264,8 +264,13 @@ export const TRANSFUSE_RANGE = 7; // tiles
 export const STIM_DURATION = 7.5;
 export const STIM_HP_COST = 10;            // Marine HP cost
 export const STIM_HP_COST_MARAUDER = 20;   // Marauder HP cost
+/** What finished research adds to a unit, in tiles per second or as a cooldown factor. */
+export const METABOLIC_BOOST_SPEED = 2.45;
+export const MUSCULAR_AUGMENTS_SPEED = 0.98;
+export const ADRENAL_COOLDOWN_MULT = 0.712;
+
 export const STIM_SPEED_MULT = 1.5;
-export const STIM_COOLDOWN_MULT = 0.5;
+export const STIM_COOLDOWN_MULT = 1 / 1.5;
 
 // Concussive Shells (Marauder)
 export const SLOW_DURATION = 1.07;
@@ -273,11 +278,11 @@ export const SLOW_FACTOR = 0.5;
 
 // Siege Mode (Siege Tank)
 export const SIEGE_PACK_TIME = 2.7;
-export const SIEGE_DAMAGE = 35;
+export const SIEGE_DAMAGE = 40;
 export const SIEGE_RANGE = 13;
 export const SIEGE_SPLASH = 1.25;
 export const SIEGE_BONUS_DAMAGE = 30;      // +30 vs Armored
-export const SIEGE_COOLDOWN = 2140;        // ms (mobile is 860ms)
+export const SIEGE_COOLDOWN = 2140;        // ms (mobile is 740ms)
 export const SIEGE_MIN_RANGE = 2;          // tiles
 
 // Medivac Heal

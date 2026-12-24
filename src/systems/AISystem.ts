@@ -6,23 +6,22 @@ import {
   buildingType, buildState, targetEntity,
   setPath, movePathIndex,
   energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime,
-  prodUnitType, prodProgress, prodTimeTotal, prodQueue, prodQueueLen, PROD_QUEUE_MAX,
-  larvaCount, larvaRegenTimer,
+  addonPending, 
+  larvaCount, 
   workerState, workerTargetEid, workerBaseX, workerBaseY,
   resourceRemaining,
   addonType,
   morphTarget, morphProgress, morphTimeTotal,
   velX, velY,
 } from '../ecs/components';
-import { findNearestCommandCenter, findNearestMineral } from '../ecs/queries';
-import { isTileVisible } from './FogSystem';
+import { findNearestMineral } from '../ecs/queries';
 import {
-  Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, TileType,
+  Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, 
   BuildingType, BuildState,
   MAP_COLS, MAP_ROWS, UpgradeType,
   Difficulty, DIFFICULTY_CONFIGS,
   INJECT_LARVA_COST, INJECT_LARVA_TIME,
-  WorkerState, AddonType, isHatchType, getMorphDef, MORPH_DEFS,
+  WorkerState, AddonType, isHatchType, MORPH_DEFS,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -32,6 +31,9 @@ import {
 } from '../map/MapData';
 import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
+import { productionOrder } from '../data/techTree';
+import { enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
+import { startAddon } from './Construction';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { rng } from '../utils/SeededRng';
@@ -311,10 +313,9 @@ function aiQueueUnit(
   if (!uDef) return false;
 
   // Check resources
-  if (res.minerals < uDef.costMinerals || res.gas < uDef.costGas) return false;
-
-  // Check supply (Overlords provide supply, don't cost it)
-  if (uDef.supply > 0 && res.supplyUsed + uDef.supply > res.supplyProvided) return false;
+  const order = productionOrder(uType);
+  if (res.minerals < order.minerals || res.gas < order.gas) return false;
+  if (!hasSupplyFor(world, currentAIFaction, res, uType)) return false;
 
   // Morph units (Baneling, Ravager, Lurker): find a source unit and morph it
   const morphDef = MORPH_DEFS.find(d => d.to === uType);
@@ -357,12 +358,10 @@ function aiQueueUnit(
     if (!bDef || !bDef.produces.includes(uType)) continue;
 
     // Check queue not full
-    const totalQueued = (prodUnitType[eid] !== 0 ? 1 : 0) + prodQueueLen[eid];
-    if (totalQueued >= PROD_QUEUE_MAX) continue;
+    if (addonPending[eid] > 0 || !hasQueueRoom(eid, uType) || !hasLarvaFor(eid, uType)) continue;
 
     // Zerg: check larva — pick building with most larva
     if (isHatchType(buildingType[eid])) {
-      if (larvaCount[eid] <= 0) continue;
       if (larvaCount[eid] > bestLarva) {
         bestLarva = larvaCount[eid];
         prodBuilding = eid;
@@ -377,27 +376,9 @@ function aiQueueUnit(
   if (prodBuilding === 0) return false;
 
   // Deduct resources
-  res.minerals -= uDef.costMinerals;
-  res.gas -= uDef.costGas;
-
-  // Queue production
-  if (prodUnitType[prodBuilding] === 0) {
-    // Consume larva for Zerg
-    if (isHatchType(buildingType[prodBuilding])) {
-      larvaCount[prodBuilding]--;
-      if (larvaRegenTimer[prodBuilding] <= 0 && larvaCount[prodBuilding] < 3) {
-        larvaRegenTimer[prodBuilding] = 11;
-      }
-    }
-    prodUnitType[prodBuilding] = uType;
-    prodProgress[prodBuilding] = uDef.buildTime;
-    prodTimeTotal[prodBuilding] = uDef.buildTime;
-  } else {
-    const qBase = prodBuilding * PROD_QUEUE_MAX;
-    prodQueue[qBase + prodQueueLen[prodBuilding]] = uType;
-    prodQueueLen[prodBuilding]++;
-  }
-
+  res.minerals -= order.minerals;
+  res.gas -= order.gas;
+  enqueueProduction(prodBuilding, uType);
   return true;
 }
 
@@ -679,17 +660,14 @@ function runMacroManagement(
       if (hpCurrent[eid] <= 0) continue;
       const bt = buildingType[eid];
       if (bt !== BuildingType.Barracks && bt !== BuildingType.Factory && bt !== BuildingType.Starport) continue;
-      if (addonType[eid] !== AddonType.None) {
+      if (addonType[eid] !== AddonType.None || addonPending[eid] !== AddonType.None) {
         if (bt === BuildingType.Barracks) firstBarracks = false;
         continue;
       }
       // First Barracks gets TechLab (for Marauder), rest get Reactor
       const addon = (bt === BuildingType.Barracks && firstBarracks) ? AddonType.TechLab : AddonType.Reactor;
-      if (res.minerals >= 50 && res.gas >= 25) {
-        res.minerals -= 50;
-        res.gas -= 25;
-        addonType[eid] = addon;
-      }
+      // Wait for a gap in training, as a player would
+      if (queuedCount(eid) === 0) startAddon(eid, addon, res);
       if (bt === BuildingType.Barracks) firstBarracks = false;
     }
   }

@@ -5,18 +5,19 @@ import {
   buildState, buildProgress, buildTimeTotal,
   buildingType, hpCurrent, hpMax,
   supplyProvided as supplyProvidedArr,
-  commandMode, workerState, workerTargetEid, workerBaseX, workerBaseY,
+  commandMode, workerState, workerBaseX, workerBaseY,
   movePathIndex, setPath,
   atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
-  isDetector, detectionRange,
+  isDetector, detectionRange, plannedBuilding, plannedCol, plannedRow,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BuildState, BuildingType, CommandMode, WorkerState, WORKER_MINE_RANGE, Faction, TILE_SIZE, isHatchType } from '../constants';
 import type { PlayerResources } from '../types';
-import { markCreepDirty } from './CreepSystem';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import { findNearestMineral } from '../ecs/queries';
+import { inBuildRange, startConstruction, type CreateBuilding } from './Construction';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { findPath } from '../map/Pathfinder';
 import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
@@ -30,8 +31,11 @@ export function buildSystem(
   resources: Record<number, PlayerResources>,
   gameTime: number = 0,
   map?: MapData,
+  createBuilding?: CreateBuilding,
+  events?: SimulationEventSink,
 ): void {
   const bits = BUILDING | POSITION;
+  if (map && createBuilding) placePlannedBuildings(world, resources, map, createBuilding, events);
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, bits)) continue;
@@ -73,9 +77,6 @@ export function buildSystem(
       buildState[eid] = BuildState.Complete;
       hpCurrent[eid] = hpMax[eid];
       buildProgress[eid] = 1.0;
-
-      // Zerg building completed — mark creep for re-spread
-      if (isZerg) markCreepDirty();
 
       // Grant supply
       const def = BUILDING_DEFS[buildingType[eid]];
@@ -164,5 +165,25 @@ export function buildSystem(
         }
       }
     }
+  }
+}
+
+/** Workers walking to a building site break ground when they get there. */
+function placePlannedBuildings(
+  world: World, resources: Record<number, PlayerResources>, map: MapData, createBuilding: CreateBuilding, events?: SimulationEventSink,
+): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    const type = plannedBuilding[eid];
+    if (type === 0) continue;
+    // Any other order takes the worker off the job
+    if (hpCurrent[eid] <= 0 || !hasComponents(world, eid, WORKER) || commandMode[eid] !== CommandMode.Build) { plannedBuilding[eid] = 0; continue; }
+    const arrived = inBuildRange(eid, type, plannedCol[eid], plannedRow[eid]);
+    if (!arrived && movePathIndex[eid] >= 0) continue;
+    plannedBuilding[eid] = 0;
+    commandMode[eid] = CommandMode.Idle;
+    const result = arrived
+      ? startConstruction(world, eid, type, plannedCol[eid], plannedRow[eid], map, resources, createBuilding)
+      : { status: 'rejected' as const, reason: 'invalid-location' as const };
+    if (result.status === 'rejected') events?.emit({ type: 'build-failed', faction: faction[eid], reason: result.reason });
   }
 }

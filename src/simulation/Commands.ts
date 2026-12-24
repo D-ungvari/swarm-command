@@ -62,6 +62,9 @@ export interface CommandExecutionResult {
 
 export type CommandEffectRejectionReason =
   | 'insufficient-resources'
+  | 'insufficient-minerals'
+  | 'insufficient-gas'
+  | 'no-larva'
   | 'insufficient-supply'
   | 'queue-full'
   | 'missing-prerequisite'

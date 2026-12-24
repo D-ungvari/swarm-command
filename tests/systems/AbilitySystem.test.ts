@@ -32,7 +32,7 @@ const STIM_SPEED_MULT = 1.5;
 const STIM_COOLDOWN_MULT = 0.5;
 
 const SIEGE_PACK_TIME = 2.0;
-const SIEGE_DAMAGE = 35;
+const SIEGE_DAMAGE = 40;
 const SIEGE_RANGE = 13;
 const SIEGE_SPLASH = 1.5;
 
@@ -246,7 +246,7 @@ describe('AbilitySystem', () => {
       abilitySystem(world, 1 / 60, gameTime + SIEGE_PACK_TIME + 0.01);
 
       expect(siegeMode[tank]).toBe(SiegeMode.Sieged);
-      expect(atkDamage[tank]).toBe(35);
+      expect(atkDamage[tank]).toBe(SIEGE_DAMAGE);
       expect(atkRange[tank]).toBe(SIEGE_RANGE * TILE_SIZE);
       expect(atkSplash[tank]).toBe(1.25);
     });

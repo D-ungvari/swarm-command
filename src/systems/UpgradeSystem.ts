@@ -5,8 +5,8 @@ import {
   hpCurrent, hpMax, moveSpeed, atkCooldown, atkRange, unitType,
   addonType,
 } from '../ecs/components';
+import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT } from '../constants';
 import { BuildState, BuildingType, UpgradeType, UnitType, AddonType, TILE_SIZE } from '../constants';
-import { UNIT_DEFS } from '../data/units';
 import type { PlayerResources } from '../types';
 
 // ── Upgrade costs per type per level (0→1, 1→2, 2→3) ──
@@ -166,12 +166,12 @@ function applyResearchEffects(world: World, fac: number, type: UpgradeType): voi
       }
       break;
     case UpgradeType.MetabolicBoost:
-      // +0.87 tile/s speed to all Zerglings
+      // Faster zerglings
       for (let eid = 1; eid < world.nextEid; eid++) {
         if (!hasComponents(world, eid, bits)) continue;
         if (faction[eid] !== fac) continue;
         if (unitType[eid] !== UnitType.Zergling) continue;
-        moveSpeed[eid] += 0.87 * TILE_SIZE;
+        moveSpeed[eid] += METABOLIC_BOOST_SPEED * TILE_SIZE;
       }
       break;
     case UpgradeType.AdrenalGlands:
@@ -180,7 +180,7 @@ function applyResearchEffects(world: World, fac: number, type: UpgradeType): voi
         if (!hasComponents(world, eid, bits)) continue;
         if (faction[eid] !== fac) continue;
         if (unitType[eid] !== UnitType.Zergling) continue;
-        atkCooldown[eid] = Math.round(atkCooldown[eid] * 0.82);
+        atkCooldown[eid] = Math.round(atkCooldown[eid] * ADRENAL_COOLDOWN_MULT);
       }
       break;
     case UpgradeType.GroovedSpines:
@@ -198,7 +198,7 @@ function applyResearchEffects(world: World, fac: number, type: UpgradeType): voi
         if (!hasComponents(world, eid, bits)) continue;
         if (faction[eid] !== fac) continue;
         if (unitType[eid] !== UnitType.Hydralisk) continue;
-        moveSpeed[eid] += 0.5 * TILE_SIZE;
+        moveSpeed[eid] += MUSCULAR_AUGMENTS_SPEED * TILE_SIZE;
       }
       break;
   }

@@ -1,24 +1,24 @@
-import { type World, hasComponents } from '../ecs/world';
+import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
+import { resolveCastRange } from './CastOrders';
 import {
-  POSITION, SELECTABLE, RENDERABLE, MOVEMENT, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
+  POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
   posX, posY, selected, moveTargetX, moveTargetY, hpMax,
-  setPath, getPathWaypoint, pathLengths, faction, movePathIndex, unitType, velX, velY,
+  setPath, pathLengths, faction, movePathIndex, unitType, velX, velY,
   targetEntity, commandMode,
   stimEndTime, hpCurrent, moveSpeed, atkCooldown,
   siegeMode, siegeTransitionEnd,
-  workerState, workerTargetEid, resourceType, resourceRemaining,
+  workerState, resourceType, resourceRemaining,
   rallyX, rallyY, buildState, buildingType, prodUnitType, prodProgress, prodTimeTotal,
-  prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal, PROD_QUEUE_MAX,
-  addonType, upgradingTo, upgradeProgress, upgradeTimeTotal,
+  addonPending, addonType, plannedBuilding, plannedCol, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal,
   cloaked, burrowed,
-  energy, injectTimer, larvaCount, larvaRegenTimer,
-  isAir, canTargetGround, canTargetAir, atkRange, atkDamage, bonusDmg, bonusVsTag,
+  energy, injectQueue, injectTimer, larvaCount,
+  isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg, bonusVsTag,
   atkLastTime,
   bileLandTime, bileLandX, bileLandY,
   fungalLandTime, fungalLandX, fungalLandY,
   kd8LandTime, kd8LandX, kd8LandY,
   depotLowered,
-  causticTarget,
+  
   lockOnTarget, lockOnEndTime,
   thorMode,
   hellbatMode,
@@ -30,35 +30,38 @@ import {
   cargoCapacity, cargoCount, loadedInto,
   jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
 } from '../ecs/components';
+import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
+import { canPlace, inBuildRange, queueWorkerTask, startAddon, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
-import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, isBuildable, isGeyserTile } from '../map/MapData';
+import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, snapToGeyser } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
 import {
-  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, UpgradeType, getMorphDef, TileType, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
+  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, UpgradeType, MORPH_DEFS, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
   STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS,
   SIEGE_PACK_TIME,
-  INJECT_LARVA_COST, INJECT_LARVA_TIME, LARVA_MAX, LARVA_REGEN_TIME,
+  INJECT_LARVA_COST, INJECT_LARVA_TIME, 
   SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_RANGE,
   EMP_RANGE, EMP_RADIUS, EMP_ENERGY_DRAIN, EMP_ENERGY_COST,
   TRANSFUSE_HEAL, TRANSFUSE_ENERGY_COST, TRANSFUSE_RANGE,
   CAUSTIC_SPRAY_RANGE,
   LOCKON_RANGE, LOCKON_DURATION, LOCKON_COOLDOWN,
   BLINDING_CLOUD_RANGE, BLINDING_CLOUD_RADIUS, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_COST,
-  PARASITIC_BOMB_RANGE, PARASITIC_BOMB_RADIUS, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_COST,
+  PARASITIC_BOMB_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_COST,
   VIPER_CONSUME_RANGE, VIPER_CONSUME_HP_COST, VIPER_CONSUME_ENERGY,
   KD8_COOLDOWN, KD8_DELAY, KD8_RANGE,
   NEURAL_PARASITE_RANGE, NEURAL_PARASITE_DURATION, NEURAL_PARASITE_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
-import type { Viewport } from 'pixi-viewport';
+import type { CameraView } from '../input/CameraView';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { canBuildingResearch, encodeResearch, getUpgradeCost } from './UpgradeSystem';
-import type { CommandEffectResult } from '../simulation/Commands';
+import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
@@ -69,7 +72,7 @@ import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolve
 export function commandSystem(
   world: World,
   commands: GameCommand[],
-  viewport: Viewport,
+  viewport: CameraView,
   map: MapData,
   gameTime: number,
   resources?: Record<number, PlayerResources>,
@@ -78,7 +81,9 @@ export function commandSystem(
   createBuilding?: (type: BuildingType, factionId: Faction, col: number, row: number) => number,
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
-  for (const cmd of commands) {
+  runWorkerTasks(world, map);
+  const ready = resolveCastRange(world, commands, gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  for (const cmd of ready) {
     let effect: CommandEffectResult | undefined;
     switch (cmd.type) {
       case CommandType.Stop:
@@ -118,10 +123,12 @@ export function commandSystem(
         if (cmd.units) {
           // Siege mode requires SiegeTech research; other transforms (Viking, Hellion, Thor) are always available
           const hasSiegeTech = resources && resources[playerFaction]?.upgrades[UpgradeType.SiegeTech];
-          if (hasSiegeTech) toggleSiegeMode(world, cmd.units, gameTime);
-          vikingTransform(world, cmd.units);
-          hellionTransform(cmd.units);
-          thorModeSwitch(cmd.units);
+          // data: 1 = into the special form, 2 = back out of it, absent = switch each unit
+          const wanted = (inForm: boolean): boolean => cmd.data === undefined || (cmd.data === 1) !== inForm;
+          if (hasSiegeTech) toggleSiegeMode(world, cmd.units.filter((eid) => wanted(siegeMode[eid] !== SiegeMode.Mobile)), gameTime);
+          vikingTransform(world, cmd.units.filter((eid) => wanted(isAir[eid] === 1)));
+          hellionTransform(cmd.units.filter((eid) => wanted(hellbatMode[eid] === 1)));
+          thorModeSwitch(cmd.units.filter((eid) => wanted(thorMode[eid] === 1)));
           events?.emit({ type: 'sound', cue: 'siege-mode' });
         }
         break;
@@ -130,7 +137,7 @@ export function commandSystem(
         if (cmd.units) {
           for (const eid of cmd.units) {
             if (unitType[eid] !== UnitType.Ghost && unitType[eid] !== UnitType.Banshee) continue;
-            cloaked[eid] = cloaked[eid] === 1 ? 0 : 1; // toggle
+            cloaked[eid] = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
           }
           events?.emit({ type: 'sound', cue: 'cloak-toggle' });
         }
@@ -141,6 +148,7 @@ export function commandSystem(
           for (const eid of cmd.units) {
             if (unitType[eid] !== UnitType.Baneling) continue;
             if (hpCurrent[eid] <= 0) continue;
+            if (cmd.data !== undefined && burrowed[eid] === (cmd.data === 1 ? 1 : 0)) continue;
             if (burrowed[eid] === 0) {
               // Burrow: become invisible, stop movement
               burrowed[eid] = 1;
@@ -165,6 +173,7 @@ export function commandSystem(
           for (const eid of cmd.units) {
             if (unitType[eid] !== UnitType.Roach) continue;
             if (hpCurrent[eid] <= 0) continue;
+            if (cmd.data !== undefined && burrowed[eid] === (cmd.data === 1 ? 1 : 0)) continue;
             if (burrowed[eid] === 0) {
               // Burrow: become invisible, stop movement
               burrowed[eid] = 1;
@@ -190,20 +199,22 @@ export function commandSystem(
           if (unitType[qEid] !== UnitType.Queen) continue;
           if (hpCurrent[qEid] <= 0) continue;
           if (energy[qEid] < INJECT_LARVA_COST) continue;
-          // Find nearest friendly Hatchery with no active inject
+          // The hatchery clicked on, or else the nearest one
           let best = 0, bestDist = Infinity;
           const myFac = faction[qEid];
+          const refX = cmd.wx ?? posX[qEid];
+          const refY = cmd.wy ?? posY[qEid];
           for (let eid = 1; eid < world.nextEid; eid++) {
             if (!hasComponents(world, eid, BUILDING)) continue;
             if (faction[eid] !== myFac) continue;
             if (!isHatchType(buildingType[eid])) continue;
             if (buildState[eid] !== BuildState.Complete) continue;
-            if (injectTimer[eid] > 0) continue;
-            const d = (posX[eid] - posX[qEid]) ** 2 + (posY[eid] - posY[qEid]) ** 2;
+            const d = (posX[eid] - refX) ** 2 + (posY[eid] - refY) ** 2;
             if (d < bestDist) { bestDist = d; best = eid; }
           }
           if (best === 0) continue;
           energy[qEid] -= INJECT_LARVA_COST;
+          if (injectTimer[best] > 0) { injectQueue[best]++; continue; }
           injectTimer[best] = gameTime + INJECT_LARVA_TIME;
         }
         break;
@@ -845,7 +856,7 @@ export function commandSystem(
         break;
 
       case CommandType.BuildPlace:
-        effect = executeBuildPlacement(world, cmd, map, resources, playerFaction, createBuilding);
+        effect = executeBuildPlacement(world, cmd, map, resources, playerFaction, createBuilding, gameTime, events);
         break;
 
       case CommandType.Research:
@@ -864,8 +875,8 @@ export function commandSystem(
         // Morph command: data = target UnitType
         if (!cmd.units || !resources) break;
         const morphToType = cmd.data as UnitType;
-        const morphDef = getMorphDef(morphToType === undefined ? 0 as UnitType : unitType[cmd.units[0]]);
-        if (!morphDef || morphDef.to !== morphToType) break;
+        const morphDef = MORPH_DEFS.find((def) => def.to === morphToType);
+        if (!morphDef) break;
         const morphFac = faction[cmd.units[0]];
         // Check tech requirement
         if (!hasCompletedBuilding(world, morphFac as Faction, morphDef.requires)) break;
@@ -1039,21 +1050,7 @@ export function commandSystem(
             const eid = workers[wi];
             // Round-robin assignment: each worker gets the next least-saturated patch
             const patch = patches[wi % patches.length];
-            cancelWorkerActivity(world, eid);
-            releaseBuilderAssignment(world, eid);
-            setOrderRelationship(world, 'worker', eid, patch);
-            workerState[eid] = WorkerState.MovingToResource;
-            commandMode[eid] = CommandMode.Gather;
-            targetEntity[eid] = -1;
-            const resTile = worldToTile(posX[patch], posY[patch]);
-            const walkable = findNearestWalkableTile(map, resTile.col, resTile.row);
-            if (walkable) {
-              const startTile = worldToTile(posX[eid], posY[eid]);
-              const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
-              if (tilePath.length > 0) {
-                setPath(eid, tilePath.map(([c, r]) => { const wp = tileToWorld(c, r); return [wp.x, wp.y] as [number, number]; }));
-              }
-            }
+            if (!cmd.shiftHeld || !queueWorkerTask(world, eid, { kind: 'gather', target: entityRef(world, patch)! })) gatherFrom(world, eid, patch, map);
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
           if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44bbff, gameTime);
@@ -1074,21 +1071,7 @@ export function commandSystem(
             (ut === UnitType.SCV || ut === UnitType.Drone ? workers : nonWorkers).push(eid);
           }
           for (const eid of workers) {
-            cancelWorkerActivity(world, eid);
-            releaseBuilderAssignment(world, eid);
-            setOrderRelationship(world, 'worker', eid, refinery);
-            workerState[eid] = WorkerState.MovingToResource;
-            commandMode[eid] = CommandMode.Gather;
-            targetEntity[eid] = -1;
-            const refTile = worldToTile(posX[refinery], posY[refinery]);
-            const walkable = findNearestWalkableTile(map, refTile.col, refTile.row);
-            if (walkable) {
-              const startTile = worldToTile(posX[eid], posY[eid]);
-              const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
-              if (tilePath.length > 0) {
-                setPath(eid, tilePath.map(([c, r]) => { const wp = tileToWorld(c, r); return [wp.x, wp.y] as [number, number]; }));
-              }
-            }
+            if (!cmd.shiftHeld || !queueWorkerTask(world, eid, { kind: 'gather', target: entityRef(world, refinery)! })) gatherFrom(world, eid, refinery, map);
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
           if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44ff66, gameTime);
@@ -1287,6 +1270,8 @@ export function vikingTransform(world: World, units: number[]): void {
       canTargetAir[eid] = 0;
       atkRange[eid] = 6 * TILE_SIZE;
       atkDamage[eid] = 12;
+      atkHitCount[eid] = 1;
+      atkCooldown[eid] = 710;
       bonusDmg[eid] = 0;
       bonusVsTag[eid] = -1;
     } else {
@@ -1296,6 +1281,8 @@ export function vikingTransform(world: World, units: number[]): void {
       canTargetAir[eid] = 1;
       atkRange[eid] = 9 * TILE_SIZE;
       atkDamage[eid] = 20;
+      atkHitCount[eid] = 2;
+      atkCooldown[eid] = 1430;
       bonusDmg[eid] = 8;
       bonusVsTag[eid] = ArmorClass.Armored;
     }
@@ -1315,10 +1302,11 @@ function hellionTransform(units: number[]): void {
       hpMax[eid] = 135;
       hpCurrent[eid] = Math.min(135, Math.round(hpRatio * 135));
       atkDamage[eid] = 18;
-      atkRange[eid] = 0.5 * TILE_SIZE;
+      atkRange[eid] = 2 * TILE_SIZE;
+      atkCooldown[eid] = 1430;
       moveSpeed[eid] = 3.15 * TILE_SIZE;
       atkSplash[eid] = 1.0;
-      bonusDmg[eid] = 12;
+      bonusDmg[eid] = 0; // +12 only with Infernal Pre-Igniter, which is not in the game
       renderWidth[eid] = 20;
       renderHeight[eid] = 16;
     } else {
@@ -1329,6 +1317,7 @@ function hellionTransform(units: number[]): void {
       hpCurrent[eid] = Math.min(90, Math.round(hpRatio * 90));
       atkDamage[eid] = 8;
       atkRange[eid] = 5 * TILE_SIZE;
+      atkCooldown[eid] = 1790;
       moveSpeed[eid] = 5.95 * TILE_SIZE;
       atkSplash[eid] = 1.5;
       bonusDmg[eid] = 6;
@@ -1388,23 +1377,7 @@ function getSelectedBuildings(world: World, capturedActors?: readonly number[]):
   return buildings;
 }
 
-/** Tech building required before a unit can be trained */
-const UNIT_TECH_REQS: Partial<Record<number, number>> = {
-  [UnitType.Zergling]:  BuildingType.SpawningPool,
-  [UnitType.Queen]:     BuildingType.SpawningPool,
-  [UnitType.Baneling]:  BuildingType.SpawningPool,
-  [UnitType.Roach]:     BuildingType.RoachWarren,
-  [UnitType.Ravager]:   BuildingType.RoachWarren,
-  [UnitType.Hydralisk]: BuildingType.HydraliskDen,
-  [UnitType.Lurker]:    BuildingType.HydraliskDen,
-  [UnitType.Mutalisk]:  BuildingType.Spire,
-  [UnitType.Corruptor]: BuildingType.Spire,
-  [UnitType.Infestor]:  BuildingType.InfestationPit,
-  [UnitType.Viper]:     BuildingType.InfestationPit,
-  [UnitType.Ultralisk]: BuildingType.InfestationPit,
-};
-
-function effectRejected(reason: 'insufficient-resources' | 'insufficient-supply' | 'queue-full' | 'missing-prerequisite' | 'invalid-location' | 'invalid-state' | 'unavailable'): CommandEffectResult {
+function effectRejected(reason: CommandEffectRejectionReason): CommandEffectResult {
   return { status: 'rejected', reason };
 }
 
@@ -1414,7 +1387,9 @@ function executeBuildPlacement(
   map: MapData,
   resources: Record<number, PlayerResources> | undefined,
   playerFaction: Faction,
-  createBuilding?: (type: BuildingType, factionId: Faction, col: number, row: number) => number,
+  createBuilding: CreateBuilding | undefined,
+  gameTime: number,
+  events?: SimulationEventSink,
 ): CommandEffectResult {
   const builder = cmd.units?.[0];
   const type = cmd.data as BuildingType;
@@ -1422,7 +1397,6 @@ function executeBuildPlacement(
   const expectedWorker = playerFaction === Faction.Zerg ? UnitType.Drone : UnitType.SCV;
   if (!builder || (cmd.units?.length ?? 0) !== 1 || !def || def.faction !== playerFaction ||
     unitType[builder] !== expectedWorker || faction[builder] !== playerFaction) return effectRejected('invalid-state');
-  if (playerFaction === Faction.Terran && hasUnfinishedConstruction(world, builder)) return effectRejected('invalid-state');
   if (!createBuilding) return effectRejected('unavailable');
   const res = resources?.[playerFaction];
   if (!res) return effectRejected('unavailable');
@@ -1431,53 +1405,65 @@ function executeBuildPlacement(
   if (!Number.isFinite(cmd.wx) || !Number.isFinite(cmd.wy)) return effectRejected('invalid-location');
 
   let tile = worldToTile(cmd.wx!, cmd.wy!);
-  const isGasBuilding = type === BuildingType.Refinery || type === BuildingType.Extractor;
-  if (isGasBuilding) {
-    let bestDist = Infinity;
-    for (let dr = -3; dr <= 3; dr++) {
-      for (let dc = -3; dc <= 3; dc++) {
-        const col = tile.col + dc;
-        const row = tile.row + dr;
-        if (col < 0 || col >= map.cols || row < 0 || row >= map.rows) continue;
-        if (map.tiles[row * map.cols + col] !== TileType.Gas) continue;
-        const distance = dc * dc + dr * dr;
-        if (distance < bestDist) {
-          bestDist = distance;
-          tile = { col, row };
-        }
-      }
-    }
+  if (type === BuildingType.Refinery || type === BuildingType.Extractor) tile = snapToGeyser(map, tile.col, tile.row, 3) ?? tile;
+  if (!canPlace(map, playerFaction, type, tile.col, tile.row)) return effectRejected('invalid-location');
+  if (cmd.shiftHeld && queueWorkerTask(world, builder, { kind: 'build', type, col: tile.col, row: tile.row })) return { status: 'applied' };
+  if (playerFaction === Faction.Terran && hasUnfinishedConstruction(world, builder)) return effectRejected('invalid-state');
+  if (inBuildRange(builder, type, tile.col, tile.row)) {
+    return startConstruction(world, builder, type, tile.col, tile.row, map, resources, createBuilding);
   }
-  const placementValid = isGasBuilding
-    ? isGeyserTile(map, tile.col, tile.row, def.tileWidth, def.tileHeight)
-    : isBuildable(map, tile.col, tile.row, def.tileWidth, def.tileHeight);
-  if (!placementValid) return effectRejected('invalid-location');
-  if (playerFaction === Faction.Zerg && type !== BuildingType.Hatchery && !isGasBuilding &&
-    !map.creepMap[tile.row * map.cols + tile.col]) return effectRejected('invalid-location');
 
-  const building = createBuilding(type, playerFaction, tile.col, tile.row);
-  if (!Number.isInteger(building) || building <= 0 || !hasComponents(world, building, BUILDING)) {
-    return effectRejected('unavailable');
-  }
-  res.minerals -= def.costMinerals;
-  res.gas -= def.costGas;
-  if (playerFaction === Faction.Zerg) {
-    hpCurrent[builder] = 0;
-  } else {
-    setOrderRelationship(world, 'builder', building, builder);
-    setOrderRelationship(world, 'worker', builder, building);
-    workerState[builder] = WorkerState.Idle;
-    targetEntity[builder] = -1;
-    const buildTile = worldToTile(posX[building], posY[building]);
-    const walkable = findNearestWalkableTile(map, buildTile.col, buildTile.row);
-    if (walkable) {
-      const target = tileToWorld(walkable.col, walkable.row);
-      issuePathCommand(world, [builder], target.x, target.y, map, CommandMode.Move, false, true);
-      commandMode[builder] = CommandMode.Build;
-      setOrderRelationship(world, 'worker', builder, building);
+  walkToSite(world, builder, type, tile.col, tile.row, map);
+  const site = tileToWorld(tile.col, tile.row);
+  emitCommandPing(events, site.x, site.y, 0x44ff44, gameTime);
+  return { status: 'applied' };
+}
+
+/** Walk there first; the site is checked and paid for on arrival. */
+function walkToSite(world: World, builder: number, type: BuildingType, col: number, row: number, map: MapData): void {
+  const stand = findNearestWalkableTile(map, col, row) ?? { col, row };
+  const at = tileToWorld(stand.col, stand.row);
+  issuePathCommand(world, [builder], at.x, at.y, map, CommandMode.Move);
+  commandMode[builder] = CommandMode.Build;
+  plannedBuilding[builder] = type;
+  plannedCol[builder] = col;
+  plannedRow[builder] = row;
+}
+
+/** Hand workers their next Shift-queued job once the current structure is done. */
+function runWorkerTasks(world: World, map: MapData): void {
+  const tasks = workerTasks(world);
+  for (const [worker, list] of tasks) {
+    const alive = hpCurrent[worker] > 0 && hasComponents(world, worker, UNIT_TYPE);
+    if (alive && commandMode[worker] === CommandMode.Build) continue;
+    // Any other order throws the list away
+    const next = alive && commandMode[worker] === CommandMode.Idle ? list.shift() : undefined;
+    if (!next || list.length === 0) tasks.delete(worker);
+    if (!next) continue;
+    if (next.kind === 'build') {
+      walkToSite(world, worker, next.type, next.col, next.row, map);
+    } else {
+      const target = resolveEntityRef(world, next.target);
+      if (target !== null && resourceRemaining[target] > 0) gatherFrom(world, worker, target, map);
     }
   }
-  return { status: 'applied' };
+}
+
+/** Send a worker to mine a patch or a gas building. */
+function gatherFrom(world: World, worker: number, target: number, map: MapData): void {
+  cancelWorkerActivity(world, worker);
+  releaseBuilderAssignment(world, worker);
+  unitOrders(world).clear(worker);
+  setOrderRelationship(world, 'worker', worker, target);
+  workerState[worker] = WorkerState.MovingToResource;
+  commandMode[worker] = CommandMode.Gather;
+  targetEntity[worker] = -1;
+  const goal = worldToTile(posX[target], posY[target]);
+  const walkable = findNearestWalkableTile(map, goal.col, goal.row);
+  if (!walkable) return;
+  const start = worldToTile(posX[worker], posY[worker]);
+  const path = findPath(map, start.col, start.row, walkable.col, walkable.row);
+  if (path.length > 0) setPath(worker, path.map(([c, row]) => { const at = tileToWorld(c, row); return [at.x, at.y] as [number, number]; }));
 }
 
 function hasUnfinishedConstruction(world: World, worker: number): boolean {
@@ -1547,12 +1533,8 @@ function executeAddon(
   const res = resources?.[playerFaction];
   if (!res) return effectRejected('unavailable');
   if (addonType[eid] !== AddonType.None) return effectRejected('invalid-state');
-  if (res.minerals < 50 || res.gas < 25) return effectRejected('insufficient-resources');
-
-  res.minerals -= 50;
-  res.gas -= 25;
-  addonType[eid] = cmd.data!;
-  return { status: 'applied' };
+  if (addonPending[eid] !== AddonType.None || queuedCount(eid) > 0) return effectRejected('invalid-state');
+  return startAddon(eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res) ? { status: 'applied' } : effectRejected('insufficient-resources');
 }
 
 function executeBuildingUpgrade(
@@ -1589,104 +1571,67 @@ function handleProductionCommand(
   cmd: GameCommand,
   resources: Record<number, PlayerResources>,
 ): CommandEffectResult {
-  const buildings = getSelectedBuildings(world, cmd.units);
-  if (buildings.length === 0) return effectRejected('invalid-state');
-
   const slotIndex = cmd.data ?? 0;
   let rejection: CommandEffectResult = effectRejected('unavailable');
-
-  for (const eid of buildings) {
-    // Check if queue is full (current production + queue items)
-    const qLen = prodQueueLen[eid];
-    const hasReactor = addonType[eid] === AddonType.Reactor;
-    const totalQueued = (prodUnitType[eid] !== 0 ? 1 : 0) +
-      (hasReactor && prodSlot2UnitType[eid] !== 0 ? 1 : 0) + qLen;
-    if (totalQueued >= PROD_QUEUE_MAX) {
+  let best = 0;
+  let bestLoad = Infinity;
+  for (const eid of getSelectedBuildings(world, cmd.units)) {
+    const type = BUILDING_DEFS[buildingType[eid]]?.produces[slotIndex];
+    const res = resources[faction[eid]];
+    if (type === undefined || !UNIT_DEFS[type] || !res) continue;
+    const order = productionOrder(type);
+    const tech = UNIT_TECH[type];
+    if ((tech !== undefined && !hasCompletedBuilding(world, faction[eid] as Faction, tech)) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) {
+      rejection = effectRejected('missing-prerequisite');
+    } else if (addonPending[eid] > 0) {
+      rejection = effectRejected('invalid-state');
+    } else if (!hasLarvaFor(eid, type)) {
+      rejection = effectRejected('no-larva');
+    } else if (!hasQueueRoom(eid, type)) {
       rejection = effectRejected('queue-full');
-      continue;
-    }
-
-    const bDef = BUILDING_DEFS[buildingType[eid]];
-    if (!bDef || slotIndex >= bDef.produces.length) continue;
-
-    const uType = bDef.produces[slotIndex];
-    const uDef = UNIT_DEFS[uType];
-    if (!uDef) continue;
-
-    const fac = faction[eid];
-    const res = resources[fac];
-    if (!res) continue;
-
-    // Check tech requirement
-    const techReq = UNIT_TECH_REQS[uType];
-    if (techReq !== undefined && !hasCompletedBuilding(world, fac as Faction, techReq as BuildingType)) {
-      rejection = effectRejected('missing-prerequisite');
-      continue;
-    }
-
-    // Check resources
-    if (res.minerals < uDef.costMinerals || res.gas < uDef.costGas) {
-      rejection = effectRejected('insufficient-resources');
-      continue;
-    }
-
-    // Check supply
-    if (uDef.supply > 0 && res.supplyUsed + uDef.supply > res.supplyProvided) {
-      rejection = effectRejected('insufficient-supply');
-      continue;
-    }
-
-    if (TECHLAB_UNITS.has(uType) && addonType[eid] !== AddonType.TechLab) {
-      rejection = effectRejected('missing-prerequisite');
-      continue;
-    }
-
-    // Zerg Hatchery/Lair/Hive: check larva availability
-    if (isHatchType(buildingType[eid]) && larvaCount[eid] <= 0) {
-      rejection = effectRejected('unavailable');
-      continue;
-    }
-
-    // Payment follows all gameplay validation so rejected orders are transactional.
-    res.minerals -= uDef.costMinerals;
-    res.gas -= uDef.costGas;
-
-    // If nothing is currently producing, start immediately
-    if (prodUnitType[eid] === 0) {
-      // Consume larva for Zerg
-      if (isHatchType(buildingType[eid])) {
-        larvaCount[eid]--;
-        if (larvaRegenTimer[eid] <= 0 && larvaCount[eid] < LARVA_MAX) {
-          larvaRegenTimer[eid] = LARVA_REGEN_TIME;
-        }
-      }
-      prodUnitType[eid] = uType;
-      prodProgress[eid] = uDef.buildTime;
-      prodTimeTotal[eid] = uDef.buildTime;
-    } else if (hasReactor && prodSlot2UnitType[eid] === 0) {
-      prodSlot2UnitType[eid] = uType;
-      prodSlot2Progress[eid] = uDef.buildTime;
-      prodSlot2TimeTotal[eid] = uDef.buildTime;
+    } else if (res.minerals < order.minerals) {
+      return effectRejected('insufficient-minerals');
+    } else if (res.gas < order.gas) {
+      return effectRejected('insufficient-gas');
+    } else if (!hasSupplyFor(world, faction[eid] as Faction, res, type)) {
+      return effectRejected('insufficient-supply');
     } else {
-      // Add to queue
-      const qBase = eid * PROD_QUEUE_MAX;
-      prodQueue[qBase + qLen] = uType;
-      prodQueueLen[eid] = qLen + 1;
-      if (isHatchType(buildingType[eid])) {
-        larvaCount[eid]--;
-        if (larvaRegenTimer[eid] <= 0 && larvaCount[eid] < LARVA_MAX) {
-          larvaRegenTimer[eid] = LARVA_REGEN_TIME;
-        }
-        prodQueueProgress[qBase + qLen] = uDef.buildTime;
-        prodQueueTimeTotal[qBase + qLen] = uDef.buildTime;
-      }
+      // Spread orders: larvae come from the fullest hatchery, training goes to the shortest queue
+      const load = isHatchType(buildingType[eid]) && type !== UnitType.Queen
+        ? -larvaCount[eid]
+        : queuedCount(eid) / (addonType[eid] === AddonType.Reactor ? 2 : 1);
+      if (load < bestLoad) { bestLoad = load; best = eid; }
     }
-    return { status: 'applied' }; // Only queue on the first available building
   }
-  return rejection;
+  if (best === 0) return rejection;
+  const type = BUILDING_DEFS[buildingType[best]]!.produces[slotIndex];
+  const order = productionOrder(type);
+  const res = resources[faction[best]];
+  res.minerals -= order.minerals;
+  res.gas -= order.gas;
+  enqueueProduction(best, type);
+  return { status: 'applied' };
 }
 
-/** Cancel selected buildings under construction — refund 75% of cost, destroy the building */
+/** Escape on a structure: stop construction (75% back), the add-on, or the last thing it was told to make. */
+function cancelWork(eid: number, res: PlayerResources): boolean {
+  if (addonPending[eid] > 0) {
+    const def = ADDON_DEFS[addonPending[eid] as AddonType.TechLab | AddonType.Reactor];
+    res.minerals += def.minerals;
+    res.gas += def.gas;
+    addonPending[eid] = 0;
+    return true;
+  }
+  if (upgradingTo[eid] > 0) {
+    const def = BUILDING_DEFS[upgradingTo[eid]]!;
+    res.minerals += def.costMinerals;
+    res.gas += def.costGas;
+    upgradingTo[eid] = 0;
+    return true;
+  }
+  return cancelLastProduction(eid, res);
+}
+
 function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors?: readonly number[]): boolean {
   let canceled = false;
   const bits = SELECTABLE | POSITION | BUILDING;
@@ -1694,6 +1639,10 @@ function cancelSelectedBuildings(world: World, resources: Record<number, PlayerR
   for (const eid of candidates) {
     if (!hasComponents(world, eid, bits)) continue;
     if (capturedActors === undefined && selected[eid] !== 1) continue;
+    if (hpCurrent[eid] > 0 && buildState[eid] === BuildState.Complete && resources[faction[eid]] && !canceled) {
+      canceled = cancelWork(eid, resources[faction[eid]]);
+      continue;
+    }
     if (buildState[eid] !== BuildState.UnderConstruction) continue;
     if (hpCurrent[eid] <= 0) continue; // repeated cancellation must not refund twice
 
@@ -1729,8 +1678,10 @@ export function issuePathCommand(
     siegeMode[eid] !== SiegeMode.Sieged && siegeMode[eid] !== SiegeMode.Packing && siegeMode[eid] !== SiegeMode.Unpacking &&
     unitOrders(world).count(eid) >= unitOrders(world).capacity)) return false;
 
-  // Compute relative position offsets from lead unit (SC2-style position preservation)
-  const leadEidForOffset = units[0];
+  // Units keep their places relative to the middle of the group
+  let centreX = 0;
+  let centreY = 0;
+  for (const eid of units) { centreX += posX[eid] / units.length; centreY += posY[eid] / units.length; }
 
   // No group speed restriction — each unit moves at its own speed
 
@@ -1759,8 +1710,8 @@ export function issuePathCommand(
 
     // Compact formation: units converge toward destination in a tight cluster
     // Use relative positions but compress aggressively so group arrives together
-    let offsetX = posX[eid] - posX[leadEidForOffset];
-    let offsetY = posY[eid] - posY[leadEidForOffset];
+    let offsetX = posX[eid] - centreX;
+    let offsetY = posY[eid] - centreY;
     const offsetDist = Math.sqrt(offsetX * offsetX + offsetY * offsetY);
     // Scale spread with group size: small groups (2 tiles), larger groups wider (4 tiles)
     const maxSpread = Math.min(4, 1.5 + units.length / 15) * TILE_SIZE;

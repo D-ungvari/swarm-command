@@ -2,9 +2,9 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, BUILDING,
   posX, posY, faction, hpCurrent,
-  atkRange, isAir,
+  buildingType, isAir, unitType,
 } from '../ecs/components';
-import { MAP_COLS, MAP_ROWS, TILE_SIZE, Faction, activePlayerFaction } from '../constants';
+import { BuildingType, UnitType, MAP_COLS, MAP_ROWS, TILE_SIZE, activePlayerFaction } from '../constants';
 import type { MapData } from '../map/MapData';
 
 /** Fog states: 0 = unexplored (black), 1 = explored but not visible (dark), 2 = currently visible */
@@ -34,6 +34,20 @@ export function resetFogSystem(): void {
   fogDirty = true;
 }
 
+/** Sight in tiles, as in the SC2 unit data. */
+const DEFAULT_SIGHT = 9;
+const UNIT_SIGHT: Partial<Record<number, number>> = {
+  [UnitType.SCV]: 8, [UnitType.Marauder]: 10, [UnitType.SiegeTank]: 11, [UnitType.Medivac]: 11, [UnitType.Ghost]: 11, [UnitType.Hellion]: 10,
+  [UnitType.Viking]: 10, [UnitType.WidowMine]: 7, [UnitType.Cyclone]: 11, [UnitType.Thor]: 11, [UnitType.Battlecruiser]: 12, [UnitType.Banshee]: 10,
+  [UnitType.Liberator]: 10, [UnitType.Raven]: 11, [UnitType.Drone]: 8, [UnitType.Zergling]: 8, [UnitType.Baneling]: 8, [UnitType.Mutalisk]: 11,
+  [UnitType.Overlord]: 11, [UnitType.Overseer]: 11, [UnitType.Lurker]: 10, [UnitType.Infestor]: 10, [UnitType.Corruptor]: 10, [UnitType.Viper]: 11,
+  [UnitType.BroodLord]: 12, [UnitType.SwarmHost]: 10,
+};
+const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
+  [BuildingType.CommandCenter]: 11, [BuildingType.MissileTurret]: 11, [BuildingType.Hatchery]: 10, [BuildingType.Lair]: 11, [BuildingType.Hive]: 12,
+  [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
+};
+
 /**
  * Updates the fog-of-war visibility grid based on Terran unit/building positions.
  * Call once per tick, but internally throttles to every FOG_UPDATE_INTERVAL ticks.
@@ -61,12 +75,8 @@ export function fogSystem(world: World, map?: MapData): void {
     if (faction[eid] !== activePlayerFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
 
-    // Calculate sight range: atkRange / TILE_SIZE + 2, clamped [5, 12]
-    // Buildings get +2 extra sight
     const isBuilding = hasComponents(world, eid, BUILDING);
-    const baseRange = atkRange[eid] / TILE_SIZE + 2;
-    const bonus = isBuilding ? 2 : 0;
-    const sightRange = Math.max(5, Math.min(12, baseRange + bonus));
+    const sightRange = (isBuilding ? STRUCTURE_SIGHT[buildingType[eid]] : UNIT_SIGHT[unitType[eid]]) ?? DEFAULT_SIGHT;
     const sightRangeSq = sightRange * sightRange;
 
     // Convert world pos to tile
@@ -80,7 +90,7 @@ export function fogSystem(world: World, map?: MapData): void {
     const maxRow = Math.min(MAP_ROWS - 1, centerRow + Math.ceil(sightRange));
 
     // Elevation of the unit's tile (0=low, 1=high, 2=ramp)
-    const unitElev = map ? map.elevation[centerRow * MAP_COLS + centerCol] : 0;
+    const unitElev = map && isAir[eid] !== 1 ? map.elevation[centerRow * MAP_COLS + centerCol] : 1;
 
     for (let r = minRow; r <= maxRow; r++) {
       for (let c = minCol; c <= maxCol; c++) {

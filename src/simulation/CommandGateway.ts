@@ -2,7 +2,7 @@ import {
   BUILDING, HEALTH, MOVEMENT, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType,
 } from '../ecs/components';
-import { AddonType, BuildState, BuildingType, Faction, UnitType, UpgradeType, getMorphDef } from '../constants';
+import { AddonType, BuildState, BuildingType, Faction, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
@@ -350,7 +350,7 @@ export class CommandGateway {
       return produces !== undefined && Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < produces.length;
     }
     if (commandType === CommandType.Cancel) {
-      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.UnderConstruction;
+      return hasComponents(this.world, eid, BUILDING);
     }
     if (commandType === CommandType.DepotLower) {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.SupplyDepot &&
@@ -380,7 +380,7 @@ export class CommandGateway {
     if (commandType === CommandType.Gather) return hasComponents(this.world, eid, WORKER);
     if (commandType === CommandType.Stim && !resources?.[playerFaction]?.upgrades[UpgradeType.StimPack]) return false;
     if (commandType === CommandType.Morph) {
-      const morph = data === undefined ? undefined : getMorphDef(data as UnitType);
+      const morph = MORPH_DEFS.find((def) => def.to === data);
       return morph !== undefined && unitType[eid] === morph.from;
     }
     const allowedTypes = UNIT_COMMAND_TYPES.get(commandType);

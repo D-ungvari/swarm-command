@@ -198,6 +198,8 @@ export const larvaCount = new Uint8Array(MAX_ENTITIES);
 export const larvaRegenTimer = new Float32Array(MAX_ENTITIES);
 /** GameTime when inject larva completes (0 = no inject active) */
 export const injectTimer = new Float32Array(MAX_ENTITIES);
+/** Further injects waiting behind the running one. */
+export const injectQueue = new Uint8Array(MAX_ENTITIES);
 
 // ── Ability: Corrosive Bile (Ravager) ──
 /** gameTime when the bile impacts the target location, 0 = inactive */
@@ -266,6 +268,16 @@ export const hellbatMode = new Uint8Array(MAX_ENTITIES);
 // ── Addon (Tech Lab / Reactor) ──
 /** 0=none, 1=TechLab, 2=Reactor */
 export const addonType = new Uint8Array(MAX_ENTITIES);
+/** Add-on under construction (AddonType) and its timer in seconds; the building cannot train meanwhile. */
+export const addonPending = new Uint8Array(MAX_ENTITIES);
+export const addonProgress = new Float32Array(MAX_ENTITIES);
+export const addonTimeTotal = new Float32Array(MAX_ENTITIES);
+/** 1 when the entity turned into something else and leaves no corpse. */
+export const vanished = new Uint8Array(MAX_ENTITIES);
+/** Structure a worker is walking to place (BuildingType, 0 = none) and its tile. */
+export const plannedBuilding = new Uint8Array(MAX_ENTITIES);
+export const plannedCol = new Uint16Array(MAX_ENTITIES);
+export const plannedRow = new Uint16Array(MAX_ENTITIES);
 
 // ── Building ──
 /** BuildingType enum value */
@@ -306,16 +318,15 @@ export const prodSlot2TimeTotal = new Float32Array(MAX_ENTITIES);
 // ── Supply ──
 /** How much supply this entity provides */
 export const supplyProvided = new Uint8Array(MAX_ENTITIES);
-/** Supply held by units currently in production here; handed over to the unit when it spawns. */
-export const prodSupplyReserved = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
 /** How much supply this entity costs (1 for units, 0 for buildings) */
-export const supplyCost = new Uint8Array(MAX_ENTITIES);
+export const supplyCost = new Float32Array(MAX_ENTITIES);
 
-// ── Production Queue (up to 5 items per building) ──
-export const PROD_QUEUE_MAX = 5;
-/** Flat queue: prodQueue[eid * 5 + 0..4] = UnitType values */
+// ── Production Queue ──
+/** Storage per building. A hatchery full of injected larvae can hold this many eggs; other queues stop earlier. */
+export const PROD_QUEUE_MAX = 20;
+/** Flat queue: prodQueue[eid * PROD_QUEUE_MAX + i] = UnitType values */
 export const prodQueue = new Uint8Array(MAX_ENTITIES * PROD_QUEUE_MAX);
 /** Parallel morph timers for Zerg queue items (all morph simultaneously) */
 export const prodQueueProgress = new Float32Array(MAX_ENTITIES * PROD_QUEUE_MAX);
@@ -450,6 +461,7 @@ export function resetComponents(eid: number): void {
   larvaCount[eid] = 0;
   larvaRegenTimer[eid] = 0;
   injectTimer[eid] = 0;
+  injectQueue[eid] = 0;
   bileLandTime[eid] = 0;
   bileLandX[eid] = 0;
   bileLandY[eid] = 0;
@@ -472,6 +484,11 @@ export function resetComponents(eid: number): void {
   neuralStunEndTime[eid] = 0;
   depotLowered[eid] = 0;
   addonType[eid] = 0;
+  addonPending[eid] = 0;
+  addonProgress[eid] = 0;
+  addonTimeTotal[eid] = 0;
+  plannedBuilding[eid] = 0;
+  vanished[eid] = 0;
   buildingType[eid] = 0;
   buildState[eid] = 0;
   buildProgress[eid] = 0;
@@ -490,7 +507,6 @@ export function resetComponents(eid: number): void {
   prodSlot2Progress[eid] = 0;
   prodSlot2TimeTotal[eid] = 0;
   supplyProvided[eid] = 0;
-  prodSupplyReserved[eid] = 0;
   gatherLegSpeed[eid] = 0;
   supplyCost[eid] = 0;
   // Clear production queue

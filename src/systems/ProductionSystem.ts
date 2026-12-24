@@ -4,24 +4,25 @@ import {
   buildState, buildingType,
   prodUnitType, prodProgress, prodTimeTotal,
   prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal,
-  prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, PROD_QUEUE_MAX,
+  prodQueue, prodQueueLen, prodQueueProgress, PROD_QUEUE_MAX,
   posX, posY, faction, rallyX, rallyY, rallyTargetEid, hpCurrent, hpMax,
-  commandMode, setPath, movePathIndex,
+  commandMode, setPath,
   workerState, workerTargetEid, workerBaseX, workerBaseY,
-  unitType as unitTypeArr, WORKER,
-  larvaCount, larvaRegenTimer, injectTimer,
-  addonType,
+  WORKER,
+  larvaCount, larvaRegenTimer, injectQueue, injectTimer,
+  addonPending, addonProgress, addonType,
   upgradingTo, upgradeProgress, upgradeTimeTotal,
 } from '../ecs/components';
-import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, AddonType, isHatchType } from '../constants';
+import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType } from '../constants';
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
 import { BUILDING_DEFS } from '../data/buildings';
-import { UNIT_DEFS } from '../data/units';
+import { productionOrder } from '../data/techTree';
 import { findNearestMineral } from '../ecs/queries';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
+import { hasSupplyFor, removeQueued } from './ProductionQueue';
 import { UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
 
 type SpawnFn = (type: number, fac: number, x: number, y: number) => number;
@@ -51,6 +52,10 @@ export function productionSystem(
     if (injectTimer[eid] > 0 && gameTime >= injectTimer[eid]) {
       larvaCount[eid] = Math.min(larvaCount[eid] + INJECT_LARVA_BONUS, LARVA_INJECT_MAX);
       injectTimer[eid] = 0;
+      if (injectQueue[eid] > 0) {
+        injectQueue[eid]--;
+        injectTimer[eid] = gameTime + INJECT_LARVA_TIME;
+      }
     }
 
     // Regular larva regeneration
@@ -171,48 +176,18 @@ export function productionSystem(
     }
   }
 
-  // Helper: dequeue next item from production queue into a slot
+  /** Next trainee, or null while the queue is empty or the player is supply blocked. */
   function dequeueNext(eid: number): { type: number; buildTime: number } | null {
-    const qLen = prodQueueLen[eid];
-    if (qLen === 0) return null;
-
-    const qBase = eid * PROD_QUEUE_MAX;
-    const nextType = prodQueue[qBase];
-    const nextDef = UNIT_DEFS[nextType];
-    if (!nextDef) {
-      // Invalid — shift queue and skip
-      shiftQueue(eid);
-      return null;
-    }
-
-    // Zerg larva check (Hatchery/Lair/Hive)
-    if (isHatchType(buildingType[eid])) {
-      if (larvaCount[eid] <= 0) return null;
-      larvaCount[eid]--;
-      if (larvaRegenTimer[eid] <= 0 && larvaCount[eid] < LARVA_MAX) {
-        larvaRegenTimer[eid] = LARVA_REGEN_TIME;
-      }
-    }
-
-    shiftQueue(eid);
-    return { type: nextType, buildTime: nextDef.buildTime };
+    if (prodQueueLen[eid] === 0) return null;
+    const type = prodQueue[eid * PROD_QUEUE_MAX];
+    const res = resources[faction[eid]];
+    if (res && !hasSupplyFor(world, faction[eid], res, type)) return null;
+    removeQueued(eid, 0);
+    return { type, buildTime: productionOrder(type).time };
   }
 
-  // Helper: shift queue forward by one (shifts timers too for parallel morph support)
-  function shiftQueue(eid: number): void {
-    const qBase = eid * PROD_QUEUE_MAX;
-    const qLen = prodQueueLen[eid];
-    for (let i = 0; i < qLen - 1; i++) {
-      prodQueue[qBase + i] = prodQueue[qBase + i + 1];
-      prodQueueProgress[qBase + i] = prodQueueProgress[qBase + i + 1];
-      prodQueueTimeTotal[qBase + i] = prodQueueTimeTotal[qBase + i + 1];
-    }
-    if (qLen > 0) {
-      prodQueue[qBase + qLen - 1] = 0;
-      prodQueueProgress[qBase + qLen - 1] = 0;
-      prodQueueTimeTotal[qBase + qLen - 1] = 0;
-      prodQueueLen[eid] = qLen - 1;
-    }
+  function finish(eid: number, type: number): void {
+    for (let i = 0; i < productionOrder(type).units; i++) spawnCompleted(eid, type);
   }
 
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -224,76 +199,78 @@ export function productionSystem(
     const hasReactor = addonType[eid] === AddonType.Reactor;
     const isZergBase = isHatchType(bt);
 
-    // ── Slot 1 production ── (skip if this slot holds a research marker)
+    if (addonPending[eid] > 0) {
+      addonProgress[eid] -= dt;
+      if (addonProgress[eid] > 0) continue;
+      addonType[eid] = addonPending[eid];
+      addonPending[eid] = 0;
+    }
+
+    if (isZergBase) { hatch(eid); continue; }
+
+    // ── Slot 1 ── (a research marker is handled by the upgrade system)
     if (prodUnitType[eid] !== 0 && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET) {
       prodProgress[eid] -= dt;
       if (prodProgress[eid] <= 0) {
-        spawnCompleted(eid, prodUnitType[eid]);
-
-        if (isZergBase) {
-          // Zerg: slot 1 done, don't dequeue (queue items morph in parallel)
-          prodUnitType[eid] = 0;
-          prodProgress[eid] = 0;
-          prodTimeTotal[eid] = 0;
-        } else {
-          // Terran: dequeue next for slot 1
-          const next = dequeueNext(eid);
-          if (next) {
-            prodUnitType[eid] = next.type;
-            prodProgress[eid] = next.buildTime;
-            prodTimeTotal[eid] = next.buildTime;
-          } else {
-            prodUnitType[eid] = 0;
-            prodProgress[eid] = 0;
-            prodTimeTotal[eid] = 0;
-          }
-        }
+        const done = prodUnitType[eid];
+        prodUnitType[eid] = 0;
+        prodProgress[eid] = prodTimeTotal[eid] = 0;
+        finish(eid, done);
+      }
+    }
+    if (prodUnitType[eid] === 0) {
+      const next = dequeueNext(eid);
+      if (next) {
+        prodUnitType[eid] = next.type;
+        prodProgress[eid] = prodTimeTotal[eid] = next.buildTime;
       }
     }
 
-    // ── Slot 2 production (Reactor only) ──
-    if (hasReactor && prodSlot2UnitType[eid] !== 0) {
+    // ── Slot 2 (Reactor only) ──
+    if (!hasReactor) continue;
+    if (prodSlot2UnitType[eid] !== 0) {
       prodSlot2Progress[eid] -= dt;
       if (prodSlot2Progress[eid] <= 0) {
-        spawnCompleted(eid, prodSlot2UnitType[eid]);
-
-        // Dequeue next for slot 2
-        const next = dequeueNext(eid);
-        if (next) {
-          prodSlot2UnitType[eid] = next.type;
-          prodSlot2Progress[eid] = next.buildTime;
-          prodSlot2TimeTotal[eid] = next.buildTime;
-        } else {
-          prodSlot2UnitType[eid] = 0;
-          prodSlot2Progress[eid] = 0;
-          prodSlot2TimeTotal[eid] = 0;
-        }
+        const done = prodSlot2UnitType[eid];
+        prodSlot2UnitType[eid] = 0;
+        prodSlot2Progress[eid] = prodSlot2TimeTotal[eid] = 0;
+        finish(eid, done);
       }
     }
-
-    // ── Zerg parallel queue morphing ──
-    if (isZergBase) {
-      const qBase = eid * PROD_QUEUE_MAX;
-      let qLen = prodQueueLen[eid];
-      for (let qi = qLen - 1; qi >= 0; qi--) {
-        if (prodQueueProgress[qBase + qi] <= 0) continue;
-        prodQueueProgress[qBase + qi] -= dt;
-        if (prodQueueProgress[qBase + qi] <= 0) {
-          // Morph complete — spawn and remove from queue
-          spawnCompleted(eid, prodQueue[qBase + qi]);
-          // Remove item at index qi by shifting remaining items down
-          for (let j = qi; j < qLen - 1; j++) {
-            prodQueue[qBase + j] = prodQueue[qBase + j + 1];
-            prodQueueProgress[qBase + j] = prodQueueProgress[qBase + j + 1];
-            prodQueueTimeTotal[qBase + j] = prodQueueTimeTotal[qBase + j + 1];
-          }
-          prodQueue[qBase + qLen - 1] = 0;
-          prodQueueProgress[qBase + qLen - 1] = 0;
-          prodQueueTimeTotal[qBase + qLen - 1] = 0;
-          qLen--;
-          prodQueueLen[eid] = qLen;
-        }
+    if (prodSlot2UnitType[eid] === 0) {
+      const next = dequeueNext(eid);
+      if (next) {
+        prodSlot2UnitType[eid] = next.type;
+        prodSlot2Progress[eid] = prodSlot2TimeTotal[eid] = next.buildTime;
       }
+    }
+  }
+
+  /** Eggs all grow at once; Queens grow one after another. */
+  function hatch(eid: number): void {
+    const base = eid * PROD_QUEUE_MAX;
+    let queenGrowing = false;
+    if (prodUnitType[eid] !== 0 && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET) {
+      queenGrowing = prodUnitType[eid] === UnitType.Queen;
+      prodProgress[eid] -= dt;
+      if (prodProgress[eid] <= 0) {
+        const done = prodUnitType[eid];
+        prodUnitType[eid] = 0;
+        prodProgress[eid] = prodTimeTotal[eid] = 0;
+        finish(eid, done);
+      }
+    }
+    for (let i = 0; i < prodQueueLen[eid]; i++) {
+      const type = prodQueue[base + i];
+      if (type === UnitType.Queen) {
+        if (queenGrowing) continue;
+        queenGrowing = true;
+      }
+      prodQueueProgress[base + i] -= dt;
+      if (prodQueueProgress[base + i] > 0) continue;
+      removeQueued(eid, i);
+      i--;
+      finish(eid, type);
     }
   }
 }

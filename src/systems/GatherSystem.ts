@@ -1,6 +1,6 @@
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
-  POSITION, MOVEMENT, WORKER, RESOURCE, BUILDING,
+  POSITION, MOVEMENT, WORKER, BUILDING,
   posX, posY, faction,
   workerState, workerCarrying, workerTargetEid, workerMineTimer,
   workerBaseX, workerBaseY,

@@ -1,130 +1,64 @@
 import { type World, hasComponents } from '../ecs/world';
-import { POSITION, BUILDING } from '../ecs/components';
-import { posX, posY, faction, buildingType, buildState } from '../ecs/components';
-import { Faction, BuildState, BuildingType, isHatchType } from '../constants';
+import { POSITION, BUILDING, posX, posY, faction, buildingType, buildState, hpCurrent } from '../ecs/components';
+import { Faction, BuildState, MAX_ENTITIES, isHatchType } from '../constants';
 import { worldToTile, type MapData } from '../map/MapData';
 
-// Creep spreads outward from Zerg buildings up to this tile radius
-const CREEP_RADIUS = 10;
-// Seconds between each spread tick
-const CREEP_SPREAD_INTERVAL = 5;
+/** How far a hatchery carries creep, in tiles. */
+const CREEP_RADIUS = 12;
+/** Seconds for creep to advance or recede by one tile. */
+const CREEP_STEP = 0.8;
 
-// Buildings that generate creep
-const CREEP_BUILDINGS = new Set<BuildingType>([
-  BuildingType.Hatchery, BuildingType.Lair, BuildingType.Hive,
-  BuildingType.SpawningPool,
-  BuildingType.EvolutionChamber,
-  BuildingType.RoachWarren,
-  BuildingType.HydraliskDen,
-  BuildingType.Spire,
-  BuildingType.InfestationPit,
-  BuildingType.SpineCrawler,
-  BuildingType.SporeCrawler,
-]);
+const reach = new Float32Array(MAX_ENTITIES);
+let covered = new Uint8Array(0);
+const fading: number[] = [];
+let timer = 0;
+let lastMap: MapData | null = null;
 
-let timeSinceSpread = 0;
-
-// Lazy-allocated visited buffer, reused across BFS calls to avoid per-spread allocation
-let visitedBuf: Uint8Array | null = null;
-let visitedBufSize = 0;
-
-// Dirty flag — only re-spread when a building completes or is destroyed
-let creepDirty = true;
-
-/** Mark creep for re-spread (call when a Zerg building completes or is destroyed). */
-export function markCreepDirty(): void {
-  creepDirty = true;
-}
-
-/**
- * Spreads creep from completed Zerg buildings every CREEP_SPREAD_INTERVAL seconds.
- * Only re-spreads when creepDirty is set (building completed or destroyed).
- * Call this each game tick from Game.ts.
- */
+/** Hatcheries push creep outwards tile by tile. Creep nothing feeds any more dies back from its edge. */
 export function creepSystem(world: World, map: MapData, dt: number): void {
-  timeSinceSpread += dt;
-  if (timeSinceSpread < CREEP_SPREAD_INTERVAL) return;
-  timeSinceSpread = 0;
-
-  if (!creepDirty) return;
-  creepDirty = false;
-
-  spreadCreep(world, map);
-}
-
-/** BFS flood-fill creep outward by 1 tile per spread tick, up to CREEP_RADIUS from each building. */
-function spreadCreep(world: World, map: MapData): void {
-  const bits = POSITION | BUILDING;
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, bits)) continue;
-    if (faction[eid] !== Faction.Zerg) continue;
-    if (buildState[eid] !== BuildState.Complete) continue;
-    if (!CREEP_BUILDINGS.has(buildingType[eid] as BuildingType)) continue;
-
-    const origin = worldToTile(posX[eid], posY[eid]);
-    bfsSpreadCreep(map, origin.col, origin.row);
+  // Hatcheries standing when the match begins already sit on their full creep
+  const opening = map !== lastMap;
+  if (opening) {
+    lastMap = map;
+    reach.fill(0);
+    covered = new Uint8Array(map.cols * map.rows);
+    timer = 0;
+  } else {
+    timer += dt;
+    if (timer < CREEP_STEP) return;
+    timer -= CREEP_STEP;
   }
-}
 
-function bfsSpreadCreep(map: MapData, originCol: number, originRow: number): void {
   const { creepMap, cols, rows } = map;
-  const maxRadiusSq = CREEP_RADIUS * CREEP_RADIUS;
-  const totalTiles = cols * rows;
-
-  // Lazy-allocate or resize the shared visited buffer
-  if (!visitedBuf || visitedBufSize < totalTiles) {
-    visitedBuf = new Uint8Array(totalTiles);
-    visitedBufSize = totalTiles;
-  }
-  // Clear for this BFS pass
-  visitedBuf.fill(0);
-
-  // BFS queue using flat tile indices
-  const queue: number[] = [];
-  const visited = visitedBuf;
-
-  const startIdx = originRow * cols + originCol;
-  queue.push(startIdx);
-  visited[startIdx] = 1;
-  creepMap[startIdx] = 1;
-
-  let head = 0;
-  while (head < queue.length) {
-    const idx = queue[head++];
-    const row = Math.floor(idx / cols);
-    const col = idx % cols;
-
-    // Four cardinal neighbours
-    const neighbours: [number, number][] = [
-      [col - 1, row],
-      [col + 1, row],
-      [col, row - 1],
-      [col, row + 1],
-    ];
-
-    for (const [nc, nr] of neighbours) {
-      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-      const nIdx = nr * cols + nc;
-      if (visited[nIdx]) continue;
-      visited[nIdx] = 1;
-
-      // Distance check from origin
-      const ndc = nc - originCol;
-      const ndr = nr - originRow;
-      if (ndc * ndc + ndr * ndr > maxRadiusSq) continue;
-
-      // Spread to this tile and continue BFS
-      creepMap[nIdx] = 1;
-      queue.push(nIdx);
+  covered.fill(0);
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, POSITION | BUILDING) || faction[eid] !== Faction.Zerg || hpCurrent[eid] <= 0
+      || !isHatchType(buildingType[eid]) || buildState[eid] !== BuildState.Complete) { reach[eid] = 0; continue; }
+    reach[eid] = opening ? CREEP_RADIUS : Math.min(CREEP_RADIUS, Math.max(2, reach[eid]) + 1);
+    const origin = worldToTile(posX[eid], posY[eid]);
+    const span = Math.ceil(CREEP_RADIUS);
+    for (let row = Math.max(0, origin.row - span); row <= Math.min(rows - 1, origin.row + span); row++) {
+      for (let col = Math.max(0, origin.col - span); col <= Math.min(cols - 1, origin.col + span); col++) {
+        const distSq = (col - origin.col) ** 2 + (row - origin.row) ** 2;
+        if (distSq > CREEP_RADIUS * CREEP_RADIUS) continue;
+        const i = row * cols + col;
+        covered[i] = 1;
+        if (distSq <= reach[eid] * reach[eid]) creepMap[i] = 1;
+      }
     }
   }
+  recede(map);
 }
 
-/** Reset the creep timer (call when starting a new game). */
-export function resetCreepSystem(): void {
-  timeSinceSpread = 0;
-  creepDirty = true;
-  visitedBuf = null;
-  visitedBufSize = 0;
+function recede(map: MapData): void {
+  const { creepMap, cols, rows } = map;
+  fading.length = 0;
+  for (let i = 0; i < creepMap.length; i++) {
+    if (creepMap[i] === 0 || covered[i] === 1) continue;
+    const col = i % cols;
+    const edge = col === 0 || col === cols - 1 || i < cols || i >= cols * (rows - 1)
+      || creepMap[i - 1] === 0 || creepMap[i + 1] === 0 || creepMap[i - cols] === 0 || creepMap[i + cols] === 0;
+    if (edge) fading.push(i);
+  }
+  for (const i of fading) creepMap[i] = 0;
 }

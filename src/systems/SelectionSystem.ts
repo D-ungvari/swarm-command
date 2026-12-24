@@ -7,7 +7,7 @@ import {
 } from '../ecs/components';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { Faction } from '../constants';
-import type { Viewport } from 'pixi-viewport';
+import type { CameraView } from '../input/CameraView';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { getSelectionController } from '../input/SelectionController';
 import { isTileVisible } from './FogSystem';
@@ -48,7 +48,7 @@ export function removeTypeFromControlGroup(world: World, groupIndex: number, ut:
 export function selectionSystem(
   world: World,
   commands: GameCommand[],
-  viewport: Viewport,
+  viewport: CameraView,
   playerFaction: Faction = Faction.Terran,
   extraTolerance = 0,
   events?: SimulationEventSink,
@@ -56,6 +56,7 @@ export function selectionSystem(
 ): void {
   controller.bootstrapFromSelectionView();
   for (const cmd of commands) {
+    let changed = false;
     switch (cmd.type) {
       case CommandType.ControlGroupAssign:
         if (cmd.data !== undefined) controller.assignControlGroup(cmd.data, playerFaction);
@@ -74,121 +75,48 @@ export function selectionSystem(
         break;
 
       case CommandType.ControlGroupSteal:
-        if (cmd.data !== undefined) controller.stealSelectionToControlGroup(cmd.data, playerFaction);
+        if (cmd.data !== undefined) controller.stealSelectionToControlGroup(cmd.data, playerFaction, cmd.shiftHeld ?? false);
         break;
 
       case CommandType.Select: {
-        // Ctrl+click: buildings → select all of same type; units → filter selection to type
-        if (cmd.data === 1) {
-          const worldPos = viewport.toWorld(cmd.sx!, cmd.sy!);
-          const closest = findUnitAt(world, worldPos.x, worldPos.y, extraTolerance, playerFaction);
-          if (closest > 0 && faction[closest] === playerFaction) {
-            if (hasComponents(world, closest, BUILDING)) {
-              // Building: select ALL of same building type globally
-              const bt = buildingType[closest];
-              clearSelection(world);
-              for (let eid = 1; eid < world.nextEid; eid++) {
-                if (!hasComponents(world, eid, BUILDING | SELECTABLE)) continue;
-                if (faction[eid] !== playerFaction) continue;
-                if (buildingType[eid] !== bt) continue;
-                if (hpCurrent[eid] <= 0) continue;
-                selected[eid] = 1;
-              }
-            } else if (hasComponents(world, closest, UNIT_TYPE)) {
-              // Unit: filter existing selection to clicked type
-              const clickedType = unitType[closest];
-              for (let eid = 1; eid < world.nextEid; eid++) {
-                if (selected[eid] !== 1) continue;
-                if (!hasComponents(world, eid, UNIT_TYPE) || unitType[eid] !== clickedType) {
-                  selected[eid] = 0;
-                }
-              }
-            }
-          }
-          break;
-        }
-        // Single click — sx/sy are screen coords
-        if (!cmd.shiftHeld) clearSelection(world);
-        const worldPos = viewport.toWorld(cmd.sx!, cmd.sy!);
-        const closest = findUnitAt(world, worldPos.x, worldPos.y, extraTolerance, playerFaction);
-        if (closest > 0) {
-          const fac = faction[closest];
-          if (fac === playerFaction || fac === Faction.None || isTileVisible(posX[closest], posY[closest])) {
-            selected[closest] = selected[closest] === 1 && cmd.shiftHeld ? 0 : 1;
-          }
-        }
-        // Play select sound
-        let firstType = 0;
-        for (let eid2 = 1; eid2 < world.nextEid; eid2++) {
-          if (selected[eid2] === 1 && hasComponents(world, eid2, UNIT_TYPE)) {
-            firstType = unitType[eid2];
-            break;
-          }
-        }
-        if (firstType > 0) {
-          events?.emit({ type: 'sound', cue: 'select-unit', unitType: firstType });
-          events?.emit({ type: 'sound', cue: 'voice-line', unitType: firstType, action: 'select' });
+        const clicked = findEntityAt(world, viewport, cmd.sx!, cmd.sy!, extraTolerance, playerFaction);
+        // A click on open ground keeps the selection
+        if (clicked === 0) break;
+        const own = faction[clicked] === playerFaction;
+        // Ctrl+click: everything of that type on screen
+        if (cmd.data === 1 && own) {
+          selectTypeOnScreen(world, viewport, clicked, playerFaction, cmd.shiftHeld ?? false);
+        } else if (cmd.shiftHeld) {
+          const others = ownedSelection(world, playerFaction);
+          // Own forces never mix with enemies or neutral objects
+          if (!own && others > 0) break;
+          if (own && others === 0) clearSelection(world);
+          selected[clicked] = selected[clicked] === 1 ? 0 : 1;
         } else {
-          events?.emit({ type: 'sound', cue: 'select' });
+          clearSelection(world);
+          selected[clicked] = 1;
         }
+        changed = true;
+        announce(world, clicked, own, events);
         break;
       }
 
       case CommandType.DoubleClickSelect: {
-        // Double-click: select all on-screen units of same type
-        if (!cmd.shiftHeld) clearSelection(world);
-        const worldPos = viewport.toWorld(cmd.sx!, cmd.sy!);
-        const closest = findUnitAt(world, worldPos.x, worldPos.y, extraTolerance, playerFaction);
-        if (closest > 0 && faction[closest] === playerFaction && hasComponents(world, closest, UNIT_TYPE)) {
-          selected[closest] = 1;
-          const uType = unitType[closest];
-          const screenW = viewport.screenWidth;
-          const screenH = viewport.screenHeight;
-          for (let eid2 = 1; eid2 < world.nextEid; eid2++) {
-            if (!hasComponents(world, eid2, POSITION | SELECTABLE | UNIT_TYPE)) continue;
-            if (faction[eid2] !== playerFaction) continue;
-            if (unitType[eid2] !== uType) continue;
-            const screen = viewport.toScreen(posX[eid2], posY[eid2]);
-            if (screen.x >= 0 && screen.x <= screenW && screen.y >= 0 && screen.y <= screenH) {
-              selected[eid2] = 1;
-            }
-          }
-          events?.emit({ type: 'sound', cue: 'select-unit', unitType: uType });
-        }
+        const clicked = findEntityAt(world, viewport, cmd.sx!, cmd.sy!, extraTolerance, playerFaction);
+        if (clicked === 0 || faction[clicked] !== playerFaction) break;
+        selectTypeOnScreen(world, viewport, clicked, playerFaction, cmd.shiftHeld ?? false);
+        changed = true;
+        announce(world, clicked, true, events);
         break;
       }
 
       case CommandType.BoxSelect: {
-        // Drag box — sx/sy = start screen, sx2/sy2 = end screen
-        const startWorld = viewport.toWorld(cmd.sx!, cmd.sy!);
-        const endWorld = viewport.toWorld(cmd.sx2!, cmd.sy2!);
-        const minX = Math.min(startWorld.x, endWorld.x);
-        const maxX = Math.max(startWorld.x, endWorld.x);
-        const minY = Math.min(startWorld.y, endWorld.y);
-        const maxY = Math.max(startWorld.y, endWorld.y);
-
-        if (!cmd.shiftHeld) clearSelection(world);
-
-        // SC2 box select: if box contains both units and buildings, only select units
-        const bits = POSITION | SELECTABLE;
-        const unitEids: number[] = [];
-        const buildingEids: number[] = [];
-        for (let eid = 1; eid < world.nextEid; eid++) {
-          if (!hasComponents(world, eid, bits)) continue;
-          if (faction[eid] !== playerFaction) continue;
-          const x = posX[eid];
-          const y = posY[eid];
-          if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
-            if (hasComponents(world, eid, BUILDING)) {
-              buildingEids.push(eid);
-            } else {
-              unitEids.push(eid);
-            }
-          }
-        }
-        const toSelect = unitEids.length > 0 ? unitEids : buildingEids;
-        for (const eid of toSelect) selected[eid] = 1;
-        events?.emit({ type: 'sound', cue: 'select' });
+        const boxed = findEntitiesInBox(world, viewport, cmd.sx!, cmd.sy!, cmd.sx2!, cmd.sy2!, playerFaction);
+        if (boxed.length === 0) break;
+        if (!cmd.shiftHeld || ownedSelection(world, playerFaction) === 0) clearSelection(world);
+        for (const eid of boxed) selected[eid] = 1;
+        changed = true;
+        announce(world, boxed[0], true, events);
         break;
       }
 
@@ -197,9 +125,7 @@ export function selectionSystem(
         break;
     }
 
-    if (cmd.type === CommandType.Select || cmd.type === CommandType.DoubleClickSelect || cmd.type === CommandType.BoxSelect) {
-      controller.commitSelectionView(true);
-    }
+    if (changed) controller.commitSelectionView(true);
   }
 }
 
@@ -209,45 +135,84 @@ function clearSelection(world: World): void {
   }
 }
 
-/**
- * Cycle selection through subgroups of the current selection, grouped by unit type.
- * Each Tab press selects only the entities of the next unit type in the current selection.
- */
-function findUnitAt(world: World, wx: number, wy: number, extraTolerance = 0, playerFaction = Faction.Terran): number {
-  const bits = POSITION | SELECTABLE | RENDERABLE;
-  const TOLERANCE = 12;
+function ownedSelection(world: World, playerFaction: Faction): number {
+  let count = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) if (selected[eid] === 1 && faction[eid] === playerFaction) count++;
+  return count;
+}
 
-  // Pass 1: prefer units over buildings
-  let closestEid = 0;
-  let closestDist = Infinity;
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, bits)) continue;
-    if (faction[eid] !== playerFaction && faction[eid] !== Faction.None && !isTileVisible(posX[eid], posY[eid])) continue;
-    if (hasComponents(world, eid, BUILDING)) continue; // skip buildings in pass 1
-    const dx = posX[eid] - wx;
-    const dy = posY[eid] - wy;
-    const halfW = renderWidth[eid] / 2 + TOLERANCE + extraTolerance;
-    const halfH = renderHeight[eid] / 2 + TOLERANCE + extraTolerance;
-    if (Math.abs(dx) <= halfW && Math.abs(dy) <= halfH) {
-      const dist = dx * dx + dy * dy;
-      if (dist < closestDist) { closestDist = dist; closestEid = eid; }
-    }
+function announce(world: World, eid: number, own: boolean, events?: SimulationEventSink): void {
+  if (own && hasComponents(world, eid, UNIT_TYPE) && unitType[eid] > 0) {
+    events?.emit({ type: 'sound', cue: 'select-unit', unitType: unitType[eid] });
+    events?.emit({ type: 'sound', cue: 'voice-line', unitType: unitType[eid], action: 'select' });
+  } else {
+    events?.emit({ type: 'sound', cue: 'select' });
   }
-  if (closestEid > 0) return closestEid;
+}
 
-  // Pass 2: fall back to buildings
+function selectTypeOnScreen(world: World, view: CameraView, like: number, playerFaction: Faction, add: boolean): void {
+  const structure = hasComponents(world, like, BUILDING);
+  const type = structure ? buildingType[like] : unitType[like];
+  if (!add || ownedSelection(world, playerFaction) === 0) clearSelection(world);
+  selected[like] = 1;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, bits)) continue;
-    if (faction[eid] !== playerFaction && faction[eid] !== Faction.None && !isTileVisible(posX[eid], posY[eid])) continue;
-    if (!hasComponents(world, eid, BUILDING)) continue; // only buildings in pass 2
-    const dx = posX[eid] - wx;
-    const dy = posY[eid] - wy;
-    const halfW = renderWidth[eid] / 2 + TOLERANCE + extraTolerance;
-    const halfH = renderHeight[eid] / 2 + TOLERANCE + extraTolerance;
-    if (Math.abs(dx) <= halfW && Math.abs(dy) <= halfH) {
-      const dist = dx * dx + dy * dy;
-      if (dist < closestDist) { closestDist = dist; closestEid = eid; }
-    }
+    if (!hasComponents(world, eid, POSITION | SELECTABLE) || faction[eid] !== playerFaction || hpCurrent[eid] <= 0) continue;
+    if (hasComponents(world, eid, BUILDING) !== structure || (structure ? buildingType[eid] : unitType[eid]) !== type) continue;
+    const at = view.entityScreenBounds ? view.entityScreenBounds(eid) : view.toScreen(posX[eid], posY[eid]);
+    if (at && at.x >= 0 && at.x <= view.screenWidth && at.y >= 0 && at.y <= view.screenHeight) selected[eid] = 1;
   }
-  return closestEid;
+}
+
+/** Owned entities touched by a screen rectangle: units if there are any, otherwise structures. */
+export function findEntitiesInBox(
+  world: World, view: CameraView, x0: number, y0: number, x1: number, y1: number, playerFaction: Faction,
+): number[] {
+  const left = Math.min(x0, x1);
+  const right = Math.max(x0, x1);
+  const top = Math.min(y0, y1);
+  const bottom = Math.max(y0, y1);
+  const units: number[] = [];
+  const structures: number[] = [];
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, POSITION | SELECTABLE) || faction[eid] !== playerFaction || hpCurrent[eid] <= 0) continue;
+    let halfWidth = 0;
+    let halfHeight = 0;
+    let at: { x: number; y: number };
+    if (view.entityScreenBounds) {
+      const bounds = view.entityScreenBounds(eid);
+      if (!bounds) continue;
+      at = bounds;
+      // Touching the body is enough, but not just the edge of its outline
+      halfWidth = bounds.halfWidth * 0.7;
+      halfHeight = bounds.halfHeight * 0.7;
+    } else at = view.toScreen(posX[eid], posY[eid]);
+    if (at.x + halfWidth < left || at.x - halfWidth > right || at.y + halfHeight < top || at.y - halfHeight > bottom) continue;
+    (hasComponents(world, eid, BUILDING) ? structures : units).push(eid);
+  }
+  return units.length > 0 ? units : structures;
+}
+
+/** Selectable, visible entity under a screen point, or 0. */
+export function findEntityAt(
+  world: World, view: CameraView, screenX: number, screenY: number, extraTolerance = 0, playerFaction = Faction.Terran,
+): number {
+  const allowed = (eid: number): boolean => hasComponents(world, eid, POSITION | SELECTABLE | RENDERABLE)
+    && (faction[eid] === playerFaction || faction[eid] === Faction.None || isTileVisible(posX[eid], posY[eid]));
+  if (view.pickEntity) return view.pickEntity(screenX, screenY, 5 + extraTolerance, allowed);
+  const at = view.toWorld(screenX, screenY);
+  // Without a renderer: nearest footprint on the ground, units before structures
+  for (const structures of [false, true]) {
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (!allowed(eid) || hasComponents(world, eid, BUILDING) !== structures) continue;
+      const dx = Math.abs(posX[eid] - at.x);
+      const dy = Math.abs(posY[eid] - at.y);
+      if (dx > renderWidth[eid] / 2 + 12 + extraTolerance || dy > renderHeight[eid] / 2 + 12 + extraTolerance) continue;
+      const distance = dx * dx + dy * dy;
+      if (distance < bestDistance) { bestDistance = distance; best = eid; }
+    }
+    if (best > 0) return best;
+  }
+  return 0;
 }

@@ -1,4 +1,4 @@
-import type { Viewport } from 'pixi-viewport';
+import type { CameraView } from '../input/CameraView';
 import type { GameCommand } from '../input/CommandQueue';
 import { CommandGateway } from './CommandGateway';
 import { type CommandEnvelope, type CommandExecutionResult } from './Commands';
@@ -37,7 +37,7 @@ export interface SimulationStep {
   dt: number;
   gameTime: number;
   commands: Array<GameCommand | CommandEnvelope>;
-  viewport: Viewport;
+  viewport: CameraView;
   playerFaction: Faction;
   fogEnabled: boolean;
   spawnUnit: (type: number, faction: number, x: number, y: number) => number;
@@ -45,7 +45,7 @@ export interface SimulationStep {
   /** Optional in headless or non-building sessions; BuildPlace rejects when absent. */
   spawnBuilding?: (type: number, faction: number, col: number, row: number) => number;
   clearEntity: (eid: number) => void;
-  afterGather?: (gatheredResources: number, damageDealt: number, damageTaken: number) => void;
+  afterGather?: (gatheredResources: number, damageDealt: number, damageTaken: number, gatheredGas: number) => void;
   afterDeath?: () => void;
 }
 
@@ -114,13 +114,14 @@ export class Simulation {
     // Commands such as cancel and lethal targeted abilities can kill an entity.
     // Make that death logical before build/production systems inspect it.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
-    buildSystem(world, dt, resources, gameTime, map);
+    buildSystem(world, dt, resources, gameTime, map, input.spawnBuilding, tickEvents);
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
     movementSystem(world, dt, map, gameTime);
     if (input.fogEnabled) fogSystem(world, map);
 
     const playerResources = resources[input.playerFaction];
+    const gasBefore = playerResources.gas;
     const resourcesBefore = playerResources.minerals + playerResources.gas;
     detectionSystem(world);
     combatSystem(world, dt, gameTime, map, resources, tickEvents);
@@ -133,7 +134,7 @@ export class Simulation {
     gatherSystem(world, dt, map, resources, tickEvents);
     const resourcesAfter = playerResources.minerals + playerResources.gas;
     const gatheredResources = resourcesAfter - resourcesBefore;
-    input.afterGather?.(gatheredResources, damageDealt, damageTaken);
+    input.afterGather?.(gatheredResources, damageDealt, damageTaken, playerResources.gas - gasBefore);
     deathSystem(world, gameTime, map, resources, dt, tickEvents);
     input.afterDeath?.();
     creepSystem(world, map, dt);

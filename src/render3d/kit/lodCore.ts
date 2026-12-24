@@ -12,7 +12,9 @@ const LEVELS = [
   { keep: 0.45, error: 0.02, sink: 0.006, share: 0.25, drop: 0.035 },
   { keep: 0.16, error: 0.06, sink: 0.009, share: 0.3, drop: 0.1 },
 ] as const;
-const TRAIT_WEIGHTS = [0.35, 0.35, 0.35, 0.25, 0.25, 0.25];
+/** Normal, colour, and the share of team colour: without the last one, plates lose the colour of their owner to their rims. */
+const TRAIT_WEIGHTS = [0.35, 0.35, 0.35, 0.25, 0.25, 0.25, 0.4];
+const TRAITS = TRAIT_WEIGHTS.length;
 
 let ready = false;
 /** `computeLods` works once this has resolved. */
@@ -50,14 +52,15 @@ export function computeLods(input: LodInput): LodResult {
   const vertices = position.length / 3;
   const extra: ExtraVertices = { source: [], place: [], normal: [], known: new Map(), first: vertices };
   const normal = new Float32Array(vertices * 3);
-  const traits = new Float32Array(vertices * 6);
+  const traits = new Float32Array(vertices * TRAITS);
   const chamfer = new Uint8Array(vertices);
   for (let v = 0; v < vertices; v++) {
     chamfer[v] = shape[v * 4 + 2] > 127 ? 1 : 0;
     for (let k = 0; k < 3; k++) {
-      traits[v * 6 + k] = normal[v * 3 + k] = input.normal[v * 4 + k] / 32767;
-      traits[v * 6 + 3 + k] = color[v * 4 + k] / 255;
+      traits[v * TRAITS + k] = normal[v * 3 + k] = input.normal[v * 4 + k] / 32767;
+      traits[v * TRAITS + 3 + k] = color[v * 4 + k] / 255;
     }
+    traits[v * TRAITS + 6] = color[v * 4 + 3] / 255;
   }
 
   const welded = MeshoptSimplifier.generatePositionRemap(position, 3);
@@ -81,7 +84,7 @@ export function computeLods(input: LodInput): LodResult {
       const target = Math.max(36, Math.floor((indices.length * level.keep) / 3) * 3);
       let reduced: Uint32Array = indices;
       if (indices.length > target) {
-        [reduced] = MeshoptSimplifier.simplifyWithAttributes(own.indices, own.position, 3, own.traits, 6, own.weights, null, target, level.error * own.ratio);
+        [reduced] = MeshoptSimplifier.simplifyWithAttributes(own.indices, own.position, 3, own.traits, TRAITS, own.weights, null, target, level.error * own.ratio);
         for (let i = 0; i < reduced.length; i++) reduced[i] = own.vertices[reduced[i]];
         // Bevelled plates have a separate vertex per face and barely shrink that way
         if (reduced.length > target * 1.3) reduced = simplifyHardSurface(indices, position, normal, chamfer, welded, target, Math.min(MAX_SINK, level.sink * scale), level.share, level.drop * scale, extra);
@@ -117,10 +120,10 @@ function ownVertices(list: number[], position: Float32Array, traits: Float32Arra
   }
   const vertices = Uint32Array.from(local.keys());
   const place = new Float32Array(vertices.length * 3);
-  const trait = new Float32Array(vertices.length * 6);
+  const trait = new Float32Array(vertices.length * TRAITS);
   for (let i = 0; i < vertices.length; i++) {
     for (let k = 0; k < 3; k++) place[i * 3 + k] = position[vertices[i] * 3 + k];
-    for (let k = 0; k < 6; k++) trait[i * 6 + k] = traits[vertices[i] * 6 + k];
+    for (let k = 0; k < TRAITS; k++) trait[i * TRAITS + k] = traits[vertices[i] * TRAITS + k];
   }
   const ratio = scale / (MeshoptSimplifier.getScale(place, 3) || scale);
   return { indices, vertices, position: place, traits: trait, weights: TRAIT_WEIGHTS.map((weight) => weight * ratio), ratio };

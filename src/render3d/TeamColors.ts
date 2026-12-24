@@ -7,7 +7,7 @@ const linear = (hex: number): [number, number, number] => {
 };
 
 const TERRAN = linear(0x215dbc);
-const ZERG = linear(0xc4283c);
+const ZERG = linear(0xd62a26);
 const NEUTRAL = linear(0x8a8478);
 
 export function teamColor(faction: number): readonly [number, number, number] {

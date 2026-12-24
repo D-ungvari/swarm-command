@@ -303,7 +303,9 @@ export class EntityRenderer implements Bodies {
     this.z[eid] = posY[eid] / TILE_SIZE;
     // New units face the camera, slightly varied
     this.yaw[eid] = ((eid * 37) % 100) / 100 - 0.5;
-    this.move[eid] = this.combat[eid] = this.aim[eid] = this.alt[eid] = this.work[eid] = this.busy[eid] = this.stride[eid] = this.turn[eid] = 0;
+    this.move[eid] = this.combat[eid] = this.aim[eid] = this.alt[eid] = this.work[eid] = this.busy[eid] = this.turn[eid] = 0;
+    // Nobody marches in step
+    this.stride[eid] = ((eid * 37) % 89) / 89 * 4;
     this.flash.reset(eid);
     this.lastCargo[eid] = cargoCount[eid];
     this.boneOffset[eid] = -1;
@@ -1454,8 +1456,10 @@ export class EntityRenderer implements Bodies {
       s.death = Math.min(1, age / CORPSE_SECONDS);
       const look = this.resetLook(c.faction);
       const sink = Math.max(0, (age - CORPSE_SECONDS) / CORPSE_SINK_SECONDS);
-      look.fade = sink;
-      const y = c.y - sink * 0.25;
+      look.fade = sink * sink;
+      // The dead darken, so that the living stand out
+      look.shimmer = -0.62 * Math.min(1, age / 0.7);
+      const y = c.y - sink * 0.3;
       // Flyers tumble inside their own death pose; mark the crash
       if (c.air && age >= 0.8 && age - ctx.dt < 0.8) {
         this.effects.explosion({ x: c.x, y: this.field.heightAt(c.x, c.z) + 0.4, z: c.z }, c.model.meta.radius, c.faction === Faction.Zerg);

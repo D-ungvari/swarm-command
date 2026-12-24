@@ -186,7 +186,11 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         }
         // Hot edge where construction is being printed
         float edge = vFx.x - vWorld.y;
-        if (vFx.x < 90.0) totalEmissiveRadiance += vTeam.rgb * smoothstep(0.12, 0.0, edge) * 2.5;`);
+        if (vFx.x < 90.0) {
+          // Flat tops lie in the edge as a whole; only walls may show it at full strength
+          float level = abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y);
+          totalEmissiveRadiance += vTeam.rgb * smoothstep(0.12, 0.0, edge) * mix(2.2, 0.12, smoothstep(0.35, 0.85, level));
+        }`);
     if (options.fogOfWar) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <opaque_fragment>', 'outgoingLight *= fogOfWar(vWorld.xz);\n#include <opaque_fragment>');

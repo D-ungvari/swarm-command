@@ -200,82 +200,68 @@ const LOCUST_TIP = [0.165, -0.148] as const;
 const LOCUST_LEGS: ReadonlyArray<readonly [string, string, number, Limb]> = [
   ['midL', 'midFootL', 0.5, limbOf(1, LOCUST_PIVOT, [0.085, 0.145, 0.0], LOCUST_KNEE, LOCUST_TIP, [0.245, 0, 0.05])],
   ['midR', 'midFootR', 0, limbOf(-1, LOCUST_PIVOT, [-0.085, 0.145, 0.0], LOCUST_KNEE, LOCUST_TIP, [-0.245, 0, 0.05])],
-  ['hindL', 'hindFootL', 0.05, limbOf(1, LOCUST_PIVOT, [0.085, 0.15, -0.14], LOCUST_KNEE, LOCUST_TIP, [0.225, 0, -0.23])],
-  ['hindR', 'hindFootR', 0.55, limbOf(-1, LOCUST_PIVOT, [-0.085, 0.15, -0.14], LOCUST_KNEE, LOCUST_TIP, [-0.225, 0, -0.23])],
+  ['hindL', 'hindFootL', 0.05, limbOf(1, LOCUST_PIVOT, [0.085, 0.15, -0.14], LOCUST_KNEE, LOCUST_TIP, [0.225, 0, -0.2])],
+  ['hindR', 'hindFootR', 0.55, limbOf(-1, LOCUST_PIVOT, [-0.085, 0.15, -0.14], LOCUST_KNEE, LOCUST_TIP, [-0.225, 0, -0.2])],
 ];
-const LOCUST_STRIDE = 0.5;
+const LOCUST_STRIDE = 0.66;
 
-/** Point on the humped back: `a` from the crown (radians, + = right), `t` from neck to rump, raised by `lift`. */
-function hump(a: number, t: number, lift = 0): Vec3 {
-  const e = Math.sin(Math.PI * clamp01(0.06 + t * 0.9) ** 0.92) ** 0.62;
-  const w = 0.15 * e + lift;
-  const h = (0.125 + 0.075 * Math.sin(clamp01(t * 1.15) * Math.PI)) * e + lift;
-  return [w * Math.sin(a), 0.165 + 0.03 * t + h * Math.cos(a), 0.16 - 0.43 * t - 0.055 * Math.cos(a) - lift * (t - 0.4)];
-}
+/** The cell it hatched in, still on its back: the same pink as the nest of the Swarm Host. */
+const CELL_AT: Vec3 = [0, 0.27, -0.1];
+const CELL_SIZE: Vec3 = [0.13, 0.11, 0.147];
+const EGG: Surface = { color: 0xa02456, metal: 0, rough: 0.18, glow: 0.12, detail: Detail.Membrane };
+const EGG_LIT: Surface = { color: 0xff74ac, metal: 0, rough: 0.12, glow: 0.6, detail: Detail.Membrane };
+const EGG_DEEP: Surface = { color: 0x420c22, metal: 0, rough: 0.26, glow: 0.02, detail: Detail.Membrane };
+/** Shield and cup are the owner's; a pale base keeps the colour bright. */
+const GUARD = tint(S.chitinTeam, 0xdc9c90, { team: 0.94, rough: 0.5 });
+const GUARD_DEEP = tint(S.chitinTeam, 0x5e3038, { team: 0.8, rough: 0.55 });
+const GUARD_RIM = tint(S.chitin, 0x3a2424, { rough: 0.5 });
 
-/** Swarm Host spawn: a hunched, plated spitter behind two sickle arms. Unfolds wings to swoop at its prey. */
+/** Swarm Host spawn: a firefly of a spitter, a glowing brood cell on legs behind a round shield. Unfolds wings to swoop at its prey. */
 export function locust(): Model {
   const b = new ModelBuilder();
-  b.part('body', [0, 0.18, 0])
+  b.part('body', LOCUST_PIVOT)
     .part('head', [0, 0.17, 0.14], 'body')
     .part('jaw', [0, 0.145, 0.19], 'head')
-    .part('caseL', [0.06, 0.32, 0.03], 'body')
-    .part('caseR', [-0.06, 0.32, 0.03], 'body')
-    .part('wingL', [0.045, 0.34, -0.02], 'body')
-    .part('wingR', [-0.045, 0.34, -0.02], 'body');
+    .part('egg', [0, 0.2, -0.1], 'body')
+    .part('wingL', [0.1, 0.27, 0.02], 'body')
+    .part('wingR', [-0.1, 0.27, 0.02], 'body');
 
-  // Muscle of the back, striped like a drawn bellows; most of the mesh goes to the crown, where it shows
-  const fold = (u: number): number => Math.sign(u) * Math.abs(u) ** 1.7 * 2.5;
-  b.addSculpt('body', plateOver((u, v) => {
-    const a = fold(u);
-    return hump(a, v, (Math.cos(a * 21) * 0.5 + 0.5) * 0.007 * Math.min(1, v * 5, (1 - v) * 5));
-  }, { grid: [42, 9], thickness: 0.01, rim: MUSCLE_DARK, under: MUSCLE_DARK, openFront: true, paint: (u, v) => {
-    const a = fold(u);
-    if (Math.abs(a) > 1.75) return mix(MUSCLE_DARK, BELLY, (Math.abs(a) - 1.75) * 4);
-    return mix(MUSCLE_DARK, MUSCLE, Math.cos(a * 21) * 0.6 + 0.7 - v * 0.15);
-  } }));
-  b.addSculpt('body', sculpt(blendAll(0.05, ellipsoid(0, 0.16, 0.05, 0.085, 0.07, 0.12), ellipsoid(0, 0.17, -0.12, 0.1, 0.07, 0.14), limb([0, 0.17, 0.12], [0, 0.18, 0.19], 0.05, 0.042)), {
-    min: [-0.14, 0.07, -0.3], max: [0.14, 0.27, 0.26], cell: 0.031, paint: (_x, y, z) => mix(BELLY, MUSCLE, (y - 0.13) * 20 + Math.sin(z * 90) * 0.3),
+  b.addSculpt('body', sculpt(blendAll(0.05, ellipsoid(0, 0.17, 0.05, 0.095, 0.08, 0.12), ellipsoid(0, 0.165, -0.12, 0.105, 0.075, 0.15), limb([0, 0.17, 0.12], [0, 0.18, 0.19], 0.05, 0.042)), {
+    min: [-0.14, 0.06, -0.31], max: [0.14, 0.28, 0.26], cell: 0.031, paint: (_x, y, z) => mix(BELLY, MUSCLE_DARK, (y - 0.12) * 20 + Math.sin(z * 90) * 0.35),
   }));
 
-  // Overlapping petals of shell in two rows a side; the lower ones are the wing cases
-  const petal = (part: string, a0: number, a1: number, t0: number, length: number, lift: number, point: number, mirror: string | true): void => {
-    b.addSculpt(part, plateOver((u, v) => {
-      // The rear edge runs out in a point with a notch on either side
-      const across = 1 - Math.abs(u) ** 1.7 - 0.09 * Math.max(0, Math.sin(Math.abs(u) * 9.5 - 1.6)) * v;
-      const t = t0 + length * v * (1 - point + point * across);
-      const narrow = 1 - 0.18 * v * v;
-      const a = (a0 + a1) / 2 + ((a1 - a0) / 2) * u * narrow;
-      // Stepped growth and a raised keel break up the light on it
-      const keel = Math.exp(-((u * 4.5) ** 2)) * 0.011 * Math.sin(Math.min(1, v * 1.4) * Math.PI * 0.5);
-      return hump(a, t, 0.006 + lift * v + 0.012 * across * (0.5 + 0.5 * v) + keel + lamella(v + 0.12 * Math.abs(u), 3) * 0.007 * (1 - v ** 4) + noise3(u * 2.5 + a0 * 9, v * 2.5, t0 * 11) * 0.004);
-    }, {
-      grid: [10, 8], thickness: 0.013, rim: RIM, under: SHELL_DARK,
-      paint: (u, v) => mix(mix(SHELL, RIM, (v - 0.6) * 1.2 + noise3(u * 4 + a0 * 5, v * 2, t0 * 9) * 0.35), SHELL_DARK, 0.95 - v * 1.9 + Math.abs(Math.sin(u * 5)) * 0.35),
-    }), {}, { mirror });
-  };
-  for (const [t0, length, a] of [[0.66, 0.34, 0.14], [0.36, 0.42, 0.18], [0.08, 0.38, 0.12]] as const) petal('body', a + 0.13, a + 0.95, t0, length, 0.028, 0.5, true);
-  petal('body', 0.95, 2.0, 0.6, 0.4, 0.03, 0.5, true);
-  petal('caseL', 0.86, 2.02, 0.3, 0.5, 0.034, 0.55, 'caseR');
-  petal('caseL', 0.8, 1.9, 0.04, 0.42, 0.036, 0.5, 'caseR');
-  // Collar that closes the gap behind the skull
-  b.addSculpt('body', plateOver((u, v) => [Math.sin(u * 1.35) * (0.062 + 0.034 * v), 0.17 + (0.058 + 0.035 * v) * Math.cos(u * 1.35) + 0.01 * v, 0.165 - v * 0.085 - 0.03 * (1 - Math.abs(u)) * v],
-    { grid: [10, 3], thickness: 0.012, rim: RIM, under: SHELL_DARK, paint: (u, v) => mix(TEAM_SHELL, SHELL, Math.abs(u) * 2.4 - 0.5 + v * 0.3) }));
-  // Frill of thorns over the rump
-  for (const [a, l] of [[0, 0.075], [0.42, 0.06], [0.85, 0.05], [1.3, 0.04]] as const) {
-    const root = hump(a, 0.9, 0);
-    const mid = hump(a, 0.93, l * 0.45);
-    b.addSculpt('body', thorn([root, mid, [mid[0] * 1.1, mid[1] + l * 0.35, mid[2] - l * 0.7]], 0.017, SHELL, FANG, 6), {}, a === 0 ? {} : { mirror: true });
+  // The cell: a taut glowing drop with something dark curled up inside
+  b.addSculpt('egg', blob({
+    at: CELL_AT, radii: CELL_SIZE, grid: [22, 14], relief: (x, y, z) => noise3(x * 4, y * 4, z * 4) * 0.007,
+    paint: (x, y, z) => {
+      const curl = Math.hypot(x - 0.25 * Math.sin(z * 3 + 0.6), z * 0.55 + 0.1);
+      const grub = y > 0.2 && Math.abs(curl - 0.42) < 0.13 ? 0.32 : 0;
+      return mix(mix(EGG_DEEP, EGG, y * 1.6 + 0.35 - grub * 1.6 + noise3(x * 3, y * 3 + 4, z * 3) * 0.5), EGG_LIT, 0.95 - Math.hypot(x - 0.3, y - 0.85, z + 0.15) * 1.8 - grub * 1.6 + noise3(x * 5, y * 5, z * 5) * 0.3);
+    },
+  }));
+  // Six petals hold it, as the walls of a honeycomb hold a cell
+  for (let i = 0; i < 6; i++) {
+    const at = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    b.addSculpt('body', plateOver((u, v) => {
+      const a = at + u * 0.5 * (1 - 0.75 * v ** 1.6);
+      const low = 1.95 - v * 0.88;
+      const lift = 1.1 + 0.07 * v + 0.05 * (1 - u * u);
+      return [CELL_AT[0] + Math.sin(a) * Math.sin(low) * CELL_SIZE[0] * lift, CELL_AT[1] + Math.cos(low) * CELL_SIZE[1] * lift, CELL_AT[2] + Math.cos(a) * Math.sin(low) * CELL_SIZE[2] * lift];
+    }, { grid: [6, 4], thickness: 0.014, rim: GUARD_RIM, under: SHELL_DARK, paint: (u, v) => mix(mix(GUARD_DEEP, GUARD, v * 1.6 + 0.2 - Math.abs(u) * 0.3), GUARD_RIM, (v - 0.9) * 5) }));
   }
 
-  // Beaked skull under a long helm
+  // Round shield over neck and shoulders, stepped like a shell that has grown
+  b.addSculpt('body', plateOver((u, v) => {
+    const a = u * 1.62;
+    const out = 1 - v * 0.96;
+    const notch = 1 - 0.1 * Math.max(0, Math.cos(a * 5)) ** 3 * (1 - v) ** 2;
+    return [Math.sin(a) * 0.205 * out * notch, 0.345 - 0.115 * out ** 2 + lamella(out, 3) * 0.012 + (0.016 * Math.exp(-((a * 4.5) ** 2)) + 0.009 * Math.max(0, Math.cos(a * 5)) ** 2) * out, 0.075 + Math.cos(a) * 0.185 * out * notch];
+  }, { grid: [28, 10], thickness: 0.016, rim: GUARD_RIM, under: SHELL_DARK, paint: (u, v) => mix(mix(GUARD, GUARD_DEEP, (v - 0.72) * 3 + Math.max(0, -Math.cos(u * 8.1)) * 0.45 - 0.05 + (1 - lamella(1 - v, 3)) * 0.35 + noise3(u * 7, v * 5, 4) * 0.4), GUARD_RIM, (0.1 - v) * 8) }));
+
+  // Beaked skull that looks out from under the shield
   b.addSculpt('head', sculpt(blendAll(0.03, ellipsoid(0, 0.178, 0.205, 0.052, 0.045, 0.075), ellipsoid(0, 0.165, 0.29, 0.03, 0.025, 0.06), mirrorX(limb([0.04, 0.165, 0.2], [0.026, 0.155, 0.29], 0.02, 0.012))), {
-    min: [-0.08, 0.11, 0.11], max: [0.08, 0.25, 0.37], cell: 0.0185, paint: (_x, y) => mix(GUM, MUSCLE, (y - 0.148) * 60),
+    min: [-0.08, 0.11, 0.11], max: [0.08, 0.25, 0.37], cell: 0.0185, paint: (_x, y, z) => mix(mix(GUM, SHELL_DARK, (y - 0.148) * 60), EGG_DEEP, (z - 0.24) * 5),
   }));
-  b.addSculpt('head', plateOver((u, v) => {
-    const w = 0.02 + 0.043 * Math.sin(Math.min(1, v * 1.25) * Math.PI * 0.5);
-    return [Math.sin(u * 1.35) * w, 0.166 + (0.026 + 0.034 * Math.sin(v * 1.9)) * Math.cos(u * 1.35) + 0.007 * Math.sin(v * 26) * v + 0.01 * Math.exp(-((u * 3.5) ** 2)), 0.36 - v * 0.225 - 0.035 * (1 - Math.abs(u)) * v * v - 0.018 * u * u * (1 - v)];
-  }, { grid: [10, 7], thickness: 0.011, rim: RIM, under: SHELL_DARK, paint: (u, v) => mix(mix(TEAM_SHELL, SHELL, Math.abs(u) * 3 - 0.9 + (0.45 - v) * 1.6), RIM, (0.2 - v) * 4) }));
   b.addSculpt('head', thorn([[0, 0.186, 0.345], [0, 0.174, 0.374], [0, 0.146, 0.384]], 0.017, RIM, SCYTHE_ROOT, 6));
   for (const [x, y, z, r] of [[0.053, 0.182, 0.255, 0.0085], [0.058, 0.176, 0.232, 0.007], [0.06, 0.168, 0.21, 0.0055]] as const) {
     b.addSculpt('head', blob({ at: [x, y, z], radii: [r * 0.6, r * 0.62, r * 1.3], grid: [7, 5], paint: SPORE }), {}, { mirror: true });
@@ -294,11 +280,8 @@ export function locust(): Model {
     b.addSculpt(arm, tube([v(0.125, 0.228, 0.082), v(0.19, 0.24, 0.112), v(0.238, 0.262, 0.1)], [0.022, 0.021, 0.001], (t) => mix(SHELL, RIM, t * 2 - 0.4), { segments: 6, steps: 5 }));
     // Sickle: broad at the wrist, hooked round in front of the head
     const flat = { axis: [0.35 * side, 1, 0] as Vec3, amount: 0.34 };
-    b.addSculpt(claw, tube([v(0.2, 0.222, 0.108), v(0.268, 0.19, 0.16), v(0.285, 0.13, 0.27), v(0.215, 0.07, 0.375), v(0.105, 0.045, 0.42)], [0.026, 0.042, 0.043, 0.026, 0.001],
-      (t) => mix(mix(SHELL, SCYTHE_ROOT, t * 4), SCYTHE, t * 2.6 - 0.75 + Math.sin(t * 34) * 0.12), { segments: 10, steps: 14, flat, relief: (t, a) => 1 + 0.13 * Math.exp(-(((Math.cos(a) + 0.2) * 3) ** 2)) + 0.03 * Math.sin(t * 40) * (1 - t) }));
-    for (const [x, y, z, l] of [[0.318, 0.15, 0.225, 0.045], [0.31, 0.112, 0.31, 0.036]] as const) {
-      b.addSculpt(claw, thorn([v(x - 0.022, y, z - 0.012), v(x + l * 0.35, y + 0.006, z + l * 0.1), v(x + l * 0.7, y + 0.004, z - l * 0.65)], 0.014, SCYTHE_ROOT, SCYTHE, 5));
-    }
+    b.addSculpt(claw, tube([v(0.2, 0.222, 0.108), v(0.252, 0.2, 0.15), v(0.262, 0.15, 0.23), v(0.215, 0.11, 0.31), v(0.135, 0.09, 0.345)], [0.024, 0.034, 0.034, 0.021, 0.001],
+      (t) => mix(mix(SHELL_DARK, SCYTHE_ROOT, t * 3), SCYTHE, t * 2.4 - 1.05 + Math.sin(t * 34) * 0.12), { segments: 10, steps: 14, flat, relief: (t, a) => 1 + 0.13 * Math.exp(-(((Math.cos(a) + 0.2) * 3) ** 2)) + 0.03 * Math.sin(t * 40) * (1 - t) }));
   }
   for (const [upper, lower, , limb] of LOCUST_LEGS) {
     const at = (out: number, up: number, z = 0): Vec3 => [limb.hip[0] + out * limb.side, limb.hip[1] + LOCUST_PIVOT[1] + up, limb.hip[2] + z];
@@ -310,8 +293,8 @@ export function locust(): Model {
   }
 
   // Ragged wings, modelled spread; the animator folds them under the cases
-  const ribs: ReadonlyArray<Vec3> = [[0.27, 0.2, 0.015], [0.31, 0.15, -0.09], [0.27, 0.09, -0.17], [0.17, 0.04, -0.19]];
-  const root: Vec3 = [0.045, 0.34, -0.02];
+  const ribs: ReadonlyArray<Vec3> = [[0.27, 0.1, 0.06], [0.33, 0.08, -0.06], [0.28, 0.05, -0.17]];
+  const root: Vec3 = [0.1, 0.27, 0.02];
   const sail = (s: number, v: number): Vec3 => {
     const f = v * (ribs.length - 1);
     const i = Math.min(ribs.length - 2, Math.floor(f));
@@ -321,9 +304,9 @@ export function locust(): Model {
     const at = (n: 0 | 1 | 2): number => root[n] + (ribs[i][n] + (ribs[i + 1][n] - ribs[i][n]) * k) * reach;
     return [at(0), at(1) + Math.sin(s * Math.PI) * 0.03 - Math.sin(k * Math.PI) * 0.014 * s, at(2) + s * s * 0.0];
   };
-  const skinDark = tint(S.membrane, 0x3b2832, { team: 0.35 });
-  const skinLit = tint(S.membrane, 0xa87a96, { team: 0.6, glow: 0.12 });
-  const skin = membrane(sail, 6, 9, (s, v) => mix(skinDark, skinLit, Math.abs(Math.sin(v * 3 * Math.PI)) * 0.8 + s * 0.4 - 0.25), 0.006);
+  const skinDark = tint(S.membrane, 0x7c2c4c, { team: 0.45 });
+  const skinLit = tint(S.membrane, 0xffa6c8, { team: 0.3, glow: 0.2 });
+  const skin = membrane(sail, 5, 8, (s, v) => mix(skinDark, skinLit, Math.abs(Math.sin(v * 2 * Math.PI)) * 0.9 + s * 0.4 - 0.2), 0.006);
   b.addSculpt('wingL', skin).addSculpt('wingR', skin, { scale: [-1, 1, 1] });
   ribs.forEach((_, i) => {
     const v = i / (ribs.length - 1);
@@ -347,22 +330,23 @@ export function locust(): Model {
     p.body.rx = 0.16 * fly - draw * 0.26 - spit * 0.05 + Math.sin(beat * 2) * 0.05 * walk;
     p.body.rz = -s.turn * 0.1 * fly + Math.sin(beat) * 0.08 * walk + Math.sin(t * 3.7) * 0.05 * fly;
     p.body.z = -draw * 0.05 + spit * 0.03;
-    p.body.ry = Math.cos(beat) * 0.07 * walk;
+    // No two stand turned quite alike
+    p.body.ry = Math.cos(beat) * 0.07 * walk + (s.seed * 9.1 - Math.floor(s.seed * 9.1) - 0.5) * 0.5 * still * (1 - s.combat);
     // Gulps, then snaps the skull forward as the spit leaves
     p.head.rx = -draw * 0.35 + spit * 0.1 + Math.sin(t * 2.6) * 0.06 - 0.12 * fly;
     p.head.z = -draw * 0.035 + spit * 0.06;
     p.head.ry = Math.sin(t * 1.7) * 0.25 * still * (1 - s.combat);
     p.jaw.rx = 0.06 + Math.max(0, Math.sin(t * 2.1)) * 0.1 + draw * 0.12 + spit * 0.5;
-    // Fans itself with the cases now and then; every shot makes them clap
+    // The cell throbs, swells as it gulps and wrings itself out into every shot
+    const throb = Math.max(0, Math.sin(t * 3.1)) ** 3 * 0.05;
+    p.egg.sx = 1 + throb + draw * 0.12 - spit * 0.12; p.egg.sz = p.egg.sx; p.egg.sy = 1 + throb + draw * 0.1 - spit * 0.26;
+    // At rest the wings lie along the flanks; now and then it fans itself with them, and every shot makes them clap
     const fan = Math.max(0, Math.sin(t * 0.8)) ** 8 * (1 - fly) * (1 - s.combat);
-    const pump = Math.sin(t * 4) * 0.02 + draw * 0.12 + spit * 0.28 + fan * (0.3 + Math.sin(t * 21) * 0.12);
-    // Cases swing up and out of the way of the wings
-    p.caseL.rz = fly * 0.75 + pump; p.caseR.rz = -p.caseL.rz;
-    p.caseL.ry = fly * 0.3; p.caseR.ry = -p.caseL.ry;
-    const open = 0.32 + 0.68 * fly;
+    const clap = spit * 0.35 + fan * (0.4 + Math.sin(t * 21) * 0.2);
+    const open = 0.45 + 0.55 * fly;
     p.wingL.sx = p.wingR.sx = p.wingL.sy = p.wingR.sy = p.wingL.sz = p.wingR.sz = open;
-    p.wingL.rz = -0.75 * (1 - fly) + (flap * 0.4 - 0.28) * fly; p.wingR.rz = -p.wingL.rz;
-    p.wingL.ry = 1.15 * (1 - fly) - flap * 0.08 * fly; p.wingR.ry = -p.wingL.ry;
+    p.wingL.rz = -0.55 * (1 - fly) + clap + (flap * 0.42 + 0.05) * fly; p.wingR.rz = -p.wingL.rz;
+    p.wingL.ry = 0.95 * (1 - fly) - flap * 0.1 * fly; p.wingR.ry = -p.wingL.ry;
     for (const [arm, claw, offset, side] of LOCUST_ARMS) {
       p[arm].rx = 0.25 * fly - draw * 0.3 - spit * 0.12 + Math.sin(beat + offset * 6.28) * 0.12 * walk;
       p[arm].ry = side * (0.18 * fly + draw * 0.3 - spit * 0.28 + Math.sin(t * 1.9 + side) * 0.05 * still);
@@ -377,12 +361,15 @@ export function locust(): Model {
       plant(p[upper], p[lower], limb, step.x * (1 - 0.25 * fly), step.y * (1 - fly) + hang, step.z - 0.09 * fly);
     }
     if (s.death > 0) {
-      const k = smooth(s.death * 2.4);
-      p.body.rz = 2.5 * k;
-      p.body.y = 0.14 * Math.sin(k * Math.PI) - 0.02 * k;
-      p.caseL.rz = 0.5 * k; p.caseR.rz = -0.9 * k;
-      p.wingL.sx = p.wingL.sy = p.wingL.sz = p.wingR.sx = p.wingR.sy = p.wingR.sz = 0.32 + 0.5 * k;
-      p.wingL.rz = 0.3 * k; p.wingR.rz = -0.9 * k;
+      const k = 1 - (1 - Math.min(1, s.death * 2.2)) ** 2;
+      const way = s.seed < 0.5 ? 1 : -1;
+      // Drops on its belly, the cell runs out, wings and legs fall flat
+      p.body.y = -0.1 * k; p.body.sy = 1 - 0.3 * k; p.body.rx = 0.05 * k; p.body.rz = way * 0.3 * k; p.body.ry += way * 0.4 * k; p.body.z = 0;
+      p.head.rx = 0.25 * k; p.head.ry = -way * 0.5 * k; p.head.z = 0; p.jaw.rx = 0.4 * k;
+      const burst = Math.sin(Math.min(1, s.death * 5) * Math.PI);
+      p.egg.sx = p.egg.sz = 1 + 0.12 * burst - 0.45 * k; p.egg.sy = 1 - 0.94 * k;
+      p.wingL.sx = p.wingL.sy = p.wingL.sz = p.wingR.sx = p.wingR.sy = p.wingR.sz = 0.45 + 0.4 * k;
+      p.wingL.ry = 0.5 * k; p.wingR.ry = -0.9 * k; p.wingL.rz = -0.25 * k; p.wingR.rz = 0.2 * k;
       for (const [arm, claw, , side] of LOCUST_ARMS) { p[arm].rz = side * 0.6 * k; p[claw].ry = -side * 0.7 * k; }
       for (const [upper, lower, , limb] of LOCUST_LEGS) { p[upper].rx *= 1 - k; p[upper].ry *= 1 - k; p[lower].rx *= 1 - k; p[lower].ry *= 1 - k; p[upper].rz = limb.side * 0.6 * k; p[lower].rz = -limb.side * 0.9 * k; }
     }

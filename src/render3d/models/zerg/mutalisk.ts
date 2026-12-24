@@ -1,5 +1,5 @@
 import {
-  ball, blendAll, blow, carve, clamp01, coil, Detail, displace, ellipsoid, limb, mirrorX, noise3, S, sculpt, smooth, sphere, tint,
+  ball, blendAll, carve, clamp01, Detail, displace, ellipsoid, limb, mirrorX, noise3, S, sculpt, smooth, sphere, tint,
   type AnimState, type Model, type PartPose, type Poses, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
 import { BONE as PALE_BONE, HORN, mix, tube } from './anatomy';
@@ -19,37 +19,48 @@ const LIMP = [0.12, 0.45, 0.75, 0.7, 0.45] as const;
 
 const BONE = tint(PALE_BONE, 0xdcc290);
 const SHELL = tint(S.chitin, 0x3f2830);
-const SHELL_RIM = mix(SHELL, HORN, 0.55);
-const TEAM_RIM = mix(S.chitinTeam, HORN, 0.5);
-/** Spines that should not outshine the claws. */
-const THORN = mix(SHELL, HORN, 0.72);
+const SHELL_RIM = mix(SHELL, HORN, 0.35);
+/** The one light line: plates of pale bone that turn olive at their roots, from the crown to the tail. */
+const LINE = tint(S.chitin, 0xc4b888, { metal: 0, rough: 0.46 });
+const LINE_DEEP = tint(S.chitin, 0x5f5c2e, { metal: 0, rough: 0.54 });
+/** Venom that shows between the plates, and through them toward the launcher. */
+const SEAM = tint(S.chitin, 0xa4d42c, { metal: 0, rough: 0.34, glow: 0.3 });
+const THORN = mix(SHELL, HORN, 0.4);
+/** Arms and fingers: the owner's colour, deeper than the sail. */
+const SPAR = tint(S.chitinTeam, 0x5a2c38, { team: 0.7, rough: 0.5 });
 const HIDE = tint(S.flesh, 0x7d4a3c);
 const HIDE_DARK = tint(S.fleshDark, 0x43262a);
 const BELLY = tint(S.fleshPale, 0xc9a07a);
 const GUM: Surface = { color: 0x7a2430, metal: 0, rough: 0.25, detail: Detail.Flesh };
 const WEB = {
-  root: { color: 0x2a141a, metal: 0, rough: 0.62, detail: Detail.Membrane },
-  leather: { color: 0x7a3426, metal: 0, rough: 0.64, team: 0.12, detail: Detail.Membrane },
-  lit: { color: 0xc9713c, metal: 0, rough: 0.64, team: 0.1, glow: 0.05, detail: Detail.Membrane },
-  team: { color: 0x9a4a5a, metal: 0, rough: 0.62, team: 0.85, glow: 0.04, detail: Detail.Membrane },
-  vein: { color: 0x34121a, metal: 0, rough: 0.7, detail: Detail.Membrane },
+  /** The sail seen from above: the owner's colour, whole and bright. */
+  sail: { color: 0xd89a92, metal: 0, rough: 0.6, team: 0.94, glow: 0.05, detail: Detail.Membrane },
+  deep: { color: 0x7c4448, metal: 0, rough: 0.64, team: 0.84, detail: Detail.Membrane },
+  /** Border that draws the outline. */
+  hem: { color: 0x1d1016, metal: 0, rough: 0.7, team: 0.1, detail: Detail.Membrane },
+  under: { color: 0x3a1c26, metal: 0, rough: 0.7, team: 0.3, detail: Detail.Membrane },
+  /** Close to the body the skin is thin, and the dark flank shows through. */
+  thin: { color: 0x3a1a24, metal: 0, rough: 0.5, team: 0.62, detail: Detail.Membrane },
+  /** Leading edge in the light. */
+  lit: { color: 0xffd8c8, metal: 0, rough: 0.5, team: 0.72, glow: 0.1, detail: Detail.Membrane },
+  vein: { color: 0x2c1018, metal: 0, rough: 0.7, team: 0.3, detail: Detail.Membrane },
 } satisfies Record<string, Surface>;
 const VENOM: Surface = { color: 0x8ede20, metal: 0, rough: 0.25, glow: 0.75, detail: Detail.Fluid };
 const EYE: Surface = { color: 0xff8c1c, metal: 0, rough: 0.12, glow: 0.95 };
 
 const SHOULDER: Vec3 = [0.13, 0.12, 0.15];
-const ELBOW: Vec3 = [0.42, 0.3, 0.16];
-const WRIST: Vec3 = [0.7, 0.28, 0.42];
+const ELBOW: Vec3 = [0.36, 0.21, 0.24];
+const WRIST: Vec3 = [0.66, 0.2, 0.44];
 /** Fingers from the wrist, front to back; the last hangs from the elbow and splits the inner skin. */
 const FINGERS: ReadonlyArray<ReadonlyArray<Vec3>> = [
-  [WRIST, [0.93, 0.3, 0.44], [1.12, 0.24, 0.33], [1.27, 0.13, 0.12]],
-  [WRIST, [0.92, 0.27, 0.22], [1.08, 0.18, 0.02], [1.16, 0.05, -0.26]],
-  [WRIST, [0.83, 0.24, 0.12], [0.91, 0.14, -0.18], [0.89, 0.0, -0.53]],
-  [WRIST, [0.7, 0.23, 0.12], [0.66, 0.12, -0.2], [0.58, -0.01, -0.62]],
-  [ELBOW, [0.41, 0.2, -0.02], [0.35, 0.09, -0.25], [0.28, 0.0, -0.5]],
+  [WRIST, [0.88, 0.22, 0.41], [1.07, 0.19, 0.26], [1.24, 0.12, -0.02]],
+  [WRIST, [0.88, 0.2, 0.2], [1.02, 0.15, -0.06], [1.07, 0.07, -0.4]],
+  [WRIST, [0.78, 0.19, 0.12], [0.82, 0.13, -0.24], [0.77, 0.04, -0.66]],
+  [WRIST, [0.64, 0.18, 0.1], [0.58, 0.12, -0.26], [0.49, 0.03, -0.74]],
+  [ELBOW, [0.36, 0.17, 0.0], [0.31, 0.1, -0.3], [0.25, 0.03, -0.68]],
 ];
-const ARM: ReadonlyArray<Vec3> = [[0.09, 0.09, 0.15], [0.24, 0.21, 0.12], ELBOW, [0.56, 0.32, 0.29], WRIST];
-const FLANK: ReadonlyArray<Vec3> = [[0.1, 0.08, 0.14], [0.115, 0.05, -0.02], [0.11, 0.02, -0.16], [0.09, -0.01, -0.32]];
+const ARM: ReadonlyArray<Vec3> = [[0.09, 0.09, 0.15], [0.22, 0.17, 0.17], ELBOW, [0.51, 0.23, 0.35], WRIST];
+const FLANK: ReadonlyArray<Vec3> = [[0.1, 0.08, 0.14], [0.11, 0.06, -0.06], [0.1, 0.03, -0.26], [0.07, 0.0, -0.46]];
 /** Skin stops short of the claws. */
 const EDGE = 0.9;
 /** Chord of each finger and the strut, as a direction: a turn about it twists, a turn across it flaps. */
@@ -79,6 +90,11 @@ export function mutalisk(): Model {
   return b.build({ height: 0.48, radius: 0.6, hover: 2.6, muzzles: [{ part: 'glaive', at: [0, -0.49, -0.1] }] }, animate);
 }
 
+/** Seconds the tail takes to whip forward. */
+const WHIP = 0.11;
+/** A number of its own in 0..1 for each trait `k` of an animal, so that no two of a flock fly alike. */
+const trait = (seed: number, k: number): number => { const v = seed * (13.7 + k * 7.3) + k * 0.37; return v - Math.floor(v); };
+
 function animate(p: Poses, s: AnimState): void {
   const alive = 1 - smooth(s.death * 3);
   const now = follow(s);
@@ -88,22 +104,27 @@ function animate(p: Poses, s: AnimState): void {
   const brake = Math.max(0, fly - s.move) * alive;
   const dash = Math.max(0, s.move - fly) * alive;
   const calm = (1 - s.move) * (1 - s.combat) * alive;
-  const cock = coil(s, 0.3) * alive;
-  const lash = blow(s, 0.45) * alive;
+  // The glaive leaves in the very moment an attack begins, so the tail must be on its way before that: drawn back, then whipped forward
+  // to stand ahead of the breast at zero
+  const until = s.attackPeriod - s.sinceAttack;
+  const due = until > 0 ? 1 : 1 - smooth(-until / 0.25);
+  const whip = until < WHIP ? clamp01(1 - until / WHIP) ** 2 * due : 0;
+  const cock = smooth((WHIP + 0.24 - until) / 0.24) * (1 - whip) * due * s.combat * alive;
+  const lash = Math.max(whip, 1 - smooth((s.sinceAttack - 0.05) / 0.42)) * s.combat * alive;
 
   // Distance flown quickens the beat without ever jumping; 4096 tiles are a whole number of beats
-  const phase = s.time * 0.95 + s.seed * 3.7 + s.stride * (368 / 4096);
+  const phase = s.time * (0.82 + 0.3 * trait(s.seed, 0)) + s.seed * 3.7 + s.stride * (368 / 4096);
   // Now and then it spreads its wings and lets itself sink a little
   const soar = Math.sin(s.time * 0.83 + s.seed * 11) + 0.4 * Math.sin(s.time * 0.37 + s.seed * 5);
   const glide = (smooth((soar - 0.45) * 1.8) * (1 - fly) + smooth((Math.sin(s.time * 1.15 + s.seed * 9) - 0.6) * 4) * 0.8 * s.move * fly) * (1 - s.combat) * alive;
-  const power = ((0.82 + 0.18 * fly) * (1 - 0.88 * glide) * (1 - 0.55 * Math.max(cock, lash)) + brake * 0.7 + dash * 0.35) * alive;
+  const power = ((0.8 + 0.3 * trait(s.seed, 1) + 0.12 * fly) * (1 - 0.88 * glide) * (1 - 0.55 * Math.max(cock, lash)) + brake * 0.7 + dash * 0.35) * alive;
   const height = wingHeight(phase - 0.09);
 
   // Hangs on its wings: thrown up by the down-stroke, sinking while they rise
-  p.body.y = -height * 0.085 * power - glide * 0.07 + brake * 0.1 + Math.sin(s.time * 0.8 + s.seed * 7) * 0.025 * alive;
+  p.body.y = -height * 0.075 * power - glide * 0.07 + brake * 0.1 + Math.sin(s.time * 0.8 + s.seed * 7) * 0.025 * alive;
   p.body.z = -lash * 0.09 + cock * 0.03 - brake * 0.06;
-  p.body.rx = 0.17 * fly - 0.1 * calm - 0.8 * brake + 0.24 * dash + 0.06 * glide + cock * 0.2 - lash * 0.36 - wingLoad(phase) * 0.05 * power;
-  p.body.rz = -Math.max(-0.75, Math.min(0.75, lean * 0.27)) * alive + Math.sin(s.time * 0.7 + s.seed * 9) * 0.05 * (0.4 + glide) * alive;
+  p.body.rx = 0.17 * fly + 0.02 * calm - 0.8 * brake + 0.24 * dash + 0.06 * glide + cock * 0.2 - lash * 0.36 - wingLoad(phase) * 0.05 * power;
+  p.body.rz = -Math.max(-0.65, Math.min(0.65, lean * 0.32)) * alive + Math.sin(s.time * 0.7 + s.seed * 9) * 0.05 * (0.4 + glide) * alive;
 
   // Head: steady against the beat, looks round, snaps at nothing, shakes itself
   const shaken = sinceHabit(s.time, 8.7, s.seed * 5.1);
@@ -133,8 +154,7 @@ function animate(p: Poses, s: AnimState): void {
     bendTail(joint, i, (turn * 0.13 + Math.sin(s.time * 1.5 - i * 0.85 + s.seed * 6) * (0.09 + i * 0.02) * (1 - 0.7 * s.combat) + Math.sin(s.stride * 1.1 - i * 0.9) * 0.06 * fly) * alive + shake * 0.06 * (i + 1));
   }
   // A fresh glaive slides into the launcher after each throw
-  const thrown = s.sinceAttack - s.contactAt;
-  const loaded = s.combat < 0.05 || thrown < 0 ? 1 : smooth((thrown - 0.3) / 0.4);
+  const loaded = s.combat < 0.05 ? 1 : smooth((s.sinceAttack - 0.3) / 0.4);
   p.glaive.sx = p.glaive.sy = p.glaive.sz = Math.max(0.05, loaded * alive);
   p.glaive.rz = s.time * 1.5 + cock * cock * 7;
 
@@ -164,16 +184,17 @@ function wing(p: Poses, names: typeof WING_L | typeof WING_R, side: number): voi
   const fold = wingFold(phase - 0.04) * 0.85 * beat + inside * 0.3 + cock * 0.22 + (1 - fly) * 0.04;
   const load = wingLoad(phase - 0.05) * beat + 0.55 * glide + brake * 0.5 + lash * 0.55;
   const [upper, lower] = [p[names[0]], p[names[1]]];
-  upper.rz = side * (wingHeight(phase) * 0.6 * beat + 0.09 + glide * 0.12 + cock * 0.3 + brake * 0.16 - lash * 0.05 + shake * 0.12);
+  // Broad side to the sky: the stroke stays shallow at the root and grows toward the tips
+  upper.rz = side * (wingHeight(phase) * 0.33 * beat + 0.1 + glide * 0.1 + cock * 0.22 + brake * 0.16 - lash * 0.05 + shake * 0.12);
   upper.ry = side * (0.34 * fold + 0.15 * fly - 0.42 * brake - 0.24 * lash);
   upper.rx = wingLoad(phase) * (0.16 * gust.move - 0.04) * beat - brake * 0.42 - lash * 0.15 + cock * 0.1;
-  lower.rz = side * (wingHeight(phase - 0.06) * 0.3 * beat - 0.05 - fold * 0.16 - glide * 0.07);
+  lower.rz = side * (wingHeight(phase - 0.06) * 0.22 * beat + 0.02 - fold * 0.16 - glide * 0.07);
   lower.ry = side * -0.52 * fold;
   for (let i = 0; i < 5; i++) {
     const joint = p[names[2 + i]];
     const [dx, dy, dz] = REACH[i];
     // Tips bend up under load, and the wave runs from the leading edge back
-    const flap = wingHeight(phase - 0.12 - i * 0.018) * (i === 4 ? 0.2 : 0.36) * beat - 0.05 - glide * 0.04 + lash * 0.1 + shake * 0.1 * (i - 2);
+    const flap = wingHeight(phase - 0.12 - i * 0.018) * (i === 4 ? 0.13 : 0.3) * beat + 0.03 - glide * 0.04 + lash * 0.1 + shake * 0.1 * (i - 2);
     const twist = TWIST[i] * load;
     joint.rx = -dz * flap + dx * twist;
     joint.rz = side * (dx * flap + dz * twist);
@@ -196,10 +217,12 @@ function die(p: Poses, s: AnimState): void {
   const flat = smooth((d - 0.72) / 0.2);
   const loose = hurt * (1 - flat);
   const flutter = Math.sin(s.time * 27) * loose;
-  p.body.y = -2.5 * fall * fall + 0.1 * Math.sin(Math.PI * Math.min(1, d * 5));
+  // Nothing holds it any more: it drops from the first moment
+  p.body.y = -2.5 * fall * (0.65 + 0.35 * fall);
   p.body.ry = side * 7.5 * fall * fall;
   p.body.rx = 0.75 * loose - 0.03 * flat;
-  p.body.rz = side * (-1.25 * loose - 0.12 * flat);
+  // It rolls over late: a wing swung up at once would look like a last leap
+  p.body.rz = side * (-1.15 * smooth(d * 1.6) * (1 - flat) - 0.12 * flat);
   p.neck.rx = -0.5 * loose + 0.12 * flat;
   p.neck.ry = side * 0.5 * hurt;
   p.head.rx = -0.35 * loose + 0.15 * flat;
@@ -212,8 +235,8 @@ function die(p: Poses, s: AnimState): void {
     bendTail(joint, i, side * (0.24 * loose + (0.2 + i * 0.06) * flat));
   }
   // `up` and `down` for the two wings, as angles of upper arm, forearm and fingers
-  const limp = [0.75 * loose - 0.42 * flat, 0.3 * loose - 0.12 * flat, 0.2 * loose + 0.2 * flat];
-  const spread = [0.85 * loose - 0.34 * flat, 0.35 * loose - 0.14 * flat, 0.45 * loose + 0.16 * flat];
+  const limp = [0.4 * loose - 0.42 * flat, 0.3 * loose - 0.12 * flat, 0.2 * loose + 0.2 * flat];
+  const spread = [0.35 * loose - 0.34 * flat, 0.35 * loose - 0.14 * flat, 0.45 * loose + 0.16 * flat];
   collapse(p, broken, side, 1.15 * hurt - 0.35 * flat, limp[0], limp[1], limp[2] + flutter * 0.12);
   collapse(p, whole, -side, 0.15 * hurt + 0.2 * flat, spread[0] + flutter * 0.1, spread[1], spread[2] + flutter * 0.18);
 }
@@ -276,14 +299,14 @@ function buildBody(b: FlyerBuilder): void {
       return skin + 0.004 + (0.011 + 0.012 * smooth(ring.t * 2.5)) * plateRise(ring.f) * (0.5 + 0.5 * clamp01((cover - a) * 3)) + (0.012 * Math.exp(-((a * 5) ** 2)) + 0.007 * keels(a)) * ring.f;
     },
     slant: (ring, a) => ring.f * (0.02 * Math.max(0, Math.cos(a * 1.4)) + 0.011 * nicks(ring.k, a)),
-    paint: (ring, a) => shellPaint(ring.f, a, 0.62, 0.05),
+    paint: (ring, a) => shellPaint(ring.f, a, 0.7, 0),
   }), (_x, _y, z) => chainCoord([0.28], z, 0.18));
   for (let i = 0; i < 6; i++) {
     const z = 0.32 - i * 0.084;
     const [, top] = onSurface(mass, [0, 0.05 + z * 0.2, z], [0, 1, 0], 0.01);
     const h = [0.055, 0.085, 0.12, 0.125, 0.1, 0.075][i];
-    b.addSculpt('body', thorn([[0, top - 0.012, z + 0.012], [0, top + h * 0.6, z - 0.025], [0, top + h, z - 0.11]], 0.02, SHELL, THORN, 5));
-    if (i === 0 || i > 3) {
+    b.addSculpt('body', thorn([[0, top - 0.012, z + 0.012], [0, top + h * 0.6, z - 0.025], [0, top + h, z - 0.11]], 0.024, LINE_DEEP, LINE, 5));
+    if (i === 0) {
       const [fx, fy] = onSurface(mass, [0, 0.03, z], [1, 0.6, 0]);
       b.addSculpt('body', thorn([[fx - 0.01, fy, z], [fx + 0.03, fy + 0.03, z - 0.035], [fx + 0.045, fy + 0.035, z - 0.115]], 0.015, SHELL, THORN, 5), {}, { mirror: true });
     }
@@ -331,7 +354,7 @@ function buildHead(b: FlyerBuilder): void {
       const v = y - 0.183 + noise3(x * 30, y * 30, z * 30) * 0.012;
       if (v < 0) return mix(SHELL, HIDE, -v * 45);
       const blotch = noise3(Math.abs(x) * 28, 3, z * 16) * 0.9 - 0.1;
-      const crown = mix(S.chitinTeam, SHELL, Math.max((z - 0.66) * 14, blotch, seam(x, y, z) * 1.1, scale(x, y, z) * 0.6));
+      const crown = mix(mix(LINE, S.chitinTeam, (Math.abs(x) - 0.028 - Math.max(0, 0.66 - z) * 0.1) * 60), SHELL, Math.max(blotch * 0.5, seam(x, y, z) * 1.1));
       return mix(mix(crown, SHELL, clamp01((0.49 - z) * 12) * (1 - rib(x, y, z))), SHELL_RIM, clamp01((0.47 - z) * 9) * rib(x, y, z) * 0.8);
     },
   }));
@@ -342,8 +365,8 @@ function buildHead(b: FlyerBuilder): void {
     [[[0.103, 0.166, 0.485], [0.165, 0.163, 0.42], [0.205, 0.195, 0.3]], 0.02],
     [[[0.083, 0.142, 0.53], [0.125, 0.115, 0.48], [0.15, 0.115, 0.4]], 0.013],
   ];
-  for (const [points, r] of horns) b.addSculpt('head', thorn(points, r, SHELL, BONE, 6), {}, { mirror: true });
-  b.addSculpt('head', thorn([[0, 0.282, 0.395], [0, 0.34, 0.31], [0, 0.375, 0.2]], 0.017, SHELL, BONE, 5));
+  for (const [points, r] of horns) b.addSculpt('head', thorn(points, r, SHELL, THORN, 6), {}, { mirror: true });
+  b.addSculpt('head', thorn([[0, 0.282, 0.395], [0, 0.34, 0.31], [0, 0.375, 0.2]], 0.017, LINE_DEEP, LINE, 5));
   // Eyes sunk under the brow: one slit and two small ones ahead of it
   b.add('head', sphere(0.0135, 8), EYE, { at: [0.0745, 0.199, 0.625], scale: [0.7, 0.72, 1.5], rot: [0.12, -0.3, 0] }, true);
   b.add('head', sphere(0.0072, 6), EYE, { at: [0.0605, 0.197, 0.672], scale: [0.8, 0.8, 1.2] }, true);
@@ -370,7 +393,7 @@ function buildHead(b: FlyerBuilder): void {
   }
   for (let i = 0; i < 2; i++) b.addSculpt('jaw', thorn([[0.022, 0.09, 0.62 + i * 0.07], [0.034, 0.06, 0.61 + i * 0.07], [0.032, 0.035, 0.57 + i * 0.07]], 0.009, HIDE_DARK, HORN, 4), {}, { mirror: true });
   b.addSculpt('tusks', tube([[0.08, 0.145, 0.54], [0.135, 0.108, 0.62], [0.13, 0.08, 0.73], [0.06, 0.088, 0.83]], [0.024, 0.022, 0.015, 0.001],
-    (t) => mix(SHELL, BONE, t * 2.6 - 0.35), { segments: 6, steps: 9 }), {}, { mirror: true });
+    (t) => mix(SHELL, BONE, t * 2 - 0.8), { segments: 6, steps: 9 }), {}, { mirror: true });
 }
 
 function buildTail(b: FlyerBuilder): void {
@@ -395,7 +418,7 @@ function buildTail(b: FlyerBuilder): void {
     slant: (ring, a) => (ring.t > 0.87 ? 0 : (1 - ring.t * 0.5) * ring.f * (0.022 * Math.max(0, Math.cos(a)) ** 2 + 0.012 * nicks(ring.k + 20, a))),
     paint: (ring, a) => {
       if (ring.t > 0.87) return mix(mix(S.flesh, tint(S.flesh, 0xb0743c), (ring.t - 0.87) * 12), GUM, (ring.t - 0.965) * 40);
-      if (a < 1.5) return shellPaint(ring.f, a, 0.42 - ring.t * 0.2, 0.12 + ring.t * 0.35);
+      if (a < 1.5) return shellPaint(ring.f, a, 0.72, ring.t);
       if (a > 2.25) return ring.f < 0.1 ? HIDE : mix(BELLY, HIDE, ring.t * 0.5);
       return mix(HIDE, HIDE_DARK, 0.7 - ring.f);
     },
@@ -446,11 +469,12 @@ function thorn(points: ReadonlyArray<Vec3>, radius: number, root: Surface, tip: 
 const keels = (a: number): number => Math.exp(-(((a - 0.78) / 0.13) ** 2)) + 0.8 * Math.exp(-(((a - 0.39) / 0.12) ** 2));
 const nicks = (k: number, a: number): number => noise3(a * 5.3, k * 3.7, 2.1);
 
-/** Dark plate with a team-coloured crown `width` radians wide, a worn rim and shadow under the overlap. */
-function shellPaint(f: number, a: number, width: number, fade: number): Surface {
-  if (f < 0.1) return HIDE_DARK;
-  const crown = mix(S.chitinTeam, SHELL, (a - width) * 4 + fade);
-  return f > 0.8 ? mix(crown, a < width ? TEAM_RIM : SHELL_RIM, f > 0.95 ? 1 : 0.5) : crown;
+/** Dark plate whose crown, `width` radians wide, belongs to the light line; venom shows in the gap below, and more of it `down` the tail. */
+function shellPaint(f: number, a: number, width: number, down: number): Surface {
+  if (f < 0.1) return mix(SEAM, HIDE_DARK, (a - width * 0.8) * 4);
+  const plate = mix(mix(LINE, LINE_DEEP, Math.max(1.05 - f * 1.3, a * 1.5 - 0.35)), SEAM, (down - 0.3) * 1.5 - f * 0.25);
+  const crown = mix(plate, SHELL, (a - width) * 6);
+  return f > 0.95 ? mix(crown, SHELL, a < width ? 0.45 : 0) : crown;
 }
 
 function dropFaces(sculpt: Sculpt, hidden: (x: number, y: number, z: number) => boolean): void {
@@ -494,13 +518,13 @@ function buildWings(b: FlyerBuilder): void {
   const finger = (i: number): Edge => (s) => along(FINGERS[i], s);
   const flank: Edge = (s) => along(FLANK, s);
   const wrist = (): Vec3 => WRIST;
-  interface Panel { a: Edge; z: Edge; root: (v: number) => Vec3; scallop: number; swell: number; grid: readonly [number, number]; torn: number; holes: ReadonlyArray<readonly [number, number]> }
+  interface Panel { a: Edge; z: Edge; root: (v: number) => Vec3; scallop: number; swell: number; grid: readonly [number, number]; torn: number }
   const panels: Panel[] = [
-    { a: finger(0), z: finger(1), root: wrist, scallop: 0.16, swell: 0.032, grid: [6, 8], torn: 0.045, holes: [] },
-    { a: finger(1), z: finger(2), root: wrist, scallop: 0.2, swell: 0.045, grid: [7, 9], torn: 0.05, holes: [[5, 3]] },
-    { a: finger(2), z: finger(3), root: wrist, scallop: 0.2, swell: 0.05, grid: [7, 9], torn: 0.05, holes: [] },
-    { a: finger(3), z: finger(4), root: (v) => along(ARM, 1 - v * 0.5), scallop: 0.2, swell: 0.06, grid: [8, 9], torn: 0.05, holes: [[6, 6]] },
-    { a: finger(4), z: flank, root: (v) => along(ARM, 0.5 - v * 0.42), scallop: 0.2, swell: 0.05, grid: [7, 8], torn: 0.04, holes: [] },
+    { a: finger(0), z: finger(1), root: wrist, scallop: 0.1, swell: 0.03, grid: [6, 8], torn: 0.012 },
+    { a: finger(1), z: finger(2), root: wrist, scallop: 0.12, swell: 0.04, grid: [7, 8], torn: 0.015 },
+    { a: finger(2), z: finger(3), root: wrist, scallop: 0.1, swell: 0.04, grid: [7, 8], torn: 0.015 },
+    { a: finger(3), z: finger(4), root: (v) => along(ARM, 1 - v * 0.5), scallop: 0.1, swell: 0.05, grid: [8, 8], torn: 0.015 },
+    { a: finger(4), z: flank, root: (v) => along(ARM, 0.5 - v * 0.42), scallop: 0.1, swell: 0.045, grid: [7, 8], torn: 0.012 },
   ];
   panels.forEach((panel, index) => {
     const { a, z, root, scallop, swell, torn } = panel;
@@ -524,22 +548,16 @@ function buildWings(b: FlyerBuilder): void {
     const bones = (names: typeof WING_L | typeof WING_R): string[] => [names[2 + index], index < 4 ? names[3 + index] : 'body'];
     const share = (s: number, v: number): number => even(index < 4 ? v : v ** (2.4 - 1.4 * s));
     const nodes = (rows + 1) * (columns + 1);
-    both(bones, wingWeb({ at: point, grid: panel.grid, holes: panel.holes, paint: webPaint(index) }), (_x, _y, _z, vertex) => {
+    both(bones, wingWeb({ at: point, grid: panel.grid, paint: webPaint(index, (s, v) => point(s, v)[0]), under: webUnder }), (_x, _y, _z, vertex) => {
       const node = vertex % nodes;
       return share(Math.floor(node / (columns + 1)) / rows, (node % (columns + 1)) / columns);
     });
-    // Raised veins that fork toward the edge; they step from grid node to grid node so the skin never swallows them
+    // One raised vein down the middle; it steps from grid node to grid node so the skin never swallows it
     const middle = Math.round(columns / 2);
-    const lanes = [(): number => middle, (i: number): number => Math.min(i - 2, 2), (i: number): number => columns - Math.min(i - 2, index === 0 ? 1 : 2)];
-    for (const [n, lane] of lanes.entries()) {
-      const path: Vec3[] = [];
-      const from = n ? 2 : 1;
-      for (let i = from; i <= rows; i++) path.push(point(i / rows, lane(i) / columns));
-      both(bones, tube(path, [0.0092, 0.0066], WEB.vein, { segments: 4, steps: path.length - 1 }), (_x, _y, _z, vertex) => {
-        const i = Math.min(rows, from + Math.floor(vertex / 4));
-        return share(i / rows, lane(i) / columns);
-      });
-    }
+    const path: Vec3[] = [];
+    for (let i = 1; i <= rows; i++) path.push(point(i / rows, middle / columns));
+    both(bones, tube(path, [0.009, 0.006], WEB.vein, { segments: 4, steps: path.length - 1 }), (_x, _y, _z, vertex) =>
+      share(Math.min(rows, 1 + Math.floor(vertex / 4)) / rows, middle / columns));
   });
 
   // Arm: flight muscle below, overlapping team plates along the top
@@ -555,8 +573,8 @@ function buildWings(b: FlyerBuilder): void {
     slant: (ring, a) => 0.016 * ring.f * Math.max(0, Math.cos(a)),
     paint: (ring, a) => {
       if (a > 1.75) return mix(HIDE, HIDE_DARK, (a - 1.9) * 0.9);
-      if (ring.f > 0.8) return TEAM_RIM;
-      return ring.f < 0.1 ? HIDE_DARK : mix(S.chitinTeam, SHELL, (a - 0.95) * 1.6);
+      if (ring.f > 0.8) return SHELL_RIM;
+      return ring.f < 0.1 ? HIDE_DARK : mix(SPAR, SHELL, (a - 0.95) * 1.6);
     },
   }), (x) => chainCoord([SHOULDER[0], ELBOW[0]], x, 0.1));
   // Fingers: knuckles, dark shell bone, claws past the skin
@@ -567,30 +585,26 @@ function buildWings(b: FlyerBuilder): void {
     b.addSculpt(WING_L[2 + i], plated({
       points, rings, around: 6,
       radius: ({ t }) => (t > 0.985 ? 0.001 : thick * (1 - t * 0.68) * (1 + 0.42 * (knuckle(t, 0.31) + knuckle(t, 0.625) + knuckle(t, 0.875) * 0.8)) * (1 - smooth((t - 0.88) / 0.12) * 0.75)),
-      paint: ({ t }) => {
+      paint: ({ t }, a) => {
         const joint = knuckle(t, 0.31) + knuckle(t, 0.625);
-        return t > 0.875 ? mix(HORN, BONE, (t - 0.875) * 12) : mix(i === 0 ? mix(S.chitinTeam, SHELL, t * 0.8) : SHELL, SHELL_RIM, joint);
+        return t > 0.875 ? mix(SHELL, THORN, (t - 0.875) * 12) : mix(i === 0 ? mix(WEB.lit, SPAR, a - 0.7) : mix(SPAR, SHELL, 0.6), SHELL, joint);
       },
     }), {}, { mirror: WING_R[2 + i] });
   });
   const claws: ReadonlyArray<readonly [0 | 1, Sculpt]> = [
-    [1, thorn([[0.69, 0.29, 0.42], [0.745, 0.335, 0.54], [0.72, 0.3, 0.68]], 0.03, SHELL, BONE, 7)],
-    [1, thorn([[0.72, 0.28, 0.43], [0.8, 0.29, 0.5], [0.83, 0.25, 0.59]], 0.018, SHELL, BONE, 5)],
-    [0, thorn([[0.42, 0.32, 0.17], [0.435, 0.4, 0.12], [0.45, 0.44, 0.0]], 0.026, SHELL, BONE, 6)],
-    [1, thorn([[0.56, 0.335, 0.29], [0.58, 0.385, 0.25], [0.6, 0.405, 0.17]], 0.017, SHELL, HORN, 5)],
-    [0, thorn([[0.27, 0.25, 0.12], [0.28, 0.32, 0.06], [0.29, 0.35, -0.03]], 0.018, SHELL, HORN, 5)],
+    [1, thorn([[0.655, 0.21, 0.44], [0.7, 0.25, 0.56], [0.67, 0.22, 0.69]], 0.034, SHELL, BONE, 7)],
+    [0, thorn([[0.36, 0.23, 0.25], [0.375, 0.3, 0.2], [0.39, 0.33, 0.08]], 0.026, SHELL, THORN, 6)],
   ];
   for (const [bone, claw] of claws) b.addSculpt(WING_L[bone], claw, {}, { mirror: WING_R[bone] });
 }
 
-/** Leather that darkens at the bones, thins to warm light and carries team-coloured tongues to the edge. */
-function webPaint(panel: number): (s: number, v: number) => Surface {
+/** The owner's colour, bright over the outer half and dark and thin toward the body (`out` tells how far off a point lies), with a dark hem along the free edge. */
+function webPaint(panel: number, out: (s: number, v: number) => number): (s: number, v: number) => Surface {
   return (s, v) => {
     const middle = Math.sin(Math.PI * v);
-    const blotch = noise3(s * 6 + panel * 5, v * 5, panel * 1.7);
-    const base = mix(WEB.root, WEB.leather, middle * 1.7 * clamp01(s * 2.2 + 0.1));
-    const lit = mix(base, WEB.lit, (middle * smooth(s * 1.6 - 0.15) - 0.45 + blotch * 0.22) * 1.3);
-    const tongue = smooth((s - 0.52 - (1 - middle) * 0.45 + blotch * 0.14) * 3) * smooth(middle * 1.8 - 0.25);
-    return mix(mix(lit, WEB.team, tongue * 0.8), WEB.root, (s - 0.93) * 11);
+    const blotch = noise3(s * 5 + panel * 5, v * 4, panel * 1.7);
+    const sail = mix(mix(WEB.deep, WEB.sail, 0.35 + middle * 1.3 * clamp01(s * 2 + 0.3) + blotch * 0.25), WEB.thin, smooth((0.64 - out(s, v)) / 0.42 + blotch * 0.2));
+    return mix(panel === 0 ? mix(sail, WEB.lit, 0.9 - v * 5) : sail, WEB.hem, (s - 0.86) * 9);
   };
 }
+const webUnder = (s: number, v: number): Surface => mix(WEB.under, WEB.hem, 1 - Math.sin(Math.PI * v) * 1.2 + (s - 0.8) * 4);

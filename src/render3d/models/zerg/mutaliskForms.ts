@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'thre
 import type { Sculpt, Surface, Vec3 } from '../../kit';
 import { skeleton, stubSculpt, stubShape } from '../../kit/skeleton';
 
-/** Shapes only the Mutalisk needs: tubes with real overlapping plates, and torn, wrinkled wing skin. */
+/** Shapes only the Mutalisk needs: tubes with real overlapping plates, and wrinkled wing skin. */
 
 function finish(positions: Float32Array, indices: number[]): BufferGeometry {
   if (skeleton.on) return stubShape(true);
@@ -126,12 +126,12 @@ export interface WebOptions {
   /** Grid cells along s and v. */
   grid: readonly [number, number];
   paint: (s: number, v: number) => Surface;
-  /** Grid cells torn out, as [s cell, v cell]. */
-  holes?: ReadonlyArray<readonly [number, number]>;
+  /** Colour of the lower side; the same as above when left out. */
+  under?: (s: number, v: number) => Surface;
   thickness?: number;
 }
 
-/** Two-sided wing skin with folds and torn holes. */
+/** Two-sided wing skin with folds. */
 export function wingWeb(o: WebOptions): Sculpt {
   if (skeleton.on) return stubSculpt();
   const [n, m] = o.grid;
@@ -139,22 +139,21 @@ export function wingWeb(o: WebOptions): Sculpt {
   const half = (n + 1) * row;
   const middle = new Float32Array(half * 3);
   const surfaces: Surface[] = [];
+  const below: Surface[] = [];
+  const under = o.under ?? o.paint;
   for (let i = 0; i <= n; i++) {
     for (let j = 0; j <= m; j++) {
       middle.set(o.at(i / n, j / m), (i * row + j) * 3);
       surfaces.push(o.paint(i / n, j / m));
+      below.push(under(i / n, j / m));
     }
   }
-  const torn = new Set((o.holes ?? []).map(([i, j]) => i * m + j));
   const all: number[] = [];
-  const kept: number[] = [];
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < m; j++) {
       const a = i * row + j;
       // Alternate the diagonal so folds do not all lean one way
-      const quad = (i + j) % 2 ? [a, a + 1, a + row, a + 1, a + row + 1, a + row] : [a, a + 1, a + row + 1, a, a + row + 1, a + row];
-      all.push(...quad);
-      if (!torn.has(i * m + j)) kept.push(...quad);
+      all.push(...((i + j) % 2 ? [a, a + 1, a + row, a + 1, a + row + 1, a + row] : [a, a + 1, a + row + 1, a, a + row + 1, a + row]));
     }
   }
   const smooth = finish(middle, all).getAttribute('normal');
@@ -174,8 +173,8 @@ export function wingWeb(o: WebOptions): Sculpt {
     }
   }
   const indices: number[] = [];
-  for (let i = 0; i < kept.length; i += 3) {
-    const [a, b, c] = [kept[i], kept[i + 1], kept[i + 2]];
+  for (let i = 0; i < all.length; i += 3) {
+    const [a, b, c] = [all[i], all[i + 1], all[i + 2]];
     if (sign > 0) indices.push(a, b, c, half + a, half + c, half + b);
     else indices.push(a, c, b, half + a, half + b, half + c);
   }
@@ -183,5 +182,5 @@ export function wingWeb(o: WebOptions): Sculpt {
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
   geometry.setIndex(indices);
-  return { geometry, surfaces: [...surfaces, ...surfaces], occlusion: new Float32Array(half * 2).fill(1) };
+  return { geometry, surfaces: [...surfaces, ...below], occlusion: new Float32Array(half * 2).fill(1) };
 }

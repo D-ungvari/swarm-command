@@ -157,6 +157,9 @@ The Queen reads as one line from a broad crown to her eggs, and her healing star
 ## Tech Lab, Widow Mine and MULE, round three
 The Tech Lab is a low hall under one long green glass tank with a scanner arch, and no longer looks like a gun; the Widow Mine is a round dome painted like a target with a red light in the middle, burrowed too, and takes 3.2 steps a second instead of 6. The MULE is a low yellow mining machine on tracks with a drill, a claw and a hopper that shows its load.
 
+## Mutalisk, Infestor and Locust, round three
+The Mutalisk is one broad sail in the owner's colour, darker and thinner toward the body, with a spine of pale bone and olive that shows lime venom between its plates; each beats its wings at a rate of its own, the tail has whipped forward by the moment the glaive leaves it, and a dying one drops from the first moment. The Infestor carries one great wine-dark sac lit from inside in a few pockets, behind a red shield, and takes 2.9 steps a second instead of 5.1, with the belly waves of a slug; burrowed, nothing of it stands outside the mound. The Locust is a deep pink cell of the Swarm Host on legs behind a round shield. Tests: `tests/render3d/ZergBroods.test.ts`.
+
 ## Zerg structures, round three
 The Lair carries a large red bud behind its crown, out of which the spine of the Hive grows; the Lurker Den has a red hood of dark chevrons under a fan of pale horns; the Spore Crawler is a trumpet on four broad flippers; the Roach Warren glows amber, so green means Spawning Pool or Baneling Nest. The growth from one age to the next is drawn from `s.alt` and stays unseen until `EntityRenderer` sets it for hatcheries that upgrade.
 

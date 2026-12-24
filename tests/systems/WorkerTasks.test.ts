@@ -10,6 +10,7 @@ import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import { markBuildingTiles, type MapData } from '../../src/map/MapData';
 import type { CommandEnvelope } from '../../src/simulation/Commands';
+import { forEachPlannedSite, overlapsPlannedSite, waitingBuilds } from '../../src/systems/Construction';
 import { recordWorkerCargoKind, setOrderRelationship } from '../../src/simulation/OrderTransitions';
 import { Simulation } from '../../src/simulation/Simulation';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
@@ -151,6 +152,32 @@ describe('worker jobs and add-ons', () => {
     expect(structures.map((eid) => buildingType[eid])).toEqual([BuildingType.SupplyDepot, BuildingType.SupplyDepot]);
     expect(resources[Faction.Terran].minerals).toBe(800);
     expect(failures).toEqual([]);
+  });
+
+  it('waits at a queued site until there is money, and says so once', () => {
+    resources[Faction.Terran].minerals = 100;
+    const worker = spawnWorker(world, { x: at(4), y: at(4) });
+    step([place(worker, BuildingType.SupplyDepot, 10, 4, true), place(worker, BuildingType.SupplyDepot, 16, 4, true)]);
+    expect(waitingBuilds(world, worker)).toBe(2);
+    runUntil(() => failures.length > 0);
+    expect(structures).toHaveLength(1);
+    expect(waitingBuilds(world, worker)).toBe(1);
+    for (let i = 0; i < 120; i++) step();
+    expect(failures).toEqual(['insufficient-minerals']);
+    resources[Faction.Terran].minerals = 100;
+    runUntil(() => complete(1));
+    expect(waitingBuilds(world, worker)).toBe(0);
+  });
+
+  it('shows the lined up sites in building order and keeps them apart', () => {
+    spawnBuilding(world, { buildingTypeId: BuildingType.SupplyDepot, buildStateId: BuildState.Complete, x: at(30), y: at(30) });
+    const worker = spawnWorker(world, { x: at(4), y: at(4) });
+    step([place(worker, BuildingType.SupplyDepot, 10, 4, true), place(worker, BuildingType.Barracks, 16, 4, true), place(worker, BuildingType.SupplyDepot, 17, 5, true)]);
+    expect(simulation.lastCommandResults[2].effect).toEqual({ status: 'rejected', reason: 'invalid-location' });
+    const sites: number[][] = [];
+    forEachPlannedSite(world, Faction.Terran, (eid, type, col, row) => sites.push([eid, type, col, row]));
+    expect(sites).toEqual([[worker, BuildingType.SupplyDepot, 10, 4], [worker, BuildingType.Barracks, 16, 4]]);
+    expect(overlapsPlannedSite(world, Faction.Terran, BuildingType.SupplyDepot, 19, 4)).toBe(false);
   });
 
   it('drops the queued jobs when a plain order replaces them', () => {

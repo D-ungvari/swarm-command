@@ -4,6 +4,7 @@ import { SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
 import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { forEachPlannedSite, siteCentre } from '../systems/Construction';
 import {
   atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
   fungalLandTime, fungalLandX, fungalLandY, hpCurrent, isAir, isDetector, kd8LandTime, kd8LandX, kd8LandY, lockOnEndTime, lockOnTarget, movePathIndex,
@@ -37,6 +38,7 @@ const OWN = 0x35ff4a;
 const ENEMY = 0xff3a2a;
 const NEUTRAL = 0xffe14a;
 const MOVE = 0x4dff6a;
+const PLAN = 0x3dff5a;
 const SCAN_COLOR = 0x6fd8ff;
 const ATTACK = 0xff4a3a;
 
@@ -45,6 +47,10 @@ const relation = (eid: number, player: Faction): number => faction[eid] === play
 /** Selection rings, order lines, ability areas and the building ghost, laid on the 3D terrain. */
 export class WorldMarkers {
   constructor(private readonly view: WorldView) {}
+  /** Where the line through one worker's sites has got to. */
+  private planWorker = 0;
+  private planX = 0;
+  private planZ = 0;
 
   render(world: World, input: MarkerInput): void {
     for (let eid = 1; eid < world.nextEid; eid++) {
@@ -58,6 +64,8 @@ export class WorldMarkers {
       if (buildingType[eid] === 0) this.effects(eid, input);
       if (zoneState[eid] !== 0) this.zone(eid, input);
     }
+    this.planWorker = 0;
+    forEachPlannedSite(world, input.playerFaction, (worker, type, col, row) => this.plan(worker, type, col, row, input));
     for (const scan of activeScans(world)) this.scan(scan, input.time);
     if (input.area) this.view.decals.add(Decal.Area, input.area.x / TILE_SIZE, input.area.y / TILE_SIZE, input.area.radius / TILE_SIZE, input.area.color, 1);
     if (input.placement) this.placement(input.placement);
@@ -193,6 +201,31 @@ export class WorldMarkers {
     if (blindingCloudEndTime[eid] > time) drip(0x5a3a8a, 14, 0.45);
     if (parasiticBombEndTime[eid] > time) drip(0xd04a9a, 14, 0.5);
     if (slowEndTime[eid] > time) drip(0x4aa84a, 6, 0.35);
+  }
+
+  /** A structure its builder has not started yet: a green see-through model in a bright frame, joined up in building order. */
+  private plan(worker: number, type: number, col: number, row: number, input: MarkerInput): void {
+    const def = BUILDING_DEFS[type];
+    if (!def) return;
+    const { entities, decals, lines } = this.view;
+    const centre = siteCentre(type, col, row);
+    const x = centre.x / TILE_SIZE;
+    const z = centre.y / TILE_SIZE;
+    const right = def.tileWidth / 2 - 0.06;
+    const down = def.tileHeight / 2 - 0.06;
+    for (let r = 0; r < def.tileHeight; r++) {
+      for (let c = 0; c < def.tileWidth; c++) decals.add(Decal.Tile, x - def.tileWidth / 2 + c + 0.5, z - def.tileHeight / 2 + r + 0.5, 0.5, PLAN, 0.16);
+    }
+    lines.line(x - right, z - down, x + right, z - down, PLAN, 0.95, 0.09);
+    lines.line(x + right, z - down, x + right, z + down, PLAN, 0.95, 0.09);
+    lines.line(x + right, z + down, x - right, z + down, PLAN, 0.95, 0.09);
+    lines.line(x - right, z + down, x - right, z - down, PLAN, 0.95, 0.09);
+    entities.drawPlacement(type, x, z, true, input.playerFaction, 0.36);
+    if (selected[worker] !== 1) return;
+    if (this.planWorker !== worker) { this.planWorker = worker; this.planX = entities.x[worker]; this.planZ = entities.z[worker]; }
+    lines.line(this.planX, this.planZ, x, z, PLAN, 0.6, 0.07, 0.6);
+    this.planX = x;
+    this.planZ = z;
   }
 
   private placement(p: PlacementPreview): void {

@@ -9,7 +9,7 @@ import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX,
   moveTargetY, hpMax, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
   moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
-  buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
+  buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
   burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
   bonusVsTag, atkLastTime, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
   depotLowered, lockOnTarget, lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, blindingCloudEndTime,
@@ -17,7 +17,7 @@ import {
   morphTimeTotal, cargoCount, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
-import { canPlace, inBuildRange, isGasBuilding, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { canPlace, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -1217,20 +1217,23 @@ function executeBuildPlacement(
   let tile = worldToTile(cmd.wx!, cmd.wy!);
   if (type === BuildingType.Refinery || type === BuildingType.Extractor) tile = snapToGeyser(map, tile.col, tile.row, 3) ?? tile;
   if (!canPlace(map, playerFaction, type, tile.col, tile.row)) return effectRejected('invalid-location');
+  if (cmd.shiftHeld && overlapsPlannedSite(world, playerFaction, type, tile.col, tile.row)) return effectRejected('invalid-location');
+  // A Drone becomes what it builds, so nothing can wait behind that
+  if (cmd.shiftHeld && playerFaction === Faction.Zerg && commandMode[builder] === CommandMode.Build) return effectRejected('invalid-state');
   if (cmd.shiftHeld && queueWorkerTask(world, builder, { kind: 'build', type, col: tile.col, row: tile.row })) return { status: 'applied' };
   if (playerFaction === Faction.Terran && hasUnfinishedConstruction(world, builder)) return effectRejected('invalid-state');
   if (inBuildRange(builder, type, tile.col, tile.row)) {
     return startConstruction(world, builder, type, tile.col, tile.row, map, resources, createBuilding);
   }
 
-  walkToSite(world, builder, type, tile.col, tile.row, map);
+  walkToSite(world, builder, type, tile.col, tile.row, map, cmd.shiftHeld ?? false);
   const site = tileToWorld(tile.col, tile.row);
   emitCommandPing(events, site.x, site.y, 0x44ff44, gameTime);
   return { status: 'applied' };
 }
 
 /** Walk there first; the site is checked and paid for on arrival. */
-function walkToSite(world: World, builder: number, type: BuildingType, col: number, row: number, map: MapData): void {
+function walkToSite(world: World, builder: number, type: BuildingType, col: number, row: number, map: MapData, patient: boolean): void {
   const stand = findNearestWalkableTile(map, col, row, worldToTile(posX[builder], posY[builder])) ?? { col, row };
   const at = tileToWorld(stand.col, stand.row);
   issuePathCommand(world, [builder], at.x, at.y, map, CommandMode.Move);
@@ -1238,6 +1241,7 @@ function walkToSite(world: World, builder: number, type: BuildingType, col: numb
   plannedBuilding[builder] = type;
   plannedCol[builder] = col;
   plannedRow[builder] = row;
+  plannedPatience[builder] = patient ? 1 : 0;
 }
 
 /** Hand workers their next Shift-queued job once the current structure is done. */
@@ -1251,7 +1255,7 @@ function runWorkerTasks(world: World, map: MapData): void {
     if (!next || list.length === 0) tasks.delete(worker);
     if (!next) continue;
     if (next.kind === 'build') {
-      walkToSite(world, worker, next.type, next.col, next.row, map);
+      walkToSite(world, worker, next.type, next.col, next.row, map, true);
     } else {
       const target = resolveEntityRef(world, next.target);
       if (target !== null && resourceRemaining[target] > 0) gatherFrom(world, worker, target, map);
@@ -1259,7 +1263,6 @@ function runWorkerTasks(world: World, map: MapData): void {
   }
 }
 
-/** Send a worker to mine a patch or a gas building. */
 /** Send loaded workers to the closest town hall; they go back to mining there afterwards. */
 function bringHome(world: World, units: readonly number[], map: MapData): Array<{ eid: number; sent: boolean }> {
   return units.map((eid) => {
@@ -1275,6 +1278,7 @@ function bringHome(world: World, units: readonly number[], map: MapData): Array<
   });
 }
 
+/** Send a worker to mine a patch or a gas building. */
 function gatherFrom(world: World, worker: number, target: number, map: MapData): void {
   cancelWorkerActivity(world, worker);
   releaseBuilderAssignment(world, worker);

@@ -6,9 +6,10 @@ import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
 import { hasCastOrder } from '../systems/CastOrders';
 import { isTumor, tumorReady } from '../systems/CreepTumorSystem';
 import { canBoard } from '../systems/CargoSystem';
+import { waitingBuilds } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, posX, posY, resourceType, selected, unitType, WORKER, buildState,
+  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, plannedBuilding, posX, posY, resourceType, selected, unitType, WORKER, buildState,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
@@ -149,7 +150,7 @@ export class InputProcessor {
   /** An order that could not even be started, with the reason and any detail for the player. */
   onRefused?: (reason: Refusal, detail?: string) => void;
   /** Whether a structure fits at a world point. A bad spot is refused without leaving placement. */
-  canPlaceAt: (type: number, wx: number, wy: number) => boolean = () => true;
+  canPlaceAt: (type: number, wx: number, wy: number, queued?: boolean) => boolean = () => true;
 
   /** Cancel all pending ability modes */
   cancelAllPending(): void {
@@ -464,12 +465,15 @@ export class InputProcessor {
     const mode = this.mode.current;
     if (mode.kind !== 'build-placement') return;
     const at = this.viewport.toWorld(evt.x, evt.y);
-    const workers = this.snapshotSelection().filter((eid) => hasComponents(this.world, eid, WORKER) && unitType[eid] !== UnitType.MULE);
-    // Prefer a worker with free hands, then the closest one
-    const score = (eid: number): number => (commandMode[eid] === CommandMode.Build ? 1e12 : 0) + (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
+    const workers = this.snapshotSelection().filter((eid) => hasComponents(this.world, eid, WORKER) && unitType[eid] !== UnitType.MULE)
+      // A Drone becomes the structure it was sent to put up, so it takes no second job
+      .filter((eid) => !shiftHeld || unitType[eid] !== UnitType.Drone || commandMode[eid] !== CommandMode.Build);
+    // Prefer the worker with the least lined up, then the closest one
+    const jobs = (eid: number): number => (commandMode[eid] === CommandMode.Build ? Math.max(1, waitingBuilds(this.world, eid) + (plannedBuilding[eid] > 0 ? 0 : 1)) : 0);
+    const score = (eid: number): number => jobs(eid) * 1e12 + (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
     const worker = workers.reduce((best, eid) => (best === 0 || score(eid) < score(best) ? eid : best), 0);
     if (worker === 0) { this.onRefused?.('no-worker'); this.mode.reset(); return; }
-    if (!this.canPlaceAt(mode.buildingType, at.x, at.y)) { this.onRefused?.('invalid-location'); return; }
+    if (!this.canPlaceAt(mode.buildingType, at.x, at.y, shiftHeld)) { this.onRefused?.('invalid-location'); return; }
     this.pushSimulation({ type: CommandType.BuildPlace, data: mode.buildingType, wx: at.x, wy: at.y, units: [worker], ...(shiftHeld ? { shiftHeld: true } : {}) });
     if (!shiftHeld) this.mode.reset();
     this.lastCompletedClickTarget = null;

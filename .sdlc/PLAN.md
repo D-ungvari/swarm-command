@@ -38,6 +38,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
   - [ ] Voice lines for every unit of both races: ready, selected, move, attack, ability, under attack, repeated clicks, death. Several of each, original wording and voices, no recordings from StarCraft
   - [ ] Announcer for both races: under attack, not enough minerals, gas or supply, research and structure complete
   - [ ] Better weapon, impact, ability, structure and interface sounds, placed in the world and mixed so that large fights stay readable
+- [x] Shift-queued structures show on the ground: green see-through models in a frame, joined in building order; sites may not overlap, and the SCV waits at a site until it can be paid for
 - [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
 - [x] AI on an equal start: real builders, timed expansions, gas, Lair and Hive, tanks and Medivacs
 - [x] Build order coach and macro report at the end of the match

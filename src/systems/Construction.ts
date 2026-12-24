@@ -2,7 +2,7 @@ import { AddonType, BuildingType, CommandMode, Faction, TILE_SIZE, UnitType, Wor
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS } from '../data/techTree';
 import {
-  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, MOVEMENT, movePathIndex, plannedBuilding, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, MOVEMENT, movePathIndex, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
@@ -132,6 +132,46 @@ export function queueWorkerTask(world: World, worker: number, task: WorkerTask):
   const list = tasks.get(worker);
   if (list) list.push(task); else tasks.set(worker, [task]);
   return true;
+}
+
+/** Structures a worker still has to put up, the one it is walking to included. */
+export function waitingBuilds(world: World, worker: number): number {
+  let count = plannedBuilding[worker] > 0 ? 1 : 0;
+  for (const task of workerTasks(world).get(worker) ?? []) if (task.kind === 'build') count++;
+  return count;
+}
+
+/** Visit every site one side's workers are on their way to or have lined up, worker by worker in building order. */
+export function forEachPlannedSite(world: World, owner: number, visit: (worker: number, type: number, col: number, row: number) => void): void {
+  const tasks = workerTasks(world);
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== owner || commandMode[eid] !== CommandMode.Build || hpCurrent[eid] <= 0) continue;
+    if (plannedBuilding[eid] > 0) visit(eid, plannedBuilding[eid], plannedCol[eid], plannedRow[eid]);
+    const list = tasks.get(eid);
+    if (list) for (const task of list) if (task.kind === 'build') visit(eid, task.type, task.col, task.row);
+  }
+}
+
+/** Whether a footprint would lie on a site that is already spoken for. */
+export function overlapsPlannedSite(world: World, owner: number, type: number, col: number, row: number): boolean {
+  const def = BUILDING_DEFS[type]!;
+  const left = col - Math.floor(def.tileWidth / 2);
+  const top = row - Math.floor(def.tileHeight / 2);
+  let overlaps = false;
+  forEachPlannedSite(world, owner, (_worker, otherType, otherCol, otherRow) => {
+    const other = BUILDING_DEFS[otherType]!;
+    const otherLeft = otherCol - Math.floor(other.tileWidth / 2);
+    const otherTop = otherRow - Math.floor(other.tileHeight / 2);
+    if (left < otherLeft + other.tileWidth && otherLeft < left + def.tileWidth && top < otherTop + other.tileHeight && otherTop < top + def.tileHeight) overlaps = true;
+  });
+  return overlaps;
+}
+
+/** Middle of a footprint in world pixels; even-sized ones are centred on a tile corner. */
+export function siteCentre(type: number, col: number, row: number): { x: number; y: number } {
+  const def = BUILDING_DEFS[type]!;
+  const at = tileToWorld(col, row);
+  return { x: at.x - (def.tileWidth % 2 === 0 ? TILE_SIZE / 2 : 0), y: at.y - (def.tileHeight % 2 === 0 ? TILE_SIZE / 2 : 0) };
 }
 
 /** Walk ground units off a site where a structure has just gone up. */

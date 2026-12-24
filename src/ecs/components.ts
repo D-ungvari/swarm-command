@@ -280,6 +280,8 @@ export const vanished = new Uint8Array(MAX_ENTITIES);
 export const plannedBuilding = new Uint8Array(MAX_ENTITIES);
 export const plannedCol = new Uint16Array(MAX_ENTITIES);
 export const plannedRow = new Uint16Array(MAX_ENTITIES);
+/** Part of a Shift-queued list: the worker waits at the site until there is money. 2 = the player has been told. */
+export const plannedPatience = new Uint8Array(MAX_ENTITIES);
 
 // ── Building ──
 /** BuildingType enum value */
@@ -509,6 +511,7 @@ export function resetComponents(eid: number): void {
   addonProgress[eid] = 0;
   addonTimeTotal[eid] = 0;
   plannedBuilding[eid] = 0;
+  plannedPatience[eid] = 0;
   vanished[eid] = 0;
   buildingType[eid] = 0;
   buildState[eid] = 0;

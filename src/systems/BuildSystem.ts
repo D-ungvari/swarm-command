@@ -12,7 +12,7 @@ import {
   movePathIndex,
   baseArmor, atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
-  burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedRow,
+  burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedPatience, plannedRow,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BuildState, BuildingType, CommandMode, WorkerState, Faction, TILE_SIZE, isHatchType } from '../constants';
@@ -23,6 +23,7 @@ import { besideStructure, inBuildRange, isGasBuilding, walkToStructure, startCon
 import { assignDropOff } from './DropOff';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { sendTo } from '../map/Routes';
+import { unitOrders } from '../simulation/Orders';
 import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
 /** Give a finished structure its weapon and armour. It holds position, so the combat rules never try to walk it anywhere. */
@@ -188,11 +189,20 @@ function placePlannedBuildings(
     if (hpCurrent[eid] <= 0 || !hasComponents(world, eid, WORKER) || commandMode[eid] !== CommandMode.Build) { plannedBuilding[eid] = 0; continue; }
     const arrived = inBuildRange(eid, type, plannedCol[eid], plannedRow[eid]);
     if (!arrived && movePathIndex[eid] >= 0) continue;
+    const patience = plannedPatience[eid];
     plannedBuilding[eid] = 0;
     commandMode[eid] = CommandMode.Idle;
     const result = arrived
       ? startConstruction(world, eid, type, plannedCol[eid], plannedRow[eid], map, resources, createBuilding)
       : { status: 'rejected' as const, reason: 'invalid-location' as const };
+    if (result.status === 'rejected' && arrived && patience > 0 && (result.reason === 'insufficient-minerals' || result.reason === 'insufficient-gas')) {
+      plannedBuilding[eid] = type;
+      commandMode[eid] = CommandMode.Build;
+      movePathIndex[eid] = -1;
+      unitOrders(world).clear(eid); // the walk is over; an order left open would send it idle
+      plannedPatience[eid] = 2;
+      if (patience === 2) continue;
+    }
     if (result.status === 'rejected') events?.emit({ type: 'build-failed', faction: faction[eid], reason: result.reason });
   }
 }

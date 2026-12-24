@@ -374,13 +374,13 @@ export class EntityRenderer {
     this.models.add(model, this.resetState(time, 1), x, this.field.heightAt(x, z), z, 0, this.resetLook(owner));
   }
 
-  /** Translucent building under the cursor. */
-  drawPlacement(type: number, x: number, z: number, valid: boolean, owner: number): void {
+  /** See-through structure that does not stand yet: under the cursor, or waiting for its builder. */
+  drawPlacement(type: number, x: number, z: number, valid: boolean, owner: number, fade = 0.35): void {
     const model = structureModel(type);
     if (!model) return;
     const look = this.resetLook(owner);
-    look.fade = valid ? 0.35 : 0.6;
-    look.shimmer = 0.5;
+    look.fade = fade;
+    look.shimmer = valid ? 2 : 3;
     this.models.add(model, this.resetState(0, 1), x, this.field.heightAt(x, z), z, 0, look);
   }
 

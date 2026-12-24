@@ -12,7 +12,7 @@ import {
 } from './ecs/components';
 import { BUILDING_DEFS } from './data/buildings';
 import { generateMap, spawnRockEntities, tileToWorld, worldToTile, snapToGeyser, playerStart, type MapData, type MapType } from './map/MapData';
-import { canPlace } from './systems/Construction';
+import { canPlace, overlapsPlannedSite, siteCentre } from './systems/Construction';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
 import { CoachPanel, controlReportHtml, macroReportHtml } from './ui/CoachPanel';
@@ -407,9 +407,9 @@ export class Game {
       this.getInteractionModeController(),
       (admission, command) => this.onSimulationAdmission(admission, command),
     );
-    this.inputProcessor.canPlaceAt = (type, wx, wy) => {
+    this.inputProcessor.canPlaceAt = (type, wx, wy, queued) => {
       const tile = this.siteTile(type, wx, wy);
-      return canPlace(this.map, this.playerFaction, type, tile.col, tile.row);
+      return this.siteFree(type, tile, queued ?? false);
     };
     this.inputProcessor.cardSettings = () => {
       const setup = this.scenarioManager?.getScenario()?.setup;
@@ -1410,7 +1410,7 @@ export class Game {
     const mode = this.getInteractionModeController().current;
     switch (mode.kind) {
       case 'command-targeting': return TARGET_HINTS[mode.command];
-      case 'build-placement': return `Place ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. Hold Shift to place several.`;
+      case 'build-placement': return `Place ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. Hold Shift to line up several.`;
       default: return '';
     }
   }
@@ -1422,6 +1422,11 @@ export class Game {
     return (isGas && snapToGeyser(this.map, tile.col, tile.row, GEYSER_SNAP_TILES)) || tile;
   }
 
+  /** Sites lined up with Shift may not lie on top of each other. */
+  private siteFree(type: number, tile: { col: number; row: number }, queued: boolean): boolean {
+    return canPlace(this.map, this.playerFaction, type, tile.col, tile.row) && !(queued && overlapsPlannedSite(this.world, this.playerFaction, type, tile.col, tile.row));
+  }
+
   private placementPreview(): PlacementPreview | null {
     const mode = this.getInteractionModeController().current;
     if (mode.kind !== 'build-placement') return null;
@@ -1430,11 +1435,8 @@ export class Game {
     if (!def) return null;
     const at = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
     const tile = this.siteTile(type, at.x, at.y);
-    const center = tileToWorld(tile.col, tile.row);
-    // Even-sized footprints are centred on a tile corner
-    const x = center.x - (def.tileWidth % 2 === 0 ? TILE_SIZE / 2 : 0);
-    const y = center.y - (def.tileHeight % 2 === 0 ? TILE_SIZE / 2 : 0);
-    const valid = canPlace(this.map, this.playerFaction, type, tile.col, tile.row);
+    const { x, y } = siteCentre(type, tile.col, tile.row);
+    const valid = this.siteFree(type, tile, this.input.state.shiftHeld);
     return { type, x, y, valid, faction: this.playerFaction };
   }
 

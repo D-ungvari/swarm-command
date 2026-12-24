@@ -243,7 +243,7 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         }
         float occlusion = vExtra.y;
         paint *= mix(0.12, 1.0, occlusion);
-        diffuseColor.rgb = paint;`)
+        diffuseColor.rgb = vFx.w > 1.5 ? vec3(0.0) : paint;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.y + roughAdd, 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vMat.x * metalMul, 0.0, 1.0);')
       .replace('#include <normal_fragment_maps>', /* glsl */`
@@ -262,7 +262,12 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         totalEmissiveRadiance += vTeam.rgb * rim * 0.16;
         // Hit flash and stim / cloak shimmer
         totalEmissiveRadiance += vec3(1.0, 0.7, 0.45) * vFx.z * (0.08 + rim * 0.5);
-        totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * vFx.w * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));
+        totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * (vFx.w > 1.5 ? 0.0 : vFx.w) * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));
+        // A structure that is only planned: one colour, bright along its contours
+        if (vFx.w > 1.5) {
+          vec3 planColor = vFx.w > 2.5 ? vec3(1.0, 0.1, 0.05) : vec3(0.08, 1.0, 0.2);
+          totalEmissiveRadiance = planColor * (0.16 + teamLuma * 0.35 + pow(1.0 - facing, 2.0) * 1.3 + 0.05 * sin(vWorld.y * 14.0 - uTime * 3.0));
+        }
         // Hot edge where construction is being printed
         float edge = vFx.x - vWorld.y;
         if (vFx.x < 90.0) totalEmissiveRadiance += vTeam.rgb * smoothstep(0.12, 0.0, edge) * 2.5;`);
@@ -282,7 +287,7 @@ export function createUnitDepthMaterial(uniforms: SharedUniforms): MeshDepthMate
     patchVertex(shader, true);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec4 vFx;\nvarying vec3 vWorld;')
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${FRAGMENT_CLIP}`);
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif (vFx.w > 1.5) discard; // plans cast no shadow\n${FRAGMENT_CLIP}`);
   };
   material.customProgramCacheKey = () => 'swarm-unit-depth';
   return material;

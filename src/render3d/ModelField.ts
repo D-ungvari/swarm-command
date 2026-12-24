@@ -21,7 +21,7 @@ export interface InstanceLook {
   fade?: number;
   /** White hit flash 0..1. */
   flash?: number;
-  /** Blue energy shimmer 0..1 (cloak, stim). */
+  /** Blue energy shimmer 0..1 (cloak, stim). 2 turns the model into a green building plan, 3 into a red one. */
   shimmer?: number;
 }
 

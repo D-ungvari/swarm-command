@@ -86,17 +86,20 @@ export function starport(): Model {
   piece('dish', [-1.0, 2.1, -1.0]); piece('fan', [1.0, 1.24, -1.02]);
   piece('lampA', [0, DECK, 0]); piece('lampB', [0, DECK, 0]); piece('lampC', [0, DECK, 0]); piece('beacons', [0, 1, 0]);
   LEAVES.forEach((name) => piece(name, [0, DECK, PZ]));
-  piece('ship', [0, SHIP_Y, PZ]); piece('clamps', [0, DECK, PZ]);
+  piece('ship', [0, SHIP_Y, PZ]); piece('cradle', [0, SHIP_Y, PZ]); piece('clamps', [0, DECK, PZ]);
   piece('doorL', [0.2, 0.98, -0.62]); piece('doorR', [-0.2, 0.98, -0.62]);
   piece('boom', BOOM); piece('hose', [BOOM[0], BOOM[1] + 0.02, BOOM[2] + 0.84], 'boom');
   piece('sockA', [1.24, 1.42, 0.72]); piece('sockB', [1.24, 1.42, 0.9], 'sockA');
   piece('heat', [0, 0.5, 0]); piece('embers', [0, 1, 0]); piece('ramp', [0, 0.22, 1.3]); piece('flames', [0, 0.27, 0]);
+  // Lit windows, which go dark by drawing back into the walls, and the light that runs outward over the deck
+  piece('glow', [0, 0.8, 0]); piece('cab', [-1.0, 1.4, -1.0]); piece('glowL', [1.12, 1.72, GZ], 'foreL'); piece('glowR', [-1.12, 1.72, GZ], 'foreR'); piece('wave', [0, DECK, PZ]);
   const r = new Rig(b, 'body');
 
   legs(r);
   hull(r);
   deck(r);
   lift(r);
+  cradle(r.on('cradle').frame([0, SHIP_Y, PZ]));
   ship(r.on('ship').frame([0, SHIP_Y, PZ]));
   hangar(r);
   tower(r);
@@ -105,7 +108,11 @@ export function starport(): Model {
   fuelBoom(r);
   windsock(r);
   for (const s of [1, -1] as const) gantry(r, s);
-  return b.build({ height: 2.35, radius: 1.62 }, animate);
+  return b.build({
+    height: 2.35, radius: 1.62,
+    exhausts: [{ part: 'body', at: [0.94, 1.5, -1.29] }, { part: 'body', at: [1.26, 1.5, -1.29] }],
+    welds: [{ part: 'weldL', at: [0.6, 1.45, GZ] }, { part: 'weldR', at: [-0.6, 1.45, GZ] }],
+  }, animate);
 }
 
 const LEGS = ['leg0', 'leg1', 'leg2', 'leg3'] as const;
@@ -148,10 +155,14 @@ function work(arm: PartPose, fore: PartPose, head: PartPose, weld: PartPose, sid
   weld.sx = weld.sy = weld.sz = arc ? 1.4 + 0.6 * Math.sin(time * 59) : 0.001;
 }
 
-/** `alt` is flight: 0 stands on its legs, 1 hovers. */
+/** `alt` is flight: 0 stands on its legs, 1 hovers. `open` lets a finished ship go. */
 function animate(p: Poses, s: AnimState): void {
   const t = s.time;
   const w = s.busy;
+  const go = s.open;
+  // The lift stays up and open until the ship is away, the machines let go of it at once
+  const held = Math.min(1, w + go);
+  const grip = w * (1 - smooth(go));
   const live = smooth((s.build - 0.93) / 0.07);
   const hurt = clamp01((0.45 - s.health) * 3);
   const dead = s.death > 0;
@@ -177,28 +188,38 @@ function animate(p: Poses, s: AnimState): void {
   p.flames.sy = 0.05 + (thrust * (1.4 - 0.15 * up + 0.12 * Math.sin(t * 43) * Math.sin(t * 13))) / FOLD;
 
   // Ship lift: four doors slide under the deck, the hull on its platform comes up, the clamps rise and hold it
-  const open = smooth(w * 1.8);
-  const rise = smooth((w - 0.35) / 0.65);
+  const open = smooth(held * 1.8);
+  const rise = smooth((held - 0.35) / 0.65);
   for (let i = 0; i < 4; i++) {
     const leaf = p[LEAVES[i]];
     leaf.x = open * 0.35 * DIAGONALS[i][0];
     leaf.z = open * 0.35 * DIAGONALS[i][1];
   }
-  p.ship.y = lerp(0.5, DECK + 0.035 + 0.008 * Math.sin(t * 1.4), rise) - SHIP_Y;
-  p.ship.ry = rise * 0.3 * Math.sin(t * 0.23);
+  p.cradle.y = lerp(0.5, DECK + 0.035 + 0.008 * Math.sin(t * 1.4), rise) - SHIP_Y;
+  p.cradle.ry = rise * 0.3 * Math.sin(t * 0.23);
   // Folded away it has to fit the shaft
-  p.ship.sx = p.ship.sz = lerp(0.85, 1.3, rise);
-  p.ship.sy = lerp(0.85, 1.15, rise);
-  p.clamps.y = -0.13 + 0.13 * smooth((w - 0.7) / 0.3);
-  work(p.armL, p.foreL, p.headL, p.weldL, 1, t, w, hurt);
-  work(p.armR, p.foreR, p.headR, p.weldR, -1, t, w, hurt);
+  p.cradle.sx = p.cradle.sz = lerp(0.85, 1.3, rise);
+  p.cradle.sy = lerp(0.85, 1.15, rise);
+  // The ship leaves nose up and dwindles; with no other on order there is none to come back when `open` falls
+  const there = Math.max(0.001, (1 - smooth((go - 0.45) / 0.5)) * clamp01((w - 0.1) * 10));
+  p.ship.y = p.cradle.y + 1.7 * go * go;
+  p.ship.z = 0.5 * go * go;
+  p.ship.rx = -0.4 * smooth(go * 1.5);
+  p.ship.ry = p.cradle.ry;
+  p.ship.sx = p.ship.sz = p.cradle.sx * there;
+  p.ship.sy = p.cradle.sy * there;
+  p.clamps.y = -0.13 + 0.13 * smooth((grip - 0.7) / 0.3);
+  work(p.armL, p.foreL, p.headL, p.weldL, 1, t, grip, hurt);
+  work(p.armR, p.foreR, p.headR, p.weldR, -1, t, grip, hurt);
+  p.armL.rz -= 0.12 * go;
+  p.armR.rz += 0.12 * go;
 
   // In the air the claws fold over the deck, out of the wind
   p.foreL.rz += 0.28 * fold;
   p.foreR.rz -= 0.28 * fold;
 
   // Fuel boom: parked upright with the hose dangling; swings down to the ship and pumps
-  const down = smooth((w - 0.2) / 0.8);
+  const down = smooth((grip - 0.2) / 0.8);
   p.boom.ry = BOOM_YAW + 0.05 * Math.sin(t * 0.37) - 0.5 * (1 - down);
   p.boom.rx = lerp(-1.12, 0.1 + 0.03 * Math.sin(t * 0.9), down);
   p.hose.rx = -p.boom.rx + 0.13 * Math.sin(t * 1.7) * (1 - 0.7 * down);
@@ -218,10 +239,22 @@ function animate(p: Poses, s: AnimState): void {
 
   // One light in three is lit and runs round the circle toward the hangar
   const step = Math.floor(t * (w > 0.5 ? 4.5 : 1.8)) % 3;
-  p.lampA.y = !dark && step === 0 ? 0 : -0.05;
-  p.lampB.y = !dark && step === 1 ? 0 : -0.05;
-  p.lampC.y = !dark && step === 2 ? 0 : -0.05;
+  // While a ship leaves, a ring of light runs from the lift to the rim again and again, and all lamps flash as it arrives
+  const beat = (t * 2.4) % 1;
+  const signal = !dark && go > 0.1;
+  const flash = signal && (beat > 0.72 || beat < 0.2);
+  p.lampA.y = flash || (!dark && !signal && step === 0) ? 0 : -0.05;
+  p.lampB.y = flash || (!dark && !signal && step === 1) ? 0 : -0.05;
+  p.lampC.y = flash || (!dark && !signal && step === 2) ? 0 : -0.05;
+  p.wave.sx = p.wave.sz = signal && beat < 0.8 ? lerp(0.47, 0.99, beat / 0.8) : 0.001;
+  p.wave.y = signal ? 0 : -0.2;
   p.beacons.y = !dark && blink(t, s.alt > 0.02 ? 0.7 : 1.7, 0.4, s.seed) ? 0 : -0.06;
+
+  // Windows and the ring of the lift
+  p.glow.sx = p.glow.sz = dark ? 0.955 : 1;
+  p.glow.y = dark ? -0.05 : 0;
+  p.cab.sx = p.cab.sz = dark ? 0.94 : 1;
+  p.glowL.sx = p.glowL.sy = p.glowL.sz = p.glowR.sx = p.glowR.sy = p.glowR.sz = dark ? 0.001 : 1;
 
   // Windsock: the wind veers slowly, gusts lift it, the tail follows late. In flight it streams behind.
   const gust = 0.5 + 0.3 * Math.sin(t * 0.7) + 0.2 * Math.sin(t * 1.9 + 1);
@@ -240,7 +273,7 @@ function animate(p: Poses, s: AnimState): void {
   }
   if (dead) collapse(p, s.death);
 }
-const LATE = ['foreL', 'foreR', 'boom', 'sockA', 'dish', 'ship'] as const;
+const LATE = ['foreL', 'foreR', 'boom', 'sockA', 'dish', 'ship', 'cradle'] as const;
 
 /** The front legs give way, the hull slams down and rocks, claws and boom drop onto the deck, the radar tips over. */
 function collapse(p: Poses, death: number): void {
@@ -286,7 +319,7 @@ function legs(r: Rig): void {
     cowl.add(block(0.6, 0.3, 0.42, { bevel: 0.05, taper: [0.84, 0.7], shear: [0, -0.07] }), TILE, [0, 0.58, 1.42]);
     cowl.add(block(0.44, 0.12, 0.3, { bevel: 0.03, taper: [0.8, 0.66], shear: [0, -0.04] }), T.pale, [0, 0.77, 1.34]);
     cowl.add(block(0.07, 0.25, 0.36, { bevel: 0.02, taper: [1, 0.72], shear: [0, -0.06] }), S.gunmetal, [0.31, 0.56, 1.42], [0, 0, 0.14], true);
-    cowl.add(chip(0.2, 0.035, 0.03), i === 0 || i === 3 ? T.windowBlue : T.window, [0, 0.55, 1.625], [-0.22, 0, 0]);
+    r.on('glow').frame([0, 0, 0], yawOf(i)).add(chip(0.2, 0.035, 0.03), i === 0 || i === 3 ? T.windowBlue : T.window, [0, 0.55, 1.625], [-0.22, 0, 0]);
     cowl.add(chip(0.32, 0.03, 0.02), S.hazard, [0, 0.47, 1.632], [-0.22, 0, 0]);
     // Lift engine tucked behind the strut; its flame stays folded flat inside on the ground
     cowl.add(lathe([[0.17, 0.27], [0.2, 0.1], [0.235, 0.1], [0.245, 0.15], [0.21, 0.32]], 16, true), S.gunmetal, [0, 0, 1.08]);
@@ -339,7 +372,7 @@ function hull(r: Rig): void {
   r.add(block(0.4, 0.34, 0.1, { bevel: 0.02 }), S.gunmetal, [0, 0.41, 1.3]);
   r.add(chip(0.3, 0.26, 0.012), T.black, [0, 0.39, 1.348]);
   r.on('heat').add(chip(0.3, 0.26, 0.014), HEAT, [0, 0.39, 1.35]);
-  r.add(chip(0.18, 0.02, 0.012), T.window, [0, 0.555, 1.355]);
+  r.on('glow').add(chip(0.18, 0.02, 0.012), T.window, [0, 0.555, 1.355]);
   for (const y of [0.31, 0.39, 0.47]) r.add(chip(0.3, 0.018, 0.016), S.frame, [0, y, 1.356]);
   r.add(block(0.46, 0.05, 0.14, { bevel: 0.014, taper: [0.96, 0.7] }), S.armor, [0, 0.6, 1.36]);
   r.on('ramp').add(plate([[-0.2, -0.2], [0.2, -0.2], [0.16, 0.12], [-0.16, 0.12]], 0.035, 0.01), S.steel, [0, 0.13, 1.33], [FLAT + 0.62, 0, 0]);
@@ -356,7 +389,7 @@ function hull(r: Rig): void {
   right.add(block(0.54, 0.42, 0.12, { bevel: 0.03 }), S.steel, [-0.5, 0.36, 1.33]);
   right.add(chip(0.42, 0.3, 0.012), T.black, [-0.5, 0.35, 1.395]);
   right.add(chip(0.5, 0.035, 0.02), S.hazard, [-0.5, 0.535, 1.395]);
-  for (const x of [-0.26, 0.26]) right.add(chip(0.03, 0.12, 0.02), T.windowBlue, [-0.5 + x * 0.9, 0.36, 1.397]);
+  for (const x of [-0.26, 0.26]) right.on('glow').add(chip(0.03, 0.12, 0.02), T.windowBlue, [-0.5 + x * 0.9, 0.36, 1.397]);
   vent(r, [0, 0.56, -1.33], 0.4, 0.2, 4, [-Math.PI / 2, 0, 0]);
   // Exhaust slots round the flanks: black at rest, red-hot while the lift works
   for (const [x, yaw] of [[0.37, Math.PI / 2], [0.12, Math.PI / 2], [0.37, -Math.PI / 2], [-0.37, -Math.PI / 2]] as const) {
@@ -403,7 +436,8 @@ function deck(r: Rig): void {
     const f = r.frame([0.95 * s, 0, 0.98], (Math.PI / 5) * s);
     f.add(block(0.34, 0.07, 0.16, { bevel: 0.02, taper: [0.9, 0.75] }), S.gunmetal, [0, 0.855, 0]);
     f.add(block(0.3, 0.085, 0.09, { bevel: 0.02, taper: [0.94, 0.7] }), S.steel, [0, 0.915, 0], [-0.4, 0, 0]);
-    f.add(chip(0.24, 0.036, 0.02), S.lightWarm, [0, 0.93, 0.045], [-0.4, 0, 0]);
+    f.add(chip(0.24, 0.036, 0.014), T.black, [0, 0.93, 0.042], [-0.4, 0, 0]);
+    f.on('glow').add(chip(0.24, 0.036, 0.02), S.lightWarm, [0, 0.93, 0.045], [-0.4, 0, 0]);
     for (const x of [-0.04, 0.04]) f.add(chip(0.012, 0.05, 0.03), S.gunmetal, [x, 0.93, 0.046], [-0.4, 0, 0]);
     for (const x of [-0.13, 0.13]) f.add(chip(0.03, 0.1, 0.13), S.hazard, [x, 0.9, 0]);
     railing(r, [1.27 * s, 0.77, 0.62], 0.34, 3, Math.PI / 2, 0.1);
@@ -414,7 +448,8 @@ function deck(r: Rig): void {
 function lift(r: Rig): void {
   const pad = r.frame([0, 0, PZ]);
   pad.add(band(PIT, 0.462, DECK - 0.03, DECK + 0.03, 40), S.gunmetal);
-  pad.add(band(0.424, 0.446, DECK + 0.02, DECK + 0.042, 40), T.windowBlue);
+  r.on('glow').frame([0, 0, PZ]).add(band(0.424, 0.446, DECK + 0.02, DECK + 0.042, 40), T.windowBlue);
+  r.on('wave').frame([0, 0, PZ]).add(band(0.93, 1, DECK + 0.046, DECK + 0.052, 40), S.lightBlue);
   pad.add(lathe([[PIT + 0.004, DECK - 0.03], [PIT + 0.004, 0.43], [0, 0.43]], 28, true), S.gunmetal);
   pad.add(rod(0.36, 0.01, 24), HEAT, [0, 0.44, 0]);
   radial(8, Math.PI / 8, (a) => pad.frame([0, 0, 0], a).add(chip(0.07, 0.2, 0.012), HEAT, [0, 0.62, PIT - 0.004]));
@@ -441,11 +476,15 @@ function lift(r: Rig): void {
   });
 }
 
-/** Half-finished ship on its cradle: nose and wing roots skinned in primer, open ribs behind. Origin at the cradle's underside. */
-function ship(r: Rig): void {
+/** Round platform of the lift with the chocks a ship rests on. Origin at its underside. */
+function cradle(r: Rig): void {
   r.add(cylinder(0.2, 0.2, 0.035, 20, 0.008), PLATE, [0, 0.012, 0]);
   radial(3, Math.PI / 6, (a) => r.frame([0, 0, 0], a).add(chip(0.06, 0.02, 0.15), S.steel, [0, 0.008, 0.21]));
   for (const z of [-0.13, 0.13]) r.add(block(0.2, 0.05, 0.04, { bevel: 0.01, taper: [0.7, 1] }), S.hazard, [0, 0.052, z]);
+}
+
+/** Half-finished ship: nose and wing roots skinned in primer, open ribs behind. Same origin as its cradle. */
+function ship(r: Rig): void {
   r.add(block(0.1, 0.05, 0.56, { bevel: 0.012 }), S.gunmetal, [0, 0.095, -0.02]);
   for (const z of [-0.2, -0.13, -0.06, 0.01]) {
     r.add(block(0.17, 0.018, 0.022, { bevel: 0.004 }), S.hull, [0, 0.205, z]);
@@ -554,7 +593,7 @@ function hangar(r: Rig): void {
   }
   // Keystone lamp housing and ridge spine
   h.add(block(0.2, 0.1, 0.16, { bevel: 0.025, taper: [0.8, 0.8] }), S.hazard, [0, 1.48, 0.29]);
-  h.add(chip(0.12, 0.035, 0.014), T.window, [0, 1.475, 0.374]);
+  h.on('cab').add(chip(0.1, 0.035, 0.014), T.window, [0, 1.475, 0.374]);
   digits(h, [0, spring + (R + 0.02) * 0.94 + 0.012, 0.1], '05', 0.15, S.gunmetal);
   h.add(block(0.12, 0.06, 0.2, { bevel: 0.018 }), S.gunmetal, [0, 1.43, -0.2]);
 }
@@ -566,7 +605,10 @@ function tower(r: Rig): void {
   for (const yaw of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
     const f = t.frame([0, 0, 0], yaw);
     f.add(block(0.17, 0.56, 0.06, { bevel: 0.018 }), S.armor, [0, 1.2, 0.275], [-0.11, 0, 0]);
-    for (let i = 0; i < 4; i++) f.add(chip(0.075, 0.028, 0.014), T.window, [0, 1.04 + i * 0.1, 0.323 - i * 0.011], [-0.11, 0, 0]);
+    for (let i = 0; i < 4; i++) {
+      f.add(chip(0.075, 0.028, 0.012), T.black, [0, 1.04 + i * 0.1, 0.32 - i * 0.011], [-0.11, 0, 0]);
+      f.on('cab').add(chip(0.075, 0.028, 0.014), T.window, [0, 1.04 + i * 0.1, 0.323 - i * 0.011], [-0.11, 0, 0]);
+    }
     f.add(chip(0.03, 0.56, 0.03), S.gunmetal, [0.125, 1.2, 0.27], [-0.11, 0, 0], true);
   }
   radial(4, Math.PI / 4, (a) => {
@@ -578,7 +620,7 @@ function tower(r: Rig): void {
   // Cab: flared floor, glass with mullions, two-step roof
   t.add(loft([[1.44, 0.5, 0.5, 0.13], [1.58, 0.78, 0.78, 0.2], [1.63, 0.8, 0.8, 0.205], [1.645, 0.77, 0.77, 0.2]]), S.gunmetal);
   t.add(loft([[1.63, 0.66, 0.66, 0.17], [1.85, 0.74, 0.74, 0.19]]), S.glass);
-  t.add(loft([[1.665, 0.685, 0.685, 0.176], [1.7, 0.698, 0.698, 0.179]]), T.window);
+  t.on('cab').add(loft([[1.665, 0.685, 0.685, 0.176], [1.7, 0.698, 0.698, 0.179]]), T.window);
   radial(4, 0, (a) => {
     const f = t.frame([0, 0, 0], a);
     for (const x of [-0.185, 0, 0.185]) f.add(chip(0.02, 0.22, 0.022), S.gunmetal, [x, 1.74, 0.355], [0.18, 0, 0]);
@@ -676,7 +718,7 @@ function gantry(r: Rig, s: 1 | -1): void {
   fore.add(block(0.32, 0.05, 0.2, { bevel: 0.016 }), T.pale, [0.8 * s, 1.88, 0], [0, 0, -0.05 * s]);
   fore.add(chip(0.16, 0.014, 0.05), T.mark, [1.035 * s, 1.852, 0], [0, 0, (1.09 - Math.PI / 2) * s]);
   fore.add(chip(0.1, 0.02, 0.12), S.hazard, [0.79 * s, 1.908, 0], [0, 0, -0.05 * s]);
-  fore.add(chip(0.2, 0.02, 0.03), T.windowBlue, [0.9 * s, 1.72, 0.09], [0, 0, -0.35 * s]);
+  fore.on(s > 0 ? 'glowL' : 'glowR').add(chip(0.2, 0.02, 0.03), T.windowBlue, [0.9 * s, 1.72, 0.09], [0, 0, -0.35 * s]);
   fore.pipe([[1.12 * s, 1.44, 0], [1.06 * s, 1.6, 0], [0.88 * s, 1.72, 0], [0.72 * s, 1.74, 0]], 0.028, S.rubber, 6);
 
   const head = r.on(s > 0 ? 'headL' : 'headR').frame([0, 0, GZ]);

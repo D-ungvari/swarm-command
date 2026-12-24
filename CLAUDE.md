@@ -25,8 +25,9 @@ src/
 ├── data/                # Stats: units, buildings, techTree, bodies (collision radii)
 ├── simulation/          # Headless fixed-step simulation, command gateway, order queues
 ├── systems/             # Game rules (movement, combat, economy, construction, creep, AI)
+├── observer/            # Computer against computer: AiMatch (no screen) and Watchdog (finds confused units)
 ├── input/               # Input events, selection, control groups, command card, camera
-├── map/                 # Map layouts, terrain helpers, A* pathfinder (reads the live walkable grid)
+├── map/                 # Map layouts, terrain helpers, A* pathfinder (reads the live walkable grid), Routes.ts (sends a unit somewhere)
 ├── render3d/
 │   ├── Stage.ts         # Three.js renderer, post-processing, quality tiers
 │   ├── WorldView.ts     # Everything drawn in the world; WorldCamera.ts is the 2.5D camera
@@ -50,12 +51,20 @@ src/
 - **Unit bodies**: ranges and melee reach are edge to edge (`bodyGap`), using the radii in `data/bodies.ts`.
 - **Hotkeys go through `input/Keymap.ts`**: global commands and card buttons go by StarCraft II's own ids (`input/sc2Ids.ts`), so an imported `.SC2Hotkeys` profile can move them. A new button needs an id there, and a label must come from the keymap, never a written-out key.
 - **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks. Colours, fonts and sizes come from the tokens in `ui/ui.css`; panels are scaled by `--ui` (`ui/scale.ts`), so hit tests on them need `uiScale()`.
+- **Send units with `sendTo` / `routeTo`** (`map/Routes.ts`), not with `findPath` directly: flyers go straight, walkers end on the exact point, and dug-in tanks are walked around (`systems/SiegedGround.ts`).
+- **The computer player plays by the rules**: it gives the same commands as a person through `simulation/AiOrders.ts` and never sets paths or modes itself.
 - **Quality tiers**: `?quality=low|medium|high|ultra` or the start screen; automatic mode steps down on slow machines.
 
 ## Test Command
 ```bash
 npm test
 ```
+
+## Computer Matches
+```bash
+npm run observe -- 0:21 3:24:zerg --minutes 20 --level 2   # map:number[:side upper left]
+```
+Prints supply, build orders, the winner and every confused unit. Run it after touching movement, combat, economy or the AI. "Watch AI vs AI" in the menu replays the same match from the same numbers.
 
 ## Build Command
 ```bash

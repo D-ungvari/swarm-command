@@ -27,6 +27,17 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Eight camera saves on F5 to F8 with and without Shift, drawn above the minimap; Space for alerts, Backspace for town halls
 - [x] Real collision radii, edge-to-edge range, crowd settling, mutual defence
 - [x] Stats, costs, build times and upgrades checked against Liquipedia
+- [x] Import of StarCraft II hotkey profiles (`.SC2Hotkeys`)
+- [x] Watch AI vs AI, with a watchdog for confused units, and `npm run observe` for the same matches without a screen
+- [x] Computer player gives the same orders as a person, keeps a proper worker count, and finishes its matches
+- [x] One routing function for all units: exact goals, no jams at corners or dug-in tanks, flyers go straight
+- [x] Gas: the builder of a Refinery starts collecting, early SCVs wait for it to open
+- [ ] Computer Zerg holds its own against computer Terran (loses nearly every match at level 2 and 3)
+- [ ] Wide units find ways that are wide enough for them
+- [ ] Major audio upgrade
+  - [ ] Voice lines for every unit of both races: ready, selected, move, attack, ability, under attack, repeated clicks, death. Several of each, original wording and voices, no recordings from StarCraft
+  - [ ] Announcer for both races: under attack, not enough minerals, gas or supply, research and structure complete
+  - [ ] Better weapon, impact, ability, structure and interface sounds, placed in the world and mixed so that large fights stay readable
 - [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
 - [x] AI on an equal start: real builders, timed expansions, gas, Lair and Hive, tanks and Medivacs
 - [x] Build order coach and macro report at the end of the match

@@ -16,6 +16,7 @@ A browser RTS for practising StarCraft II mechanics: build orders, control group
 - 11 practice drills, one of them for control groups and saved views
 - Standard or Grid hotkeys, or your own StarCraft II layout: import a `.SC2Hotkeys` file under Options
 - Control groups on 1 to 0, eight saved views on F5 to F8 and Shift + F5 to F8 (Ctrl saves), Tab subgroups, Shift queues. F11 lists them all
+- Watch AI vs AI: follow a computer match with a free camera, up to 8x speed, and a list of units that seem confused
 - Unit stats, costs, build times and abilities follow StarCraft 2; a few numbers are from memory and still need checking
 
 ## Architecture

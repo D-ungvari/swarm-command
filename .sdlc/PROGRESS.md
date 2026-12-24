@@ -8,7 +8,10 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Not verified: frame rate on a real GPU (only software rendering was available), Firefox.
 - The aggregate `test:integration` lane has no TODO cases left. The B02 and E06 notes below are unchanged.
 - Added since: Orbital Command and MULE, Bunker, creep tumors, model LODs, abilities of the Widow Mine, Lurker, Swarm Host, Brood Lord, Liberator and Raven, Tech Lab research beside production, SC2 armour tags, Medivac energy, an AI that researches and techs at real cost, menu loads without the engine, Planetary Fortress, Grid hotkeys, hotkey drill, control report, worker transfers between bases, a new interface (race-themed console, tooltips that explain, idle buttons, pause menu, options, map previews, new end screens).
-- Next: performance on real hardware, playtest AI difficulty.
+- Test and improve loop: hotkey import, Queen inject reach, "Watch AI vs AI", computer player on real orders, one routing function, a right-click on a Refinery that reaches the Refinery and not the geyser under it. Reports of confused units in six 12-minute matches fell from about 110 to under 10; twelve full matches at levels 2 and 3 all ended with a winner after 11 to 20 minutes.
+- Evidence for that: typecheck PASS; `vitest` 568 passed; `test:integration` 97 passed; build PASS; Chromium production smoke 3 of 3.
+- Known: Terran won all twelve of those matches. Siege Tanks still get stuck now and then in gaps between structures, since paths ignore how wide a unit is.
+- Next: strength of the computer Zerg, performance on real hardware, playtest AI difficulty.
 
 ## Current Phase
 BLOCKED — E06 parent awaits exact B02/B03 reference evidence for morph inheritance.

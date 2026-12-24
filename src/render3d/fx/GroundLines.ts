@@ -56,25 +56,26 @@ export class GroundLines {
     }
   }
 
-  circle(x: number, z: number, radius: number, color: number, alpha = 0.7, width = 0.07, dash = 0): void {
+  /** `height` lifts the circle off the terrain to a fixed level, for flyers. */
+  circle(x: number, z: number, radius: number, color: number, alpha = 0.7, width = 0.07, dash = 0, height?: number): void {
     const steps = Math.min(96, Math.max(24, Math.round(radius * 9)));
     for (let i = 0; i < steps; i++) {
       const a = (i / steps) * Math.PI * 2;
       const b = ((i + 1) / steps) * Math.PI * 2;
       const w = width * 0.5;
       this.segment(x + Math.cos(a) * radius, z + Math.sin(a) * radius, x + Math.cos(b) * radius, z + Math.sin(b) * radius,
-        Math.cos(a) * w, Math.sin(a) * w, Math.cos(b) * w, Math.sin(b) * w, a * radius, b * radius, color, alpha, dash);
+        Math.cos(a) * w, Math.sin(a) * w, Math.cos(b) * w, Math.sin(b) * w, a * radius, b * radius, color, alpha, dash, height);
     }
   }
 
   private segment(
     x0: number, z0: number, x1: number, z1: number, nx0: number, nz0: number, nx1: number, nz1: number,
-    from: number, to: number, color: number, alpha: number, dash: number,
+    from: number, to: number, color: number, alpha: number, dash: number, height?: number,
   ): void {
     if (this.count >= MAX_SEGMENTS) return;
     const v = this.count++ * 4;
-    const y0 = this.field.heightAt(x0, z0) + 0.05;
-    const y1 = this.field.heightAt(x1, z1) + 0.05;
+    const y0 = height ?? this.field.heightAt(x0, z0) + 0.05;
+    const y1 = height ?? this.field.heightAt(x1, z1) + 0.05;
     this.position.setXYZ(v, x0 - nx0, y0, z0 - nz0);
     this.position.setXYZ(v + 1, x0 + nx0, y0, z0 + nz0);
     this.position.setXYZ(v + 2, x1 - nx1, y1, z1 - nz1);

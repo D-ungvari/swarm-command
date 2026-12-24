@@ -64,18 +64,18 @@ export class WorldMarkers {
   }
 
   private ring(eid: number, kind: Decal, color: number, alpha: number): void {
-    const { entities, decals, terrain } = this.view;
+    const { entities, decals, lines } = this.view;
     const structure = buildingType[eid] > 0;
     const def = structure ? BUILDING_DEFS[buildingType[eid]] : undefined;
     const radius = def ? Math.max(def.tileWidth, def.tileHeight) * 0.66 : entities.radius[eid] * 1.12 + 0.08;
     const x = entities.x[eid];
     const z = entities.z[eid];
-    decals.add(kind, x, z, radius, color, alpha);
-    // A thin stem ties a flyer to its ring on the ground
-    if (isAir[eid] === 1 && kind === Decal.Selection) {
-      const ground = terrain.field.heightAt(x, z);
-      this.view.particles.spawn(Sprite.Beam, { x, y: ground, z, toX: x, toY: entities.y[eid], toZ: z, life: 0.02, size: 0.02, color, gain: 0.6, alpha: 0.5 });
+    // A flyer wears its ring; on the ground it would circle whatever stands there
+    if (isAir[eid] === 1) {
+      lines.circle(x, z, radius, color, alpha, kind === Decal.Selection ? 0.11 : 0.08, 0, entities.y[eid] - 0.05);
+      return;
     }
+    decals.add(kind, x, z, radius, color, alpha);
   }
 
   private selectedExtras(world: World, eid: number, input: MarkerInput): void {

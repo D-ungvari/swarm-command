@@ -4,10 +4,10 @@
 
 Implemented: 3D renderer and models, new console, control groups and camera saves, unit bodies, SC2 stat pass, AI economy rework, build order coach, start screen. See the checklist in `PLAN.md`.
 
-- Evidence: typecheck PASS (source and tests); `vitest` 507 passed, 7 TODO; `npm run build` PASS; Chromium production smoke 3 of 3. Headless matches of 9 to 10 minutes for both AI races. Simulation cost: 0.8 ms per tick with 216 units fighting.
+- Evidence: typecheck PASS (source and tests); `vitest` 515 passed, 7 TODO; `npm run build` PASS; Chromium production smoke 3 of 3. Headless matches of 9 to 10 minutes for both AI races. Simulation cost: 0.8 ms per tick with 216 units fighting.
 - Not verified: frame rate on a real GPU (only software rendering was available), Firefox.
 - The aggregate `test:integration` lane is still BLOCKED by the 7 existing TODO cases. The B02 and E06 notes below are unchanged.
-- Added since: Orbital Command and MULE, Bunker, creep tumors, model LODs, abilities of the Widow Mine, Lurker, Swarm Host, Brood Lord, Liberator and Raven, Tech Lab research beside production, SC2 armour tags, Medivac energy, an AI that researches and techs at real cost, menu loads without the engine.
+- Added since: Orbital Command and MULE, Bunker, creep tumors, model LODs, abilities of the Widow Mine, Lurker, Swarm Host, Brood Lord, Liberator and Raven, Tech Lab research beside production, SC2 armour tags, Medivac energy, an AI that researches and techs at real cost, menu loads without the engine, Planetary Fortress, Grid hotkeys, hotkey drill, control report.
 - Next: performance on real hardware, playtest AI difficulty.
 
 ## Current Phase

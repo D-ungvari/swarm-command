@@ -30,6 +30,8 @@ export class ScenarioResultRenderer {
     tips: string[];
     objectiveType?: string;
     totalPlayerUnits?: number;
+    /** Replaces the line about time and losses. */
+    detail?: string;
   }): void {
     this.visible = true;
 
@@ -72,7 +74,7 @@ export class ScenarioResultRenderer {
           ${result.won ? 'Objective complete' : 'Objective failed'}
         </div>
         <div style="font-size:12px;color:#8899aa;margin-bottom:16px;">
-          ${this.getScoreContext(result.objectiveType, result.score, result.unitsLost, result.totalPlayerUnits ?? 0, timeStr)}
+          ${result.detail ?? this.getScoreContext(result.objectiveType, result.score, result.unitsLost, result.totalPlayerUnits ?? 0, timeStr)}
         </div>
         ${tipsHtml}
         <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;">

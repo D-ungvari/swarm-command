@@ -12,9 +12,10 @@ A browser RTS for practising StarCraft II mechanics: build orders, control group
 
 - 3D world and animated units, all built in code with original designs
 - Matches against an AI that starts even with you, expands and techs up, at 4 difficulty levels on 6 maps
-- Build order coach during the match, and a macro report after it
-- 10 practice drills
-- Standard keys: control groups on 1 to 0, saved views on F5 to F8, Tab subgroups, Shift queues. F11 lists them all
+- Build order coach during the match, and a report on macro, control groups and camera use after it
+- 11 practice drills, one of them for control groups and saved views
+- Standard or Grid hotkeys
+- Control groups on 1 to 0, saved views on F5 to F8, Tab subgroups, Shift queues. F11 lists them all
 - Unit stats, costs, build times and abilities follow StarCraft 2; a few numbers are from memory and still need checking
 
 ## Architecture

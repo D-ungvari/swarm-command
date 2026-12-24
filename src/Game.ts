@@ -57,7 +57,7 @@ import { unitRadius } from './data/bodies';
 import { canPlace } from './systems/Construction';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
-import { CoachPanel, macroReportHtml } from './ui/CoachPanel';
+import { CoachPanel, controlReportHtml, macroReportHtml } from './ui/CoachPanel';
 import { queuedCount, supplyInProduction } from './systems/ProductionQueue';
 import { findPath } from './map/Pathfinder';
 import { InputManager } from './input/InputManager';
@@ -69,6 +69,9 @@ import { CameraGestures, type WorldCamera } from './render3d/WorldCamera';
 import { HudRenderer } from './rendering/HudRenderer';
 import { ModeIndicatorRenderer } from './rendering/ModeIndicatorRenderer';
 import { Console, type TileAction } from './ui/console/Console';
+import { ControlDrill, type ControlAction } from './training/ControlDrill';
+import { ControlStats } from './training/ControlStats';
+import { DrillPanel } from './ui/DrillPanel';
 import { HotkeyHelp } from './ui/HotkeyHelp';
 import { MinimapRenderer } from './rendering/MinimapRenderer';
 import { GameOverRenderer } from './rendering/GameOverRenderer';
@@ -227,6 +230,11 @@ export class Game {
   private minimapRenderer!: MinimapRenderer;
   private gameOverRenderer!: GameOverRenderer;
   private macro!: MacroTracker;
+  private readonly controls = new ControlStats();
+  private drill?: ControlDrill;
+  private drillPanel?: DrillPanel;
+  private drillClock = 0;
+  private drillFrame = 0;
   private coachPanel?: CoachPanel;
   private coachEnabled = true;
   private alertRenderer!: AlertRenderer;
@@ -427,6 +435,7 @@ export class Game {
         allowBuilding: !setup?.disableBuilding, allowProduction: !setup?.disableProduction,
       };
     };
+    this.inputProcessor.onGroupKey = (centred, group) => this.recordControl(centred ? 'centre' : 'recall', group);
     this.inputProcessor.onRefused = (reason, detail) => this.showCommandFailure(reason, detail);
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
@@ -509,6 +518,7 @@ export class Game {
         tileToWorld,
         (eid, val) => { energy[eid] = val; },
       );
+      this.setUpDrill(this.scenarioManager);
       // Countdown phase: freeze simulation, lock camera, start time set when countdown ends
       // Scale countdown by difficulty if not explicitly set: 1★=5s, 2★=7s, 3★=10s
       const sc = this.scenarioManager.getScenario();
@@ -767,7 +777,10 @@ export class Game {
     if (slot >= 0) {
       const { ctrlHeld, shiftHeld } = this.input.state;
       if (ctrlHeld || shiftHeld) this.saveCameraLocation(slot);
-      else this.recallCameraLocation(slot);
+      else {
+        this.recallCameraLocation(slot);
+        this.recordControl('view', slot);
+      }
       return true;
     }
     if (event.code === 'Space') {
@@ -778,6 +791,48 @@ export class Game {
     if (event.code === 'Backspace') { this.cycleTownHalls(true); return true; }
     if (event.code === 'Home') { this.townHallCycle = -1; this.cycleTownHalls(true); return true; }
     return false;
+  }
+
+  /** Keyboard use of control groups and saved views feeds the report and the hotkey drill. */
+  private recordControl(action: ControlAction, index: number): void {
+    this.controls.record(action, index);
+    if (!this.drill || this.scenarioCountdown > 0 || this.paused) return;
+    this.drillPanel?.answer(this.drill.press(action, index, this.drillClock));
+  }
+
+  /** Hand out the drill's control groups and saved views. */
+  private setUpDrill(manager: ScenarioManager): void {
+    const scenario = manager.getScenario();
+    if (scenario?.objective.type !== 'hotkeys') return;
+    const { controlGroups = [], views = [] } = scenario.setup;
+    for (const group of controlGroups) {
+      this.selectionController.replaceSelection(group.units.map((i) => manager.playerEids[i]));
+      this.selectionController.assignControlGroup(group.index, this.playerFaction);
+    }
+    this.selectionController.clearSelection();
+    for (const view of views) {
+      this.cameraLocations[view.index] = tileToWorld(view.col, view.row);
+      this.cameraSlots.saved(view.index);
+    }
+    this.drill = new ControlDrill({ groups: controlGroups, views });
+    this.drillPanel = new DrillPanel(this.containerEl!, this.drill);
+  }
+
+  private updateDrill(): void {
+    if (!this.drill || !this.scenarioManager || this.scenarioCountdown > 0) return;
+    // Real seconds, whatever the game speed; a pause does not count
+    const now = performance.now() / 1000;
+    if (!this.paused && this.drillFrame > 0) this.drillClock += now - this.drillFrame;
+    this.drillFrame = now;
+    this.drillPanel?.update();
+    if (!this.drill.finished || this.scenarioResult?.isVisible) return;
+    const scenario = this.scenarioManager.getScenario()!;
+    const { score, average, misses } = this.drill;
+    this.scenarioResult?.show({
+      scenarioId: scenario.id, scenarioTitle: scenario.title, won: true, score, maxScore: 100, timeElapsed: this.gameTime, unitsLost: 0, tips: scenario.tips,
+      detail: `${average.toFixed(2)} s per key · ${misses} wrong ${misses === 1 ? 'key' : 'keys'} · Score: ${score}/100`,
+    });
+    this.paused = true;
   }
 
   saveCameraLocation(slot: number): void {
@@ -821,6 +876,7 @@ export class Game {
         if (dx * dx + dy * dy <= 100) {
           const screen = this.toViewportPoint(event.x, event.y);
           this.minimapRenderer.handleClick(screen.x, screen.y);
+          this.controls.minimapJumps++;
         }
         return true;
       }
@@ -1094,6 +1150,8 @@ export class Game {
     if (this.input.state.keysJustPressed.has('F11')) this.hotkeyHelp.toggle();
     this.minimapRenderer.render(this.world, this.gameTime);
 
+    this.updateDrill();
+
     // Scenario HUD: countdown or active timer
     if (this.scenarioHud && this.scenarioManager) {
       const sc = this.scenarioManager.getScenario();
@@ -1123,7 +1181,7 @@ export class Game {
     }
     if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded) {
       this.gameEnded = true;
-      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg));
+      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime));
       this.recorder.stopRecording();
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
 

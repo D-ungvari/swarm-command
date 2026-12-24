@@ -6,6 +6,8 @@ export class ScenarioManager {
   private startTime = 0;
   private objectiveComplete = false;
   private enemyEids: number[] = [];
+  /** Entities of setup.playerUnits, in the same order. */
+  playerEids: number[] = [];
   private wavesFired: boolean[] = [];
 
   load(scenario: Scenario): void {
@@ -27,9 +29,11 @@ export class ScenarioManager {
     const s = this.activeScenario;
     if (!s) return;
 
+    this.playerEids = [];
     for (const u of s.setup.playerUnits) {
       const wp = tileToWorld(u.col, u.row);
       const eid = spawnUnit(u.type, s.setup.playerFaction, wp.x, wp.y);
+      this.playerEids.push(eid);
       if (u.energy !== undefined && setEnergy) {
         setEnergy(eid, u.energy);
       }
@@ -95,7 +99,8 @@ export class ScenarioManager {
     playerUnitsLost: number,
   ): { completed: boolean; won: boolean; score: number; maxScore: number } | null {
     const s = this.activeScenario;
-    if (!s || this.objectiveComplete) return null;
+    // Hotkey drills are judged by ControlDrill
+    if (!s || this.objectiveComplete || s.objective.type === 'hotkeys') return null;
 
     const elapsed = gameTime - this.startTime;
     const obj = s.objective;
@@ -164,6 +169,7 @@ export class ScenarioManager {
     this.objectiveComplete = false;
     this.startTime = 0;
     this.enemyEids = [];
+    this.playerEids = [];
     this.wavesFired = [];
   }
 }

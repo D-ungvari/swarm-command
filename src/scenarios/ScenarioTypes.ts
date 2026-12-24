@@ -30,11 +30,14 @@ export interface ScenarioSetup {
   disableProduction?: boolean; // cannot train units
   timeLimit?: number;         // seconds — scenario ends when exceeded
   countdownDuration?: number;  // pre-game countdown in seconds (default 10)
+  /** Control groups and saved views handed to the player at the start of a hotkey drill. */
+  controlGroups?: ReadonlyArray<{ index: number; name: string; units: readonly number[] }>;
+  views?: ReadonlyArray<{ index: number; name: string; col: number; row: number }>;
   enemyWaves?: ScenarioWave[];  // timed enemy attack-move commands
 }
 
 export interface ScenarioObjective {
-  type: 'kill_all' | 'survive' | 'kill_without_losing' | 'time_attack';
+  type: 'kill_all' | 'survive' | 'kill_without_losing' | 'time_attack' | 'hotkeys';
   targetValue?: number;  // e.g. survive 60 seconds, or lose < 4 units
   label: string;
 }

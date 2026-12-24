@@ -1,3 +1,4 @@
+import type { ControlStats } from '../training/ControlStats';
 import { ON_TIME_MARGIN, type MacroReport, type MacroTracker } from '../training/MacroTracker';
 
 const STYLE = `
@@ -53,9 +54,22 @@ export class CoachPanel {
   }
 }
 
+const row = (label: string, value: string, cls = ''): string => `<div class="over-row"><span>${label}</span><b class="${cls}">${value}</b></div>`;
+
+/** How the match was steered: control groups, saved views, minimap. */
+export function controlReportHtml(controls: ControlStats, seconds: number): string {
+  const perMinute = (count: number): string => (count / Math.max(1, seconds / 60)).toFixed(1);
+  return [
+    controls.recalls > 0
+      ? row('Control groups', `${controls.groupsUsed} used, ${perMinute(controls.recalls)} recalls per minute`)
+      : row('Control groups', 'Never used. Ctrl + number sets one', 'coach-bad'),
+    controls.views > 0 ? row('Saved views', `${perMinute(controls.views)} jumps per minute`) : row('Saved views', 'Never used. Ctrl + F5 saves one', 'coach-late'),
+    row('Minimap jumps', String(controls.minimapJumps)),
+  ].join('');
+}
+
 /** Macro section of the end screen. */
 export function macroReportHtml(report: MacroReport, zerg: boolean): string {
-  const row = (label: string, value: string, cls = ''): string => `<div class="over-row"><span>${label}</span><b class="${cls}">${value}</b></div>`;
   const rows = [
     row('Supply blocked', clock(report.supplyBlocked), report.supplyBlocked < 15 ? 'coach-good' : report.supplyBlocked < 45 ? 'coach-late' : 'coach-bad'),
     zerg ? row('Larva capped', clock(report.larvaWasted)) : row('Command centers idle', clock(report.townHallIdle)),

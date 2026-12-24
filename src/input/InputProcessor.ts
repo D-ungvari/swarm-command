@@ -115,6 +115,8 @@ export class InputProcessor {
   private lastCommandAdmission: CommandAdmission | null = null;
 
   private readonly layout = getHotkeyLayout();
+  /** A control group was recalled from the keyboard; `centred` on the second tap. */
+  onGroupKey?: (centred: boolean, group: number) => void;
 
   constructor(
     private input: InputManager,
@@ -303,6 +305,7 @@ export class InputProcessor {
       } else {
         const doubleTap = this.lastRecalledGroup === i && eventTime - this.lastRecalledTime < GROUP_DOUBLE_TAP_MS;
         this.selectionQueue.push({ type: doubleTap ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: i });
+        this.onGroupKey?.(doubleTap, i);
         this.lastRecalledGroup = i;
         this.lastRecalledTime = eventTime;
         // The armed order belonged to the old selection

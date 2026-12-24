@@ -2,7 +2,46 @@ import { Faction, UnitType } from '../constants';
 import { MapType } from '../map/MapData';
 import type { Scenario } from './ScenarioTypes';
 
+const DRILL_SQUADS = [
+  { index: 1, name: 'Marines', type: UnitType.Marine, count: 8, col: 15, row: 22 },
+  { index: 2, name: 'Siege Tanks', type: UnitType.SiegeTank, count: 3, col: 17, row: 57 },
+  { index: 3, name: 'Hellions', type: UnitType.Hellion, count: 4, col: 55, row: 22 },
+  { index: 4, name: 'Vikings', type: UnitType.Viking, count: 4, col: 16, row: 87 },
+];
+
 export const SCENARIOS: Scenario[] = [
+  {
+    id: 'groups-and-views',
+    title: 'Groups and Views',
+    description: 'Four squads on 1 to 4, four saved views on F5 to F8. Press what the screen asks for, as fast as you can.',
+    category: 'macro',
+    difficulty: 1,
+    sc2Concept: 'Control group and camera hotkeys',
+    setup: {
+      playerFaction: Faction.Terran,
+      mapType: MapType.VerdantShelf,
+      playerUnits: DRILL_SQUADS.flatMap(({ type, count, col, row }) =>
+        Array.from({ length: count }, (_, i) => ({ type, col: col + (i % 4) * 2, row: row + Math.floor(i / 4) * 2 }))),
+      enemyUnits: [],
+      controlGroups: DRILL_SQUADS.map(({ index, name, count }, squad) => {
+        const first = DRILL_SQUADS.slice(0, squad).reduce((sum, other) => sum + other.count, 0);
+        return { index, name, units: Array.from({ length: count }, (_, i) => first + i) };
+      }),
+      views: [
+        { index: 0, name: 'Main', col: 18, row: 17 }, { index: 1, name: 'Natural', col: 19, row: 52 },
+        { index: 2, name: 'Third', col: 58, row: 17 }, { index: 3, name: 'Fourth', col: 18, row: 82 },
+      ],
+      disableAI: true,
+      disableBuilding: true,
+      disableProduction: true,
+    },
+    objective: { type: 'hotkeys', label: 'Press the key that is shown. Speed counts, wrong keys cost points.' },
+    tips: [
+      'Tap a number to select a group, twice to jump to it',
+      'F5 to F8 jump to a saved view. In a match, Ctrl + F5 saves one',
+      'Keep your left hand on 1 to 4 and reach for the function keys without looking',
+    ],
+  },
   // ─── TERRAN SCENARIOS ─────────────────────────────────────
 
   {

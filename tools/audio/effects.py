@@ -1,6 +1,8 @@
 """Weapons, impacts, abilities, structures and interface sounds, made from oscillators and noise.
 
-    python effects.py [folder for WAV copies]
+    python effects.py <folder for the WAV files>
+
+The game plays the edited versions in masters/; see pack.py.
 """
 import sys
 import zlib
@@ -625,17 +627,12 @@ def alarm_zerg(_, take):
     return echo_room(band(tone(s, f, 'saw') * (0.6 + 0.4 * tone(s, f / 2, 'square')), 300, 3600) * curve(s, [(0, 0), (0.1, 1), (0.6, 0.8), (1, 0)]), 0.6, 0.12, 2500, 0.3)
 
 
-def main():
-    clips = {}
+def main(folder):
     for name, (make, i, take, level) in SOUNDS.items():
         seed(zlib.crc32(name.encode()))
-        clips[name] = finish(make(i, take), level)
-        if len(sys.argv) > 1:
-            wavfile.write(f'{sys.argv[1]}/{name}.wav', RATE, (clips[name] * 32767).astype(np.int16))
-    places = write_sprite(clips, ROOT / 'public/audio/effects.mp3', '80k')
-    save_manifest('effects', places)
-    print(len(clips), 'sounds,', round(sum(len(x) for x in clips.values()) / RATE), 'seconds')
+        wavfile.write(f'{folder}/{name}.wav', RATE, (finish(make(i, take), level) * 32767).astype(np.int16))
+    print(len(SOUNDS), 'sounds')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1])

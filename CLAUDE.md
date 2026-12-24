@@ -10,53 +10,46 @@ npm run dev      # → http://localhost:3000
 
 ## Tech Stack
 - TypeScript (strict)
-- PixiJS v8 (WebGL2 rendering)
-- pixi-viewport (camera: pan, zoom, edge-scroll)
-- pathfinding (A* grid pathfinding)
+- Three.js (WebGL2 rendering, code-built models, post-processing)
+- Own A* pathfinder in `map/Pathfinder.ts`
 - Vite (build + dev server)
 - Vitest (testing)
 
 ## Project Structure
 ```
-swarm-command/
-├── src/
-│   ├── main.ts              # Entry point
-│   ├── Game.ts              # Game class, PixiJS init, game loop
-│   ├── constants.ts         # All game constants, enums
-│   ├── types.ts             # Shared TypeScript types
-│   ├── ecs/
-│   │   ├── world.ts         # Hand-rolled ECS (TypedArrays, bitmask queries)
-│   │   └── components.ts    # All component definitions (SoA TypedArrays)
-│   ├── systems/
-│   │   ├── MovementSystem.ts    # Path-following, velocity
-│   │   ├── SelectionSystem.ts   # Click + drag-box selection
-│   │   └── CommandSystem.ts     # Player input → unit commands
-│   ├── rendering/
-│   │   ├── TilemapRenderer.ts   # Tile grid (static, drawn once)
-│   │   ├── UnitRenderer.ts      # Unit shapes + health bars
-│   │   └── SelectionRenderer.ts # Drag box (screen space)
-│   ├── map/
-│   │   ├── MapData.ts           # Tile grid, generation, coordinate helpers
-│   │   └── Pathfinder.ts        # A* wrapper over pathfinding lib
-│   ├── data/
-│   │   └── units.ts             # Unit stat definitions (all 10 unit types)
-│   ├── input/
-│   │   └── InputManager.ts      # Mouse + keyboard state tracking
-│   └── types/
-│       └── pathfinding.d.ts     # Type declarations for pathfinding lib
-├── tests/
-├── index.html
-├── package.json
-├── tsconfig.json
-└── vite.config.ts
+src/
+├── main.ts              # Start screen, loading, launch
+├── Game.ts              # Game class: loop, wiring, camera saves, end of match
+├── constants.ts, types.ts
+├── ecs/                 # world.ts (hand-rolled ECS), components.ts (SoA TypedArrays), bodies.ts (edge-to-edge distance)
+├── data/                # Stats: units, buildings, techTree, bodies (collision radii)
+├── simulation/          # Headless fixed-step simulation, command gateway, order queues
+├── systems/             # Game rules (movement, combat, economy, construction, creep, AI)
+├── input/               # Input events, selection, control groups, command card, camera
+├── map/                 # Map layouts, terrain helpers, A* pathfinder (reads the live walkable grid)
+├── render3d/
+│   ├── Stage.ts         # Three.js renderer, post-processing, quality tiers
+│   ├── WorldView.ts     # Everything drawn in the world; WorldCamera.ts is the 2.5D camera
+│   ├── EntityRenderer.ts, ModelField.ts, UnitMaterial.ts   # Instanced animated units
+│   ├── models/          # Code-built unit, structure and prop models (see models/README.md)
+│   ├── kit/             # Geometry, surface and animation helpers for models
+│   ├── world/           # Terrain, scenery, weather, fog of war, map themes
+│   └── fx/              # Particles, decals, combat effects
+├── rendering/           # DOM and canvas HUD: minimap, alerts, camera slots, end screen
+├── ui/                  # Console, coach panel, hotkey help, CSS
+├── training/            # Build orders and the macro tracker
+└── scenarios/, replay/, stats/, audio/
 ```
 
 ## Key Patterns
 - **Hand-rolled ECS**: Entities are integer IDs, components are parallel TypedArrays, queries use bitmasks. See `ecs/world.ts`.
 - **Fixed timestep**: Game logic runs at 60 ticks/sec, rendering runs every frame. See `Game.ts:loop()`.
 - **SoA layout**: Component data in struct-of-arrays (`posX[eid]`, `posY[eid]`) for cache-friendly iteration.
-- **Faction rendering**: Terran = rectangles (angular), Zerg = ellipses (organic).
-- **Screen vs world space**: SelectionRenderer is in screen space (on stage), everything else is in the viewport (world space).
+- **Models are code**: units and structures are built from `render3d/kit` helpers and drawn as instanced batches. All designs are original; do not copy Blizzard assets.
+- **Sim and view are separate**: `simulation/` never touches the renderer; it emits events that `Game.ts` turns into effects.
+- **Unit bodies**: ranges and melee reach are edge to edge (`bodyGap`), using the radii in `data/bodies.ts`.
+- **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks.
+- **Quality tiers**: `?quality=low|medium|high|ultra` or the start screen; automatic mode steps down on slow machines.
 
 ## Test Command
 ```bash

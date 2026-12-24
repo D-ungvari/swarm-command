@@ -10,13 +10,30 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 
 | Layer | Technology |
 |-------|-----------|
-| Rendering | PixiJS v8 (WebGL2) |
-| Camera | pixi-viewport (pan, zoom, edge-scroll) |
+| Rendering | Three.js (WebGL2), code-built models, post-processing |
+| Camera | Own 2.5D perspective camera |
 | Architecture | Hand-rolled ECS (TypedArray SoA, bitmask queries) |
-| Pathfinding | `pathfinding` npm (A* grid) |
+| Pathfinding | Own A* with string pulling |
 | Language | TypeScript (strict) |
 | Build | Vite |
 | Testing | Vitest |
+
+## v2 Revamp (branch `master-0ubde1`)
+
+- [x] 3D world: terrain with height, water, creep, weather, six map themes, fog of war
+- [x] Original animated 3D models for every unit and structure, instanced, with combat effects
+- [x] Console in the style of the genre: minimap, wireframes, portrait, 15-slot command card
+- [x] Control groups: set, add, steal, double-tap to centre, tabs, subgroups with Tab
+- [x] Camera saves on F5 to F8, drawn above the minimap; Space for alerts, Backspace for town halls
+- [x] Real collision radii, edge-to-edge range, crowd settling, mutual defence
+- [x] Stats, costs, build times and upgrades checked against Liquipedia
+- [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
+- [x] AI on an equal start: real builders, timed expansions, gas, Lair and Hive, tanks and Medivacs
+- [x] Build order coach and macro report at the end of the match
+- [x] New start screen with graphics and coach settings
+- [ ] Performance pass on real graphics hardware
+- [ ] Orbital Command and MULE, Bunker, creep tumors
+- [ ] Command-card abilities for Raven, Liberator, Widow Mine, Swarm Host, Brood Lord, Lurker
 
 ## What's Built (Shipped)
 
@@ -57,14 +74,12 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - Combat awareness (Hard+): splash avoidance, low-HP sniping, threat zone pathing
 - Base defense, scouting, wave scaling, harassment
 
-### Maps (10 total)
-- Plains, Canyon, Islands (original 3)
-- Crossfire, Fortress, Archipelago, Deadlock, Desert Storm, Frozen Tundra, Volcano (new 7)
-- SC2 LOTV design: 3-tier expansions, 2 gas per base, watchtowers, back-door rocks
-- Overlook cliffs, pocket expansions, terrain debris, elevated main platforms
+### Maps (6 in the menu)
+- Verdant Shelf, Rust Canyon, Shattered Strait, Ember Crossing, Iron Bastion, Frostbite Hollow
+- 180° rotational symmetry, naturals and thirds with 8 patches and 2 geysers
 
 ### UI
-- Practice mode with 14 scenario drills
+- Practice mode with 10 scenario drills
 - Skirmish vs AI with difficulty/map/faction selection
 - HUD: resources, supply, build menu, info panel, hotkey overlay
 - Game over screen with stats, replay save
@@ -116,24 +131,31 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 
 ```
 src/
-├── main.ts              # Entry, menu, scenario browser
-├── Game.ts              # PixiJS app, game loop, init
-├── constants.ts         # Enums, balance numbers
-├── ecs/
-│   ├── world.ts         # ECS core (TypedArrays, bitmasks)
-│   └── components.ts    # All component definitions (SoA)
-├── systems/             # Game logic (AI, combat, movement, etc.)
-├── rendering/           # PixiJS renderers (tilemap, units, UI)
-├── map/                 # Map generation, pathfinding, editor (vaulted)
-├── data/                # Unit/building stat definitions
-├── input/               # Mouse, keyboard, touch handling
-├── scenarios/           # Practice drills, campaign (vaulted)
-└── stats/               # Achievements, score tracking
+├── main.ts              # Start screen, loading, launch
+├── Game.ts              # Game class: loop, wiring, camera saves, end of match
+├── constants.ts, types.ts
+├── ecs/                 # world.ts (hand-rolled ECS), components.ts (SoA TypedArrays), bodies.ts (edge-to-edge distance)
+├── data/                # Stats: units, buildings, techTree, bodies (collision radii)
+├── simulation/          # Headless fixed-step simulation, command gateway, order queues
+├── systems/             # Game rules (movement, combat, economy, construction, creep, AI)
+├── input/               # Input events, selection, control groups, command card, camera
+├── map/                 # Map layouts, terrain helpers, A* pathfinder (reads the live walkable grid)
+├── render3d/
+│   ├── Stage.ts         # Three.js renderer, post-processing, quality tiers
+│   ├── WorldView.ts     # Everything drawn in the world; WorldCamera.ts is the 2.5D camera
+│   ├── EntityRenderer.ts, ModelField.ts, UnitMaterial.ts   # Instanced animated units
+│   ├── models/          # Code-built unit, structure and prop models (see models/README.md)
+│   ├── kit/             # Geometry, surface and animation helpers for models
+│   ├── world/           # Terrain, scenery, weather, fog of war, map themes
+│   └── fx/              # Particles, decals, combat effects
+├── rendering/           # DOM and canvas HUD: minimap, alerts, camera slots, end screen
+├── ui/                  # Console, coach panel, hotkey help, CSS
+├── training/            # Build orders and the macro tracker
+└── scenarios/, replay/, stats/, audio/
 ```
 
 ## Key Patterns
 - **SoA layout**: `posX[eid]`, `posY[eid]` — cache-friendly iteration
 - **Fixed timestep**: 60 tick/sec simulation, variable render
-- **Faction rendering**: Terran = rectangles (angular), Zerg = ellipses (organic)
-- **Screen vs world space**: Selection in screen space, everything else in viewport
+- **Sim and view are separate**: the simulation emits events, the 3D view draws them
 - **180° rotational symmetry**: All maps mirror about center (64,64)

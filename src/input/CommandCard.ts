@@ -1,5 +1,6 @@
-import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST } from '../constants';
+import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
 import { addonPending, addonType, buildState, depotLowered, labResearch, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
@@ -39,6 +40,8 @@ export interface CardButton {
   supply?: number;
   energy?: number;
   time?: number;
+  /** What it does, for the tooltip. */
+  text?: string;
   /** Why the button cannot work yet, such as a missing structure. */
   locked?: string;
   /** Repeats while the key is held. */
@@ -142,7 +145,7 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'E', label: 'Fighter Mode', glyph: 'fly', slot: 10, command: CommandType.SiegeToggle, data: 1 }, { key: 'D', label: 'Assault Mode', glyph: 'transform', slot: 11, command: CommandType.SiegeToggle, data: 2 },
   ],
   [UnitType.Thor]: [
-    { key: 'E', label: 'High Impact Payload', glyph: 'shell', slot: 10, command: CommandType.SiegeToggle, data: 1 }, { key: 'D', label: 'Explosive Payload', glyph: 'grenade', slot: 11, command: CommandType.SiegeToggle, data: 2 },
+    { key: 'E', label: 'High Impact Payload', glyph: 'shell', slot: 10, command: CommandType.SiegeToggle, data: 2 }, { key: 'D', label: 'Explosive Payload', glyph: 'grenade', slot: 11, command: CommandType.SiegeToggle, data: 1 },
   ],
   [UnitType.Cyclone]: [{ key: 'C', label: 'Lock On', glyph: 'snipe', slot: 10, target: 'lockOn' }],
   [UnitType.Medivac]: [
@@ -386,7 +389,7 @@ function unitCard(ctx: CardContext): CardButton[] {
     for (const ability of UNIT_ABILITIES[group.type] ?? []) {
       const actors = units.filter((other) => UNIT_ABILITIES[other.type]?.some((a) => a.key === ability.key && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
       add({
-        slot: ability.slot, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group.type, ability),
+        slot: ability.slot, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group.type, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
         action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
       });
     }
@@ -401,6 +404,18 @@ function unitCard(ctx: CardContext): CardButton[] {
   return card;
 }
 
+const ABILITY_ENERGY: Partial<Record<CommandTarget, number>> = {
+  snipe: SNIPE_ENERGY_COST, emp: EMP_ENERGY_COST, inject: INJECT_LARVA_COST, transfuse: TRANSFUSE_ENERGY_COST, tumor: CREEP_TUMOR_COST, autoTurret: AUTO_TURRET.energy,
+  matrix: INTERFERENCE.energy, antiArmor: ANTI_ARMOR.energy, fungal: 100, neuralParasite: NEURAL_PARASITE_COST, abduct: 75, blindingCloud: BLINDING_CLOUD_COST, parasiticBomb: PARASITIC_BOMB_COST,
+};
+
+function describe({ action, icon, label }: CardButton): string | undefined {
+  if (action.kind === 'command' && action.command === CommandType.Research) return UPGRADE_TEXT[action.data ?? -1];
+  if (action.kind === 'command' && action.command === CommandType.Addon) return ADDON_TEXT[action.data ?? -1];
+  if (icon.kind !== 'glyph') return (icon.kind === 'unit' ? UNIT_TEXT : BUILDING_TEXT)[icon.type];
+  return label.startsWith('Select Larva') ? 'Choose what the larvae turn into.' : label.startsWith('Salvage') ? 'Tear the Bunker down and get most of its price back.' : ORDER_TEXT[label];
+}
+
 function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): string | undefined {
   if (!ctx.resources) return undefined;
   if (ability.command === CommandType.Stim && !ctx.resources.upgrades[UpgradeType.StimPack]) return 'Requires Stimpack research';
@@ -410,6 +425,7 @@ function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): strin
 /** Buttons for the current selection. Hotkeys, clicks and the drawn card all come from here. */
 export function commandCard(ctx: CardContext): CardButton[] {
   const card = cardButtons(ctx);
+  for (const button of card) button.text = describe(button);
   return ctx.layout === 'grid' ? card.map((button) => (button.key === 'Escape' ? button : { ...button, key: gridKey(button.slot) })) : card;
 }
 

@@ -31,6 +31,18 @@ describe('command card', () => {
     return commandCard({ world, owner, page, groups: subgroupsOf(world, ids), resources: rich() });
   }
 
+  it('explains every button', () => {
+    for (const def of [...unitTypes]) {
+      const unit = spawnUnit(world, { unitTypeId: def!.type, factionId: def!.faction });
+      const silent = cardFor([unit], def!.faction).filter((button) => !button.text).map((button) => button.label);
+      expect(silent, def!.name).toEqual([]);
+    }
+    for (const def of structureTypes) {
+      const silent = cardFor([structure(def.type, def.faction)], def.faction as Faction).filter((button) => !button.text).map((button) => button.label);
+      expect(silent, def.name).toEqual([]);
+    }
+  });
+
   function expectNoClashes(card: CardButton[], what: string): void {
     const keys = card.map((button) => button.key);
     const slots = card.map((button) => button.slot);

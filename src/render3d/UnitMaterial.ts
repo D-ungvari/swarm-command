@@ -49,6 +49,7 @@ attribute vec4 aFace;
 attribute float iBase;
 attribute vec4 iTeam;
 attribute vec4 iFx;
+attribute vec4 iHit;
 attribute vec4 iVolume;
 uniform highp sampler2D uBones;
 uniform vec3 uVolumeTexel;
@@ -91,6 +92,8 @@ vFace = vec4(aFace.xy, aFace.zw * abs(aFace.zw) * ${FACE_RANGE.toFixed(1)});
 vTeam = iTeam; vFx = iFx;
 vRest = vec4(position, iVolume.w > 0.0 ? 1.0 : 0.0);
 vRestN = vec4(normal, 0.0);
+// The flash of a hit glows around the point where it landed
+if (iFx.z > 0.0) { vec3 fromHit_ = (transformed - iHit.xyz) / iHit.w; vRestN.w = iFx.z * exp(-dot(fromHit_, fromHit_) * 1.4); }
 vVolume = (position * abs(iVolume.w) + iVolume.xyz) * uVolumeTexel;
 vStyle = vec3(kind_, floor(aBone.w / 256.0), mod(aBone.w, 256.0) / 256.0);
 `;
@@ -166,8 +169,12 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         float rim = pow(1.0 - facing, 3.0);
         totalEmissiveRadiance = surfaceGlow(facing);
         totalEmissiveRadiance += vTeam.rgb * rim * 0.1 * surface.light;
-        // Hit flash and stim / cloak shimmer
-        totalEmissiveRadiance += vec3(1.0, 0.7, 0.45) * vFx.z * (0.08 + rim * 0.5);
+        // Hit flash, coloured by the weapon: plain, hot, acid, cold
+        if (vRestN.w > 0.003) {
+          vec3 hitColor = vTeam.w < 0.5 ? vec3(1.0, 0.8, 0.62) : vTeam.w < 1.5 ? vec3(1.0, 0.45, 0.14) : vTeam.w < 2.5 ? vec3(0.5, 1.0, 0.16) : vec3(0.42, 0.72, 1.0);
+          totalEmissiveRadiance += hitColor * vRestN.w * (0.3 + rim * 1.4) * (0.35 + surface.light * 0.65);
+        }
+        // Stim and cloak shimmer
         totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * (vFx.w > 1.5 ? 0.0 : vFx.w) * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));
         // A structure that is only planned: one colour, bright along its contours
         if (vFx.w > 1.5) {

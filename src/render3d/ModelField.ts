@@ -22,8 +22,13 @@ export interface InstanceLook {
   clipY?: number;
   /** 0 = solid, 1 = gone. */
   fade?: number;
-  /** White hit flash 0..1. */
+  /** Hit flash 0..1, where it glows in the world, how far it reaches and its Tint. */
   flash?: number;
+  flashX?: number;
+  flashY?: number;
+  flashZ?: number;
+  flashReach?: number;
+  flashTint?: number;
   /** Blue energy shimmer 0..1 (cloak, stim). 2 turns the model into a green building plan, 3 into a red one. */
   shimmer?: number;
 }
@@ -34,6 +39,7 @@ interface Batch {
   base: InstancedBufferAttribute;
   team: InstancedBufferAttribute;
   fx: InstancedBufferAttribute;
+  hit: InstancedBufferAttribute;
   count: number;
   capacity: number;
 }
@@ -96,12 +102,19 @@ export class ModelField {
     t[i * 4] = look.team[0];
     t[i * 4 + 1] = look.team[1];
     t[i * 4 + 2] = look.team[2];
-    t[i * 4 + 3] = 1;
+    t[i * 4 + 3] = look.flashTint ?? 0;
     const f = batch.fx.array as Float32Array;
     f[i * 4] = look.clipY ?? NO_CLIP;
     f[i * 4 + 1] = look.fade ?? 0;
     f[i * 4 + 2] = look.flash ?? 0;
     f[i * 4 + 3] = look.shimmer ?? 0;
+    if (look.flash) {
+      const h = batch.hit.array as Float32Array;
+      h[i * 4] = look.flashX ?? x;
+      h[i * 4 + 1] = look.flashY ?? y;
+      h[i * 4 + 2] = look.flashZ ?? z;
+      h[i * 4 + 3] = look.flashReach ?? NO_CLIP;
+    }
     return offset;
   }
 
@@ -112,7 +125,7 @@ export class ModelField {
       batch.mesh.visible = batch.count > 0;
       batch.geometry.instanceCount = batch.count;
       if (batch.count === 0) continue;
-      for (const attribute of [batch.base, batch.team, batch.fx]) {
+      for (const attribute of [batch.base, batch.team, batch.fx, batch.hit]) {
         attribute.clearUpdateRanges();
         attribute.addUpdateRange(0, batch.count * attribute.itemSize);
         attribute.needsUpdate = true;
@@ -141,6 +154,7 @@ export class ModelField {
       grown.base.array.set(batch.base.array);
       grown.team.array.set(batch.team.array);
       grown.fx.array.set(batch.fx.array);
+      grown.hit.array.set(batch.hit.array);
       grown.count = batch.count;
       this.group.remove(batch.mesh);
       batch.geometry.dispose();
@@ -162,6 +176,7 @@ export class ModelField {
     const base = make(1);
     const team = make(4);
     const fx = make(4);
+    const hit = make(4);
     // Where the model's occlusion volume lies: the same for every instance; a negative scale marks flyers
     const { origin, scale, grounded } = model.volume;
     const at = occlusionAtlas.place(model);
@@ -170,6 +185,7 @@ export class ModelField {
     geometry.setAttribute('iBase', base);
     geometry.setAttribute('iTeam', team);
     geometry.setAttribute('iFx', fx);
+    geometry.setAttribute('iHit', hit);
     geometry.instanceCount = 0;
     const mesh = new Mesh(geometry, this.material);
     mesh.customDepthMaterial = this.depthMaterial;
@@ -182,7 +198,7 @@ export class ModelField {
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.group.add(mesh);
-    return { mesh, geometry, base, team, fx, count: 0, capacity };
+    return { mesh, geometry, base, team, fx, hit, count: 0, capacity };
   }
 
   dispose(): void {

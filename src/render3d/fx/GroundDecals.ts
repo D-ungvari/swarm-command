@@ -74,6 +74,8 @@ export class GroundDecals {
         void main() {
           float r = length(vQ);
           float px = fwidth(r) + 1e-5;
+          // Ragged shapes end before the edge of their square
+          float rim = smoothstep(1.0, 0.82, r);
           vec3 c = vColor.rgb; float a = 0.0;
           float light = fogOfWar(vTile);
           if (vKind < 0.5) {
@@ -85,12 +87,12 @@ export class GroundDecals {
           } else if (vKind < 1.5) { a = smoothstep(1.0, 0.15, r) * 0.55; c = vec3(0.0); }
           else if (vKind < 2.5) {
             float n = n2(vQ * 3.0 + vParam * 40.0) * 0.6 + n2(vQ * 9.0 + vParam * 70.0) * 0.4;
-            a = smoothstep(1.0, 0.2, r + (n - 0.5) * 0.7) * 0.8; c = mix(vec3(0.012), c, 0.15);
+            a = smoothstep(1.0, 0.2, r + (n - 0.5) * 0.7) * 0.8 * rim; c = mix(vec3(0.012), c, 0.15);
           } else if (vKind < 3.5) {
             float n = n2(vQ * 3.4 + vParam * 40.0) * 0.7 + n2(vQ * 8.0 + vParam * 70.0) * 0.3;
-            float body = r + (n - 0.5) * 0.8;
+            float body = r + (n - 0.5) * 0.8 + (1.0 - rim) * 0.6;
             a = smoothstep(0.85, 0.7, body) * 0.85;
-            c *= 0.35 + smoothstep(0.85, 0.6, body) * 0.3 + smoothstep(0.12, 0.0, abs(body - 0.62)) * 0.5;
+            c *= 0.3 + smoothstep(0.85, 0.6, body) * 0.25 + smoothstep(0.12, 0.0, abs(body - 0.62)) * 0.35;
           } else if (vKind < 4.5) {
             // Four chevrons collapse onto the point
             float t = vParam;

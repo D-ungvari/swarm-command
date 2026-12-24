@@ -2,22 +2,29 @@ import { digState, jammedUntil, zoneState } from '../ecs/components';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
-  BuildingType, BuildState, CommandMode, Faction, isHatchType, MAX_ENTITIES, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
+  BuildingType, BuildState, CommandMode, Faction, isHatchType, KD8_DELAY, MAX_ENTITIES, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { damagePointOf } from '../data/damagePoints';
+import { bodyGap } from '../ecs/bodies';
+import { weaponCooldown, weaponRange } from '../systems/weapons';
 import {
-  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkLastTime, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
-  depotLowered, faction, HEALTH, hellbatMode, hpCurrent, hpMax, isAir, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
+  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, bileLandTime, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
+  depotLowered, faction, HEALTH, hellbatMode, hpCurrent, hpMax, isAir, kd8LandTime, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
   POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2UnitType, prodTimeTotal,
-  prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, stimEndTime, targetEntity, unitType, UNIT_TYPE, upgradingTo,
+  prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, snipeEnd, stimEndTime, targetEntity, unitType, UNIT_TYPE, upgradingTo,
   workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE,
 } from '../ecs/components';
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
 import { isTileVisible } from '../systems/FogSystem';
 import { isZergStructure, LANDS_WHEN_ALTERNATE, propModel, SLOW_TURN, structureModel, TURRETED, unitModel } from './entityModels';
-import type { CombatEffects } from './fx/CombatEffects';
+import { chainedAttack, contactTime, lungeFor, squareEdge, STALE, usualReach } from './fx/attackTiming';
+import type { AttackShot, Bodies, CombatEffects } from './fx/CombatEffects';
 import { Decal, type GroundDecals } from './fx/GroundDecals';
-import { type AnimState, type Model, transformPoint } from './kit';
+import { HitFlash, hitStrength, Tint } from './fx/HitFlash';
+import { substanceOf, type Substance } from './fx/matter';
+import { isMelee, weaponLook } from './fx/weapons';
+import { type AnimState, blow, coil, type Model, transformPoint } from './kit';
 import type { InstanceLook, ModelField } from './ModelField';
 import { teamColor } from './TeamColors';
 import type { WorldCamera } from './WorldCamera';
@@ -27,6 +34,29 @@ const DEFAULT_HOVER = 2.6;
 const TELEPORT_TILES = 2.5;
 const CORPSE_SECONDS = 1.1;
 const CORPSE_SINK_SECONDS = 1.2;
+/** Seconds before contact at which a swing that is seen on its way begins. */
+const SWING_LEAD = 0.07;
+/** A unit raises its weapon when its target is this close to its range, in pixels. */
+const READY_MARGIN = TILE_SIZE;
+/** A shot out of the fog comes into view this far from its target. */
+const VEIL_TILES = 3;
+/** A visible hit is expected this long after a shot; until then a loss of health does not flash by itself. */
+const FLIGHT_ALLOWANCE = 0.6;
+/** Share of the way a foot covers on the rim of the body when it turns on the spot. */
+const TURN_STEP = 0.6;
+/** Tiles walked per radian of turning where the feet stand far outside the body. */
+const WIDE_STANCE: Readonly<Record<number, number>> = { [UnitType.Lurker]: 0.77 };
+/** Seconds from the order to the impact of Corrosive Bile. */
+const BILE_FLIGHT = 2;
+/** A Baneling's damage and splash come at once, so its skin is already tearing when they do. */
+const SKIN_TEARS = 0.05;
+/** Seconds a Reaper takes to throw its charge. */
+const THROW_TIME = 0.55;
+const MOST_MUZZLES = 24;
+/** Walkers heavy enough to raise dust with every step. */
+const HEAVY = new Set<number>([UnitType.Thor, UnitType.Ultralisk]);
+
+const enum Attack { None, Started, Swinging }
 
 interface Corpse {
   model: Model; x: number; y: number; z: number; yaw: number; start: number; faction: number; seed: number; air: boolean; alt: number; stride: number;
@@ -53,7 +83,7 @@ function wrapAngle(a: number): number {
 }
 
 /** Turns simulation state into posed, lit models, and answers "what is under the cursor". */
-export class EntityRenderer {
+export class EntityRenderer implements Bodies {
   // Interpolated draw state, indexed by entity
   readonly x = new Float32Array(MAX_ENTITIES);
   readonly z = new Float32Array(MAX_ENTITIES);
@@ -74,7 +104,30 @@ export class EntityRenderer {
   private readonly alt = new Float32Array(MAX_ENTITIES);
   private readonly work = new Float32Array(MAX_ENTITIES);
   private readonly busy = new Float32Array(MAX_ENTITIES);
-  private readonly flash = new Float32Array(MAX_ENTITIES);
+  /** Drawn speed in tiles per second. */
+  readonly velocityX = new Float32Array(MAX_ENTITIES);
+  readonly velocityZ = new Float32Array(MAX_ENTITIES);
+  readonly found = new Int32Array(64);
+  private readonly flash = new HitFlash();
+  /** Until when a blow or shot is on its way to this body. */
+  private readonly expected = new Float32Array(MAX_ENTITIES);
+  private readonly phase = new Uint8Array(MAX_ENTITIES);
+  private readonly victim = new Int32Array(MAX_ENTITIES);
+  private readonly chained = new Uint8Array(MAX_ENTITIES);
+  private readonly attacks = new Uint16Array(MAX_ENTITIES);
+  /** Shift towards the target when a blow lands. */
+  private readonly lungeX = new Float32Array(MAX_ENTITIES);
+  private readonly lungeZ = new Float32Array(MAX_ENTITIES);
+  private readonly shot: AttackShot = {
+    look: weaponLook(0, 0, false), attacker: 0, target: 0, muzzles: new Float32Array(MOST_MUZZLES * 3), muzzleCount: 0, count: 0, veiled: false, damage: 0, range: 0, x: 0, y: 0, z: 0, radius: 0,
+  };
+  private world!: World;
+  private time = 0;
+  /** Frame in which each entity was last drawn: `drawn` is still being filled while effects ask who is near. */
+  private readonly lastFrame = new Uint32Array(MAX_ENTITIES);
+  private frame = 1;
+  private fogEnabled = false;
+  private playerFaction = 0;
   private readonly lastHp = new Float32Array(MAX_ENTITIES);
   private readonly lastAttack = new Float32Array(MAX_ENTITIES);
   private readonly generation = new Int32Array(MAX_ENTITIES).fill(-1);
@@ -105,6 +158,7 @@ export class EntityRenderer {
     this.map = map;
     this.field = field;
     this.effects = effects;
+    effects.attach(this);
     this.decals = decals;
   }
 
@@ -123,11 +177,14 @@ export class EntityRenderer {
     this.z[eid] = posY[eid] / TILE_SIZE;
     // New units face the camera, slightly varied
     this.yaw[eid] = ((eid * 37) % 100) / 100 - 0.5;
-    this.move[eid] = this.combat[eid] = this.aim[eid] = this.alt[eid] = this.work[eid] = this.busy[eid] = this.flash[eid] = this.stride[eid] = this.turn[eid] = 0;
+    this.move[eid] = this.combat[eid] = this.aim[eid] = this.alt[eid] = this.work[eid] = this.busy[eid] = this.stride[eid] = this.turn[eid] = 0;
+    this.flash.reset(eid);
+    this.expected[eid] = this.phase[eid] = this.victim[eid] = this.chained[eid] = this.attacks[eid] = 0;
     this.lastHp[eid] = hpCurrent[eid];
     this.lastAttack[eid] = atkLastTime[eid];
     this.remembered[eid] = 0;
     this.height[eid] = 0;
+    this.lastFrame[eid] = 0;
   }
 
   private resetState(time: number, eid: number): AnimState {
@@ -144,17 +201,25 @@ export class EntityRenderer {
     l.team = teamColor(owner);
     l.clipY = undefined;
     l.fade = l.flash = l.shimmer = 0;
+    l.flashTint = 0;
     return l;
   }
 
   render(ctx: FrameContext): void {
     const { world } = ctx;
+    this.world = world;
+    this.time = ctx.time;
+    this.frame++;
+    this.fogEnabled = ctx.fogEnabled;
+    this.playerFaction = ctx.playerFaction;
     this.drawn.fill(0, 0, world.nextEid);
     this.constructing.fill(0, 0, world.nextEid);
     this.sparkClock += ctx.dt;
     this.tapped.clear();
     const needed = POSITION | HEALTH;
     for (let eid = 1; eid < world.nextEid; eid++) {
+      // Before anybody is drawn, so that a body knows that a visible blow is on its way when its health drops
+      if (atkLastTime[eid] !== this.lastAttack[eid] && this.generation[eid] === world.generation[eid]) this.noteAttack(eid);
       if (!hasComponentsIncludingDead(world, eid, BUILDING)) continue;
       if (hpCurrent[eid] > 0 && (buildingType[eid] === BuildingType.Refinery || buildingType[eid] === BuildingType.Extractor)) {
         this.tapped.add(Math.floor(posY[eid] / TILE_SIZE) * this.map.cols + Math.floor(posX[eid] / TILE_SIZE));
@@ -177,13 +242,14 @@ export class EntityRenderer {
           if (dead) this.die(ctx, eid, true); else this.drawStructure(ctx, eid, onScreen);
         }
       } else if (hasComponentsIncludingDead(world, eid, UNIT_TYPE | RENDERABLE)) {
-        if (loadedInto[eid] > 0 && this.drawn[loadedInto[eid]] === 1 && buildingType[loadedInto[eid]] === BuildingType.Bunker && !dead && this.fired(eid)) this.shootFrom(eid, loadedInto[eid]);
+        if (loadedInto[eid] > 0 && this.drawn[loadedInto[eid]] === 1 && buildingType[loadedInto[eid]] === BuildingType.Bunker && !dead) this.fireFromBunker(ctx, eid, loadedInto[eid]);
         if (loadedInto[eid] > 0) { this.previousX[eid] = posX[eid]; this.previousY[eid] = posY[eid]; continue; }
         if (!this.isVisible(ctx, eid, false)) { this.trackQuietly(eid); continue; }
         if (dead) this.die(ctx, eid, false); else this.drawUnit(ctx, eid, onScreen);
       }
     }
     this.drawCorpses(ctx);
+    this.effects.forEachThrown(this.drawThrown);
   }
 
   private interpolate(eid: number, alpha: number): void {
@@ -197,12 +263,48 @@ export class EntityRenderer {
     const def = buildingType[eid] > 0 ? BUILDING_DEFS[buildingType[eid]] : undefined;
     if (def && def.tileWidth % 2 === 0) this.x[eid] -= 0.5;
     if (def && def.tileHeight % 2 === 0) this.z[eid] -= 0.5;
+    this.velocityX[eid] = jump ? 0 : (dx / TILE_SIZE) * 60;
+    this.velocityZ[eid] = jump ? 0 : (dy / TILE_SIZE) * 60;
   }
 
   private trackQuietly(eid: number): void {
-    this.lastAttack[eid] = atkLastTime[eid];
     this.lastHp[eid] = hpCurrent[eid];
+    if (hpCurrent[eid] > 0) this.releaseUnseen(eid);
   }
+
+  /** The attacker is cloaked, dug in, in the fog or off the screen, but its shot still arrives where it can be seen. */
+  private releaseUnseen(eid: number): void {
+    this.noteAttack(eid);
+    if (this.phase[eid] === Attack.None) return;
+    const contact = contactTime(damagePointOf(unitType[eid], buildingType[eid], this.alternate(eid) === 1), Math.max(0.15, weaponCooldown(eid, false) / 1000));
+    const since = this.time - atkLastTime[eid];
+    if (since < contact) return;
+    this.phase[eid] = Attack.None;
+    const target = this.victim[eid];
+    if (since > contact + STALE || target <= 0 || this.height[target] === 0 || unitType[eid] === UnitType.WidowMine || this.casting(eid)) return;
+    const inFog = !this.sees(eid);
+    if (inFog && !this.sees(target)) return;
+    const { shot } = this;
+    this.aimShot(eid, target);
+    const ground = this.field.heightAt(this.x[eid], this.z[eid]);
+    shot.x = this.x[eid]; shot.z = this.z[eid];
+    shot.y = isAir[eid] === 1 ? Math.max(ground, 0.4) + (unitModel(unitType[eid])?.meta.hover ?? DEFAULT_HOVER) : ground;
+    shot.radius = unitModel(unitType[eid])?.meta.radius ?? 0.5;
+    if (inFog) {
+      // Out of the dark: it comes into view shortly before it lands, without a flash to give the place away
+      const dx = this.x[target] - shot.x;
+      const dz = this.z[target] - shot.z;
+      const skip = Math.max(0, 1 - VEIL_TILES / Math.max(0.1, Math.hypot(dx, dz)));
+      shot.x += dx * skip; shot.z += dz * skip;
+      shot.range = Math.min(shot.range, VEIL_TILES + 1);
+      shot.veiled = true;
+    }
+    shot.muzzleCount = 0;
+    this.addMuzzle(shot.x, shot.y + 0.5, shot.z);
+    this.effects.attack(shot);
+  }
+
+  private sees(eid: number): boolean { return !this.fogEnabled || faction[eid] === this.playerFaction || isTileVisible(posX[eid], posY[eid]); }
 
   private isVisible(ctx: FrameContext, eid: number, structure: boolean): boolean {
     const owner = faction[eid];
@@ -253,6 +355,7 @@ export class EntityRenderer {
     this.height[eid] = model.meta.height;
     this.radius[eid] = model.meta.radius;
     this.drawn[eid] = 1;
+    this.lastFrame[eid] = this.frame;
   }
 
   private drawStructure(ctx: FrameContext, eid: number, onScreen: boolean): void {
@@ -281,11 +384,11 @@ export class EntityRenderer {
     s.health = health;
     this.applyAttack(ctx, eid, s, 0);
     const look = this.resetLook(type === BuildingType.Rock ? Faction.None : faction[eid]);
-    look.flash = this.flash[eid];
+    this.applyFlash(eid, look);
     if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
     const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : 0;
     const offset = this.models.add(model, s, x, y, z, yaw, look);
-    if (this.fired(eid)) this.shoot(ctx, eid, model, offset, false);
+    this.release(s, eid, model, offset, x, z);
 
     const size = Math.max(def?.tileWidth ?? 1, def?.tileHeight ?? 1);
     if (building) {
@@ -384,10 +487,52 @@ export class EntityRenderer {
     this.models.add(model, this.resetState(0, 1), x, this.field.heightAt(x, z), z, 0, look);
   }
 
+  /** Damage without a visible blow or shot, such as a storm or a splash, still shows: a faint glow all over. */
   private noteDamage(eid: number, dt: number): void {
-    if (hpCurrent[eid] < this.lastHp[eid] - 0.4) this.flash[eid] = 1;
+    const lost = this.lastHp[eid] - hpCurrent[eid];
+    if (lost > 0.4 && this.time > this.expected[eid]) {
+      this.flash.hit(eid, this.time, hitStrength(lost, hpMax[eid]) * 0.4, Tint.Plain, 0, this.height[eid] * 0.5, 0, this.radius[eid] * 1.8 + 0.2);
+    }
     this.lastHp[eid] = hpCurrent[eid];
-    this.flash[eid] = Math.max(0, this.flash[eid] - dt * 9);
+    this.flash.fade(eid, dt);
+  }
+
+  private applyFlash(eid: number, look: typeof this.look): void {
+    const { flash } = this;
+    look.flash = flash.level[eid];
+    look.flashTint = flash.tint[eid];
+    look.flashX = this.x[eid] + flash.x[eid];
+    look.flashY = this.y[eid] + flash.y[eid];
+    look.flashZ = this.z[eid] + flash.z[eid];
+    look.flashReach = flash.reach[eid];
+  }
+
+  // ---- Bodies, as the effects see them ----
+
+  airborne(eid: number): boolean { return isAir[eid] === 1; }
+
+  substance(eid: number): Substance { return substanceOf(unitType[eid], buildingType[eid]); }
+
+  halfWidth(eid: number): number { return buildingType[eid] > 0 ? (BUILDING_DEFS[buildingType[eid]]?.tileWidth ?? 1) / 2 : 0; }
+
+  struck(eid: number, damage: number, tint: Tint, x: number, y: number, z: number): void {
+    const strength = hitStrength(damage, hpMax[eid]);
+    this.expected[eid] = this.time + 0.1;
+    this.flash.hit(eid, this.time, strength, tint, x - this.x[eid], y - this.y[eid], z - this.z[eid], 0.24 + this.radius[eid] * (0.3 + strength * 0.35));
+  }
+
+  near(x: number, z: number, radius: number, attacker: number, except: number): number {
+    const { found } = this;
+    let count = 0;
+    for (let eid = 1; eid < this.world.nextEid && count < found.length; eid++) {
+      if (this.frame - this.lastFrame[eid] > 1 || eid === except || eid === attacker || hpCurrent[eid] <= 0 || (resourceType[eid] > 0 && buildingType[eid] === 0)) continue;
+      if (attacker > 0 && faction[eid] === faction[attacker]) continue;
+      const reach = radius + this.radius[eid] * 0.7;
+      const dx = this.x[eid] - x;
+      const dz = this.z[eid] - z;
+      if (dx * dx + dz * dz <= reach * reach) found[count++] = eid;
+    }
+    return count;
   }
 
   /** Alternate form 0..1: siege, burrow, hellbat, landed. */
@@ -412,13 +557,17 @@ export class EntityRenderer {
     const speed = Math.hypot(vx, vz);
     const travelling = speed > 0.25 && speed < 40;
     const full = Math.max(1, moveSpeed[eid] / TILE_SIZE);
+    // Legs step round while the body turns on the spot
+    const pivot = travelling || isAir[eid] === 1 ? 0 : Math.abs(this.turn[eid]);
+    const strideBefore = this.stride[eid];
     if (dt > 0) {
-      this.move[eid] += (Math.min(1, travelling ? speed / full + 0.15 : 0) - this.move[eid]) * (1 - Math.exp(-dt * 14));
-      if (travelling) this.stride[eid] = (this.stride[eid] + speed * dt) % 4096;
+      this.move[eid] += (Math.min(1, travelling ? speed / full + 0.15 : Math.min(0.35, pivot * 0.3)) - this.move[eid]) * (1 - Math.exp(-dt * (travelling ? 14 : 9)));
+      this.stride[eid] = (this.stride[eid] + (travelling ? speed : pivot > 0.15 ? pivot * ((WIDE_STANCE[type] as number | undefined) ?? model.meta.radius * TURN_STEP) : 0) * dt) % 4096;
     }
 
     const target = targetEntity[eid];
-    const fighting = target > 0 && hpCurrent[target] > 0 && ctx.time - atkLastTime[eid] < Math.max(0.7, (atkCooldown[eid] / 1000) * 1.3) && atkLastTime[eid] > 0;
+    const engaged = target > 0 && hpCurrent[target] > 0;
+    const fighting = engaged && ((atkLastTime[eid] > 0 && ctx.time - atkLastTime[eid] < Math.max(0.7, (atkCooldown[eid] / 1000) * 1.3)) || (!travelling && this.ready(eid, target)));
     let targetYaw = this.yaw[eid];
     if (fighting) targetYaw = Math.atan2(this.x[target] - x, this.z[target] - z);
     let desired = this.yaw[eid];
@@ -434,7 +583,8 @@ export class EntityRenderer {
       this.combat[eid] = approach(this.combat[eid], fighting ? 1 : 0, dt * (fighting ? 9 : 2.2));
       const aimAt = fighting ? wrapAngle(targetYaw - this.yaw[eid]) : 0;
       this.aim[eid] = wrapAngle(this.aim[eid] + wrapAngle(aimAt - this.aim[eid]) * (1 - Math.exp(-dt * 16)));
-      this.alt[eid] = approach(this.alt[eid], this.alternate(eid), dt * (type === UnitType.SiegeTank ? 0.42 : 1.6));
+      const pose = type === UnitType.Ghost && snipeEnd[eid] > ctx.time ? 1 : this.alternate(eid);
+      this.alt[eid] = approach(this.alt[eid], pose, dt * (type === UnitType.SiegeTank ? 0.42 : type === UnitType.Ghost ? 5 : 1.6));
       this.work[eid] = approach(this.work[eid], hasWork(eid, this.constructing[eid]) ? 1 : 0, dt * 6);
     }
 
@@ -445,9 +595,10 @@ export class EntityRenderer {
     // Workers vanish inside the refinery while they collect gas
     if (workerState[eid] === WorkerState.Mining && workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas) {
       this.drawn[eid] = 0;
+      this.lastFrame[eid] = 0;
       return;
     }
-    if (!onScreen) { this.lastAttack[eid] = atkLastTime[eid]; return; }
+    if (!onScreen) { this.trackQuietly(eid); return; }
 
     const s = this.resetState(ctx.time, eid);
     s.move = this.move[eid];
@@ -458,8 +609,12 @@ export class EntityRenderer {
     s.health = hpMax[eid] > 0 ? hpCurrent[eid] / hpMax[eid] : 1;
     s.cargo = workerCarrying[eid] > 0 ? (workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas ? 2 : 1) : 0;
     this.applyAttack(ctx, eid, s, this.aim[eid]);
+    if (type === UnitType.Reaper && kd8LandTime[eid] > 0) {
+      s.alt = Math.max(0, Math.min(1, (ctx.time - kd8LandTime[eid] + KD8_DELAY) / THROW_TIME));
+      if (this.casting(eid)) s.sinceAttack = 99;
+    }
     const look = this.resetLook(faction[eid]);
-    look.flash = this.flash[eid];
+    this.applyFlash(eid, look);
     // A burrowed unit is a disturbed patch of ground, not a ghost
     if (cloaked[eid] === 1 && burrowed[eid] === 0) { look.fade = 0.55; look.shimmer = 1; }
     if (jammedUntil[eid] > ctx.time) look.shimmer = 0.8;
@@ -479,17 +634,29 @@ export class EntityRenderer {
         return;
       }
     }
-    const offset = this.models.add(model, s, x, y, z, yaw, look, 1, pitch);
+    // A melee attacker is drawn where its weapon touches the target; the unit itself, its ring and its health bar stay
+    const lunge = this.lunge(eid, model, s);
+    const drawX = x + this.lungeX[eid] * lunge;
+    const drawZ = z + this.lungeZ[eid] * lunge;
+    const offset = this.models.add(model, s, drawX, y, drawZ, yaw, look, 1, pitch);
     const airborne = y - ground;
-    this.decals.add(Decal.Contact, x, z, model.meta.radius * (airborne > 1 ? 1.1 : 1.3), 0, airborne > 1 ? 0.45 : 0.9);
-    if (this.fired(eid)) this.shoot(ctx, eid, model, offset, this.alt[eid] > 0.5);
+    this.decals.add(Decal.Contact, drawX, drawZ, model.meta.radius * (airborne > 1 ? 1.1 : 1.3), 0, airborne > 1 ? 0.45 : 0.9);
+    this.release(s, eid, model, offset, drawX, drawZ);
+    if (HEAVY.has(type)) {
+      const step = model.meta.radius * 0.95;
+      const steps = Math.floor(this.stride[eid] / step);
+      if (steps !== Math.floor(strideBefore / step)) {
+        const side = (steps % 2 === 0 ? 1 : -1) * model.meta.radius * 0.5;
+        this.effects.footfall(x + Math.cos(yaw) * side + Math.sin(yaw) * 0.35, z - Math.sin(yaw) * side + Math.cos(yaw) * 0.35, model.meta.radius);
+      }
+    }
 
     if (model.meta.exhausts && this.move[eid] > 0.3 && Math.random() < dt * 40) {
       const e = model.meta.exhausts[(Math.random() * model.meta.exhausts.length) | 0];
       transformPoint(this.models.matrices, offset + (model.partIndex.get(e.part) ?? 0) * 12, e.at, this.point);
       this.effects.exhaust({ x: this.point.x, y: this.point.y, z: this.point.z }, 0x6fc0ff, model.meta.radius * 0.45);
     }
-    if (this.move[eid] > 0.6 && airborne < 1 && model.meta.radius > 0.55 && Math.random() < dt * 7) this.effects.dust(x - Math.sin(yaw) * 0.4, ground, z - Math.cos(yaw) * 0.4, 1, model.meta.radius * 0.8);
+    if (this.move[eid] > 0.6 && airborne < 1 && model.meta.radius > 0.55 && !HEAVY.has(type) && Math.random() < dt * 7) this.effects.dust(x - Math.sin(yaw) * 0.4, ground, z - Math.cos(yaw) * 0.4, 1, model.meta.radius * 0.8);
     if (this.work[eid] > 0.5 && Math.random() < dt * 9) {
       const reach = model.meta.radius + 0.25;
       const at = { x: x + Math.sin(yaw) * reach, y: y + 0.4, z: z + Math.cos(yaw) * reach };
@@ -497,12 +664,20 @@ export class EntityRenderer {
     }
   }
 
+  /** Weapons come up when the target is almost in reach, so that the first blow has a windup. */
+  private ready(eid: number, target: number): boolean {
+    return atkDamage[eid] > 0 && bodyGap(eid, target) <= weaponRange(eid, isAir[target] === 1) + READY_MARGIN;
+  }
+
   private applyAttack(ctx: FrameContext, eid: number, s: AnimState, aim: number): void {
-    s.attackPeriod = Math.max(0.15, atkCooldown[eid] / 1000);
+    this.noteAttack(eid);
+    const target = targetEntity[eid];
+    s.attackPeriod = Math.max(0.15, weaponCooldown(eid, target > 0 && isAir[target] === 1) / 1000);
     s.sinceAttack = atkLastTime[eid] > 0 ? Math.max(0, ctx.time - atkLastTime[eid]) : 99;
+    s.contactAt = damagePointOf(unitType[eid], buildingType[eid], this.alternate(eid) === 1);
+    s.chained = this.chained[eid];
     if (buildingType[eid] > 0) {
-      const target = targetEntity[eid];
-      const live = target > 0 && hpCurrent[target] > 0 && s.sinceAttack < 2;
+      const live = target > 0 && hpCurrent[target] > 0 && (s.sinceAttack < 2 || this.ready(eid, target));
       this.combat[eid] = approach(this.combat[eid], live ? 1 : 0, ctx.dt * 4);
       if (live) {
         const wanted = Math.atan2(this.x[target] - this.x[eid], this.z[target] - this.z[eid]);
@@ -510,46 +685,140 @@ export class EntityRenderer {
       }
       aim = this.aim[eid];
     }
+    // However sudden the attack, the weapon is fully in use when it lands
+    const contact = contactTime(s.contactAt, s.attackPeriod);
+    if (this.phase[eid] !== Attack.None) this.combat[eid] = Math.max(this.combat[eid], Math.min(1, s.sinceAttack / (contact * 0.7)));
     s.combat = this.combat[eid];
     s.aim = aim;
   }
 
-  private fired(eid: number): boolean {
-    if (atkLastTime[eid] === this.lastAttack[eid]) return false;
-    this.lastAttack[eid] = atkLastTime[eid];
-    return atkLastTime[eid] > 0;
+  /** Bile and charges share the clock of the ordinary weapon, but are thrown, not fired. */
+  private casting(eid: number): boolean {
+    const start = atkLastTime[eid];
+    return (bileLandTime[eid] > 0 && Math.abs(bileLandTime[eid] - BILE_FLIGHT - start) < 0.02) || (kd8LandTime[eid] > 0 && Math.abs(kd8LandTime[eid] - KD8_DELAY - start) < 0.02);
   }
 
-  /** Fire out of the slit that faces the target. */
-  private shootFrom(eid: number, bunker: number): void {
+  /** Notices the start of an attack. Its shot or blow follows at contact; see release. */
+  private noteAttack(eid: number): void {
+    const start = atkLastTime[eid];
+    const before = this.lastAttack[eid];
+    if (start === before) return;
+    this.lastAttack[eid] = start;
+    // A start that is taken back means that the attack was broken off
+    if (start < before || start <= 0 || atkDamage[eid] <= 0) { this.phase[eid] = Attack.None; return; }
+    const period = Math.max(0.15, weaponCooldown(eid, false) / 1000);
+    this.chained[eid] = chainedAttack(start, before, period);
+    this.attacks[eid]++;
+    this.phase[eid] = Attack.Started;
     const target = targetEntity[eid];
-    const model = structureModel(buildingType[bunker]);
-    if (target <= 0 || this.height[target] === 0 || !model?.meta.muzzles) return;
+    if (target > 0) this.victim[eid] = target;
+    if (this.victim[eid] > 0) this.expected[this.victim[eid]] = Math.max(this.expected[this.victim[eid]], start + FLIGHT_ALLOWANCE);
+  }
+
+  /** 0..1: how much of the lunge is due now, a hint of a step back before it. Keeps the vector up to date. */
+  private lunge(eid: number, model: Model, s: AnimState): number {
+    if (s.combat <= 0 || s.sinceAttack > s.attackPeriod + 0.3 || !isMelee(weaponLook(unitType[eid], 0, false))) return 0;
+    const target = this.victim[eid];
+    if (target > 0 && this.height[target] > 0 && (this.phase[eid] !== Attack.None || hpCurrent[target] > 0)) {
+      const dx = this.x[target] - this.x[eid];
+      const dz = this.z[target] - this.z[eid];
+      const away = Math.max(0.01, Math.hypot(dx, dz));
+      const half = this.halfWidth(target);
+      const surface = away - (half > 0 ? squareEdge(half, dx / away, dz / away) * 0.9 : this.radius[target] * 0.72);
+      const { radius, strikeReach } = model.meta;
+      const length = lungeFor(surface, strikeReach ?? usualReach(radius), radius);
+      this.lungeX[eid] = (dx / away) * length;
+      this.lungeZ[eid] = (dz / away) * length;
+    }
+    return blow(s) - coil(s) * 0.12;
+  }
+
+  /** Sends off the shot, or lands the blow, once the moment of contact has come. */
+  private release(s: AnimState, eid: number, model: Model, offset: number, x: number, z: number): void {
+    const phase = this.phase[eid];
+    if (phase === Attack.None) return;
+    const contact = contactTime(s.contactAt, s.attackPeriod);
+    if (s.sinceAttack < contact - SWING_LEAD) return;
+    const target = this.victim[eid];
+    const late = s.sinceAttack > contact + STALE;
+    // Without a target there is nothing to aim at; mines are drawn from the event of their missile
+    if (late || target <= 0 || this.height[target] === 0 || unitType[eid] === UnitType.WidowMine || this.casting(eid)) { this.phase[eid] = Attack.None; return; }
+    const { shot } = this;
+    this.aimShot(eid, target);
+    shot.x = x; shot.y = this.y[eid]; shot.z = z;
+    shot.radius = model.meta.radius;
+    const muzzles = model.meta.muzzles;
+    shot.muzzleCount = 0;
+    if (muzzles) {
+      for (let i = 0; i < muzzles.length && i < MOST_MUZZLES; i++) {
+        transformPoint(this.models.matrices, offset + (model.partIndex.get(muzzles[i].part) ?? 0) * 12, muzzles[i].at, this.point);
+        this.addMuzzle(this.point.x, this.point.y, this.point.z);
+      }
+    }
+    if (shot.muzzleCount === 0) this.addMuzzle(x, this.y[eid] + model.meta.height * 0.6, z);
+    if (phase === Attack.Started) {
+      this.phase[eid] = Attack.Swinging;
+      this.effects.swing(shot, Math.max(0, contact - s.sinceAttack));
+    }
+    if (s.sinceAttack < contact) return;
+    this.phase[eid] = Attack.None;
+    this.effects.attack(shot);
+  }
+
+  private aimShot(eid: number, target: number): void {
+    const { shot } = this;
+    const versusAir = isAir[target] === 1;
+    shot.look = weaponLook(unitType[eid], buildingType[eid], this.alternate(eid) === 1, versusAir);
+    shot.attacker = eid;
+    shot.target = target;
+    shot.veiled = false;
+    shot.count = this.attacks[eid];
+    shot.damage = atkDamage[eid];
+    shot.range = weaponRange(eid, versusAir) / TILE_SIZE;
+  }
+
+  private addMuzzle(x: number, y: number, z: number): void {
+    const { shot } = this;
+    const i = shot.muzzleCount++ * 3;
+    shot.muzzles[i] = x; shot.muzzles[i + 1] = y; shot.muzzles[i + 2] = z;
+  }
+
+  /** Troops inside fire out of the slit that faces the target. */
+  private fireFromBunker(ctx: FrameContext, eid: number, bunker: number): void {
+    this.noteAttack(eid);
+    const target = this.victim[eid];
+    if (this.phase[eid] === Attack.None || ctx.time - atkLastTime[eid] < damagePointOf(unitType[eid], 0, false)) return;
+    this.phase[eid] = Attack.None;
+    const slits = structureModel(buildingType[bunker])?.meta.muzzles;
+    if (target <= 0 || this.height[target] === 0 || !slits) return;
     const angle = Math.atan2(this.x[target] - this.x[bunker], this.z[target] - this.z[bunker]);
-    let best = model.meta.muzzles[0].at;
+    let best = slits[0].at;
     let facing = -Infinity;
-    for (const { at } of model.meta.muzzles) {
-      const f = at[0] * Math.sin(angle) + at[2] * Math.cos(angle);
+    // Neighbours in the bunker take neighbouring slits
+    const lean = angle + ((eid % 3) - 1) * 0.35;
+    for (const { at } of slits) {
+      const f = at[0] * Math.sin(lean) + at[2] * Math.cos(lean);
       if (f > facing) { facing = f; best = at; }
     }
-    const from = { x: this.x[bunker] + best[0], y: this.y[bunker] + best[1], z: this.z[bunker] + best[2] };
-    const to = { x: this.x[target], y: this.y[target] + (isAir[target] === 1 ? 0 : this.height[target] * 0.5), z: this.z[target] };
-    this.effects.fire(this.effects.weaponFor(unitType[eid], 0, false), [from], to, this.radius[target]);
+    const { shot } = this;
+    this.aimShot(eid, target);
+    shot.x = this.x[bunker]; shot.y = this.y[bunker]; shot.z = this.z[bunker];
+    shot.radius = this.radius[eid] || 0.4;
+    shot.muzzleCount = 0;
+    this.addMuzzle(this.x[bunker] + best[0], this.y[bunker] + best[1], this.z[bunker] + best[2]);
+    this.effects.attack(shot);
   }
 
-  private shoot(_ctx: FrameContext, eid: number, model: Model, offset: number, alternate: boolean): void {
-    const target = targetEntity[eid];
-    if (target <= 0 || this.height[target] === 0) return;
-    const muzzles = (model.meta.muzzles ?? []).map((m) => {
-      transformPoint(this.models.matrices, offset + (model.partIndex.get(m.part) ?? 0) * 12, m.at, this.point);
-      return { x: this.point.x, y: this.point.y, z: this.point.z };
-    });
-    if (muzzles.length === 0) muzzles.push({ x: this.x[eid], y: this.y[eid] + model.meta.height * 0.6, z: this.z[eid] });
-    const airborne = isAir[target] === 1;
-    const to = { x: this.x[target], y: this.y[target] + (airborne ? 0 : this.height[target] * 0.5), z: this.z[target] };
-    const look = this.effects.weaponFor(unitType[eid], buildingType[eid], alternate);
-    this.effects.fire(look, muzzles, to, this.radius[target]);
-  }
+  /** Young on their way from a Brood Lord to the ground, legs flailing. */
+  private readonly drawThrown = (x: number, y: number, z: number, heading: number, progress: number, seed: number): void => {
+    const model = unitModel(UnitType.Broodling);
+    if (!model) return;
+    const s = this.resetState(this.time, 1);
+    s.seed = seed;
+    s.move = 1;
+    s.stride = progress * 3;
+    this.models.add(model, s, x, y - 0.2, z, heading, this.resetLook(Faction.Zerg), 0.9, progress * 7 + seed * 6, seed * 3);
+  };
 
   private die(ctx: FrameContext, eid: number, structure: boolean): void {
     if (vanished[eid] === 1) return;
@@ -560,11 +829,11 @@ export class EntityRenderer {
     const y = this.y[eid] || this.field.heightAt(this.x[eid], this.z[eid]);
     const size = structure ? Math.max(BUILDING_DEFS[type]?.tileWidth ?? 1, 1) * 0.5 : model.meta.radius;
     // Killed on purpose (morph, cancel) entities never took damage: skip the gore for finished structures only
-    this.effects.unitDeath(this.x[eid], y, this.z[eid], size, faction[eid], structure ? 0 : type, structure);
-    if (!structure && type !== UnitType.Baneling) {
+    this.effects.unitDeath(this.x[eid], y, this.z[eid], size, faction[eid], structure ? 0 : type, structure, this.substance(eid));
+    if (!structure) {
       if (this.corpses.length > 80) this.corpses.shift();
       this.corpses.push({
-        model, x: this.x[eid], y, z: this.z[eid], yaw: this.yaw[eid], start: ctx.time, faction: faction[eid], seed: this.state.seed,
+        model, x: this.x[eid], y, z: this.z[eid], yaw: this.yaw[eid], start: ctx.time - (type === UnitType.Baneling ? SKIN_TEARS : 0), faction: faction[eid], seed: this.state.seed,
         air: isAir[eid] === 1, alt: this.alt[eid], stride: this.stride[eid],
       });
     }

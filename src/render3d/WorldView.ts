@@ -9,7 +9,7 @@ import { Particles } from './fx/Particles';
 import type { Model } from './kit';
 import { Lighting } from './Lighting';
 import { ModelField } from './ModelField';
-import type { QualitySetting } from './quality';
+import type { QualityLevel, QualitySetting } from './quality';
 import { Stage } from './Stage';
 import { createSharedUniforms, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from './UnitMaterial';
 import { WorldCamera } from './WorldCamera';
@@ -18,6 +18,9 @@ import { Scenery } from './world/Scenery';
 import { Terrain } from './world/Terrain';
 import { THEMES } from './world/themes';
 import { Weather } from './world/Weather';
+
+/** How lavish combat effects are by quality tier. */
+const EFFECT_DENSITY: Record<QualityLevel, number> = { low: 0.55, medium: 0.8, high: 1, ultra: 1 };
 
 /** The rendered battlefield. Owns every GPU resource of a match. */
 export class WorldView {
@@ -48,7 +51,7 @@ export class WorldView {
     this.particles = new Particles(this.uniforms);
     this.decals = new GroundDecals(this.terrain.field, this.uniforms);
     this.lines = new GroundLines(this.terrain.field);
-    this.effects = new CombatEffects(this.particles, this.decals, this.terrain.field);
+    this.effects = new CombatEffects(this.particles, this.decals, this.terrain.field, EFFECT_DENSITY[this.stage.level]);
     this.entities = new EntityRenderer(this.models, this.camera);
     this.entities.attach(map, this.terrain.field, this.effects, this.decals);
     this.scenery = new Scenery(map, this.terrain.field, theme, profile.scenery);

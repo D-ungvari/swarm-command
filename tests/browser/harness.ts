@@ -20,7 +20,7 @@ test.describe('production subpath smoke checks', () => {
     await page.getByRole('button', { name: /Practice drills/ }).click();
     await expect(page.locator('#scenario-browser')).toBeVisible();
     await expect(page.locator('#scenario-list > button')).toHaveCount(10);
-    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.locator('#main-menu')).toBeVisible();
 
     await page.getByRole('button', { name: /Play a match/ }).click();

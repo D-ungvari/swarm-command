@@ -74,7 +74,7 @@ export class HudRenderer {
     set(this.values.gas, String(Math.floor(state.gas)));
     set(this.values.supply, `${Math.ceil(state.supplyUsed)} / ${Math.min(200, state.supplyProvided)}`);
     const free = Math.min(200, state.supplyProvided) - state.supplyUsed;
-    this.values.supply.style.color = free <= 0 ? '#ff5a48' : free <= 3 && state.supplyProvided < 200 ? '#ffc53a' : '#fff';
+    this.values.supply.style.color = state.supplyProvided === 0 ? '#fff' : free <= 0 ? '#ff5a48' : free <= 3 && state.supplyProvided < 200 ? '#ffc53a' : '#fff';
     set(this.incomes.minerals, state.mineralIncome > 0 ? `+${Math.round(state.mineralIncome)}/min` : '');
     set(this.incomes.gas, state.gasIncome > 0 ? `+${Math.round(state.gasIncome)}/min` : '');
 

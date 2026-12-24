@@ -1070,7 +1070,7 @@ export class Game {
     });
     this.updateConsole(res);
     this.modeIndicatorRenderer.update(this.modeHint());
-    if (this.paused && this.scenarioCountdown <= 0) {
+    if (this.paused && this.scenarioCountdown <= 0 && !this.scenarioResult?.isVisible) {
       this.modeIndicatorRenderer.showPaused();
     }
     if (this.input.state.keysJustPressed.has('F11')) this.hotkeyHelp.toggle();
@@ -1110,7 +1110,7 @@ export class Game {
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
 
       // Check achievements
-      const newAchievements = checkAchievements(snapshot);
+      const newAchievements = this.gameOverRenderer.won ? checkAchievements(snapshot) : [];
       for (const title of newAchievements) {
         showAchievementToast(title);
       }
@@ -1118,8 +1118,8 @@ export class Game {
 
     // AI attack warning — jump camera to base on attack
     const aiState = getAIState();
-    if (aiState.isAttacking && !this.lastAIAttacking) {
-      this.alertRenderer.show(`ENEMY WAVE ${aiState.waveCount} INCOMING`, 4, this.gameTime);
+    if (aiState.isAttacking && !this.lastAIAttacking && this.difficulty === Difficulty.Easy) {
+      this.alertRenderer.show('Enemy attack on the way', 4, this.gameTime);
       soundManager.playWaveAlert();
     }
     this.lastAIAttacking = aiState.isAttacking;

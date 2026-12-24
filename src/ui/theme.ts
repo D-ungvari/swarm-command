@@ -79,7 +79,7 @@ export const colors = {
 
 // ── Typography ──
 export const fonts = {
-  family: "'Consolas', 'Courier New', monospace",
+  family: "'Segoe UI', Roboto, Arial, sans-serif",
   sizeXL: '18px',
   sizeLG: '14px',
   sizeMD: '12px',

@@ -11,7 +11,8 @@
 .console * { box-sizing: border-box; }
 .console-plate { position: absolute; bottom: 0; background: var(--plate); pointer-events: auto; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px #000, 0 -1px 0 1px var(--trim-dim), 0 -8px 26px rgba(0,0,0,.55); }
 .console-plate::before { content: ''; position: absolute; left: 14px; right: 14px; top: 3px; height: 2px; background: linear-gradient(90deg, transparent, var(--trim), transparent); opacity: .75; }
-.console-left { left: 0; width: 254px; height: 254px; border-radius: 0 16px 0 0; }
+/* The map takes its own clicks */
+.console-left { pointer-events: none; left: 0; width: 254px; height: 254px; border-radius: 0 16px 0 0; }
 .console-mid { left: 254px; right: 352px; height: 172px; display: flex; gap: 10px; padding: 12px; }
 .console-right { right: 0; width: 352px; height: 232px; border-radius: 16px 0 0 0; padding: 18px 16px 14px; }
 .zerg .console-left { border-radius: 0 60px 0 0 / 0 30px 0 0; }

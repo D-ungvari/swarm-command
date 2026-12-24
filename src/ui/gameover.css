@@ -1,0 +1,12 @@
+#game-over { position: fixed; inset: 0; z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #cddcec; background: radial-gradient(rgba(5, 9, 15, .78), rgba(3, 5, 9, .94)); font: 15px/1.4 'Segoe UI', Roboto, Arial, sans-serif; user-select: none; }
+#game-over.shown { display: flex; animation: over-in .5s ease-out; }
+@keyframes over-in { from { opacity: 0; } }
+.over-title { font-size: 64px; font-weight: 700; line-height: 1; } .won .over-title { color: #9bdcff; } .lost .over-title { color: #ff8a7a; }
+.over-subtitle { font-size: 17px; margin-bottom: 18px; color: #a9bfd6; }
+.over-stats { display: grid; grid-template-columns: repeat(2, minmax(270px, 330px)); gap: 0 36px; padding: 18px 26px; border-radius: 6px; border: 1px solid rgba(126, 176, 230, .28); background: rgba(10, 20, 34, .88); }
+.over-stats > div:only-child { grid-column: 1 / -1; }
+.over-row { display: flex; justify-content: space-between; padding: 4px 0; color: #a9bfd6; } .over-row b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+.over-buttons { display: flex; gap: 12px; margin-top: 20px; }
+.over-buttons button { font: inherit; font-size: 16px; padding: 11px 26px; border-radius: 4px; cursor: pointer; color: #dcebfa; border: 1px solid rgba(126, 176, 230, .45); background: rgba(18, 38, 62, .9); }
+.over-buttons #play-again-btn { color: #fff; font-weight: 600; border-color: #7fc0ff; background: linear-gradient(#2f7bd0, #1c549a); }
+.over-buttons button:hover { border-color: #fff; }

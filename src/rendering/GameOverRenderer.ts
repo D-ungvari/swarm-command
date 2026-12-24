@@ -4,9 +4,8 @@ import {
   faction, hpCurrent,
 } from '../ecs/components';
 import { Faction, activePlayerFaction } from '../constants';
-import { getAIState } from '../systems/AISystem';
 import type { GameStatsSnapshot } from '../stats/GameStats';
-import { colors, fonts, spacing, TERRAN_PALETTE } from '../ui/theme';
+import '../ui/gameover.css';
 
 /**
  * HTML overlay for victory/defeat screen.
@@ -19,128 +18,32 @@ export class GameOverRenderer {
   private playAgainBtn: HTMLButtonElement;
   private saveReplayBtn: HTMLButtonElement;
   private shown = false;
+  won = false;
 
   constructor(container: HTMLElement) {
     this.overlay = document.createElement('div');
     this.overlay.id = 'game-over';
-    this.overlay.style.cssText = `
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: rgba(0, 0, 0, 0.7);
-      z-index: 100;
-      pointer-events: none;
-      user-select: none;
-      opacity: 0;
-      transition: opacity 0.5s ease-out;
-    `;
-
     this.titleEl = document.createElement('div');
-    this.titleEl.style.cssText = `
-      font-family: ${fonts.family};
-      font-size: 48px;
-      font-weight: bold;
-      letter-spacing: 4px;
-      text-shadow: 0 0 20px currentColor;
-      transform: scale(0.85);
-      opacity: 0;
-      transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.4s ease-out;
-    `;
-
+    this.titleEl.className = 'over-title';
     this.subtitleEl = document.createElement('div');
-    this.subtitleEl.style.cssText = `
-      font-family: ${fonts.family};
-      font-size: 16px;
-      color: ${TERRAN_PALETTE.textDim};
-      margin-top: ${spacing.lg};
-    `;
-
+    this.subtitleEl.className = 'over-subtitle';
     this.statsEl = document.createElement('div');
-    this.statsEl.style.cssText = `
-      font-family: ${fonts.family};
-      font-size: ${fonts.sizeMD};
-      color: ${TERRAN_PALETTE.textDim};
-      margin-top: 24px;
-      text-align: left;
-      background: linear-gradient(180deg, rgba(12,20,32,0.8) 0%, rgba(6,10,18,0.85) 100%);
-      border: 1px solid ${TERRAN_PALETTE.borderDim};
-      box-shadow: ${TERRAN_PALETTE.panelBevel}, 0 2px 8px rgba(0,0,0,0.5);
-      padding: ${spacing.lg} 20px;
-      border-radius: 4px;
-      line-height: 1.8;
-      display: none;
-      transform: translateY(8px);
-      opacity: 0;
-      transition: transform 0.4s ease-out 0.25s, opacity 0.4s ease-out 0.25s;
-    `;
-
+    this.statsEl.className = 'over-stats';
     this.playAgainBtn = document.createElement('button');
     this.playAgainBtn.id = 'play-again-btn';
-    this.playAgainBtn.textContent = 'PLAY AGAIN';
-    this.playAgainBtn.style.cssText = `
-      margin-top: ${spacing.xl};
-      padding: 10px 28px;
-      background: linear-gradient(180deg, rgba(22,38,60,0.85) 0%, rgba(14,24,42,0.9) 100%);
-      color: ${TERRAN_PALETTE.text};
-      border: 1px solid ${TERRAN_PALETTE.border};
-      border-radius: 3px;
-      font-family: ${fonts.family};
-      font-size: ${fonts.sizeLG};
-      cursor: pointer;
-      letter-spacing: 1px;
-      display: none;
-      pointer-events: auto;
-      transform: translateY(8px);
-      opacity: 0;
-      transition: transform 0.4s ease-out 0.35s, opacity 0.4s ease-out 0.35s, background 0.12s, border-color 0.12s;
-    `;
-    this.playAgainBtn.addEventListener('mouseenter', () => {
-      this.playAgainBtn.style.background = TERRAN_PALETTE.buttonBgHover;
-      this.playAgainBtn.style.borderColor = TERRAN_PALETTE.borderHover;
-    });
-    this.playAgainBtn.addEventListener('mouseleave', () => {
-      this.playAgainBtn.style.background = TERRAN_PALETTE.buttonBg;
-      this.playAgainBtn.style.borderColor = TERRAN_PALETTE.border;
-    });
+    this.playAgainBtn.textContent = 'Back to menu';
     this.playAgainBtn.addEventListener('click', () => { window.location.reload(); });
-
     this.saveReplayBtn = document.createElement('button');
     this.saveReplayBtn.id = 'save-replay-btn';
-    this.saveReplayBtn.textContent = 'SAVE REPLAY';
-    this.saveReplayBtn.style.cssText = `
-      margin-top: ${spacing.md};
-      padding: 8px 24px;
-      background: linear-gradient(180deg, rgba(12,20,32,0.85) 0%, rgba(6,10,18,0.9) 100%);
-      color: ${TERRAN_PALETTE.textDim};
-      border: 1px solid ${TERRAN_PALETTE.borderDim};
-      border-radius: 3px;
-      font-family: ${fonts.family};
-      font-size: ${fonts.sizeMD};
-      cursor: pointer;
-      letter-spacing: 1px;
-      display: none;
-      pointer-events: auto;
-      transform: translateY(8px);
-      opacity: 0;
-      transition: transform 0.4s ease-out 0.4s, opacity 0.4s ease-out 0.4s, background 0.12s, border-color 0.12s;
-    `;
-    this.saveReplayBtn.addEventListener('mouseenter', () => {
-      this.saveReplayBtn.style.background = TERRAN_PALETTE.buttonBgHover;
-      this.saveReplayBtn.style.borderColor = TERRAN_PALETTE.borderHover;
-    });
-    this.saveReplayBtn.addEventListener('mouseleave', () => {
-      this.saveReplayBtn.style.background = 'linear-gradient(180deg, rgba(12,20,32,0.85) 0%, rgba(6,10,18,0.9) 100%)';
-      this.saveReplayBtn.style.borderColor = TERRAN_PALETTE.borderDim;
-    });
+    this.saveReplayBtn.style.display = 'none';
+    const buttons = document.createElement('div');
+    buttons.className = 'over-buttons';
+    buttons.append(this.playAgainBtn, this.saveReplayBtn);
 
     this.overlay.appendChild(this.titleEl);
     this.overlay.appendChild(this.subtitleEl);
     this.overlay.appendChild(this.statsEl);
-    this.overlay.appendChild(this.playAgainBtn);
-    this.overlay.appendChild(this.saveReplayBtn);
+    this.overlay.appendChild(buttons);
     container.appendChild(this.overlay);
   }
 
@@ -150,9 +53,9 @@ export class GameOverRenderer {
 
   update(world: World, gameTime: number, winCondition: string = 'destroy', totalResourcesGathered: number = 0): void {
     if (this.shown) return;
-    if (gameTime < 45) return; // Don't check too early
+    if (gameTime < 2) return; // bases are still being set up
 
-      const enemyFaction = activePlayerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg;
+    const enemyFaction = activePlayerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg;
     let playerHasBuildings = false;
     let enemyBuildingCount = 0;
 
@@ -170,24 +73,22 @@ export class GameOverRenderer {
     }
 
     if (!playerHasBuildings) {
-      this.show('DEFEAT', 'All your structures have been destroyed.', colors.error);
+      this.show(false, 'All your structures were destroyed.');
       return;
     }
 
     // Check win condition
     if (winCondition === 'timed') {
       if (gameTime >= 600) {
-        this.show('VICTORY', 'Survived 10 minutes!', colors.success);
+        this.show(true, 'You held out for 10 minutes.');
       }
     } else if (winCondition === 'economy') {
       if (totalResourcesGathered >= 5000) {
-        this.show('VICTORY', 'Gathered 5000 resources!', colors.success);
+        this.show(true, 'You gathered 5000 resources.');
       }
     } else {
-      // Default: destroy all enemy buildings AND AI has sent at least 1 wave
-      const aiState = getAIState();
-      if (enemyBuildingCount === 0 && aiState.waveCount >= 1) {
-        this.show('VICTORY', 'Every enemy structure is down.', colors.success);
+      if (enemyBuildingCount === 0) {
+        this.show(true, 'Every enemy structure is down.');
       }
     }
   }
@@ -198,57 +99,38 @@ export class GameOverRenderer {
     const sec = totalSec % 60;
     const duration = `${min}:${sec < 10 ? '0' : ''}${sec}`;
 
-    this.statsEl.innerHTML = [
-      `Duration          ${duration}`,
-      `Units produced    ${stats.unitsProduced}`,
-      `Units lost        ${stats.unitsLost}`,
-      `Resources gathered  ${Math.floor(stats.resourcesGathered)}`,
-      `Damage dealt      ${Math.floor(stats.damageDealt)}`,
-      `Damage taken      ${Math.floor(stats.damageTaken)}`,
-      `APM               ${stats.apm}`,
-      `Waves defeated    ${stats.wavesDefeated}`,
-    ].map(line => `<div>${line}</div>`).join('') + (macroHtml ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(120,165,215,.3)">${macroHtml}</div>` : '');
-    this.statsEl.style.display = 'block';
+    const rows: Array<[string, string | number]> = [
+      ['Match length', duration],
+      ['Units produced', stats.unitsProduced],
+      ['Units lost', stats.unitsLost],
+      ['Resources gathered', Math.floor(stats.resourcesGathered)],
+      ['Damage dealt', Math.floor(stats.damageDealt)],
+      ['Damage taken', Math.floor(stats.damageTaken)],
+      ['Actions per minute', stats.apm],
+    ];
+    const summary = rows.map(([label, value]) => `<div class="over-row"><span>${label}</span><b>${value}</b></div>`).join('');
+    this.statsEl.innerHTML = `<div>${summary}</div>${macroHtml ? `<div>${macroHtml}</div>` : ''}`;
   }
 
   /** Called by Game when a game ends — stores replay JSON and wires Save button. */
   setReplay(replayJson: string, frameCount: number): void {
-    this.saveReplayBtn.style.display = 'block';
-    this.saveReplayBtn.textContent = 'SAVE REPLAY';
+    this.saveReplayBtn.style.display = '';
+    this.saveReplayBtn.textContent = 'Save replay';
     this.saveReplayBtn.onclick = () => {
       try {
         localStorage.setItem('swarm_last_replay', replayJson);
-        this.saveReplayBtn.textContent = `REPLAY SAVED (${frameCount} commands)`;
-        this.saveReplayBtn.style.color = colors.success;
-        this.saveReplayBtn.style.borderColor = '#2a6a4a';
+        this.saveReplayBtn.textContent = `Replay saved (${frameCount} commands)`;
       } catch {
-        this.saveReplayBtn.textContent = 'SAVE FAILED';
-        this.saveReplayBtn.style.color = colors.error;
+        this.saveReplayBtn.textContent = 'Could not save the replay';
       }
     };
   }
 
-  private show(title: string, subtitle: string, color: string): void {
+  private show(won: boolean, reason: string): void {
     this.shown = true;
-    this.titleEl.textContent = title;
-    this.titleEl.style.color = color;
-    this.subtitleEl.textContent = subtitle;
-    this.overlay.style.display = 'flex';
-    this.playAgainBtn.style.display = 'block';
-
-    // Trigger entrance animation via double-rAF
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        this.overlay.style.opacity = '1';
-        this.titleEl.style.transform = 'scale(1)';
-        this.titleEl.style.opacity = '1';
-        this.statsEl.style.transform = 'translateY(0)';
-        this.statsEl.style.opacity = '1';
-        this.playAgainBtn.style.transform = 'translateY(0)';
-        this.playAgainBtn.style.opacity = '1';
-        this.saveReplayBtn.style.transform = 'translateY(0)';
-        this.saveReplayBtn.style.opacity = '1';
-      });
-    });
+    this.won = won;
+    this.titleEl.textContent = won ? 'Victory' : 'Defeat';
+    this.subtitleEl.textContent = reason;
+    this.overlay.className = won ? 'shown won' : 'shown lost';
   }
 }

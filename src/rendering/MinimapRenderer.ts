@@ -172,15 +172,18 @@ export class MinimapRenderer {
   }
 
   containsScreenPoint(screenX: number, screenY: number): boolean {
+    // The frame belongs to the map, so a near miss never lands on the battlefield behind it
     const x = screenX - this.left;
     const y = screenY - this.top;
-    return x >= 0 && x <= SIZE && y >= 0 && y <= SIZE;
+    return x >= -PADDING && x <= SIZE + PADDING && y >= -PADDING && y <= SIZE + PADDING;
   }
 
   /** World position under a screen point on the minimap, or null when it is elsewhere. */
   handleRightClick(screenX: number, screenY: number): Point | null {
     if (!this.containsScreenPoint(screenX, screenY)) return null;
-    return { x: ((screenX - this.left) / SIZE) * MAP_WIDTH, y: ((screenY - this.top) / SIZE) * MAP_HEIGHT };
+    const across = Math.min(1, Math.max(0, (screenX - this.left) / SIZE));
+    const down = Math.min(1, Math.max(0, (screenY - this.top) / SIZE));
+    return { x: across * MAP_WIDTH, y: down * MAP_HEIGHT };
   }
 
   handleClick(screenX: number, screenY: number): boolean {

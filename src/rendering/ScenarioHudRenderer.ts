@@ -30,7 +30,7 @@ export class ScenarioHudRenderer {
       flex-direction: column;
       align-items: center;
       gap: 2px;
-      font-family: 'Consolas', 'Courier New', monospace;
+      font-family: 'Segoe UI', Roboto, Arial, sans-serif;
       background: rgba(0, 0, 0, 0.55);
       padding: 6px 18px;
       border-radius: 4px;
@@ -79,7 +79,7 @@ export class ScenarioHudRenderer {
       z-index: 40;
       pointer-events: none;
       user-select: none;
-      font-family: 'Consolas', 'Courier New', monospace;
+      font-family: 'Segoe UI', Roboto, Arial, sans-serif;
       background: radial-gradient(ellipse at center, rgba(0,0,0,0.05) 30%, rgba(0,0,0,0.5) 100%);
       padding-bottom: 10vh;
     `;
@@ -164,7 +164,7 @@ export class ScenarioHudRenderer {
       z-index: 41;
       pointer-events: none;
       user-select: none;
-      font-family: 'Consolas', 'Courier New', monospace;
+      font-family: 'Segoe UI', Roboto, Arial, sans-serif;
       font-size: 160px;
       font-weight: bold;
       color: #44ff88;

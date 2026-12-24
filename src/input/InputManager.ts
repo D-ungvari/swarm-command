@@ -127,7 +127,8 @@ export class InputManager {
   private bindEvents(): void {
     const el = this.canvas;
 
-    this.on(el, 'pointermove', (e) => {
+    // Tracked across the whole window: edge scrolling and the cursor must work over the console too
+    this.on(window, 'pointermove', (e) => {
       const pe = e as PointerEvent;
       this.rawX = pe.clientX;
       this.rawY = pe.clientY;
@@ -172,7 +173,7 @@ export class InputManager {
       this.state.mouse.isDragging = false;
     });
 
-    this.on(el, 'contextmenu', (e) => e.preventDefault());
+    this.on(window, 'contextmenu', (e) => e.preventDefault());
 
     this.on(window, 'keydown', (e) => {
       const ke = e as KeyboardEvent;

@@ -9,11 +9,12 @@ export class ScenarioResultRenderer {
 
   constructor(container: HTMLElement) {
     this.overlay = document.createElement('div');
+    this.overlay.id = 'scenario-result';
     this.overlay.style.cssText = `
       position: fixed; inset: 0; z-index: 50;
       display: none; align-items: center; justify-content: center;
       background: rgba(0,0,0,0.85);
-      font-family: monospace; color: #cce0ff;
+      font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #cce0ff;
     `;
     container.appendChild(this.overlay);
   }
@@ -43,20 +44,20 @@ export class ScenarioResultRenderer {
     // Save score and check for new best
     const isNewBest = saveScenarioScore(result.scenarioId, result.score, result.maxScore, grade);
     const prevBest = getScenarioBestScore(result.scenarioId);
-    const bestLabel = isNewBest
-      ? '<span style="color:#ffdd00;font-size:14px;font-weight:bold;">NEW BEST!</span>'
+    const bestLabel = isNewBest && result.won
+      ? '<span style="color:#ffdd00;font-size:14px;font-weight:bold;">New best</span>'
       : prevBest
-        ? `<span style="color:#667788;font-size:12px;">BEST: ${prevBest.grade}</span>`
+        ? `<span style="color:#667788;font-size:12px;">Best: ${prevBest.grade}</span>`
         : '';
 
-    const header = result.won ? 'VICTORY' : 'DEFEAT';
+    const header = result.won ? 'Victory' : 'Defeat';
     const headerColor = result.won ? '#44ff88' : '#ff4444';
 
     // Only show tips on C grade or below
     const showTips = grade === 'C' || grade === 'D' || grade === 'F';
     const tipsHtml = showTips
       ? `<div style="text-align:left;margin:16px 0;padding:12px;background:rgba(20,40,60,0.6);border-radius:4px;">
-          <div style="color:#88bbff;font-size:11px;margin-bottom:6px;">TIPS:</div>
+          <div style="color:#88bbff;font-size:11px;margin-bottom:6px;">Tips</div>
           ${result.tips.map(t => `<div style="color:#8899aa;font-size:11px;margin:4px 0;">\u2022 ${t}</div>`).join('')}
         </div>`
       : '';
@@ -68,7 +69,7 @@ export class ScenarioResultRenderer {
         <div style="font-size:72px;color:${gradeColor};font-weight:bold;margin:16px 0;">${grade}</div>
         ${bestLabel ? `<div style="margin-bottom:8px;">${bestLabel}</div>` : ''}
         <div style="font-size:13px;color:${result.won ? '#44ff88' : '#ff6644'};margin-bottom:12px;">
-          ${result.won ? 'OBJECTIVE COMPLETE' : 'OBJECTIVE FAILED'}
+          ${result.won ? 'Objective complete' : 'Objective failed'}
         </div>
         <div style="font-size:12px;color:#8899aa;margin-bottom:16px;">
           ${this.getScoreContext(result.objectiveType, result.score, result.unitsLost, result.totalPlayerUnits ?? 0, timeStr)}
@@ -77,12 +78,12 @@ export class ScenarioResultRenderer {
         <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;">
           <button id="scenario-retry" style="
             padding:10px 24px;background:#1a3a5a;color:#cce0ff;border:1px solid #3a6a9a;
-            cursor:pointer;font-family:monospace;font-size:13px;letter-spacing:1px;
-          ">TRY AGAIN</button>
+            cursor:pointer;font-family:'Segoe UI', Roboto, Arial, sans-serif;font-size:13px;letter-spacing:1px;
+          ">Try again</button>
           <button id="scenario-menu" style="
             padding:10px 24px;background:#0a0a0a;color:#6688aa;border:1px solid #334;
-            cursor:pointer;font-family:monospace;font-size:12px;
-          ">BACK TO SCENARIOS</button>
+            cursor:pointer;font-family:'Segoe UI', Roboto, Arial, sans-serif;font-size:12px;
+          ">Back to drills</button>
         </div>
       </div>
     `;

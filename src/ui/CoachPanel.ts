@@ -55,7 +55,7 @@ export class CoachPanel {
 
 /** Macro section of the end screen. */
 export function macroReportHtml(report: MacroReport, zerg: boolean): string {
-  const row = (label: string, value: string, cls = ''): string => `<div style="display:flex;justify-content:space-between;gap:28px"><span>${label}</span><span class="${cls}">${value}</span></div>`;
+  const row = (label: string, value: string, cls = ''): string => `<div class="over-row"><span>${label}</span><b class="${cls}">${value}</b></div>`;
   const rows = [
     row('Supply blocked', clock(report.supplyBlocked), report.supplyBlocked < 15 ? 'coach-good' : report.supplyBlocked < 45 ? 'coach-late' : 'coach-bad'),
     zerg ? row('Larva capped', clock(report.larvaWasted)) : row('Command centers idle', clock(report.townHallIdle)),

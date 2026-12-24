@@ -55,7 +55,7 @@ export function showAchievementToast(title: string): void {
     transform: translateX(-50%);
     background: rgba(20, 40, 80, 0.95);
     color: #ffcc44;
-    font-family: 'Consolas', 'Courier New', monospace;
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
     font-size: 15px;
     letter-spacing: 1px;
     padding: 12px 28px;

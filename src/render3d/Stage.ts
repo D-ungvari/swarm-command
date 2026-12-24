@@ -4,10 +4,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Lod } from './kit/lod';
+import { getQualitySetting, type QualityLevel, type QualitySetting } from './quality';
 import type { WorldCamera } from './WorldCamera';
-
-export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
-export type QualitySetting = QualityLevel | 'auto';
 
 export interface QualityProfile {
   pixelRatio: number;
@@ -27,16 +25,6 @@ const PROFILES: Record<QualityLevel, QualityProfile> = {
   high: { pixelRatio: 1.5, shadowSize: 4096, samples: 4, bloom: true, textureSize: 1024, scenery: 1, lod: Lod.Medium },
   ultra: { pixelRatio: 2, shadowSize: 4096, samples: 4, bloom: true, textureSize: 2048, scenery: 1, lod: Lod.Full },
 };
-
-const STORAGE_KEY = 'swarm-quality';
-
-export function getQualitySetting(): QualitySetting {
-  const fromUrl = new URLSearchParams(location.search).get('quality');
-  const value = fromUrl ?? localStorage.getItem(STORAGE_KEY);
-  return value === 'low' || value === 'medium' || value === 'high' || value === 'ultra' ? value : 'auto';
-}
-
-export function setQualitySetting(setting: QualitySetting): void { localStorage.setItem(STORAGE_KEY, setting); }
 
 /** Tone mapping, colour grade and vignette in one pass. */
 const GRADE_SHADER = {

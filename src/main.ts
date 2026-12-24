@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import './ui/menu.css';
-import { Game } from './Game';
-import { getQualitySetting, setQualitySetting, type QualitySetting } from './render3d/Stage';
+import type { Game } from './Game';
+import { getQualitySetting, setQualitySetting, type QualitySetting } from './render3d/quality';
 import { Difficulty, Faction } from './constants';
 import type { MapType } from './map/MapData';
 import { SCENARIOS } from './scenarios/scenarios';
@@ -40,14 +40,21 @@ if (qualitySelect) {
   qualitySelect.addEventListener('change', () => setQualitySetting(qualitySelect.value as QualitySetting));
 }
 
+// The menu shows at once; the engine arrives while the player picks a map
+const engine = import('./Game');
+engine.catch(() => { /* reported by launch() */ });
+
 /** Build the models behind a progress bar, then hand over to the match. */
-async function launch(game: Game): Promise<void> {
+async function launch(configure: (game: Game) => void): Promise<void> {
   if (startScreen) startScreen.style.display = 'none';
   const screen = document.getElementById('loading-screen');
   const bar = document.getElementById('loading-bar');
   if (screen) screen.style.display = 'flex';
-  game.onLoadProgress = (fraction) => { if (bar) bar.style.width = `${Math.round(fraction * 100)}%`; };
   try {
+    const { Game } = await engine;
+    const game = new Game();
+    configure(game);
+    game.onLoadProgress = (fraction) => { if (bar) bar.style.width = `${Math.round(fraction * 100)}%`; };
     await game.init(container!);
     if (import.meta.env.DEV) Object.assign(window, { game });
     screen?.classList.add('done');
@@ -60,8 +67,10 @@ async function launch(game: Game): Promise<void> {
 }
 
 function startGame(): void {
-  const game = new Game();
+  void launch(configureMatch);
+}
 
+function configureMatch(game: Game): void {
   const activeDiffCard = document.querySelector<HTMLElement>('#difficulty-cards [aria-pressed="true"]');
   const diffValue = activeDiffCard ? parseInt(activeDiffCard.dataset.value || '1', 10) : Difficulty.Normal;
   game.setDifficulty(diffValue as Difficulty);
@@ -103,16 +112,12 @@ function startGame(): void {
   game.setCoachEnabled((document.getElementById('coach-enabled') as HTMLSelectElement | null)?.value !== '0');
   const zerg = document.getElementById('faction-zerg')?.getAttribute('aria-pressed') === 'true';
   game.setPlayerFaction(zerg ? Faction.Zerg : Faction.Terran);
-
-  void launch(game);
 }
 
 function watchReplay(): void {
   const json = localStorage.getItem('swarm_last_replay');
   if (!json) return;
-  const game = new Game();
-  game.prepareReplay(json);
-  void launch(game);
+  void launch((game) => game.prepareReplay(json));
 }
 
 document.getElementById('play-btn')?.addEventListener('click', startGame);
@@ -136,11 +141,11 @@ for (const scenario of SCENARIOS) {
 
 function startScenario(scenario: Scenario): void {
   sessionStorage.setItem('last-played-scenario', scenario.id);
-  const game = new Game();
-  game.setPlayerFaction(scenario.setup.playerFaction === Faction.Terran ? Faction.Terran : Faction.Zerg);
-  game.setMapType(scenario.setup.mapType);
-  game.setScenario(scenario);
-  void launch(game);
+  void launch((game) => {
+    game.setPlayerFaction(scenario.setup.playerFaction === Faction.Terran ? Faction.Terran : Faction.Zerg);
+    game.setMapType(scenario.setup.mapType);
+    game.setScenario(scenario);
+  });
 }
 
 // ── Auto-start from sessionStorage (retry / back-to-scenarios) ──

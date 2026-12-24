@@ -1,5 +1,5 @@
 import './console.css';
-import { AddonType, ArmorClass, BuildState, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType } from '../../constants';
+import { AddonType, ArmorClass, BuildState, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
 import { BUILDING_DEFS } from '../../data/buildings';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
@@ -163,6 +163,7 @@ export class Console {
     const cost: string[] = [];
     if (button.minerals) cost.push(`<span class="m ${resources.minerals < button.minerals ? 'bad' : ''}">${button.minerals} minerals</span>`);
     if (button.gas) cost.push(`<span class="g ${resources.gas < button.gas ? 'bad' : ''}">${button.gas} gas</span>`);
+    if (button.energy) cost.push(`<span class="e">${button.energy} energy</span>`);
     if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
     if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
     const html = `<b>${button.label}</b> <span class="t">(${keyLabel(button.key)})</span>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
@@ -283,7 +284,7 @@ export class Console {
       hpFill.style.width = `${fraction * 100}%`;
       hpText.textContent = `${Math.max(0, Math.ceil(hpCurrent[eid]))} / ${Math.round(hpMax[eid])}`;
     });
-    if (!structure && (CASTERS.has(unitType[eid]))) {
+    if (structure ? buildingType[eid] === BuildingType.OrbitalCommand && buildState[eid] === BuildState.Complete : CASTERS.has(unitType[eid])) {
       const bar = el('div', 'bar energy', main);
       const fill = el('i', '', bar);
       const text = el('div', 'bar-text', main);

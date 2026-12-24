@@ -1,3 +1,5 @@
+import { isTileVisible } from './FogSystem';
+import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
 import { resolveCastRange } from './CastOrders';
 import {
@@ -54,7 +56,7 @@ import {
   PARASITIC_BOMB_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_COST,
   VIPER_CONSUME_RANGE, VIPER_CONSUME_HP_COST, VIPER_CONSUME_ENERGY,
   KD8_COOLDOWN, KD8_DELAY, KD8_RANGE,
-  NEURAL_PARASITE_RANGE, NEURAL_PARASITE_DURATION, NEURAL_PARASITE_COST,
+  NEURAL_PARASITE_RANGE, NEURAL_PARASITE_DURATION, NEURAL_PARASITE_COST, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
 import type { CameraView } from '../input/CameraView';
@@ -871,6 +873,12 @@ export function commandSystem(
         effect = executeBuildingUpgrade(world, cmd, resources, playerFaction);
         break;
 
+      case CommandType.CalldownMule:
+      case CommandType.ScannerSweep:
+      case CommandType.ExtraSupplies:
+        effect = executeOrbitalCall(world, cmd, resources, playerFaction, gameTime, events);
+        break;
+
       case CommandType.Morph: {
         // Morph command: data = target UnitType
         if (!cmd.units || !resources) break;
@@ -1040,7 +1048,7 @@ export function commandSystem(
           const nonWorkers: number[] = [];
           for (const eid of units) {
             const ut = unitType[eid] as UnitType;
-            (ut === UnitType.SCV || ut === UnitType.Drone ? workers : nonWorkers).push(eid);
+            (ut === UnitType.SCV || ut === UnitType.Drone || ut === UnitType.MULE ? workers : nonWorkers).push(eid);
           }
           // Distribute workers evenly across nearby mineral patches (SC2 smart-gather)
           const nearbyMinerals = findNearbyMinerals(world, wx, wy, 12 * TILE_SIZE);
@@ -1102,7 +1110,7 @@ export function commandSystem(
           const scvs: number[] = [];
           const others: number[] = [];
           for (const eid of units) {
-            (unitType[eid] === UnitType.SCV ? scvs : others).push(eid);
+            (unitType[eid] === UnitType.SCV || isMule(eid) ? scvs : others).push(eid);
           }
             for (const eid of scvs) {
               cancelWorkerActivity(world, eid);
@@ -1136,7 +1144,7 @@ export function commandSystem(
           const others: number[] = [];
           for (const eid of units) {
             if (unitType[eid] === UnitType.Medivac) medivacs.push(eid);
-            else if (unitType[eid] === UnitType.SCV) scvs.push(eid);
+            else if (unitType[eid] === UnitType.SCV || isMule(eid)) scvs.push(eid);
             else others.push(eid);
           }
           if (medivacs.length > 0) {
@@ -1567,7 +1575,8 @@ function executeBuildingUpgrade(
   const type = cmd.data as BuildingType;
   const current = buildingType[eid];
   if (!((current === BuildingType.Hatchery && type === BuildingType.Lair) ||
-    (current === BuildingType.Lair && type === BuildingType.Hive))) return effectRejected('invalid-state');
+    (current === BuildingType.Lair && type === BuildingType.Hive) ||
+    (current === BuildingType.CommandCenter && type === BuildingType.OrbitalCommand && queuedCount(eid) === 0))) return effectRejected('invalid-state');
   const res = resources?.[playerFaction];
   const def = BUILDING_DEFS[type];
   if (!res || !def) return effectRejected('unavailable');
@@ -1579,6 +1588,30 @@ function executeBuildingUpgrade(
   upgradingTo[eid] = type;
   upgradeProgress[eid] = def.buildTime;
   upgradeTimeTotal[eid] = def.buildTime;
+  return { status: 'applied' };
+}
+
+function executeOrbitalCall(
+  world: World, cmd: GameCommand, resources: Record<number, PlayerResources> | undefined, owner: Faction, gameTime: number, events?: SimulationEventSink,
+): CommandEffectResult {
+  const orbital = cmd.units?.find((eid) => energy[eid] >= ORBITAL_CALL_COST);
+  const { wx, wy } = cmd;
+  if (orbital === undefined) return effectRejected('insufficient-energy');
+  if (wx === undefined || wy === undefined || wx < 0 || wy < 0 || wx >= MAP_COLS * TILE_SIZE || wy >= MAP_ROWS * TILE_SIZE) return effectRejected('invalid-target');
+  if (cmd.type === CommandType.ScannerSweep) {
+    scannerSweep(world, owner, wx, wy, gameTime, events);
+  } else if (cmd.type === CommandType.CalldownMule) {
+    // Pods only land where you can see
+    if (owner === activePlayerFaction && !isTileVisible(wx, wy)) return effectRejected('invalid-target');
+    const mineral = cmd.targetEid !== undefined ? capturedTarget(world, cmd, POSITION | RESOURCE, (eid) => resourceType[eid] === ResourceType.Mineral && resourceRemaining[eid] > 0) : mineralNear(world, wx, wy, TILE_SIZE);
+    calldownMule(world, owner, mineral > 0 ? posX[mineral] : wx, mineral > 0 ? posY[mineral] : wy, mineral, gameTime, events);
+  } else {
+    const depot = cmd.targetEid ?? findBuildingAt(world, wx, wy, BuildingType.SupplyDepot);
+    const res = resources?.[owner];
+    if (!res || depot <= 0 || !canTakeExtraSupplies(world, depot, owner)) return effectRejected('invalid-target');
+    callExtraSupplies(depot, res, gameTime, events);
+  }
+  energy[orbital] -= ORBITAL_CALL_COST;
   return { status: 'applied' };
 }
 
@@ -1599,7 +1632,7 @@ function handleProductionCommand(
     const tech = UNIT_TECH[type];
     if ((tech !== undefined && !hasCompletedBuilding(world, faction[eid] as Faction, tech)) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) {
       rejection = effectRejected('missing-prerequisite');
-    } else if (addonPending[eid] > 0) {
+    } else if (addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid]))) {
       rejection = effectRejected('invalid-state');
     } else if (!hasLarvaFor(eid, type)) {
       rejection = effectRejected('no-larva');

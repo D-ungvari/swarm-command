@@ -79,7 +79,7 @@
 .zerg .card-tip { background: rgba(17,8,12,.95); }
 .card-tip b { font-size: 14px; }
 .card-tip .cost { display: flex; gap: 14px; margin-top: 5px; font-variant-numeric: tabular-nums; }
-.card-tip .m { color: #7fdcff; } .card-tip .g { color: #7dff9c; } .card-tip .s { color: #ffd27a; } .card-tip .t { color: #cfd8e2; }
+.card-tip .m { color: #7fdcff; } .card-tip .g { color: #7dff9c; } .card-tip .s { color: #ffd27a; } .card-tip .e { color: #d9a8ff; } .card-tip .t { color: #cfd8e2; }
 .card-tip .bad { color: #ff6d5e; }
 .scenario-countdown .console { display: none; }
 @media (max-width: 1180px) { .portrait { display: none; } }

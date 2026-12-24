@@ -14,6 +14,17 @@ export const UNIT_DEFS: Record<number, UnitDef> = {
     bonusDamage: 0, bonusVsTag: -1, armorClass: ArmorClass.Light, baseArmor: 0,
     isAir: 0, canTargetGround: 1, canTargetAir: 0, supply: 1,
   },
+  [UnitType.MULE]: {
+    type: UnitType.MULE,
+    name: 'MULE',
+    faction: Faction.Terran,
+    hp: 60, damage: 0, range: 0, speed: 3.94,
+    attackCooldown: 1000, splashRadius: 0,
+    width: 18, height: 18, color: TERRAN_COLOR,
+    costMinerals: 0, costGas: 0, buildTime: 0,
+    bonusDamage: 0, bonusVsTag: -1, armorClass: ArmorClass.Light, baseArmor: 0,
+    isAir: 0, canTargetGround: 0, canTargetAir: 0, supply: 0,
+  },
   [UnitType.Marine]: {
     type: UnitType.Marine,
     name: 'Marine',

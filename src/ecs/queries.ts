@@ -7,9 +7,9 @@ import {
   buildingType, buildState,
   atkDamage, atkMinRange, targetEntity, pendingDamage,
   cloaked, burrowed, revealed, loadedInto,
-  isAir, canTargetGround, canTargetAir,
+  isAir, canTargetGround, canTargetAir, unitType,
 } from './components';
-import { type Faction, ResourceType, BuildingType, isHatchType, BuildState, MAX_ENTITIES, WorkerState } from '../constants';
+import { type Faction, ResourceType, BuildingType, isHatchType, BuildState, MAX_ENTITIES, WorkerState, isCommandCenter, UnitType } from '../constants';
 import { spatialHash } from './SpatialHash';
 import { bodyGap } from './bodies';
 import { MAX_BODY_REACH } from '../data/bodies';
@@ -206,7 +206,8 @@ const assignedWorkers = new Uint16Array(MAX_ENTITIES);
 export function countAssignedWorkers(world: World): Uint16Array {
   assignedWorkers.fill(0, 0, world.nextEid);
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, WORKER)) continue;
+    // A MULE shares its patch with an SCV
+    if (!hasComponents(world, eid, WORKER) || unitType[eid] === UnitType.MULE) continue;
     const state = workerState[eid];
     if (state === WorkerState.Idle || state === WorkerState.Repairing) continue;
     const target = workerTargetEid[eid];
@@ -295,7 +296,7 @@ export function hasCompletedBuilding(world: World, fac: Faction, bType: Building
     if (faction[eid] !== fac) continue;
     const bt = buildingType[eid];
     // A grown hatchery still counts as every stage before it
-    if (bt !== bType && !(bt === BuildingType.Hive && bType === BuildingType.Lair) && !(bType === BuildingType.Hatchery && isHatchType(bt))) continue;
+    if (bt !== bType && !(bt === BuildingType.OrbitalCommand && bType === BuildingType.CommandCenter) && !(bt === BuildingType.Hive && bType === BuildingType.Lair) && !(bType === BuildingType.Hatchery && isHatchType(bt))) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
     return true;
@@ -314,7 +315,7 @@ export function findNearestCommandCenter(world: World, fac: Faction, wx: number,
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, bits)) continue;
     if (faction[eid] !== fac) continue;
-    if (buildingType[eid] !== BuildingType.CommandCenter) continue;
+    if (!isCommandCenter(buildingType[eid])) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
 
     const dx = posX[eid] - wx;

@@ -1,3 +1,5 @@
+import { SCAN_RADIUS } from '../constants';
+import { activeScans, type Scan } from '../systems/OrbitalSystem';
 import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import {
@@ -33,6 +35,7 @@ const OWN = 0x35ff4a;
 const ENEMY = 0xff3a2a;
 const NEUTRAL = 0xffe14a;
 const MOVE = 0x4dff6a;
+const SCAN_COLOR = 0x6fd8ff;
 const ATTACK = 0xff4a3a;
 
 const relation = (eid: number, player: Faction): number => faction[eid] === player ? OWN : faction[eid] === Faction.None ? NEUTRAL : ENEMY;
@@ -52,6 +55,7 @@ export class WorldMarkers {
       }
       if (buildingType[eid] === 0) this.effects(eid, input);
     }
+    for (const scan of activeScans(world)) this.scan(scan, input.time);
     if (input.area) this.view.decals.add(Decal.Area, input.area.x / TILE_SIZE, input.area.y / TILE_SIZE, input.area.radius / TILE_SIZE, input.area.color, 1);
     if (input.placement) this.placement(input.placement);
   }
@@ -109,6 +113,24 @@ export class WorldMarkers {
       decals.add(Decal.Area, px, pz, 0.28, color, 0.8);
     } else if (attacking && targetEntity[eid] > 0) {
       lines.line(x, z, entities.x[targetEntity[eid]], entities.z[targetEntity[eid]], color, 0.5, 0.06, 0.6);
+    }
+  }
+
+  /** Scanner sweep: a bright edge with a beam turning over the ground inside. */
+  private scan(scan: Scan, time: number): void {
+    const { lines, decals } = this.view;
+    const x = scan.x / TILE_SIZE;
+    const z = scan.y / TILE_SIZE;
+    const opening = Math.min(1, (time - scan.start) / 0.35);
+    const fade = Math.min(1, (scan.end - time) / 0.8) * opening;
+    if (fade <= 0) return;
+    const radius = SCAN_RADIUS * opening;
+    decals.add(Decal.Area, x, z, radius, SCAN_COLOR, 0.1 * fade);
+    lines.circle(x, z, radius, SCAN_COLOR, 0.9 * fade, 0.09, 0);
+    lines.circle(x, z, radius * (((time - scan.start) * 0.6) % 1), SCAN_COLOR, 0.35 * fade, 0.07, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = time * 1.8 - i * 0.07;
+      lines.line(x, z, x + Math.cos(a) * radius, z + Math.sin(a) * radius, SCAN_COLOR, (0.6 - i * 0.09) * fade, 0.08, 0);
     }
   }
 

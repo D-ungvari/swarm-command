@@ -1,7 +1,7 @@
-import { Faction, TILE_SIZE, UnitType } from '../constants';
+import { Faction, TILE_SIZE, UnitType, BuildingType } from '../constants';
 import {
   BUILDING, buildProgress, buildState, burrowed, cargoCapacity, cargoCount, cloaked, energy, faction, hpCurrent, hpMax, isAir, prodProgress,
-  prodTimeTotal, prodUnitType, RESOURCE, selected, unitType, upgradeProgress, upgradeTimeTotal, upgradingTo, veterancyLevel,
+  prodTimeTotal, prodUnitType, RESOURCE, selected, unitType, upgradeProgress, upgradeTimeTotal, upgradingTo, veterancyLevel, buildingType,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import type { InputState } from '../input/InputManager';
@@ -91,7 +91,7 @@ export class BattlefieldOverlay {
     if (structure && buildState[eid] === UNDER_CONSTRUCTION) strip(buildProgress[eid], '#ffe9a8', '#d69a28');
     else if (own && prodUnitType[eid] > 0 && prodTimeTotal[eid] > 0) strip(1 - prodProgress[eid] / prodTimeTotal[eid], '#cfe9ff', '#4b9be0');
     else if (own && upgradingTo[eid] > 0 && upgradeTimeTotal[eid] > 0) strip(1 - upgradeProgress[eid] / upgradeTimeTotal[eid], '#cfe9ff', '#4b9be0');
-    if (!structure && CASTERS.has(unitType[eid])) strip(energy[eid] / 200, '#e9c2ff', '#9a45d8');
+    if (structure ? own && buildingType[eid] === BuildingType.OrbitalCommand : CASTERS.has(unitType[eid])) strip(energy[eid] / 200, '#e9c2ff', '#9a45d8');
     if (cargoCapacity[eid] > 0 && cargoCount[eid] > 0) {
       const slots = cargoCapacity[eid];
       const w = width / slots;

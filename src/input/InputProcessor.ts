@@ -1,6 +1,6 @@
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, posX, posY, resourceType, selected, unitType, WORKER,
+  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, posX, posY, resourceType, selected, unitType, WORKER, buildState,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { commandCard, type CardButton, type CardPage } from './CommandCard';
@@ -13,7 +13,7 @@ import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue'
 import type { CommandAdmission } from '../simulation/Commands';
 import {
   BLINDING_CLOUD_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, KD8_COOLDOWN, LOCKON_COOLDOWN, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
-  SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST, UnitType,
+  SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST, UnitType, BuildingType, BuildState, ORBITAL_CALL_COST,
 } from '../constants';
 import type { CameraView } from './CameraView';
 import { InteractionModeController, type CommandTarget } from './InteractionMode';
@@ -43,6 +43,9 @@ const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   kd8Charge: CommandType.KD8Charge,
   neuralParasite: CommandType.NeuralParasite,
   tacticalJump: CommandType.TacticalJump,
+  mule: CommandType.CalldownMule,
+  scan: CommandType.ScannerSweep,
+  extraSupplies: CommandType.ExtraSupplies,
   move: CommandType.Move,
   gather: CommandType.Move,
   rally: CommandType.Move,
@@ -52,7 +55,11 @@ const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
 };
 
 /** Spells one unit casts per click, whoever is closest with enough energy. */
-const SMART_CAST: Partial<Record<CommandTarget, { unit: UnitType; energy: number }>> = {
+interface CasterNeed { unit?: UnitType; structure?: BuildingType; energy: number }
+const SMART_CAST: Partial<Record<CommandTarget, CasterNeed>> = {
+  mule: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
+  scan: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
+  extraSupplies: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
   snipe: { unit: UnitType.Ghost, energy: SNIPE_ENERGY_COST },
   emp: { unit: UnitType.Ghost, energy: EMP_ENERGY_COST },
   yamato: { unit: UnitType.Battlecruiser, energy: 0 },
@@ -343,17 +350,18 @@ export class InputProcessor {
   }
 
   /** Nearest unit able to cast, so one click never spends the whole group's energy. */
-  private pickCaster(units: readonly number[], target: CommandTarget, cast: { unit: UnitType; energy: number }, at: { x: number; y: number }): number {
+  private pickCaster(units: readonly number[], target: CommandTarget, cast: CasterNeed, at: { x: number; y: number }): number {
     const now = this.cardSettings().gameTime;
     const cooldown = COOLDOWN[target];
     let best = 0;
     let bestDistance = Infinity;
     let refusal: Refusal | null = null;
     for (const eid of units) {
-      if (unitType[eid] !== cast.unit) continue;
+      if (cast.structure !== undefined ? buildingType[eid] !== cast.structure || buildState[eid] !== BuildState.Complete : unitType[eid] !== cast.unit) continue;
       if (energy[eid] < cast.energy) { refusal = 'insufficient-energy'; continue; }
       if (now !== undefined && cooldown !== undefined && atkLastTime[eid] > 0 && atkLastTime[eid] + cooldown > now) { refusal ??= 'on-cooldown'; continue; }
-      const distance = (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
+      // Calls from orbit reach everywhere, so spend from the fullest
+      const distance = cast.structure !== undefined ? -energy[eid] : (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
       if (distance < bestDistance) { bestDistance = distance; best = eid; }
     }
     if (best === 0 && refusal) this.onRefused?.(refusal);
@@ -365,7 +373,7 @@ export class InputProcessor {
     const mode = this.mode.current;
     if (mode.kind !== 'build-placement') return;
     const at = this.viewport.toWorld(evt.x, evt.y);
-    const workers = this.snapshotSelection().filter((eid) => hasComponents(this.world, eid, WORKER));
+    const workers = this.snapshotSelection().filter((eid) => hasComponents(this.world, eid, WORKER) && unitType[eid] !== UnitType.MULE);
     // Prefer a worker with free hands, then the closest one
     const score = (eid: number): number => (commandMode[eid] === CommandMode.Build ? 1e12 : 0) + (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
     const worker = workers.reduce((best, eid) => (best === 0 || score(eid) < score(best) ? eid : best), 0);

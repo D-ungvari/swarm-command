@@ -1,14 +1,14 @@
 import {
   builderEid, causticTarget, cargoCount, loadedInto, lockOnEndTime, lockOnTarget,
   neuralEndTime, neuralStunEndTime, neuralTarget, rallyTargetEid, targetEntity,
-  workerCarrying, workerCountOnResource, workerState, workerTargetEid,
+  workerCarrying, workerCountOnResource, workerState, workerTargetEid, unitType,
 } from '../ecs/components';
 import { entityRef, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
-import { WorkerState } from '../constants';
+import { UnitType, WorkerState } from '../constants';
 
 export type OrderRelationship = 'worker' | 'builder' | 'cargo' | 'target' | 'rally' | 'caustic' | 'lock-on' | 'neural';
 type Relationship = OrderRelationship;
-interface Reservation { readonly worker: EntityRef; readonly resource: EntityRef }
+interface Reservation { readonly worker: EntityRef; readonly resource: EntityRef; readonly shares: boolean }
 interface TransitionState {
   refs: Map<string, EntityRef>;
   reservations: Map<number, Reservation>;
@@ -98,9 +98,10 @@ export function beginMiningReservation(world: World, worker: number, resource: n
   if (existing && existing.worker.generation === workerRef.generation &&
       existing.resource.id === resourceRef.id && existing.resource.generation === resourceRef.generation) return false;
   releaseMiningReservation(world, worker);
-  state.reservations.set(worker, { worker: workerRef, resource: resourceRef });
+  const shares = unitType[worker] === UnitType.MULE;
+  state.reservations.set(worker, { worker: workerRef, resource: resourceRef, shares });
   setOrderRelationship(world, 'worker', worker, resource);
-  workerCountOnResource[resource]++;
+  if (!shares) workerCountOnResource[resource]++;
   workerState[worker] = WorkerState.Mining;
   return true;
 }
@@ -113,7 +114,7 @@ export function releaseMiningReservation(world: World, worker: number): boolean 
   state.reservations.delete(worker);
   const currentWorker = entityRef(world, worker);
   if (!currentWorker || currentWorker.generation !== reservation.worker.generation) return false;
-  if (resolveEntityRef(world, reservation.resource) !== null && workerCountOnResource[reservation.resource.id] > 0) {
+  if (!reservation.shares && resolveEntityRef(world, reservation.resource) !== null && workerCountOnResource[reservation.resource.id] > 0) {
     workerCountOnResource[reservation.resource.id]--;
   }
   return true;

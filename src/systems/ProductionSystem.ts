@@ -11,9 +11,9 @@ import {
   WORKER,
   larvaCount, larvaRegenTimer, injectQueue, injectTimer,
   addonPending, addonProgress, addonType,
-  upgradingTo, upgradeProgress, upgradeTimeTotal,
+  upgradingTo, upgradeProgress, upgradeTimeTotal, energy,
 } from '../ecs/components';
-import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType } from '../constants';
+import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType, ORBITAL_ENERGY_START } from '../constants';
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
@@ -81,9 +81,10 @@ export function productionSystem(
       const targetDef = BUILDING_DEFS[targetType];
       buildingType[eid] = targetType;
       if (targetDef) {
+        hpCurrent[eid] += targetDef.hp - hpMax[eid];
         hpMax[eid] = targetDef.hp;
-        hpCurrent[eid] = targetDef.hp;
       }
+      if (targetType === BuildingType.OrbitalCommand) energy[eid] = ORBITAL_ENERGY_START;
       upgradingTo[eid] = 0;
       upgradeProgress[eid] = 0;
       upgradeTimeTotal[eid] = 0;

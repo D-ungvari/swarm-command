@@ -1,8 +1,8 @@
-import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, TECHLAB_UNITS, UnitType, UpgradeType } from '../constants';
+import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, depotLowered, larvaCount, prodUnitType, upgradingTo } from '../ecs/components';
+import { addonPending, addonType, buildState, depotLowered, larvaCount, prodUnitType, upgradingTo, energy } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { getUpgradeCost } from '../systems/UpgradeSystem';
@@ -36,6 +36,7 @@ export interface CardButton {
   minerals?: number;
   gas?: number;
   supply?: number;
+  energy?: number;
   time?: number;
   /** Why the button cannot work yet, such as a missing structure. */
   locked?: string;
@@ -165,6 +166,10 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   ],
 };
 
+const ORBITAL_CALLS: ReadonlyArray<readonly [number, string, string, string, CommandTarget]> = [
+  [10, 'E', 'Calldown: MULE', 'mule', 'mule'], [11, 'X', 'Calldown: Extra Supplies', 'supplies', 'extraSupplies'], [12, 'C', 'Scanner Sweep', 'scan', 'scan'],
+];
+
 const MORPH_KEYS: Partial<Record<number, string>> = {
   [UnitType.Baneling]: 'E', [UnitType.Ravager]: 'V', [UnitType.Lurker]: 'E', [UnitType.Overseer]: 'V', [UnitType.BroodLord]: 'B',
 };
@@ -226,6 +231,24 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     }
   } else if (ctx.allowProduction !== false) {
     def.produces.forEach((type, i) => card.push(trainButton(ctx, ready, type, i)));
+  }
+
+  if (group.type === BuildingType.CommandCenter) {
+    const site = finished.find((eid) => upgradingTo[eid] === 0 && prodUnitType[eid] === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
+    const to = BUILDING_DEFS[BuildingType.OrbitalCommand]!;
+    if (site !== undefined) {
+      card.push({
+        slot: 10, key: key('B'), label: `Upgrade to ${to.name}`, icon: { kind: 'building', type: to.type }, minerals: to.costMinerals, gas: to.costGas, time: to.buildTime,
+        locked: requirement(ctx, to.requires) ?? (prodUnitType[site] > 0 ? 'Finish training first' : undefined),
+        action: { kind: 'command', command: CommandType.BuildingUpgrade, data: to.type, actors: [site] },
+      });
+    }
+  }
+  if (group.type === BuildingType.OrbitalCommand) {
+    const charged = finished.some((eid) => energy[eid] >= ORBITAL_CALL_COST);
+    for (const [slot, letter, label, name, target] of ORBITAL_CALLS) {
+      card.push({ slot, key: key(letter), label, icon: glyph(name), energy: ORBITAL_CALL_COST, locked: charged ? undefined : 'Not enough energy', action: { kind: 'target', target } });
+    }
   }
 
   (RESEARCH[group.type] ?? []).forEach(([upgrade, letter], i) => {
@@ -305,9 +328,9 @@ function unitCard(ctx: CardContext): CardButton[] {
     card.push({ ...button, slot });
   };
   for (const group of units) {
-    if (group.type === UnitType.SCV || group.type === UnitType.Drone) {
+    if (group.type === UnitType.SCV || group.type === UnitType.Drone || group.type === UnitType.MULE) {
       add({ slot: 5, key: key('G'), label: 'Gather', icon: glyph('gather'), action: { kind: 'target', target: 'gather' } });
-      if (ctx.allowBuilding !== false) {
+      if (ctx.allowBuilding !== false && group.type !== UnitType.MULE) {
         add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });
         add({ slot: 11, key: key('V'), label: 'Build Advanced Structure', icon: glyph('advanced'), action: { kind: 'page', page: 'advanced' } });
       }
@@ -365,6 +388,8 @@ export function hotkeyReference(owner: Faction): HotkeySection[] {
     const larva = isHatchType(def.type);
     add(def.name, [
       ...def.produces.map((type) => [larva && type !== UnitType.Queen ? `S, ${UNIT_KEYS[type]}` : UNIT_KEYS[type], UNIT_DEFS[type]!.name] as const),
+      ...(def.type === BuildingType.CommandCenter ? [['B', 'Upgrade to Orbital Command'] as const] : []),
+      ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([, letter, label]) => [letter, label] as const) : []),
       ...(LAB_RESEARCH[def.type] ? [['X', 'Tech Lab'], ['C', 'Reactor']] as Array<readonly [string, string]> : []),
       ...[...(RESEARCH[def.type] ?? []), ...(LAB_RESEARCH[def.type] ?? [])].map(([upgrade, letter]) => [letter, UPGRADE_NAMES[upgrade]] as const),
     ]);

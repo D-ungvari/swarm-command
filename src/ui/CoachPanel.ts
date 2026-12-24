@@ -59,6 +59,7 @@ export function macroReportHtml(report: MacroReport, zerg: boolean): string {
   const rows = [
     row('Supply blocked', clock(report.supplyBlocked), report.supplyBlocked < 15 ? 'coach-good' : report.supplyBlocked < 45 ? 'coach-late' : 'coach-bad'),
     zerg ? row('Larva capped', clock(report.larvaWasted)) : row('Command centers idle', clock(report.townHallIdle)),
+    ...(report.energyWasted > 0 ? [row('Orbital energy unused', clock(report.energyWasted))] : []),
     row('Idle worker time', clock(report.idleWorkerSeconds)),
     row('Average unspent', `${Math.round(report.averageMinerals)} minerals, ${Math.round(report.averageGas)} gas`),
   ];

@@ -1,4 +1,4 @@
-import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT } from './constants';
+import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT, isTownHall, SCAN_RADIUS } from './constants';
 import {
   MAP_COLS, MAP_ROWS, TILE_SIZE,
   Faction, UnitType, ResourceType, BuildingType, BuildState,
@@ -38,7 +38,7 @@ import {
   larvaCount, larvaRegenTimer,
   RESOURCE,
   
-  vanished, addonPending,
+  vanished, addonPending, upgradingTo,
 } from './ecs/components';
 import { UNIT_DEFS } from './data/units';
 import { BUILDING_DEFS } from './data/buildings';
@@ -111,6 +111,7 @@ const TARGET_HINTS: Record<CommandTarget, string> = {
   abduct: 'Abduct: choose an enemy', transfuse: 'Transfusion: choose an ally', lockOn: 'Lock On: choose an enemy', causticSpray: 'Caustic Spray: choose a structure',
   blindingCloud: 'Blinding Cloud: choose an area', parasiticBomb: 'Parasitic Bomb: choose an air unit', emp: 'EMP Round: choose an area', kd8Charge: 'KD8 Charge: choose an area',
   neuralParasite: 'Neural Parasite: choose an enemy', tacticalJump: 'Tactical Jump: choose a place',
+  mule: 'MULE: choose a mineral patch or place', scan: 'Scanner Sweep: choose an area', extraSupplies: 'Extra Supplies: choose a Supply Depot',
 };
 const FAILURE_TEXT: Record<string, string> = {
   'insufficient-minerals': 'Not enough minerals', 'insufficient-gas': 'Not enough gas', 'insufficient-resources': 'Not enough resources',
@@ -140,6 +141,7 @@ const ABILITY_AREAS: Partial<Record<CommandTarget, { radius: number; color: numb
   blindingCloud: { radius: BLINDING_CLOUD_RADIUS * TILE_SIZE, color: 0x9a55ff },
   emp: { radius: EMP_RADIUS * TILE_SIZE, color: 0x40d0ff },
   kd8Charge: { radius: KD8_RADIUS * TILE_SIZE, color: 0xff7a30 },
+  scan: { radius: SCAN_RADIUS * TILE_SIZE, color: 0x6fd8ff },
 };
 
 export class Game {
@@ -783,7 +785,7 @@ export class Game {
     const halls: number[] = [];
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (hasComponents(this.world, eid, BUILDING) && faction[eid] === this.playerFaction && hpCurrent[eid] > 0
-        && (buildingType[eid] === BuildingType.CommandCenter || isHatchType(buildingType[eid]))) halls.push(eid);
+        && isTownHall(buildingType[eid])) halls.push(eid);
     }
     if (halls.length === 0) return;
     this.townHallCycle = advance ? (this.townHallCycle + 1) % halls.length : Math.max(0, this.townHallCycle) % halls.length;
@@ -858,6 +860,9 @@ export class Game {
           break;
         case 'camera-shake':
           triggerCameraShake(event.amount);
+          break;
+        case 'drop-pod':
+          this.view.effects.dropPod(event.x / TILE_SIZE, event.y / TILE_SIZE, event.delay);
           break;
         case 'command-ping':
           this.view.effects.order(event.x / TILE_SIZE, event.y / TILE_SIZE, event.color);
@@ -1261,11 +1266,12 @@ export class Game {
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (faction[eid] !== this.playerFaction || hpCurrent[eid] <= 0) continue;
       if (hasComponents(this.world, eid, WORKER | POSITION)) {
+        if (unitType[eid] === UnitType.MULE) continue;
         workers++;
         if (workerState[eid] === 0 && commandMode[eid] === 0) idleWorkers++;
       } else if (hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete) {
         const produces = BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0;
-        if (produces > 0 && queuedCount(eid) === 0 && addonPending[eid] === 0 && (!isHatchType(buildingType[eid]) || larvaCount[eid] > 0)) idleProduction++;
+        if (produces > 0 && queuedCount(eid) === 0 && addonPending[eid] === 0 && upgradingTo[eid] === 0 && (!isHatchType(buildingType[eid]) || larvaCount[eid] > 0)) idleProduction++;
       }
     }
     return { workers, idleWorkers, idleProduction };
@@ -1290,7 +1296,7 @@ export class Game {
       if (faction[eid] !== this.playerFaction) continue;
       if (hpCurrent[eid] <= 0) continue;
       const ut = unitType[eid] as UnitType;
-      if (ut === UnitType.SCV || ut === UnitType.Drone) continue; // exclude workers
+      if (ut === UnitType.SCV || ut === UnitType.Drone || ut === UnitType.MULE) continue; // exclude workers
       selection.push(eid);
     }
     if (selection.length > 0) this.selectionController.replaceSelection(selection);
@@ -1598,7 +1604,7 @@ export class Game {
     }
 
     // Worker setup
-    if (type === UnitType.SCV || type === UnitType.Drone) {
+    if (type === UnitType.SCV || type === UnitType.Drone || type === UnitType.MULE) {
       addWorkerComponent(this.world, eid);
       workerBaseX[eid] = x;
       workerBaseY[eid] = y;
@@ -1640,6 +1646,7 @@ export class Game {
   private onSimulationAdmission(admission: CommandAdmission | undefined, command: GameCommand): void {
     const isEconomyCommand = command.type === CommandType.BuildPlace || command.type === CommandType.Produce ||
       command.type === CommandType.Cancel || command.type === CommandType.Research ||
+      command.type === CommandType.CalldownMule || command.type === CommandType.ScannerSweep || command.type === CommandType.ExtraSupplies ||
       command.type === CommandType.Addon || command.type === CommandType.BuildingUpgrade;
     if (!isEconomyCommand || !admission) return;
     if (admission.status === 'rejected') {

@@ -39,6 +39,9 @@ const PATHS: Record<string, string> = {
   reactor: '<circle cx="16" cy="16" r="3"/><ellipse cx="16" cy="16" rx="12" ry="5"/><ellipse cx="16" cy="16" rx="12" ry="5" transform="rotate(60 16 16)"/><ellipse cx="16" cy="16" rx="12" ry="5" transform="rotate(120 16 16)"/>',
   weapon: '<path d="M4 20l14-6 8-9-5 11-11 9zM8 18l5 6M4 28l5-6"/>',
   shield: '<path d="M16 4l10 4v8c0 6-4 10-10 12C10 26 6 22 6 16V8z"/><path d="M16 9v14M10 14h12"/>',
+  mule: '<path d="M8 12h16v9H8zM11 12V8h7v4M24 14l5-3M24 18l5 3M8 16H3M10 21l-3 7M22 21l3 7M16 21v7"/>',
+  supplies: '<path d="M6 14h20v13H6zM6 19h20M13 14v13M19 14v13M16 2v8M12 7l4 4 4-4"/>',
+  scan: '<circle cx="16" cy="18" r="10"/><circle cx="16" cy="18" r="4"/><path d="M16 18L24 8M16 2v6"/>',
   claw: '<path d="M7 28C6 16 9 8 14 4c-2 8 0 14 0 14M16 28c-1-9 2-16 7-20-2 7-1 12-1 12M4 28h20"/>',
 };
 

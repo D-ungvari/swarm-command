@@ -19,6 +19,7 @@ import { detectionSystem } from '../systems/DetectionSystem';
 import { combatSystem } from '../systems/CombatSystem';
 import { abilitySystem } from '../systems/AbilitySystem';
 import { morphSystem } from '../systems/MorphSystem';
+import { orbitalSystem } from '../systems/OrbitalSystem';
 import { gatherSystem } from '../systems/GatherSystem';
 import { deathSystem } from '../systems/DeathSystem';
 import { creepSystem } from '../systems/CreepSystem';
@@ -131,6 +132,7 @@ export class Simulation {
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
+    orbitalSystem(world, dt, gameTime, map, input.spawnUnit);
     gatherSystem(world, dt, map, resources, tickEvents);
     const resourcesAfter = playerResources.minerals + playerResources.gas;
     const gatheredResources = resourcesAfter - resourcesBefore;

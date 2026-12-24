@@ -7,13 +7,13 @@ import {
   movePathIndex, setPath,
   resourceRemaining, hpCurrent, hpMax,
   buildingType, buildState,
-  workerCountOnResource, gatherLegSpeed,
+  workerCountOnResource, gatherLegSpeed, unitType,
 } from '../ecs/components';
 import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } from '../ecs/queries';
 import {
   WorkerState, BuildingType, BuildState, TILE_SIZE,
   WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, GATHER_LEG_SECONDS, WORKER_MINE_RANGE,
-  REPAIR_RATE, REPAIR_COST_RATIO,
+  REPAIR_RATE, REPAIR_COST_RATIO, MULE_CARRY, MULE_MINE_MULT, UnitType,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
@@ -171,6 +171,11 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
 
 /** One worker harvests a resource at a time: wait for it, or move to a less crowded patch. */
 function tryStartMining(world: World, eid: number, target: number, map: MapData, events?: SimulationEventSink): void {
+  if (unitType[eid] === UnitType.MULE) {
+    // Shares the patch with an SCV, but not with another MULE
+    if (!muleMining(world, target)) startMining(world, eid, target, events);
+    return;
+  }
   if (workerCountOnResource[target] > 0) {
     if (!isGasTarget(world, target)) {
       const better = balanceMineralTarget(world, target, posX[eid], posY[eid], MINERAL_LINE_RADIUS);
@@ -186,10 +191,17 @@ function tryStartMining(world: World, eid: number, target: number, map: MapData,
   startMining(world, eid, target, events);
 }
 
+function muleMining(world: World, target: number): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (unitType[eid] === UnitType.MULE && workerState[eid] === WorkerState.Mining && workerTargetEid[eid] === target && hpCurrent[eid] > 0 && hasComponents(world, eid, WORKER)) return true;
+  }
+  return false;
+}
+
 /** Enter Mining state for a worker at a resource target. */
 function startMining(world: World, eid: number, target: number, events?: SimulationEventSink): void {
   beginMiningReservation(world, eid, target);
-  workerMineTimer[eid] = isGasTarget(world, target) ? GAS_MINE_DURATION : MINE_DURATION;
+  workerMineTimer[eid] = isGasTarget(world, target) ? GAS_MINE_DURATION : MINE_DURATION * (unitType[eid] === UnitType.MULE ? MULE_MINE_MULT : 1);
   movePathIndex[eid] = -1;
   events?.emit({ type: 'sound', cue: 'gather' });
 }
@@ -257,7 +269,7 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
   // Decrement saturation — worker is leaving to return to base
   releaseMiningReservation(world, eid);
 
-  const carryAmount = getCarryAmount(world, target);
+  const carryAmount = unitType[eid] === UnitType.MULE ? MULE_CARRY : getCarryAmount(world, target);
   const isGasCargo = isGasTarget(world, target);
 
   // Pick up resources (capped at remaining)
@@ -318,7 +330,7 @@ function tickReturningToBase(
     } else {
       // Mineral: stay on the same patch unless that leaves the line uneven
       workerState[eid] = WorkerState.MovingToResource;
-      const nextTarget = balanceMineralTarget(world, target, posX[eid], posY[eid], MINERAL_LINE_RADIUS);
+      const nextTarget = unitType[eid] === UnitType.MULE ? target : balanceMineralTarget(world, target, posX[eid], posY[eid], MINERAL_LINE_RADIUS);
       setOrderRelationship(world, 'worker', eid, nextTarget);
       pathToResource(eid, nextTarget, map);
     }

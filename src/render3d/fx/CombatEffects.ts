@@ -243,6 +243,21 @@ export class CombatEffects {
     this.marks.push({ kind, x, z, radius, color, start: this.now, life, seed: random() });
   }
 
+  /** Supply pod from orbit: a burning streak, then an impact when it lands. */
+  dropPod(x: number, z: number, delay: number): void {
+    const y = this.field.heightAt(x, z);
+    const speed = 26;
+    for (let i = 0; i < 3; i++) {
+      this.particles.spawn(i === 0 ? Sprite.Glow : Sprite.Flame, {
+        x, y: y + speed * delay + i * 0.5, z, vy: -speed, life: delay, size: 0.9 - i * 0.2, endSize: 0.7 - i * 0.2, color: i === 0 ? 0xfff0c8 : 0xffa040, gain: 2.4,
+      });
+    }
+    this.particles.spawn(Sprite.Ring, { x, y: y + 0.1, z, life: 0.4, delay, size: 0.4, endSize: 3, color: 0xffc070, gain: 1.4, alpha: 0.7 });
+    this.sparks({ x, y: y + 0.2, z }, 12, 0xffb050, 3.5, delay);
+    this.dust(x, y, z, 10, 1.3, delay);
+    this.scorch(x, z, 0.8, 8);
+  }
+
   /** Order confirmation on the ground. */
   order(x: number, z: number, color: number): void {
     this.marks.push({ kind: Decal.Order, x, z, radius: 0.75, color, start: this.now, life: 0.45, seed: 0 });

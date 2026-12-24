@@ -1,9 +1,9 @@
 import { type World, hasComponents } from '../ecs/world';
 import {
   BUILDING, UNIT_TYPE, addonPending, addonType, buildState, buildingType, faction, hpCurrent, larvaCount,
-  prodUnitType, unitType, upgradingTo, workerState, WORKER, commandMode,
+  prodUnitType, unitType, upgradingTo, workerState, WORKER, commandMode, energy,
 } from '../ecs/components';
-import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, UnitType, isHatchType } from '../constants';
+import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, UnitType, isHatchType, ORBITAL_CALL_COST, isCommandCenter } from '../constants';
 import type { PlayerResources } from '../types';
 import { addUnitsInProduction, supplyInProduction } from '../systems/ProductionQueue';
 import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
@@ -18,6 +18,8 @@ export interface MacroReport {
   supplyBlocked: number;
   /** Seconds in which no worker was being made while one could have been. */
   townHallIdle: number;
+  /** Seconds an Orbital Command sat on enough energy for another call, summed over all of them. */
+  energyWasted: number;
   /** Seconds of wasted larva regeneration, summed over hatcheries. */
   larvaWasted: number;
   averageMinerals: number;
@@ -35,6 +37,7 @@ export class MacroTracker {
   private lastSample = 0;
   private supplyBlocked = 0;
   private townHallIdle = 0;
+  private energyWasted = 0;
   private larvaWasted = 0;
   private bankMinerals = 0;
   private bankGas = 0;
@@ -71,7 +74,7 @@ export class MacroTracker {
   report(): MacroReport {
     const seconds = Math.max(1, this.sampled);
     return {
-      supplyBlocked: this.supplyBlocked, townHallIdle: this.townHallIdle, larvaWasted: this.larvaWasted,
+      supplyBlocked: this.supplyBlocked, townHallIdle: this.townHallIdle, energyWasted: this.energyWasted, larvaWasted: this.larvaWasted,
       averageMinerals: this.bankMinerals / seconds, averageGas: this.bankGas / seconds, idleWorkerSeconds: this.idleWorkerSeconds,
       workersByMinute: [...this.workersByMinute],
       steps: (this.order?.steps ?? []).map((step, i) => ({ label: step.label, supply: step.supply, target: step.time, done: this.done[i] })),
@@ -94,11 +97,15 @@ export class MacroTracker {
         const addon = addonType[eid] || addonPending[eid];
         if (addon !== AddonType.None) this.addons[addon]++;
         if (buildState[eid] !== BuildState.Complete) continue;
-        if (type === BuildingType.CommandCenter && prodUnitType[eid] === 0) this.townHallIdle += dt;
+        if (type === BuildingType.OrbitalCommand) {
+          this.structures[BuildingType.CommandCenter]++;
+          if (energy[eid] >= ORBITAL_CALL_COST) this.energyWasted += dt;
+        }
+        if (isCommandCenter(type) && prodUnitType[eid] === 0 && upgradingTo[eid] === 0) this.townHallIdle += dt;
         if (isHatchType(type) && larvaCount[eid] >= LARVA_MAX) this.larvaWasted += dt;
       } else if (hasComponents(world, eid, UNIT_TYPE)) {
         this.units[unitType[eid]]++;
-        if (hasComponents(world, eid, WORKER)) {
+        if (hasComponents(world, eid, WORKER) && unitType[eid] !== UnitType.MULE) {
           workers++;
           if (workerState[eid] === 0 && commandMode[eid] === 0) this.idleWorkerSeconds += dt;
         }

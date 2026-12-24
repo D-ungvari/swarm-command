@@ -81,6 +81,7 @@ export const enum UnitType {
   Overseer   = 33,
   BroodLord  = 34,
   SwarmHost  = 35,
+  MULE       = 36,
 }
 
 // ── Command modes ──
@@ -128,6 +129,17 @@ export const enum BuildingType {
   Rock = 40,
   // Terran Advanced
   FusionCore = 44,
+  OrbitalCommand = 43,
+}
+
+/** A Command Center in any of its forms. */
+export function isCommandCenter(bt: number): boolean {
+  return bt === BuildingType.CommandCenter || bt === BuildingType.OrbitalCommand;
+}
+
+/** Anything workers bring resources to. */
+export function isTownHall(bt: number): boolean {
+  return isCommandCenter(bt) || isHatchType(bt);
 }
 
 /** Returns true if the building type is Hatchery, Lair, or Hive (Zerg base building) */
@@ -254,6 +266,20 @@ export const LOCKON_DURATION = 14; // seconds
 export const LOCKON_RANGE = 7; // tiles (activation range)
 export const LOCKON_BREAK_RANGE = 15; // tiles (lock breaks beyond this)
 export const LOCKON_COOLDOWN = 4; // seconds
+
+// Orbital Command (Liquipedia, Legacy of the Void)
+export const ORBITAL_ENERGY_START = 50;
+export const ORBITAL_ENERGY_MAX = 200;
+export const ORBITAL_ENERGY_REGEN = 0.7875;  // per second
+export const ORBITAL_CALL_COST = 50;         // MULE, scan and extra supplies all cost the same
+export const MULE_LIFETIME = 64;             // seconds
+export const MULE_DROP_TIME = 1;             // seconds until the pod is down; our own pacing
+export const MULE_CARRY = 25;
+export const MULE_MINE_MULT = 2.05;          // times an SCV's mining time
+export const SCAN_RADIUS = 13;               // tiles
+export const SCAN_DURATION = 9;              // seconds
+export const EXTRA_SUPPLIES = 8;
+export const EXTRA_SUPPLIES_HP = 500;
 
 // Queen Transfuse
 export const TRANSFUSE_HEAL = 75;

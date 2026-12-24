@@ -5,6 +5,8 @@ import {
   cloaked, burrowed, revealed,
   isDetector, detectionRange,
 } from '../ecs/components';
+import { SCAN_RADIUS, TILE_SIZE } from '../constants';
+import { activeScans } from './OrbitalSystem';
 
 /**
  * Each tick: clear all revealed flags, then for each detector entity,
@@ -16,6 +18,14 @@ export function detectionSystem(world: World): void {
   // Phase 1: clear all revealed flags
   for (let eid = 1; eid < world.nextEid; eid++) {
     revealed[eid] = 0;
+  }
+
+  const scans = activeScans(world);
+  if (scans.length > 0) {
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (cloaked[eid] === 0 && burrowed[eid] === 0) continue;
+      if (scans.some((scan) => scan.faction !== faction[eid] && (posX[eid] - scan.x) ** 2 + (posY[eid] - scan.y) ** 2 <= (SCAN_RADIUS * TILE_SIZE) ** 2)) revealed[eid] = 1;
+    }
   }
 
   // Phase 2: for each detector, reveal nearby cloaked/burrowed enemies

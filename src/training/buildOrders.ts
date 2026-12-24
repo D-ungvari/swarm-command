@@ -29,7 +29,7 @@ const unit = (supply: number, time: string, label: string, type: UnitType, count
 const addon = (supply: number, time: string, label: string, type: AddonType, count: number): BuildStep => ({ supply, time: at(time), label, goal: { kind: 'addon', type, count } });
 const research = (supply: number, time: string, label: string, type: UpgradeType): BuildStep => ({ supply, time: at(time), label, goal: { kind: 'research', type } });
 
-/** Reference timings from published builds. Steps for things the game lacks (Orbital Command) are left out. */
+/** Reference timings from published builds. */
 export const BUILD_ORDERS: readonly BuildOrder[] = [
   {
     id: 'reaper-expand', name: 'Reaper expand', faction: Faction.Terran, source: 'https://lotv.spawningtool.com/build/97594/',
@@ -38,12 +38,14 @@ export const BUILD_ORDERS: readonly BuildOrder[] = [
       structure(15, '0:40', 'Barracks', BuildingType.Barracks, 1),
       structure(16, '0:45', 'Refinery', BuildingType.Refinery, 1),
       unit(19, '1:28', 'Reaper', UnitType.Reaper, 1),
+      structure(19, '1:28', 'Orbital Command', BuildingType.OrbitalCommand, 1),
       structure(20, '1:41', 'Command Center', BuildingType.CommandCenter, 2),
       structure(20, '1:50', 'Supply Depot', BuildingType.SupplyDepot, 2),
       unit(21, '2:00', 'Marine', UnitType.Marine, 1),
       structure(23, '2:09', 'Factory', BuildingType.Factory, 1),
       structure(23, '2:12', 'Refinery', BuildingType.Refinery, 2),
       addon(24, '2:23', 'Reactor', AddonType.Reactor, 1),
+      structure(26, '2:53', 'Orbital Command', BuildingType.OrbitalCommand, 2),
       structure(27, '3:02', 'Starport', BuildingType.Starport, 1),
       addon(27, '3:04', 'Tech Lab', AddonType.TechLab, 1),
       unit(27, '3:06', '2 Hellions', UnitType.Hellion, 2),

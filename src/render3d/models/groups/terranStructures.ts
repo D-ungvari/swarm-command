@@ -1,6 +1,6 @@
 import type { ModelFactory } from '../../kit';
 import { BuildingType } from '../../../constants';
-import { commandCenter } from '../structures/terran/commandCenter';
+import { commandCenter, orbitalCommand } from '../structures/terran/commandCenter';
 import { supplyDepot } from '../structures/terran/supplyDepot';
 import { barracks } from '../structures/terran/barracks';
 import { refinery } from '../structures/terran/refinery';
@@ -14,6 +14,7 @@ import { fusionCore } from '../structures/terran/fusionCore';
 
 export const TERRAN_STRUCTURES: Partial<Record<number, ModelFactory>> = {
   [BuildingType.CommandCenter]: commandCenter,
+  [BuildingType.OrbitalCommand]: orbitalCommand,
   [BuildingType.SupplyDepot]: supplyDepot,
   [BuildingType.Barracks]: barracks,
   [BuildingType.Refinery]: refinery,

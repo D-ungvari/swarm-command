@@ -320,6 +320,8 @@ export const prodSlot2TimeTotal = new Float32Array(MAX_ENTITIES);
 // ── Supply ──
 /** How much supply this entity provides */
 export const supplyProvided = new Uint8Array(MAX_ENTITIES);
+/** Game time at which a temporary unit ends, or 0. */
+export const expiresAt = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
 /** How much supply this entity costs (1 for units, 0 for buildings) */
@@ -509,6 +511,7 @@ export function resetComponents(eid: number): void {
   prodSlot2Progress[eid] = 0;
   prodSlot2TimeTotal[eid] = 0;
   supplyProvided[eid] = 0;
+  expiresAt[eid] = 0;
   gatherLegSpeed[eid] = 0;
   supplyCost[eid] = 0;
   // Clear production queue

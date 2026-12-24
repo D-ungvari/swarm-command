@@ -42,6 +42,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite, CommandType.Morph,
   CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
+  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -55,18 +56,20 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.NeuralParasite, CommandType.Morph, CommandType.LoadTransport, CommandType.UnloadTransport,
   CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce, CommandType.BuildPlace,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
+  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
   CommandType.Cancel,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
+  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
 ]);
 const WORLD_POINT_COMMANDS = new Set<number>([
   CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.BuildPlace, CommandType.Yamato,
   CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct, CommandType.Transfuse,
   CommandType.Snipe, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
   CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
-  CommandType.TacticalJump,
+  CommandType.TacticalJump, CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
 ]);
 const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.Stim, [UnitType.Marine, UnitType.Marauder]],
@@ -206,6 +209,10 @@ export class CommandGateway {
       case CommandType.LockOn:
       case CommandType.NeuralParasite:
         return findEnemyAt(this.world, wx, wy, playerFaction) || undefined;
+      case CommandType.CalldownMule:
+        return findResourceAt(this.world, wx, wy) || undefined;
+      case CommandType.ExtraSupplies:
+        return findBuildingAt(this.world, wx, wy, BuildingType.SupplyDepot) || undefined;
       case CommandType.ParasiticBomb:
         return findEnemyAirAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.CausticSpray: {
@@ -369,7 +376,11 @@ export class CommandGateway {
     if (commandType === CommandType.BuildingUpgrade) {
       if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) return false;
       return (buildingType[eid] === BuildingType.Hatchery && data === BuildingType.Lair) ||
-        (buildingType[eid] === BuildingType.Lair && data === BuildingType.Hive);
+        (buildingType[eid] === BuildingType.Lair && data === BuildingType.Hive) ||
+        (buildingType[eid] === BuildingType.CommandCenter && data === BuildingType.OrbitalCommand);
+    }
+    if (commandType === CommandType.CalldownMule || commandType === CommandType.ScannerSweep || commandType === CommandType.ExtraSupplies) {
+      return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.OrbitalCommand;
     }
     if (BUILDING_COMMANDS.has(commandType)) return hasComponents(this.world, eid, BUILDING);
     if (commandType === CommandType.Move) {
@@ -398,7 +409,7 @@ export class CommandGateway {
       return data === AddonType.TechLab || data === AddonType.Reactor;
     }
     if (commandType === CommandType.BuildingUpgrade) {
-      return data === BuildingType.Lair || data === BuildingType.Hive;
+      return data === BuildingType.Lair || data === BuildingType.Hive || data === BuildingType.OrbitalCommand;
     }
     return true;
   }

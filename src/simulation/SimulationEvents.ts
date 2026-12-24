@@ -17,6 +17,7 @@ export type SimulationEvent =
   | { readonly type: 'sound'; readonly cue: SoundCue; readonly unitType?: number; readonly action?: 'select' | 'command'; readonly x?: number; readonly y?: number }
   | { readonly type: 'projectile'; readonly fromX: number; readonly fromY: number; readonly toX: number; readonly toY: number; readonly unitType: number; readonly speed: number; readonly time: number; /** Set for weapon attacks, whose visuals come from the attacker itself. */ readonly attacker?: number }
   | { readonly type: 'build-failed'; readonly faction: number; readonly reason: string }
+  | { readonly type: 'drop-pod'; readonly x: number; readonly y: number; readonly time: number; readonly delay: number }
   | { readonly type: 'camera-shake'; readonly amount: number }
   | { readonly type: 'command-ping'; readonly x: number; readonly y: number; readonly color: number; readonly time: number }
   | { readonly type: 'damage-indicator'; readonly damage: DamageIndicatorEvent }

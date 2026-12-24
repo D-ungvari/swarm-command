@@ -13,6 +13,9 @@ import { findPath } from '../map/Pathfinder';
 import { cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
 import type { PlayerResources } from '../types';
 
+/** Grown out of another structure, never placed. */
+const UPGRADE_ONLY: ReadonlySet<number> = new Set([BuildingType.Lair, BuildingType.Hive, BuildingType.OrbitalCommand]);
+
 export type CreateBuilding = (type: BuildingType, owner: Faction, col: number, row: number) => number;
 
 const REACH_TILES = 1.6;
@@ -44,6 +47,7 @@ export function startConstruction(
   const def = BUILDING_DEFS[type];
   const res = resources?.[owner];
   if (!def || !res || unitType[worker] !== (owner === Faction.Zerg ? UnitType.Drone : UnitType.SCV)) return { status: 'rejected', reason: 'unavailable' };
+  if (UPGRADE_ONLY.has(def.type)) return { status: 'rejected', reason: 'unavailable' };
   if (def.requires !== null && !hasCompletedBuilding(world, owner, def.requires)) return { status: 'rejected', reason: 'missing-prerequisite' };
   if (!canPlace(map, owner, type, col, row)) return { status: 'rejected', reason: 'invalid-location' };
   if (res.minerals < def.costMinerals) return { status: 'rejected', reason: 'insufficient-minerals' };

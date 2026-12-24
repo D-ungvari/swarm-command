@@ -52,6 +52,9 @@ export const enum CommandType {
   Research = 47,
   Addon = 48,
   BuildingUpgrade = 49,
+  CalldownMule = 50,
+  ScannerSweep = 51,
+  ExtraSupplies = 52,
 }
 
 export interface GameCommand {

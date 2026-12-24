@@ -1,3 +1,4 @@
+import { calldownMule, isMule } from './OrbitalSystem';
 import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
@@ -21,7 +22,7 @@ import {
   MAP_COLS, MAP_ROWS, UpgradeType,
   Difficulty, DIFFICULTY_CONFIGS,
   INJECT_LARVA_COST, INJECT_LARVA_TIME,
-  WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS,
+  WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS, isCommandCenter, isTownHall, ORBITAL_CALL_COST,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -365,7 +366,7 @@ function aiQueueUnit(
     if (!isHatchType(buildingType[eid]) && queuedCount(eid) >= (addonType[eid] === AddonType.Reactor ? 2 : 1)) continue;
 
     // Check queue not full
-    if (addonPending[eid] > 0 || !hasQueueRoom(eid, uType) || !hasLarvaFor(eid, uType)) continue;
+    if (addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid])) || !hasQueueRoom(eid, uType) || !hasLarvaFor(eid, uType)) continue;
 
     // Zerg: check larva — pick building with most larva
     if (isHatchType(buildingType[eid])) {
@@ -431,12 +432,12 @@ function findMiningBases(world: World): Array<{ eid: number; patches: number; lo
   const bases: Array<{ eid: number; patches: number; load: number }> = [];
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
-    if (buildState[eid] !== BuildState.Complete || (buildingType[eid] !== BuildingType.CommandCenter && !isHatchType(buildingType[eid]))) continue;
+    if (buildState[eid] !== BuildState.Complete || (!isTownHall(buildingType[eid]))) continue;
     const patches = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE).length;
     if (patches > 0) bases.push({ eid, patches, load: 0 });
   }
   for (let w = 1; w < world.nextEid; w++) {
-    if (!hasComponents(world, w, WORKER) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
+    if (!hasComponents(world, w, WORKER) || isMule(w) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
     if (workerState[w] === WorkerState.Idle || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
     const home = bases.find((base) => Math.hypot(workerBaseX[w] - posX[base.eid], workerBaseY[w] - posY[base.eid]) <= TILE_SIZE);
     if (home) home.load++;
@@ -478,7 +479,7 @@ function assignIdleWorkers(world: World, map: MapData): void {
     const roomy = bases.reduce((a, b) => (b.load / b.patches < a.load / a.patches ? b : a));
     if (full.load / full.patches - roomy.load / roomy.patches > 0.6 && full.load > full.patches) {
       for (let w = 1; w < world.nextEid; w++) {
-        if (!hasComponents(world, w, WORKER | POSITION) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
+        if (!hasComponents(world, w, WORKER | POSITION) || isMule(w) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
         if (workerState[w] !== WorkerState.MovingToResource || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
         if (Math.hypot(workerBaseX[w] - posX[full.eid], workerBaseY[w] - posY[full.eid]) > TILE_SIZE) continue;
         cancelWorkerActivity(world, w);
@@ -495,7 +496,7 @@ function assignIdleWorkers(world: World, map: MapData): void {
     let nearest = 0;
     let nearestDist = Infinity;
     for (let w = 1; w < world.nextEid; w++) {
-      if (!hasComponents(world, w, WORKER | POSITION) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
+      if (!hasComponents(world, w, WORKER | POSITION) || isMule(w) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
       if (workerState[w] !== WorkerState.MovingToResource || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
       const distance = Math.hypot(posX[w] - posX[refinery], posY[w] - posY[refinery]);
       if (distance < nearestDist) { nearest = w; nearestDist = distance; }
@@ -520,7 +521,7 @@ function assignIdleWorkers(world: World, map: MapData): void {
       if (faction[b] !== currentAIFaction) continue;
       const isBase = currentAIFaction === Faction.Zerg
         ? isHatchType(buildingType[b])
-        : buildingType[b] === BuildingType.CommandCenter;
+        : isCommandCenter(buildingType[b]);
       if (!isBase) continue;
       if (buildState[b] !== BuildState.Complete) continue;
       if (hpCurrent[b] <= 0) continue;
@@ -570,7 +571,7 @@ function assignIdleWorkers(world: World, map: MapData): void {
 function countAIWorkers(world: World): number {
   let count = 0;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, WORKER | POSITION)) continue;
+    if (!hasComponents(world, eid, WORKER | POSITION) || isMule(eid)) continue;
     if (faction[eid] !== currentAIFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
     count++;
@@ -585,7 +586,7 @@ function countAIBases(world: World): number {
     if (faction[eid] !== currentAIFaction) continue;
     const isBase = currentAIFaction === Faction.Zerg
       ? isHatchType(buildingType[eid])
-      : buildingType[eid] === BuildingType.CommandCenter;
+      : isCommandCenter(buildingType[eid]);
     if (!isBase) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
@@ -598,7 +599,7 @@ function findTerranCC(world: World): number {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION)) continue;
     if (faction[eid] !== Faction.Terran) continue;
-    if (buildingType[eid] !== BuildingType.CommandCenter) continue;
+    if (!isCommandCenter(buildingType[eid])) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
     return eid;
@@ -679,7 +680,7 @@ function findAIBuilder(world: World, x: number, y: number): number {
   let best = 0;
   let bestDist = Infinity;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, WORKER | POSITION) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (!hasComponents(world, eid, WORKER | POSITION) || isMule(eid) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
     if (commandMode[eid] === CommandMode.Build || scoutEids.has(eid)) continue;
     const distance = Math.hypot(posX[eid] - x, posY[eid] - y);
     if (distance < bestDist) { best = eid; bestDist = distance; }
@@ -726,7 +727,7 @@ function basesStarted(world: World): number {
   let count = 0;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
-    if (buildingType[eid] === BuildingType.CommandCenter || isHatchType(buildingType[eid])) count++;
+    if (isTownHall(buildingType[eid])) count++;
   }
   return count;
 }
@@ -750,6 +751,32 @@ function advanceHatchery(world: World, res: PlayerResources, gameTime: number): 
   res.gas -= def.costGas;
   upgradingTo[hall] = next;
   upgradeProgress[hall] = upgradeTimeTotal[hall] = def.buildTime;
+}
+
+/** Upgrade Command Centers and spend their energy. True while the next upgrade is being saved for. */
+function runOrbitals(world: World, res: PlayerResources, gameTime: number): boolean {
+  let site = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || buildState[eid] !== BuildState.Complete) continue;
+    if (buildingType[eid] === BuildingType.OrbitalCommand && energy[eid] >= ORBITAL_CALL_COST) {
+      const patch = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE)
+        .reduce((best, other) => (best === 0 || resourceRemaining[other] > resourceRemaining[best] ? other : best), 0);
+      if (patch > 0) {
+        energy[eid] -= ORBITAL_CALL_COST;
+        calldownMule(world, currentAIFaction, posX[patch], posY[patch], patch, gameTime);
+      }
+    } else if (buildingType[eid] === BuildingType.CommandCenter && upgradingTo[eid] === 0 && queuedCount(eid) === 0) {
+      site = eid;
+    }
+  }
+  if (site === 0 || currentDifficulty === Difficulty.Easy) return false;
+  const def = BUILDING_DEFS[BuildingType.OrbitalCommand]!;
+  if (def.requires !== null && !hasCompletedBuilding(world, currentAIFaction, def.requires)) return false;
+  if (res.minerals < def.costMinerals) return true;
+  res.minerals -= def.costMinerals;
+  upgradingTo[site] = BuildingType.OrbitalCommand;
+  upgradeProgress[site] = upgradeTimeTotal[site] = def.buildTime;
+  return false;
 }
 
 function countBuildings(world: World, type: BuildingType): number {
@@ -806,6 +833,8 @@ function runMacroManagement(
       }
     }
   }
+
+  if (currentAIFaction === Faction.Terran && runOrbitals(world, res, gameTime)) return;
 
   // Bases go down on a clock, and everything else waits until this one is paid for
   savingForBase = defenseEids.size === 0 && basesStarted(world) < basesDue(gameTime) && expansionCount < expansionLocations.length;

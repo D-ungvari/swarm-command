@@ -2,7 +2,12 @@ import { block, cylinder, lathe, ModelBuilder, plate, S, sphere, type Model } fr
 import { antenna, bayDoor, blink, chip, digits, dish, fanBlades, fanWell, hazard, lamp, loft, radial, railing, Rig, rod, roofPlate, slab, T, vent } from './parts';
 
 /** Terraced octagonal headquarters on four landing legs: ribbed dome, bridge tower, radar, docking bays. */
-export function commandCenter(): Model {
+export function commandCenter(): Model { return headquarters(false); }
+
+/** The same hall with an uplink dish on the dome and four signal masts. */
+export function orbitalCommand(): Model { return headquarters(true); }
+
+function headquarters(orbital: boolean): Model {
   const b = new ModelBuilder();
   b.part('body')
     .part('radar', [-1.12, 1.5, -1.12])
@@ -10,6 +15,8 @@ export function commandCenter(): Model {
     .part('fanL', [1.42, 1.1, 1.36])
     .part('fanR', [-1.42, 1.1, 1.36])
     .part('beacon', [0, 2.2, 0])
+    .part('uplink', [0, 2.2, 0])
+    .part('pulse', [0, 2.2, 0])
     .part('blinkers', [0, 1.1, 0])
     .part('glow', [0, 0.5, 2.0])
     .part('clampL', [0.62, 0.72, 2.12])
@@ -155,13 +162,16 @@ export function commandCenter(): Model {
     r.add(rod(0.05, 0.08, 8, 0.045), S.gunmetal, [x, 1.05, z]);
     lamps.add(rod(0.032, 0.05, 6, 0.025), S.lightRed, [x, 1.11, z]);
   }
-  r.on('beacon').add(rod(0.02, 0.34, 6, 0.012), S.steel, [0, 2.36, 0]).add(sphere(0.035, 8), S.lightRed, [0, 2.54, 0]);
+  if (orbital) uplink(r);
+  else r.on('beacon').add(rod(0.02, 0.34, 6, 0.012), S.steel, [0, 2.36, 0]).add(sphere(0.035, 8), S.lightRed, [0, 2.54, 0]);
   const pistons = r.on('pistons');
   radial(4, Math.PI / 4, (a) => pistons.frame([0, 0, 0], a).add(cylinder(0.07, 0.07, 0.16, 10), S.brass, [0.24, 1.08, 1.62]).add(cylinder(0.07, 0.07, 0.16, 10), S.brass, [-0.24, 1.08, 1.62]));
   lamp(r, [0.46, 1.0, 1.98], T.window);
   lamp(r, [-0.46, 1.0, 1.98], T.window);
 
-  return b.build({ height: 2.6, radius: 2.55 }, (p, s) => {
+  return b.build({ height: orbital ? 3.2 : 2.6, radius: 2.55 }, (p, s) => {
+    p.uplink.ry = s.time * 0.22 + Math.sin(s.time * 0.5) * 0.4;
+    p.pulse.y = blink(s.time, 1.1, 0.55) ? 0 : -0.12;
     const spin = s.time * (0.7 + s.busy * 9);
     p.fanL.ry = spin;
     p.fanR.ry = -spin - 0.4;
@@ -179,5 +189,27 @@ export function commandCenter(): Model {
     const clamp = 0.12 * (0.5 + 0.5 * Math.sin(s.time * 2.4)) * s.busy;
     p.clampL.x = -clamp;
     p.clampR.x = clamp;
+  });
+}
+
+function uplink(r: Rig): void {
+  const head = r.on('uplink');
+  head.add(cylinder(0.26, 0.32, 0.16, 16), S.gunmetal, [0, 2.3, 0]);
+  head.add(block(0.12, 0.5, 0.2, { bevel: 0.03 }), T.pale, [0.27, 2.55, -0.04], [0, 0, 0.08], true);
+  head.add(cylinder(0.09, 0.09, 0.62, 12), S.steel, [0, 2.7, -0.04], [0, 0, Math.PI / 2]);
+  dish(head, [0, 2.72, 0.04], 0.92, 0.85, T.pale, 32);
+  head.add(block(0.34, 0.26, 0.3, { bevel: 0.05 }), S.armor, [0, 2.6, -0.32]);
+  head.add(chip(0.2, 0.05, 0.03), T.windowBlue, [0, 2.62, -0.48]);
+  head.add(block(0.5, 0.05, 0.06, { bevel: 0.015 }), S.hazard, [0, 2.44, -0.2]);
+  // Masts on the terrace corners carry the beam guides
+  radial(4, Math.PI / 4, (a) => {
+    const mast = r.frame([0, 0, 0], a);
+    mast.add(slab(0.44, 0.14, 0.44, 0.12, 0.03), S.gunmetal, [0, 1.13, 1.72]);
+    mast.add(block(0.2, 1.1, 0.18, { bevel: 0.035, taper: [0.55, 0.55], shear: [0, -0.16] }), S.armor, [0, 1.72, 1.64]);
+    mast.add(block(0.26, 0.09, 0.24, { bevel: 0.02 }), S.steel, [0, 1.6, 1.66]);
+    mast.add(block(0.05, 0.42, 0.3, { bevel: 0.015, taper: [1, 0.5] }), T.pale, [0.13, 2.2, 1.5], [0, 0, 0.12], true);
+    mast.add(chip(0.05, 0.5, 0.02), T.windowBlue, [0, 1.85, 1.72], [-0.14, 0, 0]);
+    const tip = r.on('pulse').frame([0, 0, 0], a);
+    tip.add(sphere(0.07, 12), S.lightBlue, [0, 2.36, 1.48]);
   });
 }

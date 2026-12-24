@@ -2,7 +2,7 @@ import { TILE_SIZE, UnitType } from '../constants';
 
 /** Collision radii in tiles, matching SC2's unit footprints. */
 const RADII: Partial<Record<UnitType, number>> = {
-  [UnitType.SCV]: 0.375, [UnitType.Marine]: 0.375, [UnitType.Marauder]: 0.5625, [UnitType.Reaper]: 0.375, [UnitType.Ghost]: 0.375,
+  [UnitType.SCV]: 0.375, [UnitType.MULE]: 0.5, [UnitType.Marine]: 0.375, [UnitType.Marauder]: 0.5625, [UnitType.Reaper]: 0.375, [UnitType.Ghost]: 0.375,
   [UnitType.Hellion]: 0.625, [UnitType.WidowMine]: 0.5, [UnitType.Cyclone]: 0.75, [UnitType.SiegeTank]: 0.875, [UnitType.Thor]: 1,
   [UnitType.Viking]: 0.75, [UnitType.Medivac]: 0.75, [UnitType.Liberator]: 0.75, [UnitType.Banshee]: 0.75, [UnitType.Raven]: 0.625, [UnitType.Battlecruiser]: 1.25,
   [UnitType.Drone]: 0.375, [UnitType.Zergling]: 0.375, [UnitType.Baneling]: 0.375, [UnitType.Queen]: 0.875, [UnitType.Roach]: 0.625, [UnitType.Ravager]: 0.75,

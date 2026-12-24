@@ -4,7 +4,8 @@ import {
   posX, posY, faction, hpCurrent,
   buildingType, isAir, unitType,
 } from '../ecs/components';
-import { BuildingType, UnitType, MAP_COLS, MAP_ROWS, TILE_SIZE, activePlayerFaction } from '../constants';
+import { BuildingType, UnitType, MAP_COLS, MAP_ROWS, TILE_SIZE, activePlayerFaction, SCAN_RADIUS } from '../constants';
+import { activeScans } from './OrbitalSystem';
 import type { MapData } from '../map/MapData';
 
 /** Fog states: 0 = unexplored (black), 1 = explored but not visible (dark), 2 = currently visible */
@@ -44,7 +45,7 @@ const UNIT_SIGHT: Partial<Record<number, number>> = {
   [UnitType.BroodLord]: 12, [UnitType.SwarmHost]: 10,
 };
 const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
-  [BuildingType.CommandCenter]: 11, [BuildingType.MissileTurret]: 11, [BuildingType.Hatchery]: 10, [BuildingType.Lair]: 11, [BuildingType.Hive]: 12,
+  [BuildingType.CommandCenter]: 11, [BuildingType.OrbitalCommand]: 11, [BuildingType.MissileTurret]: 11, [BuildingType.Hatchery]: 10, [BuildingType.Lair]: 11, [BuildingType.Hive]: 12,
   [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
 };
 
@@ -109,6 +110,21 @@ export function fogSystem(world: World, map?: MapData): void {
             changed = true;
           }
         }
+      }
+    }
+  }
+
+  // Scanner sweeps see over cliffs
+  for (const scan of activeScans(world)) {
+    if (scan.faction !== activePlayerFaction) continue;
+    const col = Math.floor(scan.x / TILE_SIZE);
+    const row = Math.floor(scan.y / TILE_SIZE);
+    for (let r = Math.max(0, row - SCAN_RADIUS); r <= Math.min(MAP_ROWS - 1, row + SCAN_RADIUS); r++) {
+      for (let c = Math.max(0, col - SCAN_RADIUS); c <= Math.min(MAP_COLS - 1, col + SCAN_RADIUS); c++) {
+        const idx = r * MAP_COLS + c;
+        if ((c - col) ** 2 + (r - row) ** 2 > SCAN_RADIUS * SCAN_RADIUS || fogGrid[idx] === FOG_VISIBLE) continue;
+        fogGrid[idx] = FOG_VISIBLE;
+        changed = true;
       }
     }
   }

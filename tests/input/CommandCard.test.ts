@@ -63,7 +63,7 @@ describe('command card', () => {
       expectNoClashes(card, page);
       return card.flatMap((button) => (button.action.kind === 'place' ? [button.action.building] : []));
     });
-    const buildable = structureTypes.filter((def) => def.faction === owner && def.type !== BuildingType.Lair && def.type !== BuildingType.Hive);
+    const buildable = structureTypes.filter((def) => def.faction === owner && def.type !== BuildingType.Lair && def.type !== BuildingType.Hive && def.type !== BuildingType.OrbitalCommand);
     expect([...offered].sort((a, b) => a - b)).toEqual(buildable.map((def) => def.type).sort((a, b) => a - b));
   });
 

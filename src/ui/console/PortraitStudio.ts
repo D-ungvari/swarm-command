@@ -86,7 +86,7 @@ export class PortraitStudio {
     if (!model) return;
     const time = performance.now() / 1000;
     Object.assign(this.state, { alt: 0, combat: 0, sinceAttack: 99, health: 1, busy: 0 }, pose, { time });
-    const close = subject.kind === 'unit' && model.meta.hover === undefined && model.meta.height > model.meta.radius * 1.3;
+    const close = subject.kind === 'unit' && model.meta.hover === undefined && model.meta.height > model.meta.radius * 1.8;
     this.shoot(model, owner, target.width, 0.6 + Math.sin(time * 0.35) * 0.22, close ? 0.2 : 0.42, true, close ? 0.66 : 0.98);
     const ctx = target.getContext('2d')!;
     ctx.clearRect(0, 0, target.width, target.height);

@@ -66,6 +66,8 @@ export type CommandEffectRejectionReason =
   | 'insufficient-gas'
   | 'no-larva'
   | 'insufficient-supply'
+  | 'insufficient-energy'
+  | 'invalid-target'
   | 'queue-full'
   | 'missing-prerequisite'
   | 'invalid-location'

@@ -3,6 +3,7 @@ import {
   RGBADepthPacking, RGBAFormat, UnsignedByteType, type IUniform, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { noise3 } from './kit/sdf';
+import { FOG_GLSL } from './world/fogOfWar';
 
 /** Uniforms shared by every material that draws models or terrain. */
 export interface SharedUniforms {
@@ -148,6 +149,7 @@ if (vFx.y > 0.0 && ditherThreshold < vFx.y) discard;
 `;
 
 const FRAGMENT_HEADER = /* glsl */`
+${FOG_GLSL}
 uniform sampler2D uDetail;
 uniform float uTime;
 varying vec3 vPaint;
@@ -199,7 +201,7 @@ function patchVertex(shader: WebGLProgramParametersWithUniforms, depthOnly: bool
 }
 
 /** One material draws every unit, building and prop; per-vertex attributes carry the surface. */
-export function createUnitMaterial(uniforms: SharedUniforms): MeshStandardMaterial {
+export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar?: boolean } = {}): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 1 });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -246,8 +248,8 @@ export function createUnitMaterial(uniforms: SharedUniforms): MeshStandardMateri
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(vMat.x * metalMul, 0.0, 1.0);')
       .replace('#include <normal_fragment_maps>', /* glsl */`
         if (detailKind > 0) {
-          float strength = detailKind == 1 ? 0.75 : detailKind == 2 ? 0.8 : detailKind == 3 ? 0.7 : 1.6;
-          vec3 slope = triplanarSlope(detailScale, detailKind == 2 || detailKind == 3);
+          float strength = detailKind == 1 ? 0.75 : detailKind == 2 ? 0.8 : detailKind == 3 ? 0.7 : 1.0;
+          vec3 slope = triplanarSlope(detailScale, detailKind != 1);
           normal = normalize(normal - vToView * slope * strength);
         }`)
       .replace('#include <aomap_fragment>', /* glsl */`
@@ -264,8 +266,12 @@ export function createUnitMaterial(uniforms: SharedUniforms): MeshStandardMateri
         // Hot edge where construction is being printed
         float edge = vFx.x - vWorld.y;
         if (vFx.x < 90.0) totalEmissiveRadiance += vTeam.rgb * smoothstep(0.12, 0.0, edge) * 2.5;`);
+    if (options.fogOfWar) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <opaque_fragment>', 'outgoingLight *= fogOfWar(vWorld.xz);\n#include <opaque_fragment>');
+    }
   };
-  material.customProgramCacheKey = () => 'swarm-unit';
+  material.customProgramCacheKey = () => (options.fogOfWar ? 'swarm-unit-fog' : 'swarm-unit');
   return material;
 }
 

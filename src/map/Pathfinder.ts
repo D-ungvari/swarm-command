@@ -1,26 +1,91 @@
-import PF from 'pathfinding';
 import { type MapData, setPathfinderInvalidator } from './MapData';
 
-let cachedGrid: PF.Grid | null = null;
-let cachedMap: MapData | null = null;
-
-// Register cache invalidation callback with MapData
-setPathfinderInvalidator(() => {
-  cachedGrid = null;
-  cachedMap = null;
-});
-const finder = new PF.AStarFinder({
-  allowDiagonal: true,
-  dontCrossCorners: true,
-});
-
 /**
- * Find a path from (startCol, startRow) to (endCol, endRow).
- * Returns array of [col, row] waypoints (excluding start).
+ * A* over the tile grid with reusable typed-array scratch space, followed by string pulling so
+ * units walk straight lines instead of 45° staircases. No allocation happens during the search.
  */
+
+let capacity = 0;
+let gScore = new Float32Array(0);
+let parent = new Int32Array(0);
+let visitedStamp = new Uint32Array(0);
+let closedStamp = new Uint32Array(0);
+let heap = new Int32Array(0);
+let heapScore = new Float32Array(0);
+let heapSize = 0;
+let stamp = 0;
+/** Bumped whenever the walkable grid changes; lets callers drop cached routes. */
+let gridRevision = 0;
+
+setPathfinderInvalidator(() => { gridRevision++; });
+
+export function pathGridRevision(): number {
+  return gridRevision;
+}
+
+const SQRT2 = Math.SQRT2;
+
+function ensureCapacity(size: number): void {
+  if (size <= capacity) return;
+  capacity = size;
+  gScore = new Float32Array(size);
+  parent = new Int32Array(size);
+  visitedStamp = new Uint32Array(size);
+  closedStamp = new Uint32Array(size);
+  heap = new Int32Array(size * 8);
+  heapScore = new Float32Array(size * 8);
+}
+
+function push(node: number, score: number): void {
+  let i = heapSize++;
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (heapScore[up] <= score) break;
+    heap[i] = heap[up];
+    heapScore[i] = heapScore[up];
+    i = up;
+  }
+  heap[i] = node;
+  heapScore[i] = score;
+}
+
+function pop(): number {
+  const top = heap[0];
+  heapSize--;
+  if (heapSize > 0) {
+    const node = heap[heapSize];
+    const score = heapScore[heapSize];
+    let i = 0;
+    for (;;) {
+      let child = i * 2 + 1;
+      if (child >= heapSize) break;
+      if (child + 1 < heapSize && heapScore[child + 1] < heapScore[child]) child++;
+      if (heapScore[child] >= score) break;
+      heap[i] = heap[child];
+      heapScore[i] = heapScore[child];
+      i = child;
+    }
+    heap[i] = node;
+    heapScore[i] = score;
+  }
+  return top;
+}
+
+const OUTER_BORDER = 2;
+
+function isOpen(map: MapData, col: number, row: number, cliffJump: boolean): boolean {
+  if (col < 0 || col >= map.cols || row < 0 || row >= map.rows) return false;
+  const i = row * map.cols + col;
+  if (map.walkable[i] === 1) return true;
+  // Reapers hop cliffs and rock formations, but not water, resources, buildings or the map edge.
+  return cliffJump && map.tiles[i] === 4 && col >= OUTER_BORDER && row >= OUTER_BORDER &&
+    col < map.cols - OUTER_BORDER && row < map.rows - OUTER_BORDER;
+}
+
 /**
  * Find a path from (startCol, startRow) to (endCol, endRow).
- * Returns array of [col, row] waypoints (excluding start).
+ * Returns array of [col, row] waypoints (excluding start). When the goal is blocked or cut off, the
+ * path leads to the closest tile that can be reached, as in SC2. Returns [] when no step helps.
  * Set cliffJump=true for Reaper units (can traverse cliff tiles).
  */
 export function findPath(
@@ -31,74 +96,85 @@ export function findPath(
   endRow: number,
   cliffJump = false,
 ): Array<[number, number]> {
-  // Rebuild grid if map changed
-  if (cachedMap !== map) {
-    cachedGrid = new PF.Grid(map.cols, map.rows);
-    for (let r = 0; r < map.rows; r++) {
-      for (let c = 0; c < map.cols; c++) {
-        cachedGrid.setWalkableAt(c, r, map.walkable[r * map.cols + c] === 1);
+  const { cols, rows } = map;
+  startCol = clamp(startCol, 0, cols - 1);
+  startRow = clamp(startRow, 0, rows - 1);
+  endCol = clamp(endCol, 0, cols - 1);
+  endRow = clamp(endRow, 0, rows - 1);
+  if (startCol === endCol && startRow === endRow) return [];
+  if (hasLineOfSight(startCol, startRow, endCol, endRow, map, cliffJump)) return [[endCol, endRow]];
+
+  ensureCapacity(cols * rows);
+  if (++stamp === 0xffffffff) { visitedStamp.fill(0); closedStamp.fill(0); stamp = 1; }
+  heapSize = 0;
+
+  const start = startRow * cols + startCol;
+  const goal = endRow * cols + endCol;
+  gScore[start] = 0;
+  parent[start] = -1;
+  visitedStamp[start] = stamp;
+  let best = start;
+  let bestH = octile(startCol - endCol, startRow - endRow);
+  push(start, bestH);
+  let found = false;
+
+  while (heapSize > 0) {
+    const node = pop();
+    if (closedStamp[node] === stamp) continue;
+    closedStamp[node] = stamp;
+    if (node === goal) { found = true; break; }
+    const col = node % cols;
+    const row = (node - col) / cols;
+    const h = octile(col - endCol, row - endRow);
+    if (h < bestH) { bestH = h; best = node; }
+
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dc === 0 && dr === 0) continue;
+        const c = col + dc;
+        const r = row + dr;
+        if (!isOpen(map, c, r, cliffJump)) continue;
+        // Never cut a blocked corner
+        if (dc !== 0 && dr !== 0 && (!isOpen(map, c, row, cliffJump) || !isOpen(map, col, r, cliffJump))) continue;
+        const next = r * cols + c;
+        if (closedStamp[next] === stamp) continue;
+        const g = gScore[node] + (dc !== 0 && dr !== 0 ? SQRT2 : 1);
+        if (visitedStamp[next] === stamp && g >= gScore[next]) continue;
+        visitedStamp[next] = stamp;
+        gScore[next] = g;
+        parent[next] = node;
+        push(next, g + octile(c - endCol, r - endRow));
       }
     }
-    cachedMap = map;
   }
 
-  // Reaper cliff jump: use a grid where all non-building tiles are walkable
-  if (cliffJump) {
-    const reaperGrid = new PF.Grid(map.cols, map.rows);
-    for (let r = 0; r < map.rows; r++) {
-      for (let c = 0; c < map.cols; c++) {
-        // Walkable if normal walkable OR if it's a cliff (unwalkable but not a building slot)
-        const idx = r * map.cols + c;
-        const isWalkable = map.walkable[idx] === 1 || (map.elevation && map.elevation[idx] <= 2);
-        reaperGrid.setWalkableAt(c, r, isWalkable);
-      }
-    }
-    startCol = clamp(startCol, 0, map.cols - 1);
-    startRow = clamp(startRow, 0, map.rows - 1);
-    endCol = clamp(endCol, 0, map.cols - 1);
-    endRow = clamp(endRow, 0, map.rows - 1);
-    if (!reaperGrid.isWalkableAt(startCol, startRow) || !reaperGrid.isWalkableAt(endCol, endRow)) return [];
-    const clone = reaperGrid.clone();
-    const rawPath = finder.findPath(startCol, startRow, endCol, endRow, clone);
-    return smoothPath(rawPath.slice(1) as Array<[number, number]>, map, true);
+  let node = found ? goal : best;
+  if (node === start) return [];
+  const raw: Array<[number, number]> = [];
+  while (node !== -1) {
+    const col = node % cols;
+    raw.push([col, (node - col) / cols]);
+    node = parent[node];
   }
-
-  // Clamp to bounds
-  startCol = clamp(startCol, 0, map.cols - 1);
-  startRow = clamp(startRow, 0, map.rows - 1);
-  endCol = clamp(endCol, 0, map.cols - 1);
-  endRow = clamp(endRow, 0, map.rows - 1);
-
-  // If start or end is unwalkable, bail
-  if (!cachedGrid!.isWalkableAt(startCol, startRow) ||
-      !cachedGrid!.isWalkableAt(endCol, endRow)) {
-    return [];
-  }
-
-  // Clone grid (pathfinding lib mutates it)
-  const gridClone = cachedGrid!.clone();
-  const rawPath = finder.findPath(startCol, startRow, endCol, endRow, gridClone);
-
-  // Skip the first point (that's where we already are)
-  const path = rawPath.slice(1) as Array<[number, number]>;
-  return smoothPath(path, map, false);
+  raw.reverse();
+  return pullString(raw, map, cliffJump);
 }
 
-/** Remove redundant waypoints by checking line-of-sight between non-adjacent points */
-function smoothPath(path: Array<[number, number]>, map: MapData, _cliffJump = false): Array<[number, number]> {
-  if (path.length < 3) return path;
-  const result: Array<[number, number]> = [path[0]];
-  let anchor = 0;
+function octile(dc: number, dr: number): number {
+  const a = Math.abs(dc);
+  const b = Math.abs(dr);
+  return a > b ? a + (SQRT2 - 1) * b : b + (SQRT2 - 1) * a;
+}
 
+/** Drop every waypoint that can be skipped by walking straight. Result excludes the start tile. */
+function pullString(path: Array<[number, number]>, map: MapData, cliffJump: boolean): Array<[number, number]> {
+  const result: Array<[number, number]> = [];
+  let anchor = 0;
   while (anchor < path.length - 1) {
     let furthest = anchor + 1;
-    // Find furthest waypoint we can reach in a straight line
     for (let test = anchor + 2; test < path.length; test++) {
-      if (hasLineOfSight(path[anchor], path[test], map)) {
-        furthest = test;
-      } else {
-        break;
-      }
+      if (!hasLineOfSight(path[anchor][0], path[anchor][1], path[test][0], path[test][1], map, cliffJump)) break;
+      furthest = test;
     }
     result.push(path[furthest]);
     anchor = furthest;
@@ -106,24 +182,32 @@ function smoothPath(path: Array<[number, number]>, map: MapData, _cliffJump = fa
   return result;
 }
 
-/** Check if a straight line between two tile coords is walkable */
-function hasLineOfSight(a: [number, number], b: [number, number], map: MapData): boolean {
-  // Bresenham-style line check
-  let [x0, y0] = a;
-  let [x1, y1] = b;
-  const dx = Math.abs(x1 - x0);
-  const dy = Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1;
-  const sy = y0 < y1 ? 1 : -1;
-  let err = dx - dy;
-
-  while (true) {
-    if (x0 < 0 || x0 >= map.cols || y0 < 0 || y0 >= map.rows) return false;
-    if (map.walkable[y0 * map.cols + x0] !== 1) return false;
-    if (x0 === x1 && y0 === y1) break;
-    const e2 = 2 * err;
-    if (e2 > -dy) { err -= dy; x0 += sx; }
-    if (e2 < dx) { err += dx; y0 += sy; }
+/** Every tile the straight line touches must be open, corners included. */
+export function hasLineOfSight(c0: number, r0: number, c1: number, r1: number, map: MapData, cliffJump = false): boolean {
+  let col = c0;
+  let row = r0;
+  const dc = Math.abs(c1 - c0);
+  const dr = Math.abs(r1 - r0);
+  const sc = c1 > c0 ? 1 : -1;
+  const sr = r1 > r0 ? 1 : -1;
+  let error = dc - dr;
+  let steps = 1 + dc + dr;
+  while (steps-- > 0) {
+    if (!isOpen(map, col, row, cliffJump)) return false;
+    if (error > 0) {
+      col += sc;
+      error -= dr * 2;
+    } else if (error < 0) {
+      row += sr;
+      error += dc * 2;
+    } else {
+      if (col === c1 && row === r1) return true;
+      if (!isOpen(map, col + sc, row, cliffJump) || !isOpen(map, col, row + sr, cliffJump)) return false;
+      col += sc;
+      row += sr;
+      error += (dc - dr) * 2;
+      steps--;
+    }
   }
   return true;
 }

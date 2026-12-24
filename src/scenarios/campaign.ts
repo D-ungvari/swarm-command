@@ -14,7 +14,7 @@ export const TERRAN_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Combat micro basics — attack-move, hold position',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: [
         ...Array.from({ length: 8 }, (_, i) => ({
           type: UnitType.Marine,
@@ -53,7 +53,7 @@ export const TERRAN_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Economy and production under pressure',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 4 }, (_, i) => ({
         type: UnitType.SCV,
         col: 12 + i * 2,
@@ -90,7 +90,7 @@ export const TERRAN_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Siege Tank positioning and slow push',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 4 }, (_, i) => ({
           type: UnitType.SiegeTank,
@@ -142,7 +142,7 @@ export const TERRAN_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Air defense and mixed army control',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: [
         ...Array.from({ length: 8 }, (_, i) => ({
           type: UnitType.Marine,
@@ -194,7 +194,7 @@ export const TERRAN_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Full game — build order, army composition, timing attack',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 4 }, (_, i) => ({
         type: UnitType.SCV,
         col: 12 + i * 2,
@@ -231,7 +231,7 @@ export const ZERG_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Zergling surround micro',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: [
         ...Array.from({ length: 6 }, (_, i) => ({
           type: UnitType.Drone,
@@ -273,7 +273,7 @@ export const ZERG_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Baneling bust execution',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 20 }, (_, i) => ({
           type: UnitType.Zergling,
@@ -316,7 +316,7 @@ export const ZERG_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Roach-Ravager timing — use Corrosive Bile on Tanks',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 8 }, (_, i) => ({
           type: UnitType.Roach,
@@ -366,7 +366,7 @@ export const ZERG_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Mutalisk hit-and-run worker harassment',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 8 }, (_, i) => ({
         type: UnitType.Mutalisk,
         col: 15 + (i % 4) * 3,
@@ -411,7 +411,7 @@ export const ZERG_CAMPAIGN: Scenario[] = [
     sc2Concept: 'Full game as Zerg — inject, creep, army composition',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 4 }, (_, i) => ({
         type: UnitType.Drone,
         col: 12 + i * 2,

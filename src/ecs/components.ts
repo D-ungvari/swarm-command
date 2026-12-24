@@ -306,6 +306,10 @@ export const prodSlot2TimeTotal = new Float32Array(MAX_ENTITIES);
 // ── Supply ──
 /** How much supply this entity provides */
 export const supplyProvided = new Uint8Array(MAX_ENTITIES);
+/** Supply held by units currently in production here; handed over to the unit when it spawns. */
+export const prodSupplyReserved = new Float32Array(MAX_ENTITIES);
+/** Speed cap (px/s) for the current mining leg; 0 = no cap. */
+export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
 /** How much supply this entity costs (1 for units, 0 for buildings) */
 export const supplyCost = new Uint8Array(MAX_ENTITIES);
 
@@ -325,6 +329,7 @@ export const paths: Float32Array[] = new Array(MAX_ENTITIES);
 export const pathLengths = new Uint8Array(MAX_ENTITIES);
 
 export function setPath(eid: number, waypoints: Array<[number, number]>): void {
+  gatherLegSpeed[eid] = 0; // a new path always starts uncapped
   const len = Math.min(waypoints.length, MAX_PATH_LENGTH);
   if (!paths[eid]) {
     paths[eid] = new Float32Array(MAX_PATH_LENGTH * 2);
@@ -373,11 +378,13 @@ export function addWorkerComponent(world: World, eid: number): void {
 /** Add components for a resource node entity (mineral patch, gas geyser) */
 export function addResourceComponents(world: World, eid: number): void {
   world.mask[eid] |= POSITION | HEALTH | SELECTABLE | RENDERABLE | RESOURCE;
+  workerCountOnResource[eid] = 0; // entity ids are recycled; a stale count would block the patch
 }
 
 /** Add components for a building entity */
 export function addBuildingComponents(world: World, eid: number): void {
   world.mask[eid] |= POSITION | HEALTH | SELECTABLE | RENDERABLE | BUILDING | SUPPLY;
+  workerCountOnResource[eid] = 0;
 }
 
 /** Reset all component data for an entity */
@@ -483,6 +490,8 @@ export function resetComponents(eid: number): void {
   prodSlot2Progress[eid] = 0;
   prodSlot2TimeTotal[eid] = 0;
   supplyProvided[eid] = 0;
+  prodSupplyReserved[eid] = 0;
+  gatherLegSpeed[eid] = 0;
   supplyCost[eid] = 0;
   // Clear production queue
   prodQueueLen[eid] = 0;

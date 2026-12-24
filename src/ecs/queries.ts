@@ -1,6 +1,7 @@
 import { type World, hasComponents, entityExists } from './world';
 import {
-  POSITION, SELECTABLE, RENDERABLE, HEALTH, ATTACK, RESOURCE, BUILDING, UNIT_TYPE,
+  POSITION, SELECTABLE, RENDERABLE, HEALTH, ATTACK, RESOURCE, BUILDING, UNIT_TYPE, WORKER,
+  workerState, workerTargetEid,
   posX, posY, renderWidth, renderHeight, faction, hpCurrent, atkRange,
   resourceRemaining, resourceType, workerCountOnResource,
   buildingType, buildState,
@@ -8,7 +9,7 @@ import {
   cloaked, burrowed, revealed, loadedInto,
   isAir, canTargetGround, canTargetAir,
 } from './components';
-import { type Faction, ResourceType, BuildingType, BuildState } from '../constants';
+import { type Faction, ResourceType, BuildingType, BuildState, MAX_ENTITIES, WorkerState } from '../constants';
 import { spatialHash } from './SpatialHash';
 
 /**
@@ -195,6 +196,48 @@ export function findNearbyMinerals(world: World, wx: number, wy: number, radius:
   // Sort by worker count first (least saturated), then by distance as tiebreaker
   results.sort((a, b) => a.workers - b.workers || a.distSq - b.distSq);
   return results.map(r => r.eid);
+}
+
+const assignedWorkers = new Uint16Array(MAX_ENTITIES);
+
+/** Workers whose current gather job is each resource, whether travelling, waiting or mining. */
+export function countAssignedWorkers(world: World): Uint16Array {
+  assignedWorkers.fill(0, 0, world.nextEid);
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, WORKER)) continue;
+    const state = workerState[eid];
+    if (state === WorkerState.Idle || state === WorkerState.Repairing) continue;
+    const target = workerTargetEid[eid];
+    if (target > 0) assignedWorkers[target]++;
+  }
+  return assignedWorkers;
+}
+
+/**
+ * Keep a worker on its patch unless moving to another nearby one evens out the mineral line.
+ * Pairs workers two per patch before any patch receives a third.
+ */
+export function balanceMineralTarget(world: World, current: number, wx: number, wy: number, radius: number): number {
+  const assigned = countAssignedWorkers(world);
+  const radiusSq = radius * radius;
+  let best = current;
+  let bestCount = assigned[current] - 1; // a move must strictly improve the split
+  let bestDist = Infinity;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (eid === current || !hasComponents(world, eid, POSITION | RESOURCE)) continue;
+    if (resourceType[eid] !== ResourceType.Mineral || resourceRemaining[eid] <= 0) continue;
+    const dx = posX[eid] - wx;
+    const dy = posY[eid] - wy;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > radiusSq) continue;
+    const count = assigned[eid];
+    if (count < bestCount || (count === bestCount && best !== current && distSq < bestDist)) {
+      best = eid;
+      bestCount = count;
+      bestDist = distSq;
+    }
+  }
+  return best;
 }
 
 /**

@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { generateMap, getElevation } from '../../src/map/MapData';
+import { generateMap, getElevation, playerStart } from '../../src/map/MapData';
 
 // const enums are erased at compile time — use raw values
 const MAP_COLS = 128;
 const MAP_ROWS = 128;
 const MapType_Plains = 0;
 const TileType_Water = 5;
+const TileType_Ramp = 3;
 
 describe('Elevation system — MapData', () => {
   describe('generateMap() elevation array', () => {
@@ -17,36 +18,29 @@ describe('Elevation system — MapData', () => {
   });
 
   describe('Plains map base elevation', () => {
-    // Plains P1 main base: markBaseElevation(elevation, 2, 2, 20, 20)
-    // Interior = rows 4-18, cols 4-18 → elevation=1
-    // Perimeter (2-tile ring) = rows 2-3, 19-20 or cols 2-3, 19-20 → elevation=2
-
     it('tiles inside a main base area have elevation=1', () => {
       const map = generateMap(MapType_Plains);
-      // row=10, col=10 is well inside the P1 main base interior
-      expect(getElevation(map, 10, 10)).toBe(1);
-      // Check another interior tile
-      expect(getElevation(map, 12, 8)).toBe(1);
+      const start = playerStart(map);
+      expect(getElevation(map, start.col, start.row)).toBe(1);
+      expect(getElevation(map, start.col - 5, start.row - 5)).toBe(1);
     });
 
-    it('tiles on the 2-tile perimeter ring have elevation=2', () => {
+    it('walkable ramp tiles have elevation=2', () => {
       const map = generateMap(MapType_Plains);
-      // Top perimeter row of P1 base: row=2, col=10
-      expect(getElevation(map, 10, 2)).toBe(2);
-      // Left perimeter col: row=10, col=2
-      expect(getElevation(map, 2, 10)).toBe(2);
-      // Bottom perimeter row: row=20, col=10
-      expect(getElevation(map, 10, 20)).toBe(2);
-      // Right perimeter col: row=10, col=20
-      expect(getElevation(map, 20, 10)).toBe(2);
-      // Second perimeter row: row=3, col=10
-      expect(getElevation(map, 10, 3)).toBe(2);
+      let ramps = 0;
+      for (let i = 0; i < map.tiles.length; i++) {
+        if (map.tiles[i] !== TileType_Ramp) continue;
+        ramps++;
+        expect(map.elevation[i]).toBe(2);
+        expect(map.walkable[i]).toBe(1);
+      }
+      expect(ramps).toBeGreaterThan(0);
     });
 
     it('tiles outside all bases have elevation=0', () => {
       const map = generateMap(MapType_Plains);
-      // (col=100, row=50) is in the open area — no base, watchtower, or terrain feature
-      expect(getElevation(map, 100, 50)).toBe(0);
+      // the middle of the map is open low ground
+      expect(getElevation(map, 64, 64)).toBe(0);
     });
   });
 

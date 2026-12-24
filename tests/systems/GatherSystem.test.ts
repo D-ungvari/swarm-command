@@ -63,7 +63,7 @@ describe('GatherSystem', () => {
       gatherSystem(world, 1 / 60, map, resources);
 
       expect(workerState[worker]).toBe(WorkerState.Mining);
-      expect(workerMineTimer[worker]).toBeCloseTo(1.5); // MINE_DURATION
+      expect(workerMineTimer[worker]).toBeCloseTo(1.99); // MINE_DURATION
       expect(movePathIndex[worker]).toBe(-1); // movement stopped
     });
 

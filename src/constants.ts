@@ -294,6 +294,9 @@ export const REAPER_REGEN_RATE = 2.0;      // HP per second
 export const REAPER_REGEN_TIMEOUT = 3.0;   // seconds after last damage
 
 // Larva / Queen (Hatchery mechanics)
+export const STARTING_WORKERS = 12;
+export const STARTING_LARVA = 3;
+export const LARVA_ON_NEW_HATCHERY = 1;  // a freshly built Hatchery spawns one larva
 export const LARVA_MAX = 3;            // natural regen cap per Hatchery
 export const LARVA_INJECT_MAX = 19;    // max larva including injects
 export const LARVA_REGEN_TIME = 11;        // seconds per larva
@@ -304,7 +307,6 @@ export const INJECT_LARVA_BONUS = 3;       // extra larva added after inject
 export const INJECT_LARVA_TIME = 29;       // seconds for inject to complete
 
 // ── Building constants ──
-export const STARTING_SUPPLY = 10;
 export const SUPPLY_PER_DEPOT = 8;
 export const SUPPLY_PER_UNIT = 1;
 export const BUILDING_COLOR = 0x3377bb;
@@ -315,7 +317,14 @@ export const MINERAL_PER_PATCH_RICH = 1800;
 export const GAS_PER_GEYSER = 2500;
 export const WORKER_CARRY_MINERALS = 5;
 export const WORKER_CARRY_GAS = 4;
-export const MINE_DURATION = 1.5; // seconds
+export const MINE_DURATION = 1.99; // seconds a mineral patch is occupied per trip (2.786 "normal" seconds / 1.4)
+export const GAS_MINE_DURATION = 1.42; // seconds a geyser is occupied per trip
+/**
+ * Seconds one leg (base -> resource, or back) takes for a worker mining beside its town hall.
+ * Our maps place minerals closer than SC2 does, so near-base trips are paced by time rather than
+ * by raw unit speed. Calibrated in tests/integration/economy-calibration.test.ts.
+ */
+export const GATHER_LEG_SECONDS = 1.75;
 export const STARTING_MINERALS = 50;
 export const STARTING_GAS = 0;
 export const WORKER_MINE_RANGE = 48; // px (~1.5 tiles)
@@ -391,8 +400,6 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
 
 // ── AI constants ──
 // Most AI tuning is now in AISystem.ts (phase-based build orders, wave timing)
-export const AI_SPAWN_BASE_COL = 117;
-export const AI_SPAWN_BASE_ROW = 117;
 
 // ── Colors ──
 export const TERRAN_COLOR = 0x55aaff;

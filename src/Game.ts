@@ -5,7 +5,7 @@ import {
   MIN_ZOOM, MAX_ZOOM,
   Faction, UnitType, ResourceType, BuildingType, BuildState,
   MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, GAS_PER_GEYSER, MINERAL_COLOR, GAS_COLOR, BUILDING_COLOR,
-  STARTING_MINERALS, STARTING_GAS, STARTING_SUPPLY, SUPPLY_PER_UNIT,
+  STARTING_MINERALS, STARTING_GAS, STARTING_WORKERS, STARTING_LARVA, LARVA_ON_NEW_HATCHERY, SUPPLY_PER_UNIT,
   TileType, CommandMode, WorkerState,
   Difficulty, UpgradeType, AddonType, isHatchType, getMorphDef,
   GAME_SPEEDS, setActivePlayerFaction,
@@ -47,8 +47,9 @@ import {
   generateMap, spawnRockEntities, tileToWorld, worldToTile, getResourceTiles,
   isBuildable, isGeyserTile, markBuildingTiles,
   findNearestWalkableTile,
-  type MapData, type MapType,
+  playerStart, enemyStart, type MapData, type MapType,
 } from './map/MapData';
+import type { TilePos } from './map/layouts';
 import { hasCompletedBuilding } from './ecs/queries';
 import { findPath } from './map/Pathfinder';
 import { InputManager } from './input/InputManager';
@@ -114,8 +115,8 @@ export class Game {
 
   // Per-player resource state
   resources: Record<number, PlayerResources> = {
-    [Faction.Terran]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: STARTING_SUPPLY, upgrades: new Uint8Array(UpgradeType.COUNT) },
-    [Faction.Zerg]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: STARTING_SUPPLY, upgrades: new Uint8Array(UpgradeType.COUNT) },
+    [Faction.Terran]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: 0, upgrades: new Uint8Array(UpgradeType.COUNT) },
+    [Faction.Zerg]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: 0, upgrades: new Uint8Array(UpgradeType.COUNT) },
   };
 
   private interactionMode?: InteractionModeController;
@@ -205,7 +206,7 @@ export class Game {
   private debugOverlay!: DebugOverlay;
   private touchCommandBar?: TouchCommandBar;
   private difficulty: Difficulty = Difficulty.Normal;
-  private mapType: MapType = 0 as MapType; // MapType.Plains = 0
+  private mapType: MapType = 0 as MapType;
   private lastAIAttacking = false;
   private lastUnderAttackAlert = 0;
   private selectionQueue!: GameCommandQueue;
@@ -337,15 +338,16 @@ export class Game {
       .clampZoom({ minScale: MIN_ZOOM, maxScale: MAX_ZOOM })
       .clamp({ direction: 'all' });
 
-    const startPos = tileToWorld(15, 15);
+    const hall = playerStart(this.map);
+    const startPos = tileToWorld(hall.col, hall.row);
     this.viewport.moveCenter(startPos.x, startPos.y);
     this.cameraController = new CameraController(this.viewport, this.app.canvas as HTMLCanvasElement);
 
     // Re-initialize resources based on player faction
     if (this.playerFaction === Faction.Zerg) {
       this.resources = {
-        [Faction.Terran]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: STARTING_SUPPLY, upgrades: new Uint8Array(UpgradeType.COUNT) },
-        [Faction.Zerg]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: STARTING_SUPPLY, upgrades: new Uint8Array(UpgradeType.COUNT) },
+        [Faction.Terran]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: 0, upgrades: new Uint8Array(UpgradeType.COUNT) },
+        [Faction.Zerg]: { minerals: STARTING_MINERALS, gas: STARTING_GAS, supplyUsed: 0, supplyProvided: 0, upgrades: new Uint8Array(UpgradeType.COUNT) },
       };
     }
 
@@ -605,12 +607,12 @@ export class Game {
       // Normal game: spawn resource nodes + bases
       this.spawnResourceNodes();
       if (this.playerFaction === Faction.Zerg) {
-        this.spawnZergBase(15, 15, true);   // player's Zerg base with 12 Drones
-        this.spawnTerranAIBase();            // AI's Terran base at (112, 112)
+        this.spawnZergBase(playerStart(this.map), false);
+        this.spawnTerranAIBase(enemyStart(this.map));
         this.sendWorkersToMine(Faction.Terran); // auto-mine for AI workers
       } else {
-        this.spawnStartingBase();            // player's Terran base with 12 SCVs
-        this.spawnZergBase(117, 117, true);  // AI's Zerg base with 12 Drones
+        this.spawnTerranBase(playerStart(this.map));
+        this.spawnZergBase(enemyStart(this.map), true);
         this.sendWorkersToMine(Faction.Zerg);   // auto-mine for AI workers
       }
       spawnRockEntities(this.world, this.map);
@@ -628,7 +630,7 @@ export class Game {
     // Skip AI in scenario mode when disableAI is set
     const scenarioDisableAI = this.scenarioManager?.getScenario()?.setup.disableAI;
     if (!scenarioDisableAI) {
-      initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg);
+      initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg, this.map);
     }
     resetCreepSystem();
     resetFogSystem();
@@ -1779,79 +1781,54 @@ export class Game {
     return !!hit && hit !== this.app?.canvas && hit !== document.body && hit !== document.documentElement;
   }
 
-  private spawnStartingBase(): void {
-    // Spawn a completed Command Center for Terran at (15, 15)
-    const ccEid = this.spawnBuilding(BuildingType.CommandCenter, Faction.Terran, 15, 15);
-    buildState[ccEid] = BuildState.Complete;
-    buildProgress[ccEid] = 1.0;
-    hpCurrent[ccEid] = hpMax[ccEid];
-    supplyProvided[ccEid] = BUILDING_DEFS[BuildingType.CommandCenter].supplyProvided;
+  /** Place a finished, full-health building, as at match start. */
+  private spawnCompletedBuilding(type: BuildingType, fac: Faction, col: number, row: number): number {
+    const eid = this.spawnBuilding(type, fac, col, row);
+    buildState[eid] = BuildState.Complete;
+    buildProgress[eid] = 1;
+    hpCurrent[eid] = hpMax[eid];
+    const supply = BUILDING_DEFS[type].supplyProvided;
+    supplyProvided[eid] = supply;
+    this.resources[fac].supplyProvided += supply;
+    return eid;
+  }
 
-    // LotV: 12 starting workers
-    const ccPos = tileToWorld(15, 15);
-    for (let i = 0; i < 12; i++) {
-      const col = i % 4;
-      const row = Math.floor(i / 4);
-      const sEid = this.spawnUnitAt(UnitType.SCV, Faction.Terran, ccPos.x + (col - 1.5) * TILE_SIZE, ccPos.y - TILE_SIZE * (2 + row));
-      workerBaseX[sEid] = ccPos.x;
-      workerBaseY[sEid] = ccPos.y;
+  /** LotV start: 12 workers lined up between the town hall and its minerals. */
+  private spawnStartingWorkers(fac: Faction, hall: TilePos): void {
+    const centre = tileToWorld(hall.col, hall.row);
+    const toMinerals = hall.col < MAP_COLS / 2 ? -1 : 1;
+    for (let i = 0; i < STARTING_WORKERS; i++) {
+      const along = (i % 6 - 2.5) * TILE_SIZE;
+      const out = toMinerals * TILE_SIZE * (4 + Math.floor(i / 6));
+      const eid = this.spawnUnitAt(fac === Faction.Zerg ? UnitType.Drone : UnitType.SCV, fac, centre.x + along, centre.y + out);
+      workerBaseX[eid] = centre.x;
+      workerBaseY[eid] = centre.y;
     }
   }
 
-  private spawnZergBase(col = 117, row = 117, spawnWorkers = false): void {
-    const hatchEid = this.spawnBuilding(BuildingType.Hatchery, Faction.Zerg, col, row);
-    buildState[hatchEid] = BuildState.Complete;
-    buildProgress[hatchEid] = 1.0;
-    hpCurrent[hatchEid] = hpMax[hatchEid];
-    supplyProvided[hatchEid] = BUILDING_DEFS[BuildingType.Hatchery].supplyProvided;
-
-    const poolEid = this.spawnBuilding(BuildingType.SpawningPool, Faction.Zerg, col - 3, row);
-    buildState[poolEid] = BuildState.Complete;
-    buildProgress[poolEid] = 1.0;
-    hpCurrent[poolEid] = hpMax[poolEid];
-
-    // LotV: 12 starting workers
-    if (spawnWorkers) {
-      const hatchPos = tileToWorld(col, row);
-      for (let i = 0; i < 12; i++) {
-        const c = i % 4;
-        const r = Math.floor(i / 4);
-        const dEid = this.spawnUnitAt(UnitType.Drone, Faction.Zerg, hatchPos.x + (c - 1.5) * TILE_SIZE, hatchPos.y - TILE_SIZE * (2 + r));
-        workerBaseX[dEid] = hatchPos.x;
-        workerBaseY[dEid] = hatchPos.y;
-      }
-    }
+  private spawnTerranBase(hall: TilePos): void {
+    this.spawnCompletedBuilding(BuildingType.CommandCenter, Faction.Terran, hall.col, hall.row);
+    this.spawnStartingWorkers(Faction.Terran, hall);
   }
 
-  private spawnTerranAIBase(): void {
-    // Mirror of spawnStartingBase but for Terran AI at bottom-right
-    const ccPos = tileToWorld(112, 112);
-    const ccEid = this.spawnBuilding(BuildingType.CommandCenter, Faction.Terran, 112, 112);
-    buildState[ccEid] = BuildState.Complete;
-    buildProgress[ccEid] = 1.0;
-    hpCurrent[ccEid] = hpMax[ccEid];
-    supplyProvided[ccEid] = BUILDING_DEFS[BuildingType.CommandCenter].supplyProvided;
-    // Supply depot
-    const sdEid = this.spawnBuilding(BuildingType.SupplyDepot, Faction.Terran, 117, 112);
-    buildState[sdEid] = BuildState.Complete;
-    buildProgress[sdEid] = 1.0;
-    hpCurrent[sdEid] = hpMax[sdEid];
-    // Barracks
-    const bEid = this.spawnBuilding(BuildingType.Barracks, Faction.Terran, 112, 117);
-    buildState[bEid] = BuildState.Complete;
-    buildProgress[bEid] = 1.0;
-    hpCurrent[bEid] = hpMax[bEid];
-    // Spawn 4 Marines near the Barracks (starting army for AI)
+  /** @param withPool The AI's scripted openings assume a finished Spawning Pool. */
+  private spawnZergBase(hall: TilePos, withPool: boolean): void {
+    const hatchery = this.spawnCompletedBuilding(BuildingType.Hatchery, Faction.Zerg, hall.col, hall.row);
+    if (withPool) this.spawnCompletedBuilding(BuildingType.SpawningPool, Faction.Zerg, hall.col - 6, hall.row);
+    larvaCount[hatchery] = STARTING_LARVA;
+    this.spawnStartingWorkers(Faction.Zerg, hall);
+    const centre = tileToWorld(hall.col, hall.row);
+    const inward = hall.col < MAP_COLS / 2 ? 1 : -1;
+    this.spawnUnitAt(UnitType.Overlord, Faction.Zerg, centre.x + inward * 5 * TILE_SIZE, centre.y + inward * 4 * TILE_SIZE);
+  }
+
+  private spawnTerranAIBase(hall: TilePos): void {
+    this.spawnTerranBase(hall);
+    this.spawnCompletedBuilding(BuildingType.SupplyDepot, Faction.Terran, hall.col - 6, hall.row - 6);
+    this.spawnCompletedBuilding(BuildingType.Barracks, Faction.Terran, hall.col - 8, hall.row);
+    const centre = tileToWorld(hall.col, hall.row);
     for (let i = 0; i < 4; i++) {
-      this.spawnUnitAt(UnitType.Marine, Faction.Terran, ccPos.x + (i - 2) * TILE_SIZE, ccPos.y + TILE_SIZE * 3);
-    }
-    // LotV: 12 starting SCVs near the CC
-    for (let i = 0; i < 12; i++) {
-      const col = i % 4;
-      const row = Math.floor(i / 4);
-      const sEid = this.spawnUnitAt(UnitType.SCV, Faction.Terran, ccPos.x + (col - 1.5) * TILE_SIZE, ccPos.y - TILE_SIZE * (2 + row));
-      workerBaseX[sEid] = ccPos.x;
-      workerBaseY[sEid] = ccPos.y;
+      this.spawnUnitAt(UnitType.Marine, Faction.Terran, centre.x - (5 + i) * TILE_SIZE, centre.y - 4 * TILE_SIZE);
     }
   }
 
@@ -1935,35 +1912,6 @@ export class Game {
     }
   }
 
-  private spawnDemoUnits(): void {
-    // Terran units near starting CC
-    const ccPos = tileToWorld(15, 15);
-    const terranUnits = [
-      { type: UnitType.Marine, col: 18, row: 14 },
-      { type: UnitType.Marine, col: 19, row: 14 },
-      { type: UnitType.Marine, col: 20, row: 14 },
-      { type: UnitType.Marine, col: 18, row: 15 },
-      { type: UnitType.Marine, col: 19, row: 15 },
-      { type: UnitType.Marauder, col: 20, row: 15 },
-      { type: UnitType.Marauder, col: 21, row: 15 },
-      { type: UnitType.SiegeTank, col: 19, row: 17 },
-      { type: UnitType.Medivac, col: 20, row: 13 },
-      { type: UnitType.SCV, col: 12, row: 12 },
-      { type: UnitType.SCV, col: 13, row: 12 },
-    ];
-
-    for (const u of terranUnits) {
-      const eid = this.spawnUnit(u.type, Faction.Terran, u.col, u.row);
-      // Workers get CC as base position
-      if (u.type === UnitType.SCV) {
-        workerBaseX[eid] = ccPos.x;
-        workerBaseY[eid] = ccPos.y;
-      }
-    }
-
-    // Zerg units are spawned by AISystem — no hardcoded demo units
-  }
-
   spawnBuilding(type: BuildingType, fac: Faction, col: number, row: number): number {
     const def = BUILDING_DEFS[type];
     if (!def) throw new Error(`Unknown building type: ${type}`);
@@ -1999,7 +1947,7 @@ export class Game {
 
     // Zerg Hatchery/Lair/Hive start with full larva
     if (isHatchType(type)) {
-      larvaCount[eid] = 3;
+      larvaCount[eid] = LARVA_ON_NEW_HATCHERY;
       larvaRegenTimer[eid] = 0;
     }
 
@@ -2013,11 +1961,6 @@ export class Game {
     markBuildingTiles(this.map, col, row, def.tileWidth, def.tileHeight);
 
     return eid;
-  }
-
-  private spawnUnit(type: UnitType, fac: Faction, col: number, row: number): number {
-    const wp = tileToWorld(col, row);
-    return this.spawnUnitAt(type, fac, wp.x, wp.y);
   }
 
   /** Spawn a unit at world coordinates — used by both demo setup and ProductionSystem */

@@ -18,7 +18,7 @@ import { findNearestCommandCenter, findNearestMineral } from '../ecs/queries';
 import { isTileVisible } from './FogSystem';
 import {
   Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, TileType,
-  AI_SPAWN_BASE_COL, AI_SPAWN_BASE_ROW, BuildingType, BuildState,
+  BuildingType, BuildState,
   MAP_COLS, MAP_ROWS, UpgradeType,
   Difficulty, DIFFICULTY_CONFIGS,
   INJECT_LARVA_COST, INJECT_LARVA_TIME,
@@ -27,8 +27,10 @@ import {
 import { findPath } from '../map/Pathfinder';
 import { spatialHash } from '../ecs/SpatialHash';
 import {
-  worldToTile, tileToWorld, findNearestWalkableTile, type MapData,
+  worldToTile, tileToWorld, findNearestWalkableTile, isBuildable, isNearResource, snapToGeyser,
+  playerStart, enemyStart, expansionSites, type MapData,
 } from '../map/MapData';
+import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -559,8 +561,35 @@ function findTerranCC(world: World): number {
   return 0;
 }
 
+const BUILD_SEARCH_RADIUS = 14;
+const MINERAL_LINE_CLEARANCE = 4;
+
+/** Nearest open footprint to the wanted tile that still leaves a walking lane around the building. */
+function findOpenSite(map: MapData, col: number, row: number, width: number, height: number): TilePos | null {
+  for (let radius = 0; radius <= BUILD_SEARCH_RADIUS; radius++) {
+    for (let dr = -radius; dr <= radius; dr++) {
+      for (let dc = -radius; dc <= radius; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== radius) continue;
+        if (isNearResource(map, col + dc, row + dr, MINERAL_LINE_CLEARANCE)) continue;
+        if (isBuildable(map, col + dc, row + dr, width + 2, height + 2)) return { col: col + dc, row: row + dr };
+      }
+    }
+  }
+  return null;
+}
+
+function hasGasBuildingAt(world: World, col: number, row: number): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING | POSITION)) continue;
+    if (buildingType[eid] !== BuildingType.Refinery && buildingType[eid] !== BuildingType.Extractor) continue;
+    const tile = worldToTile(posX[eid], posY[eid]);
+    if (Math.abs(tile.col - col) < 2 && Math.abs(tile.row - row) < 2) return true;
+  }
+  return false;
+}
+
 function aiBuildBuilding(
-  _world: World,
+  world: World,
   bType: number,
   col: number,
   row: number,
@@ -578,23 +607,15 @@ function aiBuildBuilding(
   let placeCol = col;
   let placeRow = row;
   if (bType === BuildingType.Refinery || bType === BuildingType.Extractor) {
-    let bestDist = Infinity;
-    for (let dr = -10; dr <= 10; dr++) {
-      for (let dc = -10; dc <= 10; dc++) {
-        const c = col + dc;
-        const r = row + dr;
-        if (c < 0 || c >= map.cols || r < 0 || r >= map.rows) continue;
-        if (map.tiles[r * map.cols + c] === TileType.Gas) {
-          const dist = dc * dc + dr * dr;
-          if (dist < bestDist) {
-            bestDist = dist;
-            placeCol = c;
-            placeRow = r;
-          }
-        }
-      }
-    }
-    if (bestDist === Infinity) return false; // no gas tile found
+    const spot = snapToGeyser(map, col, row, 12, (c, r) => hasGasBuildingAt(world, c, r));
+    if (!spot) return false;
+    placeCol = spot.col;
+    placeRow = spot.row;
+  } else {
+    const spot = findOpenSite(map, col, row, bDef.tileWidth, bDef.tileHeight);
+    if (!spot) return false;
+    placeCol = spot.col;
+    placeRow = spot.row;
   }
 
   res.minerals -= bDef.costMinerals;
@@ -802,11 +823,9 @@ const THREAT_ZONE_RANGE = 14;      // tiles — avoid walking into siege tank ra
 const SNIPE_HP_THRESHOLD = 0.2;    // focus units below 20% HP for kills
 const COORDINATED_ENGAGE_RANGE = 8; // tiles — all units must be within this to engage
 
-// Alternate attack entry point for Hard/Brutal harass squad (far side of map from player base)
-function getHarassTarget() {
-  return currentAIFaction === Faction.Terran
-    ? { col: 15, row: 112 }
-    : { col: 112, row: 15 };
+/** Hard/Brutal harass squad heads for the player's natural instead of the main. */
+function getHarassTarget(): TilePos {
+  return scoutWaypoints[2] ?? playerBaseTile;
 }
 
 // ─────────────────────────────────────────
@@ -859,20 +878,17 @@ function resetIntel(): ScoutIntel {
 // ─────────────────────────────────────────
 // Scout waypoints (locations to check)
 // ─────────────────────────────────────────
-const SCOUT_WAYPOINTS = [
-  { col: 15, row: 15 },   // Player starting base
-  { col: 64, row: 64 },   // Map center
-  { col: 15, row: 40 },   // Natural expansion area
-  { col: 40, row: 15 },   // Flanking route
-  { col: 90, row: 30 },   // Far side
-];
+const MAP_CENTER = { col: 64, row: 64 };
+/** Rebuilt per map in initAI: player base, map centre, then the player's likely expansions. */
+let scoutWaypoints: TilePos[] = [{ col: 15, row: 15 }, MAP_CENTER];
 
 // ─────────────────────────────────────────
 // AI State
 // ─────────────────────────────────────────
 let currentDifficulty: Difficulty = Difficulty.Normal;
 let currentAIFaction: Faction = Faction.Zerg;
-let playerBaseTile = { col: 15, row: 15 }; // where the player base is
+let playerBaseTile: TilePos = { col: 15, row: 15 }; // where the player base is
+let aiBaseTile: TilePos = { col: 112, row: 112 };
 let enemyFaction: Faction = Faction.Terran; // who the AI is fighting
 let waveCount = 0;
 let lastAIUpgradeWave = 0; // last wave count when AI upgraded
@@ -944,8 +960,6 @@ let terranBuildingsPlaced: Set<number> = new Set();
 let harassSquad1: Set<number> = new Set();
 let harassSquad2: Set<number> = new Set();
 const HARASS_SQUAD_SIZE = 4;
-const HARASS_TARGET_1 = { col: 12, row: 18 }; // player mineral line
-const HARASS_TARGET_2 = { col: 15, row: 112 }; // opposite flank
 const HARASS_PATROL_OFFSET = 10; // tiles to patrol between target and secondary point
 
 // ─────────────────────────────────────────
@@ -953,7 +967,7 @@ const HARASS_PATROL_OFFSET = 10; // tiles to patrol between target and secondary
 // ─────────────────────────────────────────
 let vanguardEids: Set<number> = new Set();
 const VANGUARD_SIZE = 4;
-const VANGUARD_TILE = { col: 64, row: 64 }; // map center
+const VANGUARD_TILE = MAP_CENTER;
 
 let hasExpanded = false;
 let expansionCount = 0;
@@ -969,11 +983,15 @@ let activeComposition: CompositionTarget | null = null;
 let shouldAttackWhenReady = false;
 let activeProfileName = '';
 
-export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Faction = Faction.Zerg): void {
+export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Faction = Faction.Zerg, map?: MapData): void {
   currentDifficulty = difficulty;
   currentAIFaction = aiFaction;
   enemyFaction = aiFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg;
-  playerBaseTile = aiFaction === Faction.Zerg ? { col: 15, row: 15 } : { col: 117, row: 117 };
+  // The human always starts on the top-left side, whichever faction either of them plays.
+  playerBaseTile = map ? playerStart(map) : { col: 15, row: 15 };
+  aiBaseTile = map ? enemyStart(map) : { col: 112, row: 112 };
+  expansionLocations = map ? expansionSites(map, 'enemy') : [];
+  scoutWaypoints = [playerBaseTile, MAP_CENTER, ...(map ? expansionSites(map, 'player') : [])];
   waveCount = 0;
   tickCounter = 0;
   lastDecisionTime = 0;
@@ -1452,8 +1470,8 @@ function checkCriticalBuildings(
 function defendExpansions(world: World, map: MapData): void {
   if (armyEids.size < 10) return; // don't weaken main army
 
-  for (let i = 0; i < expansionCount && i < EXPANSION_LOCATIONS.length; i++) {
-    const loc = EXPANSION_LOCATIONS[i];
+  for (let i = 0; i < expansionCount && i < expansionLocations.length; i++) {
+    const loc = expansionLocations[i];
     // Check if expansion Hatchery still alive
     let hatchAlive = false;
     for (let eid = 1; eid < world.nextEid; eid++) {
@@ -1563,7 +1581,7 @@ function findHarassTarget(world: World, secondary: boolean): { col: number; row:
   if (intel.lastKnownEnemyX > 0) {
     return worldToTile(intel.lastKnownEnemyX, intel.lastKnownEnemyY);
   }
-  return secondary ? HARASS_TARGET_2 : HARASS_TARGET_1;
+  return secondary ? scoutWaypoints[scoutWaypoints.length - 1] : playerBaseTile;
 }
 
 function runHarassSquads(world: World, map: MapData): void {
@@ -2149,7 +2167,7 @@ function sendScout(world: World, map: MapData, gameTime: number): void {
   scoutEids.add(scoutEid);
 
   // Pick a random scout waypoint
-  const wp = SCOUT_WAYPOINTS[rng.nextInt(SCOUT_WAYPOINTS.length)];
+  const wp = scoutWaypoints[rng.nextInt(scoutWaypoints.length)];
   const dest = tileToWorld(wp.col, wp.row);
 
   commandMode[scoutEid] = CommandMode.AttackMove;
@@ -2181,7 +2199,7 @@ function checkRetreat(world: World, map: MapData, gameTime: number): void {
       regroupX = posX[hatch];
       regroupY = posY[hatch];
     } else {
-      const base = tileToWorld(AI_SPAWN_BASE_COL, AI_SPAWN_BASE_ROW);
+      const base = tileToWorld(aiBaseTile.col, aiBaseTile.row);
       regroupX = base.x;
       regroupY = base.y;
     }
@@ -2412,28 +2430,25 @@ function pruneDeadUnits(world: World): void {
 // ─────────────────────────────────────────
 // Expansion logic
 // ─────────────────────────────────────────
-const EXPANSION_LOCATIONS = [
-  { col: 100, row: 110 },  // natural
-  { col: 15, row: 100 },   // 3rd base
-  { col: 80, row: 80 },    // 4th base
-];
+let expansionLocations: TilePos[] = [];
 
 function attemptExpansion(
   resources: Record<number, PlayerResources>,
   spawnBuilding: SpawnBuildingFn,
 ): boolean {
-  if (expansionCount >= EXPANSION_LOCATIONS.length) return false;
+  if (expansionCount >= expansionLocations.length) return false;
 
   const res = resources[currentAIFaction];
   if (!res || res.minerals < 300) return false;
 
-  const loc = EXPANSION_LOCATIONS[expansionCount];
+  const loc = expansionLocations[expansionCount];
+  if (!currentMap || !isBuildable(currentMap, loc.col, loc.row, 5, 5)) return false;
   res.minerals -= 300;
   spawnBuilding(BuildingType.Hatchery, currentAIFaction, loc.col, loc.row);
   // Build a Spine Crawler at the expansion for defense
   if (res.minerals >= 100) {
     res.minerals -= 100;
-    spawnBuilding(BuildingType.SpineCrawler, currentAIFaction, loc.col + 2, loc.row + 2);
+    spawnBuilding(BuildingType.SpineCrawler, currentAIFaction, loc.col + 4, loc.row + 4);
   }
   expansionCount++;
   hasExpanded = true;
@@ -2710,8 +2725,8 @@ function decideAttack(world: World, map: MapData, gameTime: number, diffConfig: 
   stagingStartTime = gameTime;
   // Staging point: halfway between AI base and target
   const hatch = findZergHatchery(world);
-  const baseX = hatch > 0 ? posX[hatch] : AI_SPAWN_BASE_COL * TILE_SIZE;
-  const baseY = hatch > 0 ? posY[hatch] : AI_SPAWN_BASE_ROW * TILE_SIZE;
+  const baseX = hatch > 0 ? posX[hatch] : aiBaseTile.col * TILE_SIZE;
+  const baseY = hatch > 0 ? posY[hatch] : aiBaseTile.row * TILE_SIZE;
   stagingX = (baseX + target.x) / 2;
   stagingY = (baseY + target.y) / 2;
   // Send army to staging point with attack-move

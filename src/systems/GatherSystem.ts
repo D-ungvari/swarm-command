@@ -7,12 +7,12 @@ import {
   movePathIndex, setPath,
   resourceRemaining, hpCurrent, hpMax,
   buildingType, buildState,
-  workerCountOnResource,
+  workerCountOnResource, gatherLegSpeed,
 } from '../ecs/components';
-import { findNearestMineral, findLeastSaturatedMineral } from '../ecs/queries';
+import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } from '../ecs/queries';
 import {
   WorkerState, BuildingType, BuildState, TILE_SIZE,
-  WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, WORKER_MINE_RANGE,
+  WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, GATHER_LEG_SECONDS, WORKER_MINE_RANGE,
   REPAIR_RATE, REPAIR_COST_RATIO,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
@@ -24,7 +24,7 @@ import {
   resolveOrderRelationship, setOrderRelationship, takeWorkerCargoKind,
 } from '../simulation/OrderTransitions';
 
-const ARRIVAL_THRESHOLD = 96; // px — close enough to base to deposit (~3 tiles, accounts for 3x3 CC footprint)
+const MINERAL_LINE_RADIUS = 12 * TILE_SIZE;
 
 /** If a worker is standing on an unwalkable tile, snap to the nearest walkable one. */
 function ensureWalkable(eid: number, map: MapData): void {
@@ -59,7 +59,8 @@ export function gatherSystem(
     if (state === WorkerState.Idle) continue;
 
     // Safety: if worker ended up on an unwalkable tile (building placed on them, etc.), push out
-    ensureWalkable(eid, map);
+    // Mid-path a worker may clip the corner of a patch; snapping then could drop it behind the line.
+    if (movePathIndex[eid] < 0) ensureWalkable(eid, map);
 
     switch (state) {
       case WorkerState.MovingToResource:
@@ -142,17 +143,19 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
   const dy = posY[target] - posY[eid];
   const distSq = dx * dx + dy * dy;
 
+  if (movePathIndex[eid] >= 0) return; // finish the approach so trip pacing holds
+
   if (distSq <= mineRange * mineRange) {
-    startMining(world, eid, target, events);
-  } else if (movePathIndex[eid] < 0) {
+    tryStartMining(world, eid, target, map, events);
+  } else {
+    if (isAtResourceTile(eid, target, map)) {
+      tryStartMining(world, eid, target, map, events);
+      return;
+    }
     // Not moving and not in range — try to path to resource
     const pathed = pathToResource(eid, target, map);
     if (!pathed) {
-      // Path failed — check if we're already at the closest walkable tile
-      if (isAtResourceTile(eid, target, map)) {
-        // As close as we can get — start mining anyway
-        startMining(world, eid, target, events);
-      } else if (isBuilding) {
+      if (isBuilding) {
         return; // Gas workers: don't fall back to minerals — retry next tick
       } else {
         // Can't reach this patch (blocked by other workers/terrain) — try a different one
@@ -166,21 +169,74 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
   }
 }
 
+/** One worker harvests a resource at a time: wait for it, or move to a less crowded patch. */
+function tryStartMining(world: World, eid: number, target: number, map: MapData, events?: SimulationEventSink): void {
+  if (workerCountOnResource[target] > 0) {
+    if (!isGasTarget(world, target)) {
+      const better = balanceMineralTarget(world, target, posX[eid], posY[eid], MINERAL_LINE_RADIUS);
+      if (better !== target) {
+        setOrderRelationship(world, 'worker', eid, better);
+        pathToResource(eid, better, map);
+        return;
+      }
+    }
+    movePathIndex[eid] = -1; // wait beside the occupied resource
+    return;
+  }
+  startMining(world, eid, target, events);
+}
+
 /** Enter Mining state for a worker at a resource target. */
 function startMining(world: World, eid: number, target: number, events?: SimulationEventSink): void {
   beginMiningReservation(world, eid, target);
-  workerMineTimer[eid] = MINE_DURATION;
+  workerMineTimer[eid] = isGasTarget(world, target) ? GAS_MINE_DURATION : MINE_DURATION;
   movePathIndex[eid] = -1;
   events?.emit({ type: 'sound', cue: 'gather' });
 }
 
-/** Check if a worker is already standing on the nearest walkable tile to the target. */
+const APPROACH_SEARCH_RINGS = 3;
+
+/** Walkable tile beside a resource, on the side facing the worker's town hall. */
+function resourceApproachTile(eid: number, target: number, map: MapData): { col: number; row: number } | null {
+  return approachTile(map, worldToTile(posX[target], posY[target]), worldToTile(workerBaseX[eid], workerBaseY[eid]));
+}
+
+/** Nearest ring of walkable tiles around an obstacle, picking the one closest to `from`. */
+function approachTile(
+  map: MapData,
+  tile: { col: number; row: number },
+  from: { col: number; row: number },
+): { col: number; row: number } | null {
+  for (let ring = 1; ring <= APPROACH_SEARCH_RINGS; ring++) {
+    let bestCol = -1;
+    let bestRow = -1;
+    let bestDist = Infinity;
+    for (let dr = -ring; dr <= ring; dr++) {
+      for (let dc = -ring; dc <= ring; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== ring) continue;
+        const col = tile.col + dc;
+        const row = tile.row + dr;
+        if (col < 0 || col >= map.cols || row < 0 || row >= map.rows) continue;
+        if (map.walkable[row * map.cols + col] !== 1) continue;
+        const dist = (col - from.col) ** 2 + (row - from.row) ** 2;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestCol = col;
+          bestRow = row;
+        }
+      }
+    }
+    if (bestCol >= 0) return { col: bestCol, row: bestRow };
+  }
+  return findNearestWalkableTile(map, tile.col, tile.row);
+}
+
+/** Workers jostle each other, so standing next to the approach tile counts as having arrived. */
 function isAtResourceTile(eid: number, target: number, map: MapData): boolean {
-  const targetTile = worldToTile(posX[target], posY[target]);
-  const walkable = findNearestWalkableTile(map, targetTile.col, targetTile.row);
-  if (!walkable) return false;
-  const workerTile = worldToTile(posX[eid], posY[eid]);
-  return workerTile.col === walkable.col && workerTile.row === walkable.row;
+  const approach = resourceApproachTile(eid, target, map);
+  if (!approach) return false;
+  const tile = worldToTile(posX[eid], posY[eid]);
+  return Math.abs(tile.col - approach.col) <= 1 && Math.abs(tile.row - approach.row) <= 1;
 }
 
 function tickMining(world: World, eid: number, dt: number, map: MapData): void {
@@ -201,16 +257,8 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
   // Decrement saturation — worker is leaving to return to base
   releaseMiningReservation(world, eid);
 
-  // Apply efficiency penalty for over-saturated patches (more than 2 workers)
-  const currentWorkers = workerCountOnResource[target]; // already decremented
-  // saturation check: if 2+ others were mining at same time (i.e. counter was >2 before decrement)
-  const totalOnPatch = currentWorkers + 1; // include this worker that just finished
-  let carryAmount = getCarryAmount(world, target);
+  const carryAmount = getCarryAmount(world, target);
   const isGasCargo = isGasTarget(world, target);
-  if (totalOnPatch > 2) {
-    const efficiency = Math.min(1.0, 2.0 / totalOnPatch);
-    carryAmount = Math.round(carryAmount * efficiency);
-  }
 
   // Pick up resources (capped at remaining)
   const amount = Math.min(carryAmount, resourceRemaining[target]);
@@ -234,67 +282,57 @@ function tickReturningToBase(
   map: MapData,
   resources: Record<number, PlayerResources>,
 ): void {
-  const bx = workerBaseX[eid];
-  const by = workerBaseY[eid];
-  const dx = bx - posX[eid];
-  const dy = by - posY[eid];
-  const distSq = dx * dx + dy * dy;
+  const dx = workerBaseX[eid] - posX[eid];
+  const dy = workerBaseY[eid] - posY[eid];
+  // Deposit once the trip ends, i.e. at the town hall wall or as close as this worker can get
+  if (movePathIndex[eid] >= 0 && dx * dx + dy * dy > TILE_SIZE * TILE_SIZE) return;
 
-  // If still moving along path, wait
-  if (movePathIndex[eid] >= 0 && distSq > ARRIVAL_THRESHOLD * ARRIVAL_THRESHOLD) {
-    return;
-  }
+  // Determine what we're carrying based on target
+  const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];
+  const recordedKind = takeWorkerCargoKind(world, eid);
+  const isGas = recordedKind ?? (target >= 1 && entityExists(world, target) && isGasTarget(world, target));
 
-  // Close enough OR path finished (worker is as close as it can get) — deposit
-  if (distSq <= ARRIVAL_THRESHOLD * ARRIVAL_THRESHOLD || movePathIndex[eid] < 0) {
-    // Determine what we're carrying based on target
-    const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];
-    const recordedKind = takeWorkerCargoKind(world, eid);
-    const isGas = recordedKind ?? (target >= 1 && entityExists(world, target) && isGasTarget(world, target));
-
-    // Deposit
-    const fac = faction[eid];
-    if (resources[fac]) {
-      if (isGas) {
-        resources[fac].gas += workerCarrying[eid];
-      } else {
-        resources[fac].minerals += workerCarrying[eid];
-      }
-    }
-    workerCarrying[eid] = 0;
-
-    // Go back for more — pick the least-saturated nearby mineral patch
-    if (target >= 1 && entityExists(world, target) && resourceRemaining[target] > 0) {
-      // For Refinery (gas), stick with the same one
-      if (hasComponents(world, target, BUILDING) && !isGasTarget(world, target)) {
-        workerState[eid] = WorkerState.Idle;
-        setOrderRelationship(world, 'worker', eid, -1);
-        return;
-      }
-      if (isGas) {
-        // Gas: always return to same refinery
-        workerState[eid] = WorkerState.MovingToResource;
-        pathToResource(eid, target, map);
-      } else {
-        // Mineral: pick least-saturated nearby patch for balanced gathering
-        const better = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE);
-        const nextTarget = better > 0 ? better : target;
-        setOrderRelationship(world, 'worker', eid, nextTarget);
-        workerState[eid] = WorkerState.MovingToResource;
-        pathToResource(eid, nextTarget, map);
-      }
+  // Deposit
+  const fac = faction[eid];
+  if (resources[fac]) {
+    if (isGas) {
+      resources[fac].gas += workerCarrying[eid];
     } else {
-      // Original target gone — find any nearby mineral
-      const alt = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE)
-        || findNearestMineral(world, posX[eid], posY[eid]);
-      if (alt > 0) {
-        setOrderRelationship(world, 'worker', eid, alt);
-        workerState[eid] = WorkerState.MovingToResource;
-        pathToResource(eid, alt, map);
-      } else {
-        workerState[eid] = WorkerState.Idle;
-        setOrderRelationship(world, 'worker', eid, -1);
-      }
+      resources[fac].minerals += workerCarrying[eid];
+    }
+  }
+  workerCarrying[eid] = 0;
+
+  // Go back for more — pick the least-saturated nearby mineral patch
+  if (target >= 1 && entityExists(world, target) && resourceRemaining[target] > 0) {
+    // For Refinery (gas), stick with the same one
+    if (hasComponents(world, target, BUILDING) && !isGasTarget(world, target)) {
+      workerState[eid] = WorkerState.Idle;
+      setOrderRelationship(world, 'worker', eid, -1);
+      return;
+    }
+    if (isGas) {
+      // Gas: always return to same refinery
+      workerState[eid] = WorkerState.MovingToResource;
+      pathToResource(eid, target, map);
+    } else {
+      // Mineral: stay on the same patch unless that leaves the line uneven
+      workerState[eid] = WorkerState.MovingToResource;
+      const nextTarget = balanceMineralTarget(world, target, posX[eid], posY[eid], MINERAL_LINE_RADIUS);
+      setOrderRelationship(world, 'worker', eid, nextTarget);
+      pathToResource(eid, nextTarget, map);
+    }
+  } else {
+    // Original target gone — find any nearby mineral
+    const alt = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE)
+      || findNearestMineral(world, posX[eid], posY[eid]);
+    if (alt > 0) {
+      setOrderRelationship(world, 'worker', eid, alt);
+      workerState[eid] = WorkerState.MovingToResource;
+      pathToResource(eid, alt, map);
+    } else {
+      workerState[eid] = WorkerState.Idle;
+      setOrderRelationship(world, 'worker', eid, -1);
     }
   }
 }
@@ -367,6 +405,22 @@ function tickRepairing(
   res.minerals -= actualRestore * REPAIR_COST_RATIO;
 }
 
+/** Follow a mining leg, paced so short trips last one SC2-length leg. Longer trips run at full speed. */
+function setGatherPath(eid: number, tilePath: Array<[number, number]>): void {
+  let length = 0;
+  let x = posX[eid];
+  let y = posY[eid];
+  const worldPath = tilePath.map(([c, r]): [number, number] => {
+    const wp = tileToWorld(c, r);
+    length += Math.hypot(wp.x - x, wp.y - y);
+    x = wp.x;
+    y = wp.y;
+    return [wp.x, wp.y];
+  });
+  setPath(eid, worldPath);
+  gatherLegSpeed[eid] = Math.max(TILE_SIZE / 4, length / GATHER_LEG_SECONDS);
+}
+
 function pathToEntity(eid: number, target: number, map: MapData): void {
   const targetTile = worldToTile(posX[target], posY[target]);
   const walkable = findNearestWalkableTile(map, targetTile.col, targetTile.row);
@@ -385,9 +439,8 @@ function pathToEntity(eid: number, target: number, map: MapData): void {
 }
 
 function pathToResource(eid: number, target: number, map: MapData): boolean {
-  const targetTile = worldToTile(posX[target], posY[target]);
-  // Resource tiles are unwalkable — find nearest walkable tile
-  const walkable = findNearestWalkableTile(map, targetTile.col, targetTile.row);
+  // Resource tiles are unwalkable — walk to the side facing the town hall
+  const walkable = resourceApproachTile(eid, target, map);
   if (!walkable) return false;
 
   const startTile = worldToTile(posX[eid], posY[eid]);
@@ -398,11 +451,7 @@ function pathToResource(eid: number, target: number, map: MapData): boolean {
   const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
 
   if (tilePath.length > 0) {
-    const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-      const wp = tileToWorld(c, r);
-      return [wp.x, wp.y] as [number, number];
-    });
-    setPath(eid, worldPath);
+    setGatherPath(eid, tilePath);
     return true;
   }
   return false;
@@ -410,11 +459,10 @@ function pathToResource(eid: number, target: number, map: MapData): boolean {
 
 function pathToBase(eid: number, map: MapData): void {
   const baseTile = worldToTile(workerBaseX[eid], workerBaseY[eid]);
-  // Base tile may be unwalkable (building sits on it) — find nearest walkable tile
-  const walkable = findNearestWalkableTile(map, baseTile.col, baseTile.row);
-  if (!walkable) return;
-
   const startTile = worldToTile(posX[eid], posY[eid]);
+  // The town hall occupies its own tiles — walk to the edge nearest the worker
+  const walkable = approachTile(map, baseTile, startTile);
+  if (!walkable) return;
 
   // Already at the base tile — no path needed, deposit will happen immediately
   if (startTile.col === walkable.col && startTile.row === walkable.row) {
@@ -425,11 +473,7 @@ function pathToBase(eid: number, map: MapData): void {
   const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
 
   if (tilePath.length > 0) {
-    const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-      const wp = tileToWorld(c, r);
-      return [wp.x, wp.y] as [number, number];
-    });
-    setPath(eid, worldPath);
+    setGatherPath(eid, tilePath);
   } else {
     // Fallback: no path found, deposit will trigger via movePathIndex < 0
     movePathIndex[eid] = -1;

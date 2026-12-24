@@ -1,6 +1,6 @@
 import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
-  POSITION, MOVEMENT, BUILDING, RESOURCE,
+  POSITION, MOVEMENT, BUILDING, RESOURCE, WORKER,
   posX, posY, velX, velY,
   moveSpeed, moveTargetX, moveTargetY,
   movePathIndex, pathLengths, getPathWaypoint,
@@ -9,10 +9,10 @@ import {
   isAir, lastMovedTime, nextAutoAcquireTime,
   neuralStunEndTime,
   loadedInto,
-  boostEndTime,
+  boostEndTime, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
 import { spatialHash } from '../ecs/SpatialHash';
-import { SiegeMode, CommandMode, MAP_WIDTH, MAP_HEIGHT, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
+import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
 import type { MapData } from '../map/MapData';
 import { worldToTile, tileToWorld } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
@@ -25,6 +25,12 @@ const ARRIVAL_THRESHOLD = 8; // px — close enough to waypoint (generous to pre
 const SEPARATION_RADIUS = 18; // px — slightly over half a tile, matches typical unit widths
 const SEPARATION_RADIUS_SQ = SEPARATION_RADIUS * SEPARATION_RADIUS;
 const SEPARATION_STRENGTH = 0.6;
+
+function isGathering(world: World, eid: number): boolean {
+  if (!hasComponents(world, eid, WORKER)) return false;
+  const state = workerState[eid];
+  return state === WorkerState.MovingToResource || state === WorkerState.Mining || state === WorkerState.ReturningToBase;
+}
 
 /**
  * Moves entities along their paths toward their targets,
@@ -68,6 +74,9 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
         if (next && map) activateUnitOrder(world, eid, map);
       }
     }
+
+    // A unit without a path is idle, not stuck: start the clock when its next path begins.
+    if (pathIdx < 0) lastMovedTime[eid] = gameTime;
 
     // Stuck detection: if has a path but hasn't moved in 1.5s, repath to destination
     if (gameTime > 0 && pathIdx >= 0 && gameTime - lastMovedTime[eid] > 1.5) {
@@ -271,7 +280,8 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       : moveSpeed[eid];
 
     // Creep bonus: Zerg units on creep move 30% faster
-    if (map && faction[eid] === Faction.Zerg) {
+    // SC2 excludes air units and Drones from the creep bonus.
+    if (map && faction[eid] === Faction.Zerg && isAir[eid] === 0 && unitType[eid] !== UnitType.Drone) {
       const col = Math.floor(posX[eid] / TILE_SIZE);
       const row = Math.floor(posY[eid] / TILE_SIZE);
       if (col >= 0 && col < map.cols && row >= 0 && row < map.rows) {
@@ -284,6 +294,10 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     // Medivac Boost: 50% speed increase while active
     if (boostEndTime[eid] > 0 && gameTime < boostEndTime[eid]) {
       effectiveSpeed *= MEDIVAC_BOOST_SPEED_MULT;
+    }
+
+    if (gatherLegSpeed[eid] > 0 && (workerState[eid] === WorkerState.MovingToResource || workerState[eid] === WorkerState.ReturningToBase)) {
+      effectiveSpeed = Math.min(effectiveSpeed, gatherLegSpeed[eid]);
     }
 
     const dist = Math.sqrt(distSq);
@@ -333,6 +347,9 @@ function separationPass(world: World, map?: MapData, gameTime = 0): void {
 
       // Only separate same-faction units
       if (faction[other] !== facA) continue;
+
+      // "Mineral walk": gathering workers pass through other units, as in SC2
+      if (isGathering(world, eid) || isGathering(world, other)) continue;
 
       const bx = posX[other];
       const by = posY[other];

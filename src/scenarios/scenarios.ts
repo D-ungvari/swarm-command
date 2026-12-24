@@ -14,7 +14,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Stim timing and kiting vs melee',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 12 }, (_, i) => ({
         type: UnitType.Marine,
         col: 25 + (i % 4) * 2,
@@ -57,7 +57,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Siege Tank placement and pre-positioning',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 4 }, (_, i) => ({
           type: UnitType.SiegeTank,
@@ -114,7 +114,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Ghost cloak and snipe ability usage',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: [
         ...Array.from({ length: 4 }, (_, i) => ({
           type: UnitType.Ghost,
@@ -159,7 +159,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Stim bio with Medivac support',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: [
         ...Array.from({ length: 14 }, (_, i) => ({
           type: UnitType.Marine,
@@ -211,7 +211,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Siege defense with marine screen',
     setup: {
       playerFaction: Faction.Terran,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 6 }, (_, i) => ({
           type: UnitType.Marine,
@@ -282,7 +282,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Mass Zergling surround micro',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 24 }, (_, i) => ({
         type: UnitType.Zergling,
         col: 20 + (i % 6) * 2,
@@ -326,7 +326,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Baneling splash into Marine ball',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: [
         ...Array.from({ length: 10 }, (_, i) => ({
           type: UnitType.Baneling,
@@ -370,7 +370,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Ravager Corrosive Bile targeting',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 8 }, (_, i) => ({
           type: UnitType.Roach,
@@ -423,7 +423,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Mutalisk hit-and-run harassment',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Plains,
+      mapType: MapType.Arena,
       playerUnits: Array.from({ length: 8 }, (_, i) => ({
         type: UnitType.Mutalisk,
         col: 15 + (i % 4) * 3,
@@ -469,7 +469,7 @@ export const SCENARIOS: Scenario[] = [
     sc2Concept: 'Queen Transfuse and defensive positioning',
     setup: {
       playerFaction: Faction.Zerg,
-      mapType: MapType.Canyon,
+      mapType: MapType.ArenaCanyon,
       playerUnits: [
         ...Array.from({ length: 12 }, (_, i) => ({
           type: UnitType.Zergling,

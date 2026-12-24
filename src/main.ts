@@ -2,6 +2,7 @@
 import './ui/menu.css';
 import type { Game } from './Game';
 import { getQualitySetting, setQualitySetting, type QualitySetting } from './render3d/quality';
+import { getHotkeyLayout, setHotkeyLayout, type HotkeyLayout } from './input/hotkeyLayout';
 import { Difficulty, Faction } from './constants';
 import type { MapType } from './map/MapData';
 import { SCENARIOS } from './scenarios/scenarios';
@@ -38,6 +39,12 @@ const qualitySelect = document.getElementById('quality-select') as HTMLSelectEle
 if (qualitySelect) {
   qualitySelect.value = getQualitySetting();
   qualitySelect.addEventListener('change', () => setQualitySetting(qualitySelect.value as QualitySetting));
+}
+
+const hotkeySelect = document.getElementById('hotkey-select') as HTMLSelectElement | null;
+if (hotkeySelect) {
+  hotkeySelect.value = getHotkeyLayout();
+  hotkeySelect.addEventListener('change', () => setHotkeyLayout(hotkeySelect.value as HotkeyLayout));
 }
 
 // The menu shows at once; the engine arrives while the player picks a map

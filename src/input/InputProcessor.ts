@@ -1,3 +1,4 @@
+import { getHotkeyLayout } from './hotkeyLayout';
 import { rooted } from '../systems/SpecialistSystem';
 import { ANTI_ARMOR, AUTO_TURRET, INTERFERENCE, LOCUST } from '../constants';
 import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
@@ -112,6 +113,8 @@ export class InputProcessor {
   private lastCompletedClickTarget: DoubleClickTarget | null = null;
   private acceptSimulationCommands = true;
   private lastCommandAdmission: CommandAdmission | null = null;
+
+  private readonly layout = getHotkeyLayout();
 
   constructor(
     private input: InputManager,
@@ -254,7 +257,7 @@ export class InputProcessor {
   /** The command card for the current selection and mode. Hotkeys and on-screen buttons share it. */
   card(page: CardPage = this.page): CardButton[] {
     const settings = this.cardSettings();
-    return commandCard({ world: this.world, owner: this.playerFaction, page, groups: this.focusedSubgroups(), ...settings });
+    return commandCard({ world: this.world, owner: this.playerFaction, page, groups: this.focusedSubgroups(), layout: this.layout, ...settings });
   }
 
   /** Run a card button, from its hotkey or from a click. */

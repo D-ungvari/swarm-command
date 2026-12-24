@@ -8,6 +8,7 @@ import type { World } from '../ecs/world';
 import { canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
 import { CommandType } from './CommandQueue';
+import { gridKey, type HotkeyLayout } from './hotkeyLayout';
 import type { CommandTarget } from './InteractionMode';
 import type { Subgroup } from './Subgroups';
 
@@ -54,6 +55,7 @@ export interface CardContext {
   allowBuilding?: boolean;
   allowProduction?: boolean;
   gameTime?: number;
+  layout?: HotkeyLayout;
 }
 
 const key = (letter: string): string => (letter.length === 1 ? `Key${letter}` : letter);
@@ -404,6 +406,11 @@ function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): strin
 
 /** Buttons for the current selection. Hotkeys, clicks and the drawn card all come from here. */
 export function commandCard(ctx: CardContext): CardButton[] {
+  const card = cardButtons(ctx);
+  return ctx.layout === 'grid' ? card.map((button) => (button.key === 'Escape' ? button : { ...button, key: gridKey(button.slot) })) : card;
+}
+
+function cardButtons(ctx: CardContext): CardButton[] {
   if (ctx.groups.length === 0) return [];
   if (ctx.page === 'targeting') return [{ slot: 14, key: 'Escape', label: 'Cancel', icon: glyph('cancel'), action: { kind: 'cancel' } }];
   if (ctx.page === 'larva') return larvaCard(ctx);
@@ -429,7 +436,7 @@ export function hotkeyReference(owner: Faction): HotkeySection[] {
     const larva = isHatchType(def.type);
     add(def.name, [
       ...def.produces.map((type) => [larva && type !== UnitType.Queen ? `S, ${UNIT_KEYS[type]}` : UNIT_KEYS[type], UNIT_DEFS[type]!.name] as const),
-      ...(def.type === BuildingType.CommandCenter ? [['B', 'Upgrade to Orbital Command'] as const] : []),
+      ...(def.type === BuildingType.CommandCenter ? [['B', 'Upgrade to Orbital Command'], ['P', 'Upgrade to Planetary Fortress']] as Array<readonly [string, string]> : []),
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([, letter, label]) => [letter, label] as const) : []),
       ...(def.type === BuildingType.CreepTumor ? [['C', 'Creep Tumor']] as Array<readonly [string, string]> : []),
       ...(def.type === BuildingType.Bunker ? [['T', 'Use Stimpack'], ['L', 'Load'], ['D', 'Unload All'], ['R', 'Salvage']] as Array<readonly [string, string]> : []),

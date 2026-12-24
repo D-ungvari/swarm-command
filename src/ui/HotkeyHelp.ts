@@ -1,4 +1,5 @@
 import type { Faction } from '../constants';
+import { getHotkeyLayout } from '../input/hotkeyLayout';
 import { hotkeyReference, type HotkeySection } from '../input/CommandCard';
 
 const GENERAL: HotkeySection[] = [
@@ -17,6 +18,16 @@ const GENERAL: HotkeySection[] = [
   ] },
 ];
 
+const GRID_HELP: HotkeySection[] = [
+  { title: 'Grid hotkeys', rows: [
+    ['Q W E R T', 'Top row of the command card'], ['A S D F G', 'Middle row'], ['Z X C V B', 'Bottom row'], ['Esc', 'Back or cancel'],
+  ] },
+  { title: 'Orders', rows: [
+    ['Q', 'Move'], ['W', 'Stop'], ['E', 'Hold position'], ['R', 'Patrol'], ['T', 'Attack'], ['A', 'Gather (workers)'], ['Z', 'Build (workers)'], ['X', 'Build advanced (workers)'],
+    ['G', 'Rally point (structures)'], ['Shift', 'Queue orders'], ['F10', 'Pause'],
+  ] },
+];
+
 /** Full-screen hotkey list, opened with F11 or the corner button. */
 export class HotkeyHelp {
   private readonly panel = document.createElement('div');
@@ -25,7 +36,7 @@ export class HotkeyHelp {
     this.panel.id = 'hotkey-help';
     this.panel.style.cssText = `position:fixed;inset:48px 60px 60px;z-index:60;display:none;overflow:auto;padding:22px 28px;columns:240px;column-gap:28px;
       background:rgba(5,9,15,.95);border:1px solid #35506f;border-radius:6px;font:13px/1.6 'Segoe UI',Roboto,Arial,sans-serif;color:#cfe0f2;`;
-    for (const section of [...GENERAL, ...hotkeyReference(owner)]) {
+    for (const section of getHotkeyLayout() === 'grid' ? [...GENERAL.filter((s) => s.title !== 'Orders'), ...GRID_HELP] : [...GENERAL, ...hotkeyReference(owner)]) {
       const block = document.createElement('section');
       block.style.cssText = 'break-inside:avoid;margin-bottom:14px;';
       const title = document.createElement('div');

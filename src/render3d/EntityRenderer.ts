@@ -102,6 +102,8 @@ const DOORS_OPEN = 0.85;
 const STACKS: Readonly<Record<number, { at: NonNullable<Model['meta']['exhausts']>; size: number; delay: number } | undefined>> = {
   [UnitType.SiegeTank]: { at: [{ part: 'hull', at: [0.12, 0.57, -0.95] }, { part: 'hull', at: [-0.12, 0.57, -0.95] }], size: 0.2, delay: 0.03 },
 };
+/** Glowing pouch under the Queen's jaw, on her part `gland`: her healing comes from there. */
+const QUEEN_POUCH: readonly [number, number, number] = [0, 0.86, 0.74];
 /** Doors of a structure: seconds they stay open after a unit is done. Production that ends with less than this left was not called off. */
 const OPEN_FOR = 1.1;
 const ALMOST_DONE = 0.12;
@@ -1109,7 +1111,10 @@ export class EntityRenderer implements Bodies {
     const airborne = y - ground;
     this.decals.add(Decal.Contact, drawX, drawZ, model.meta.radius * (airborne > 1 ? 1.1 : 1.3), 0, airborne > 1 ? 0.45 : 0.9);
     this.release(s, eid, model, offset, drawX, drawZ);
-    if (type === UnitType.Queen && this.care[eid] === Care.Heal && this.careUntil[eid] > ctx.time && this.careFor[eid] > 0 && this.muzzleOf(eid, 0, this.point)) this.effects.transfusion(this.point, this.careFor[eid], HEAL_TIME - this.careUntil[eid] + ctx.time, dt);
+    if (type === UnitType.Queen && this.care[eid] === Care.Heal && this.careUntil[eid] > ctx.time && this.careFor[eid] > 0) {
+      transformPoint(this.models.matrices, offset + (model.partIndex.get('gland') ?? 0) * 12, QUEEN_POUCH, this.point);
+      this.effects.transfusion(this.point, this.careFor[eid], HEAL_TIME - this.careUntil[eid] + ctx.time, dt);
+    }
     if (type === UnitType.Viper && this.prey[eid] !== 0) this.lash(eid);
     if (this.throwDue(eid)) {
       const from = model.meta.muzzles?.[type === UnitType.Reaper ? 1 : 0];

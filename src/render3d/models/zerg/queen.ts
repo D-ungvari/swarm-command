@@ -16,12 +16,19 @@ const SHELL_DARK = tint(S.chitin, 0x3b2619, { rough: 0.5 });
 const SHELL_LIGHT = tint(S.chitin, 0xa87c46, { rough: 0.46 });
 const HORN = tint(S.chitin, 0xd2b27c, { rough: 0.42 });
 const IVORY = tint(S.bone, 0xe8d9b4, { rough: 0.28 });
+/** Limbs are darker than the body, so that crown, back and eggs are seen first. */
+const LEG = tint(S.chitin, 0x3d2a24, { rough: 0.46 });
+const LEG_DARK = tint(S.chitin, 0x21171a, { rough: 0.5 });
+const LEG_LIGHT = tint(S.chitin, 0x5e4233, { rough: 0.44 });
+const LEG_RIM = tint(S.chitin, 0x856848, { rough: 0.42 });
 const KNUCKLE = tint(S.bone, 0x6a4a2e, { rough: 0.38 });
 /** The owner's colour: crown, back and the skirt between the legs. */
 const ROYAL = tint(S.chitinTeam, 0x8a5274, { team: 0.85, rough: 0.44 });
 const ROYAL_DARK = tint(S.chitinTeam, 0x43263a, { team: 0.7, rough: 0.5 });
-const WEB = tint(S.membrane, 0x8a3a66, { team: 0.8 });
-const WEB_DARK = tint(S.membrane, 0x452036, { team: 0.5 });
+/** The crown is the largest face of her: stretched thin, so the owner's colour is brightest there. */
+const CROWN = tint(S.chitinTeam, 0xb0707a, { team: 0.92, rough: 0.42 });
+const WEB = tint(S.membrane, 0x4e2440, { team: 0.3 });
+const WEB_DARK = tint(S.membrane, 0x2a1424, { team: 0.15 });
 const SAC_RIM = tint(S.acid, 0x17400f, { glow: 0.03 });
 const SAC = tint(S.acid, 0x34b41c, { glow: 0.3 });
 const SAC_CROWN = tint(S.acid, 0x86f238, { glow: 0.6 });
@@ -30,7 +37,13 @@ const EYE = tint(S.eye, 0xb8f424, { glow: 1.6 });
 /** Pelvis, which carries every leg. */
 const BODY: Vec3 = [0, 0.54, 0.05];
 /** Pouch under the jaw. */
-const GLAND: Vec3 = [0, 1.08, 0.4];
+const GLAND: Vec3 = [0, 0.86, 0.74];
+/** Middle of the brow, from which the crown fans out. */
+const BROW: Vec3 = [0, 1.03, 0.62];
+/** Points of the crown, the angle between two of them, and how far the shield runs round the head. */
+const POINTS = 7;
+const GAP = 0.6;
+const SPREAD = 2.0;
 /** Ground covered in one full cycle of the gait, and the share of it each foot stands. */
 const STRIDE = 1.0;
 const STANCE = 0.62;
@@ -73,7 +86,7 @@ function armour(b: ModelBuilder, part: string, points: ReadonlyArray<Vec3>, radi
   const upward = new Vector3(...up);
   for (const [from, to, size] of [[0.4, 0.98, 0.88], [0, 0.52, 1.06]] as const) {
     b.addSculpt(part, plateOf({
-      grid: [6, 3], thickness: 0.018, rim: HORN, flush: true,
+      grid: [6, 3], thickness: 0.018, rim: LEG_RIM, flush: true,
       at: (u, v) => {
         const a = Math.abs(u);
         // The middle runs out into a point, the flanks hang back
@@ -89,8 +102,8 @@ function armour(b: ModelBuilder, part: string, points: ReadonlyArray<Vec3>, radi
       },
       paint: (u, v) => {
         const a = Math.abs(u);
-        const flank = mix(SHELL_DARK, SHELL, v * 1.7 + 0.05 - Math.max(0, a - 0.4) * 0.5);
-        return v > 0.9 ? mix(SHELL_LIGHT, HORN, 1 - a) : mix(flank, SHELL_LIGHT, a < 0.05 ? 0.35 + v * 0.65 : 0);
+        const flank = mix(LEG_DARK, LEG, v * 1.7 + 0.05 - Math.max(0, a - 0.4) * 0.5);
+        return v > 0.9 ? mix(LEG_LIGHT, LEG_RIM, 1 - a) : mix(flank, LEG_LIGHT, a < 0.05 ? 0.35 + v * 0.65 : 0);
       },
     }));
   }
@@ -106,7 +119,13 @@ function talon(b: ModelBuilder, part: string, points: ReadonlyArray<Vec3>, radiu
     }));
 }
 
-/** Brood mother: a crowned, upright torso on six webbed legs, two arching spine limbs and an abdomen heavy with eggs. */
+/** Face, tending arms and spine limbs are drawn about points of their own and set where they belong here. */
+const faceAt = ([x, y, z]: Vec3): Vec3 => [x * 1.25, 0.925 + (y - 1.13) * 1.25, 0.97 + (z - 0.6) * 1.25];
+const armAt = (side: number, x: number, y: number, z: number): Vec3 => [x * side, y - 0.15, z + 0.12];
+const wingAt = (side: number, x: number, y: number, z: number): Vec3 => [(0.1 + (x - 0.09) * WING) * side, 0.82 + (y - 0.98) * WING, 0.12 + (z - 0.17) * WING];
+const WING = 0.86;
+
+/** Brood mother: one line from a great crowned head over a narrow waist to an abdomen heavy with eggs, on six dark legs, with two arching spine limbs. */
 export function queen(): Model {
   const b = new ModelBuilder();
   b.part('body', BODY)
@@ -115,14 +134,18 @@ export function queen(): Model {
     .part('sacsA', [0, 0.64, -0.3], 'abdomen')
     .part('sacsB', [0, 0.68, -0.7], 'abdomenEnd')
     .part('torso', [0, 0.6, 0.2], 'body')
-    .part('head', [0, 1.14, 0.3], 'torso')
-    .part('jaw', [0, 1.13, 0.42], 'head')
-    .part('cords', [0, 1.44, -0.02], 'head')
-    .part('gland', GLAND, 'head')
-    .part('armL', [0.11, 0.97, 0.3], 'torso').part('armR', [-0.11, 0.97, 0.3], 'torso')
-    .part('claspL', [0.12, 0.56, 0.28], 'body').part('claspR', [-0.12, 0.56, 0.28], 'body')
-    .part('wingL', [0.09, 0.98, 0.17], 'torso').part('wingMidL', [0.46, 1.52, -0.22], 'wingL').part('wingEndL', [0.92, 1.64, 0.02], 'wingMidL')
-    .part('wingR', [-0.09, 0.98, 0.17], 'torso').part('wingMidR', [-0.46, 1.52, -0.22], 'wingR').part('wingEndR', [-0.92, 1.64, 0.02], 'wingMidR');
+    .part('head', [0, 1.0, 0.44], 'torso')
+    .part('jaw', faceAt([0, 1.13, 0.42]), 'head')
+    .part('cords', [0, 1.2, 0.12], 'head')
+    .part('gland', GLAND, 'head');
+  for (const side of [1, -1] as const) {
+    const tag = side > 0 ? 'L' : 'R';
+    b.part(`arm${tag}`, armAt(side, 0.11, 0.97, 0.3), 'torso')
+      .part(`clasp${tag}`, [0.12 * side, 0.56, 0.28], 'body')
+      .part(`wing${tag}`, wingAt(side, 0.09, 0.98, 0.17), 'torso')
+      .part(`wingMid${tag}`, wingAt(side, 0.46, 1.52, -0.22), `wing${tag}`)
+      .part(`wingEnd${tag}`, wingAt(side, 0.92, 1.64, 0.02), `wingMid${tag}`);
+  }
   brokenGround(b, 0.62, 0.13, 8);
   for (const leg of LEGS) buildLeg(b, leg);
   buildSkirt(b);
@@ -132,9 +155,9 @@ export function queen(): Model {
   for (const side of [1, -1] as const) buildLimbs(b, side);
 
   return b.build({
-    height: 1.85, radius: 0.85,
+    height: 1.6, radius: 0.85,
     // Where the claw tips are when the throw ends, whatever moment of the swing the spines are launched at
-    muzzles: [{ part: 'body', at: [0.36, 1.06, 1.36] }, { part: 'body', at: [-0.36, 1.06, 1.36] }],
+    muzzles: [{ part: 'body', at: [0.32, 0.95, 1.17] }, { part: 'body', at: [-0.32, 0.95, 1.17] }],
   }, animate);
 }
 
@@ -149,7 +172,7 @@ function buildLeg(b: ModelBuilder, { upper, lower, knee, thick: k, leg }: Leg): 
   // Sinew runs through the whole limb and shows at the joints
   b.addSculpt(upper, tube([hip, along(hip, knee, 0.5, 0, 0.02), knee], [0.085 * k, 0.068 * k, 0.046 * k], FLESH, { segments: 6, steps: 4 }));
   armour(b, upper, [along(hip, knee, 0.08), along(hip, knee, 0.5, 0, 0.045), along(hip, knee, 0.94, 0, 0.012)], 0.1 * k, [0, 1, 0]);
-  b.addSculpt(upper, horned([along(hip, knee, 0.82, 0, 0.05), along(hip, knee, 1, 0.01, 0.12), along(hip, knee, 1, 0.07, 0.22 * k)], 0.042 * k, SHELL, IVORY, { segments: 6, steps: 5 }));
+  b.addSculpt(upper, horned([along(hip, knee, 0.82, 0, 0.05), along(hip, knee, 1, 0.01, 0.12), along(hip, knee, 1, 0.07, 0.22 * k)], 0.042 * k, LEG, HORN, { segments: 6, steps: 5 }));
   const shin = along(knee, foot, 0.34, 0.09, 0.02);
   const ankle = along(knee, foot, 0.68, 0.075, 0.015);
   b.addSculpt(lower, tube([along(knee, foot, 0, 0, 0.01), shin, ankle, along(knee, foot, 0.78, 0.05)], [0.05 * k, 0.062 * k, 0.04 * k, 0.028 * k], FLESH, { segments: 6, steps: 5 }));
@@ -245,21 +268,21 @@ function buildAbdomen(b: ModelBuilder): void {
 /** Paint of a crown or back plate: one calm field of the owner's colour, a dark groove, a bare shell border. */
 const royal = (field: number) => (u: number, v: number): Surface => {
   const a = Math.abs(u);
-  if (a < field) return v > 0.93 ? HORN : mix(ROYAL_DARK, ROYAL, v * 2.4 + 0.1);
+  if (a < field) return v > 0.93 ? HORN : mix(ROYAL_DARK, CROWN, v * 2.4 + 0.15);
   if (a < field + 0.13) return SHELL_DARK;
   return mix(mix(SHELL_DARK, SHELL, v * 2 + 0.2), HORN, Math.max((a - 0.8) * 3.5, (v - 0.85) * 7));
 };
 
 function buildTorso(b: ModelBuilder): void {
   const trunk = blendAll(0.08,
-    chain([[0, 0.56, 0.2], [0, 0.74, 0.3], [0, 0.93, 0.27], [0, 1.06, 0.25], [0, 1.18, 0.32]], [0.15, 0.092, 0.118, 0.09, 0.07], 0.07),
-    mirrorX(ball(0.1, 0.98, 0.24, 0.07)), mirrorX(limb([0.05, 0.62, 0.12], [0.08, 0.98, 0.16], 0.05, 0.06)));
+    chain([[0, 0.56, 0.2], [0, 0.72, 0.33], [0, 0.86, 0.4], [0, 1.0, 0.44]], [0.15, 0.098, 0.115, 0.09], 0.07),
+    mirrorX(ball(0.1, 0.84, 0.38, 0.07)), limb([0, 0.7, -0.06], [0, 0.94, 0.32], 0.09, 0.085));
   b.addSculpt('torso', sculpt(nearSkin(trunk, (x, y) => Math.abs(Math.sin(y * 30 + Math.abs(x) * 9)) * 0.007), {
-    min: [-0.25, 0.42, 0.02], max: [0.25, 1.28, 0.47], cell: 0.05,
-    paint: (x, y, z, nx) => mix(mix(FLESH, FLESH_DARK, noise3(x * 6, y * 6, z * 6) * 0.4 + 0.2), FLESH_LIGHT, Math.abs(nx) * 0.4 - 0.1),
+    min: [-0.25, 0.4, -0.18], max: [0.25, 1.14, 0.58], cell: 0.058,
+    paint: (x, y, z, nx) => mix(mix(FLESH, FLESH_DARK, noise3(x * 6, y * 6, z * 6) * 0.4 + 0.3), FLESH_LIGHT, Math.abs(nx) * 0.4 - 0.15),
   }));
-  // Breastplate of five broad bands, each tucked under the one above
-  for (const [y, z, w, tilt] of [[0.7, 0.365, 0.115, 0.32], [0.8, 0.392, 0.112, 0.08], [0.905, 0.382, 0.13, -0.1], [1.01, 0.356, 0.132, -0.2], [1.1, 0.35, 0.1, -0.1]] as const) {
+  // Breastplate of four broad bands, each tucked under the one above
+  for (const [y, z, w, tilt] of [[0.69, 0.415, 0.115, 0.5], [0.775, 0.475, 0.122, 0.36], [0.87, 0.51, 0.13, 0.16], [0.95, 0.525, 0.115, 0.1]] as const) {
     b.addSculpt('torso', plateOf({
       grid: [10, 4], thickness: 0.016, rim: SHELL_LIGHT, flush: true,
       // Lies on its back: the crown faces forward, the plate runs down
@@ -268,98 +291,145 @@ function buildTorso(b: ModelBuilder): void {
       paint: (u, v) => mix(mix(SHELL_DARK, SHELL, v * 2.2 - Math.abs(u) * 0.3), SHELL_LIGHT, (v - 0.7) * 2 + 0.2 - Math.abs(u) * 0.5),
     }), { at: [0, y, z], rot: [tilt, 0, 0] });
   }
-  // Mantle on the back between the spine limbs
-  for (const [y, z, w] of [[0.76, 0.16, 0.1], [0.95, 0.14, 0.115]] as const) {
+  // Slim plates over the waist lead the eye from the crown to the brood
+  for (const [y, z, w] of [[0.855, 0.02, 0.095], [0.985, 0.18, 0.1]] as const) {
     b.addSculpt('torso', plateOf({
-      grid: [10, 5], thickness: 0.018, rim: HORN,
-      at: (u, v) => [w * (0.8 + 0.3 * Math.sin(v * 2.4)) * Math.sin(u * 1.3), 0.07 * (Math.cos(u * 1.3) - 0.27) + v * v * 0.05, -v * 0.21 * (1 + 0.25 * (1 - Math.abs(u)))],
-      relief: (u) => 0.014 * Math.exp(-((u * 6) ** 2)), paint: royal(0.6),
-    }), { at: [0, y, z], rot: [1.35, 0, 0] });
+      grid: [8, 5], thickness: 0.018, rim: HORN,
+      at: (u, v) => [w * (0.8 + 0.3 * Math.sin(v * 2.4)) * Math.sin(u * 1.3), 0.08 * (Math.cos(u * 1.3) - 0.27) + v * v * 0.05, -v * 0.21 * (1 + 0.25 * (1 - Math.abs(u)))],
+      relief: (u) => 0.014 * Math.exp(-((u * 6) ** 2)), paint: royal(0.62),
+    }), { at: [0, y, z], rot: [-0.42, 0, 0] });
+  }
+}
+
+/** How far the crown reaches at `angle` from straight back; its edge is drawn out to a tooth at each point. */
+function crownReach(angle: number, tooth = 0.17): number {
+  const back = Math.max(0, Math.cos(angle));
+  const rib = 1 - Math.abs(Math.sin((Math.PI * angle) / GAP));
+  return (0.47 + 0.19 * back * back) * (1 - tooth + tooth * rib);
+}
+
+/** Point of the domed crown at `r` from the brow. */
+function crownAt(angle: number, r: number): Vec3 {
+  const x = Math.sin(angle) * r;
+  const back = Math.cos(angle) * r;
+  const rise = back > 0 ? 0.2 * Math.sin(Math.min(1, back / 0.6) * Math.PI * 0.5) : back * 0.5;
+  return [x, BROW[1] + rise - x * x * 0.55, BROW[2] - back];
+}
+
+function buildCrown(b: ModelBuilder): void {
+  /** Angle to the nearest rib, 0 on it, 1 halfway to the next. */
+  const offRib = (angle: number): number => Math.abs(angle / GAP - Math.round(angle / GAP)) * 2;
+  // A great shield, and a smaller one that lies on it
+  for (const [size, spread, up, grid] of [[1, SPREAD, 0, [36, 6]], [0.55, GAP * 2.5, 0.05, [20, 4]]] as const) {
+    b.addSculpt('head', plateOf({
+      grid, thickness: 0.028, rim: HORN, inside: size === 1,
+      at: (u, v) => {
+        const angle = u * spread;
+        const p = crownAt(angle, crownReach(angle, size === 1 ? 0.17 : 0.34) * size * (0.12 + 0.88 * v));
+        // The rim curls up
+        return [p[0], p[1] + up + 0.05 * Math.max(0, v) ** 5, p[2]];
+      },
+      relief: (u, v) => {
+        const off = offRib(u * spread);
+        return 0.026 * Math.exp(-((off / 0.34) ** 2)) * Math.sin(Math.min(1, v * 1.2) * Math.PI * 0.55) - (off > 0.8 ? 0.01 * v : 0);
+      },
+      paint: (u, v) => {
+        const off = offRib(u * spread);
+        if (v > 0.95) return HORN;
+        if (v > 0.86) return mix(SHELL_DARK, SHELL, off * 0.7);
+        return mix(ROYAL_DARK, CROWN, (size === 1 ? v * 2 - 0.25 : 0.55 + v * 0.8) - Math.max(0, off - 0.6) * 0.9);
+      },
+    }));
+  }
+  // Ivory points, longest in the middle and at the temples, all swept back
+  for (let k = 0; k < POINTS; k++) {
+    const angle = (k - (POINTS - 1) / 2) * GAP;
+    const wide = Math.abs(k - (POINTS - 1) / 2);
+    const long = [0.3, 0.25, 0.27, 0.36][wide];
+    const r = crownReach(angle);
+    const root = crownAt(angle, r * 0.8);
+    const edge = crownAt(angle, r);
+    const out = Math.sin(angle);
+    const back = Math.cos(angle);
+    const at = (f: number, up: number, sweep: number): Vec3 => [edge[0] + out * long * f, edge[1] + 0.045 + up, edge[2] - back * long * f - sweep * long];
+    b.addSculpt('head', horned([root, at(0, 0, 0), at(0.55, 0.05, 0.1 + wide * 0.08), at(0.78, 0.17, 0.3 + wide * 0.16)], 0.062, SHELL, IVORY, { segments: 7, steps: 7, rings: 2 }));
   }
 }
 
 function buildHead(b: ModelBuilder): void {
-  // Long-jawed face carried under a towering crown
+  const face = (...points: Vec3[]): Vec3[] => points.map(faceAt);
+  // Long-jawed face carried in front of the crown
   const skull = blendAll(0.05,
-    ellipsoid(0, 1.19, 0.36, 0.095, 0.09, 0.12), limb([0, 1.185, 0.44], [0, 1.13, 0.6], 0.066, 0.032),
-    mirrorX(limb([0.07, 1.165, 0.38], [0.042, 1.14, 0.54], 0.036, 0.016)),
-    chain([[0, 1.24, 0.36], [0, 1.4, 0.23], [0, 1.5, 0.05], [0, 1.55, -0.08]], [0.1, 0.14, 0.135, 0.08], 0.08));
-  const along = (y: number, z: number): number => (y - 1.15) * 0.75 - (z - 0.4) * 0.65;
-  b.addSculpt('head', sculpt(nearSkin(skull, (x, y, z) => (along(y, z) > 0.12 && Math.abs(x) > 0.06 ? Math.abs(Math.sin(along(y, z) * 30)) * 0.016 : 0)), {
-    min: [-0.2, 1.05, -0.21], max: [0.2, 1.72, 0.67], cell: 0.04,
-    // Folded nerve bed along the flank of the crown, pale snout
-    paint: (_x, y, z) => (along(y, z) > 0.12 ? mix(FLESH_DARK, FLESH_LIGHT, Math.abs(Math.sin(along(y, z) * 30)) * 0.9 - 0.25) : mix(FLESH, FLESH_LIGHT, (z - 0.45) * 6 + (1.16 - y) * 5)),
+    ellipsoid(0, 0.98, 0.68, 0.12, 0.1, 0.15), limb([0, 0.985, 0.77], [0, 0.93, 0.97], 0.084, 0.042),
+    mirrorX(limb(faceAt([0.07, 1.165, 0.38]), faceAt([0.042, 1.14, 0.54]), 0.045, 0.02)),
+    chain([[0, 0.98, 0.6], [0, 1.0, 0.42], [0, 1.04, 0.2]], [0.1, 0.12, 0.07], 0.08));
+  const fold = (z: number): number => Math.abs(Math.sin(z * 34));
+  b.addSculpt('head', sculpt(nearSkin(skull, (x, _y, z) => (z < 0.56 && Math.abs(x) > 0.05 ? fold(z) * 0.014 : 0)), {
+    min: [-0.22, 0.82, 0.08], max: [0.22, 1.18, 1.05], cell: 0.044,
+    // Folded nerve bed under the crown, pale snout
+    paint: (_x, y, z) => (z < 0.56 ? mix(FLESH_DARK, FLESH_LIGHT, fold(z) * 0.8 - 0.3) : mix(FLESH, FLESH_LIGHT, (z - 0.8) * 6 + (0.98 - y) * 5)),
   }));
-  // Crown: four great plates that fan out behind the brow, each with a horn on its keel
-  for (const [y, z, w, length, pitch, h, horn] of [
-    [1.5, 0.1, 0.2, 0.34, 0.5, 0.12, 0.23], [1.41, 0.24, 0.245, 0.3, 0.62, 0.145, 0.2], [1.305, 0.365, 0.21, 0.27, 0.78, 0.13, 0.16], [1.21, 0.465, 0.135, 0.2, 0.86, 0.09, 0.1],
-  ] as const) {
-    const flat = Math.sin(1.35);
-    b.addSculpt('head', plateOf({
-      grid: [16, 6], thickness: 0.028, rim: HORN,
-      at: (u, v) => {
-        const a = Math.abs(u);
-        const half = w * (0.7 + 0.42 * Math.sin(Math.min(1, v * 1.05 + 0.05) * Math.PI * 0.6));
-        // The corners sweep back into points
-        return [half * Math.sin(u * 1.35) / flat * (1 + 0.1 * v * v * a), h * (Math.cos(u * 1.35) - 0.22) / 0.78 + v * v * 0.05, -v * length * (1 + 0.24 * (1 - Math.min(1, a * 1.7)) + 0.75 * Math.max(0, a - 0.62))];
-      },
-      relief: (u, v) => 0.02 * Math.exp(-((u * 7) ** 2)) * (0.3 + v) + (Math.abs(Math.abs(u) - 0.66) < 0.08 ? -0.01 : 0) + noise3(u * 3, v * 3, y * 9) * 0.005,
-      paint: royal(0.6),
-    }), { at: [0, y, z], rot: [pitch, 0, 0] });
-    const sin = Math.sin(pitch);
-    const cos = Math.cos(pitch);
-    const at = (up: number, back: number): Vec3 => [0, y + cos * up + sin * back, z + sin * up - cos * back];
-    b.addSculpt('head', horned([at(h - 0.02, length * 0.62), at(h + 0.07, length * 0.72), at(h + 0.04 + horn * 0.62, length * 0.86), at(h + 0.04 + horn, length * 1.12)], 0.05, SHELL_DARK, IVORY, { segments: 7, steps: 8, rings: 2 }));
-  }
-  // Cheek horns that sweep back from the face
-  b.addSculpt('head', horned([[0.07, 1.2, 0.43], [0.18, 1.24, 0.31], [0.25, 1.38, 0.1]], 0.05, SHELL, IVORY, { segments: 7, steps: 7 }), {}, { mirror: true });
-  b.add('head', sphere(0.021, 9), EYE, { at: [0.069, 1.197, 0.475], scale: [0.8, 0.75, 1.6], rot: [0.25, 0.3, 0] }, true);
-  b.addSculpt('head', horned([[0.02, 1.205, 0.56], [0.066, 1.232, 0.48], [0.125, 1.24, 0.38]], 0.022, SHELL, SHELL_LIGHT, { segments: 6, steps: 5 }), {}, { mirror: true });
-  // Nerve cords, thick and few
-  for (const [x, y, sway, length] of [[0.035, 1.5, 0.04, 0.5], [0.105, 1.44, 0.13, 0.46]] as const) {
-    b.addSculpt('cords', loft([[x, y, -0.02], [x + sway * 0.6, y - 0.03, -0.18], [x + sway, y - length * 0.55, -0.27], [x + sway * 1.1, y - length, -0.23]], [0.042, 0.04, 0.03, 0.01],
+  buildCrown(b);
+  // A mask of bare bone from the crown down to the nose
+  b.addSculpt('head', plateOf({
+    grid: [10, 8], thickness: 0.022, rim: HORN,
+    at: (u, v) => {
+      const half = 0.075 + 0.05 * Math.sin(Math.max(0, 1 - v) * Math.PI * 0.8) ** 2;
+      const z = 1.0 - 0.44 * v;
+      return [half * Math.sin(u * 1.35), 0.985 + 0.16 * smooth(v * 1.05) - (1 - Math.cos(u * 1.35)) * 0.075, z - 0.04 * Math.abs(u) * (1 - v)];
+    },
+    relief: (u, v) => 0.018 * Math.exp(-((u * 5) ** 2)) * (0.4 + v) + (Math.abs(Math.abs(u) - 0.6) < 0.12 && v > 0.2 ? -0.008 : 0),
+    paint: (u, v) => mix(mix(HORN, IVORY, 1 - Math.abs(u) * 1.4 + (1 - v) * 0.4), SHELL_DARK, Math.max((v - 0.72) * 3, (Math.abs(u) - 0.75) * 2)),
+  }));
+  // Cheek horns that sweep back under the crown
+  b.addSculpt('head', horned(face([0.07, 1.18, 0.43], [0.17, 1.17, 0.36], [0.27, 1.19, 0.2]), 0.055, SHELL, IVORY, { segments: 7, steps: 7 }), {}, { mirror: true });
+  b.add('head', sphere(0.03, 9), EYE, { at: faceAt([0.074, 1.2, 0.47]), scale: [0.8, 0.75, 1.6], rot: [0.25, 0.3, 0] }, true);
+  b.addSculpt('head', horned(face([0.024, 1.21, 0.565], [0.07, 1.235, 0.49], [0.115, 1.25, 0.41]), 0.036, LEG_DARK, LEG_LIGHT, { segments: 6, steps: 5 }), {}, { mirror: true });
+  // Nerve cords, thick and few, over the waist
+  for (const [x, y, sway, length] of [[0.13, 1.13, 0.06, 0.34]] as const) {
+    b.addSculpt('cords', loft([[x, y, 0.14], [x + sway * 0.6, y - 0.03, -0.0], [x + sway, y - length * 0.55, -0.12], [x + sway * 1.1, y - length, -0.13]], [0.042, 0.04, 0.03, 0.01],
       (t) => mix(FLESH, FLESH_DARK, Math.abs(Math.sin(t * 14)) * 0.5 + t * 0.4), { segments: 6, steps: 8, relief: (t) => Math.sin(t * 28) * 0.003 }), {}, { mirror: true });
   }
   // Pouch under the jaw; it fills with glowing humours when she heals or feeds a hatchery
-  b.addSculpt('gland', loft([[0, GLAND[1] - 0.085, GLAND[2] - 0.01], [0, GLAND[1], GLAND[2]], [0, GLAND[1] + 0.085, GLAND[2] - 0.01]], [0.012, 0.066, 0.086, 0.062, 0.01], (t) => mix(SAC_CROWN, SAC, t), { segments: 10, steps: 8, side: [1, 0, 0.01] }));
+  b.addSculpt('gland', loft([[0, GLAND[1] - 0.095, GLAND[2] - 0.01], [0, GLAND[1], GLAND[2]], [0, GLAND[1] + 0.095, GLAND[2] - 0.01]], [0.012, 0.075, 0.098, 0.07, 0.01], (t) => mix(SAC_CROWN, SAC, t), { segments: 10, steps: 8, side: [1, 0, 0.01] }));
   // Tusks, a few long fangs, the jaw
-  b.addSculpt('head', horned([[0.058, 1.13, 0.47], [0.12, 1.1, 0.58], [0.078, 1.11, 0.71]], 0.028, KNUCKLE, IVORY, { segments: 6, steps: 6 }), {}, { mirror: true });
-  for (let i = 0; i < 2; i++) b.addSculpt('head', horned([[0.034 - i * 0.012, 1.125, 0.53 + i * 0.045], [0.034 - i * 0.012, 1.06, 0.54 + i * 0.045]], 0.012, KNUCKLE, IVORY, { segments: 5, steps: 3 }), {}, { mirror: true });
-  b.addSculpt('jaw', sculpt(blendAll(0.03, limb([0, 1.105, 0.38], [0, 1.05, 0.55], 0.044, 0.02), mirrorX(limb([0.042, 1.11, 0.39], [0.02, 1.055, 0.55], 0.024, 0.014))), {
-    min: [-0.09, 0.99, 0.31], max: [0.09, 1.18, 0.6], cell: 0.03, paint: (_x, y) => mix(FLESH_LIGHT, FLESH_DARK, (y - 1.04) * 22),
+  b.addSculpt('head', horned(face([0.055, 1.13, 0.46], [0.135, 1.1, 0.58], [0.085, 1.1, 0.75]), 0.042, KNUCKLE, IVORY, { segments: 6, steps: 7 }), {}, { mirror: true });
+  for (let i = 0; i < 2; i++) b.addSculpt('head', horned(face([0.034 - i * 0.012, 1.125, 0.53 + i * 0.045], [0.034 - i * 0.012, 1.06, 0.54 + i * 0.045]), 0.015, KNUCKLE, IVORY, { segments: 5, steps: 3 }), {}, { mirror: true });
+  b.addSculpt('jaw', sculpt(blendAll(0.03, limb([0, 0.92, 0.7], [0, 0.85, 0.91], 0.055, 0.025), mirrorX(limb([0.052, 0.925, 0.71], [0.025, 0.856, 0.91], 0.03, 0.017))), {
+    min: [-0.12, 0.79, 0.61], max: [0.12, 1.0, 0.98], cell: 0.036, paint: (_x, y) => mix(FLESH_LIGHT, FLESH_DARK, (y - 0.84) * 18),
   }));
 }
 
 function buildLimbs(b: ModelBuilder, side: 1 | -1): void {
   const tag = side > 0 ? 'L' : 'R';
-  const at = (x: number, y: number, z: number): Vec3 => [x * side, y, z];
+  const way = (x: number, y: number, z: number): Vec3 => [x * side, y, z];
   // Spine limbs: up off the back, out over the flanks, hanging claws that throw the spines
   const wing = `wing${tag}`;
   const wingMid = `wingMid${tag}`;
   const wingEnd = `wingEnd${tag}`;
-  b.addSculpt(wing, tube([at(0.07, 0.96, 0.18), at(0.2, 0.92, 0.02), at(0.34, 0.98, -0.13), at(0.42, 1.25, -0.22), at(0.46, 1.52, -0.22)], [0.075, 0.05, 0.042, 0.05, 0.036], FLESH, { segments: 6, steps: 9 }));
-  armour(b, wing, [at(0.12, 0.95, 0.1), at(0.23, 0.915, -0.02), at(0.32, 0.94, -0.11)], 0.076, at(0.3, 1, -0.4));
-  armour(b, wing, [at(0.36, 1.0, -0.155), at(0.425, 1.25, -0.225), at(0.46, 1.48, -0.22)], 0.076, at(0.4, 0, -1));
-  b.addSculpt(wing, horned([at(0.45, 1.46, -0.23), at(0.45, 1.6, -0.27), at(0.38, 1.76, -0.23)], 0.05, SHELL, IVORY, { segments: 7, steps: 6 }));
-  b.addSculpt(wingMid, tube([at(0.45, 1.51, -0.22), at(0.68, 1.68, -0.13), at(0.92, 1.64, 0.02)], [0.042, 0.05, 0.034], FLESH, { segments: 6, steps: 5 }));
-  armour(b, wingMid, [at(0.495, 1.555, -0.205), at(0.69, 1.69, -0.12), at(0.885, 1.655, -0.005)], 0.074, [0, 1, -0.2]);
-  b.addSculpt(wingMid, horned([at(0.86, 1.66, -0.01), at(0.94, 1.74, 0), at(0.98, 1.84, 0.05)], 0.034, SHELL, IVORY, { segments: 6, steps: 5 }));
-  b.addSculpt(wingEnd, tube([at(0.91, 1.64, 0.015), at(1.03, 1.52, 0.1), at(1.07, 1.37, 0.17)], [0.036, 0.034, 0.034], FLESH, { segments: 6, steps: 4 }));
-  armour(b, wingEnd, [at(0.94, 1.625, 0.035), at(1.025, 1.53, 0.1), at(1.065, 1.4, 0.155)], 0.072, at(0.8, 0.6, 0.1));
-  talon(b, wingEnd, [at(1.065, 1.385, 0.16), at(1.12, 1.2, 0.25), at(1.02, 0.94, 0.38)], 0.068, at(0.9, 0.2, 0.3), 10);
+  b.addSculpt(wing, tube([wingAt(side, 0.07, 0.96, 0.18), wingAt(side, 0.2, 0.92, 0.02), wingAt(side, 0.34, 0.98, -0.13), wingAt(side, 0.42, 1.25, -0.22), wingAt(side, 0.46, 1.52, -0.22)], [0.075, 0.05, 0.042, 0.05, 0.036], FLESH, { segments: 6, steps: 9 }));
+  armour(b, wing, [wingAt(side, 0.12, 0.95, 0.1), wingAt(side, 0.23, 0.915, -0.02), wingAt(side, 0.32, 0.94, -0.11)], 0.076, way(0.3, 1, -0.4));
+  armour(b, wing, [wingAt(side, 0.36, 1.0, -0.155), wingAt(side, 0.425, 1.25, -0.225), wingAt(side, 0.46, 1.48, -0.22)], 0.076, way(0.4, 0, -1));
+  b.addSculpt(wing, horned([wingAt(side, 0.45, 1.46, -0.23), wingAt(side, 0.45, 1.6, -0.27), wingAt(side, 0.38, 1.76, -0.23)], 0.05, LEG, IVORY, { segments: 7, steps: 6 }));
+  b.addSculpt(wingMid, tube([wingAt(side, 0.45, 1.51, -0.22), wingAt(side, 0.68, 1.68, -0.13), wingAt(side, 0.92, 1.64, 0.02)], [0.042, 0.05, 0.034], FLESH, { segments: 6, steps: 5 }));
+  armour(b, wingMid, [wingAt(side, 0.495, 1.555, -0.205), wingAt(side, 0.69, 1.69, -0.12), wingAt(side, 0.885, 1.655, -0.005)], 0.074, [0, 1, -0.2]);
+  b.addSculpt(wingMid, horned([wingAt(side, 0.86, 1.66, -0.01), wingAt(side, 0.94, 1.74, 0), wingAt(side, 0.98, 1.84, 0.05)], 0.034, LEG, IVORY, { segments: 6, steps: 5 }));
+  b.addSculpt(wingEnd, tube([wingAt(side, 0.91, 1.64, 0.015), wingAt(side, 1.03, 1.52, 0.1), wingAt(side, 1.07, 1.37, 0.17)], [0.036, 0.034, 0.034], FLESH, { segments: 6, steps: 4 }));
+  armour(b, wingEnd, [wingAt(side, 0.94, 1.625, 0.035), wingAt(side, 1.025, 1.53, 0.1), wingAt(side, 1.065, 1.4, 0.155)], 0.072, way(0.8, 0.6, 0.1));
+  talon(b, wingEnd, [wingAt(side, 1.065, 1.385, 0.16), wingAt(side, 1.12, 1.2, 0.25), wingAt(side, 1.02, 0.94, 0.38)], 0.068, way(0.9, 0.2, 0.3), 10);
 
   // Raptorial claws under the breast
   const clasp = `clasp${tag}`;
-  b.addSculpt(clasp, tube([at(0.1, 0.55, 0.26), at(0.2, 0.62, 0.4), at(0.24, 0.72, 0.5)], [0.07, 0.05, 0.036], FLESH, { segments: 6, steps: 4 }));
-  armour(b, clasp, [at(0.15, 0.59, 0.34), at(0.205, 0.65, 0.43), at(0.24, 0.73, 0.5)], 0.068, at(0.6, 0.7, -0.3));
-  talon(b, clasp, [at(0.235, 0.7, 0.49), at(0.24, 0.81, 0.63), at(0.2, 0.7, 0.81), at(0.15, 0.48, 0.89)], 0.062, at(0.2, 1, 0.4), 11);
+  b.addSculpt(clasp, tube([way(0.1, 0.55, 0.26), way(0.2, 0.62, 0.4), way(0.24, 0.72, 0.5)], [0.07, 0.05, 0.036], FLESH, { segments: 6, steps: 4 }));
+  armour(b, clasp, [way(0.15, 0.59, 0.34), way(0.205, 0.65, 0.43), way(0.24, 0.73, 0.5)], 0.068, way(0.6, 0.7, -0.3));
+  talon(b, clasp, [way(0.235, 0.7, 0.49), way(0.24, 0.81, 0.63), way(0.2, 0.7, 0.81), way(0.15, 0.48, 0.89)], 0.062, way(0.2, 1, 0.4), 11);
 
   // Slender tending arms
   const arm = `arm${tag}`;
-  b.addSculpt(arm, tube([at(0.1, 0.98, 0.28), at(0.2, 0.92, 0.33), at(0.27, 0.82, 0.4), at(0.26, 0.86, 0.54), at(0.24, 0.92, 0.66)], [0.05, 0.036, 0.028, 0.03, 0.02], (t) => mix(FLESH_LIGHT, FLESH, Math.abs(Math.sin(t * 6))), { segments: 7, steps: 11 }));
-  armour(b, arm, [at(0.08, 1.04, 0.29), at(0.155, 1.0, 0.315), at(0.22, 0.9, 0.34)], 0.056, at(0.7, 0.8, 0.2));
+  b.addSculpt(arm, tube([armAt(side, 0.1, 0.98, 0.28), armAt(side, 0.2, 0.92, 0.33), armAt(side, 0.27, 0.82, 0.4), armAt(side, 0.26, 0.86, 0.54), armAt(side, 0.24, 0.92, 0.66)], [0.05, 0.036, 0.028, 0.03, 0.02], (t) => mix(FLESH_LIGHT, FLESH, Math.abs(Math.sin(t * 6))), { segments: 7, steps: 11 }));
+  armour(b, arm, [armAt(side, 0.08, 1.04, 0.29), armAt(side, 0.155, 1.0, 0.315), armAt(side, 0.22, 0.9, 0.34)], 0.056, way(0.7, 0.8, 0.2));
   for (const [dx, dy, dz] of [[0.045, 0.035, 0.15], [-0.005, 0.05, 0.17], [-0.05, 0.01, 0.14]] as const) {
-    b.addSculpt(arm, horned([at(0.24, 0.915, 0.65), at(0.24 + dx, 0.92 + dy, 0.66 + dz * 0.5), at(0.235 + dx * 1.2, 0.9 + dy * 0.4, 0.66 + dz)], 0.015, FLESH_LIGHT, IVORY, { segments: 5, steps: 4 }));
+    b.addSculpt(arm, horned([armAt(side, 0.24, 0.915, 0.65), armAt(side, 0.24 + dx, 0.92 + dy, 0.66 + dz * 0.5), armAt(side, 0.235 + dx * 1.2, 0.9 + dy * 0.4, 0.66 + dz)], 0.015, FLESH_LIGHT, IVORY, { segments: 5, steps: 4 }));
   }
 }
 
@@ -408,10 +478,11 @@ function animate(p: Poses, s: AnimState): void {
   p.abdomenEnd.sx = p.abdomenEnd.sy = 1 + (p.sacsB.sx - 1) * 0.5;
 
   const aim = Math.max(-0.5, Math.min(0.5, s.aim)) * s.combat;
-  p.torso.rx = 0.05 * gait + breathe * 0.015 - s.combat * 0.03 - draw * 0.24 + hit * 0.26 + feed * (0.62 + heave * 0.05) - heal * (0.1 + heave * 0.02) - groom * 0.04;
+  p.torso.rx = 0.05 * gait + breathe * 0.015 - s.combat * 0.03 - draw * 0.24 + hit * 0.26 + feed * (0.46 + heave * 0.05) - heal * (0.1 + heave * 0.02) - groom * 0.04;
   p.torso.ry = look * 0.12 * calm - Math.cos(cycle - 0.4) * 0.05 * gait + aim * 0.5;
   p.torso.rz = sway * 0.03 * gait;
-  p.head.rx = -(p.torso.rx + p.body.rx) * 0.85 - 0.03 * calm - draw * 0.04 + hit * 0.06 + feed * 0.3 - heal * 0.12 + groom * 0.1;
+  // The chin is held high
+  p.head.rx = -(p.torso.rx + p.body.rx) * 0.85 - 0.1 * (1 - feed) - 0.03 * calm - draw * 0.04 + hit * 0.06 + feed * 0.24 - heal * 0.12 + groom * 0.1;
   p.head.ry = look * 0.42 * calm * (1 - groom * 0.7) - (p.body.ry + p.torso.ry) * 0.8 + aim + s.turn * 0.06 + (left ? 0.12 : -0.12) * groom;
   p.head.rz = -(p.body.rz + p.torso.rz) * 0.9 + (left ? 0.1 : -0.1) * groom;
   p.head.y = -p.body.y * 0.7 * gait;
@@ -474,7 +545,7 @@ function standOn(p: Poses, s: AnimState, gait: number, down: number, draw: numbe
   const spin = Math.min(1, Math.abs(s.turn) * 1.5) * (1 - gait) * (1 - down);
   const spun = (s.turn < 0 ? -1 : 1) * spin * 1.2;
   const settle = gait * (1 - gait) * 0.16;
-  const fall = smooth(s.death * 1.9 - 0.25);
+  const fall = smooth(s.death * 2.1);
   const thrash = Math.sin(Math.min(1, s.alt) * Math.PI);
   for (let i = 0; i < LEGS.length; i++) {
     const { upper, lower, place, side, offset, leg } = LEGS[i];
@@ -492,7 +563,7 @@ function standOn(p: Poses, s: AnimState, gait: number, down: number, draw: numbe
     }
     if (fall > 0) {
       // The legs buckle outward, then curl in one after another
-      const curl = smooth(s.death * 2 - 0.6 - offset * 0.5);
+      const curl = smooth(s.death * 2.2 - 0.45 - offset * 0.5);
       const pull = 1 + 0.14 * fall - (0.2 + offset * 0.35) * curl;
       tx = x * pull; tz = z * pull; ty = (0.04 + offset * 0.3) * curl;
     }
@@ -500,24 +571,24 @@ function standOn(p: Poses, s: AnimState, gait: number, down: number, draw: numbe
   }
 }
 
-/** Reels upright, then sinks between her legs with the crown to one side. */
+/** The legs give way at once; the head is flung up, strikes the ground and lies with the crown to one side. */
 function collapse(p: Poses, death: number): void {
-  const reel = Math.sin(clamp01(death * 2.4) * Math.PI);
-  const fall = smooth(death * 1.9 - 0.25);
-  const curl = smooth(death * 1.6 - 0.5);
-  p.torso.rx = -0.35 * reel + 1.25 * fall;
+  const reel = Math.sin(clamp01(death * 3.2) * Math.PI);
+  const fall = smooth(death * 2.1);
+  const curl = smooth(death * 1.9 - 0.35);
+  p.torso.rx = -0.3 * reel + 0.95 * fall;
   p.torso.rz = 0.25 * fall;
-  p.body.y = -0.34 * fall;
+  p.body.y = -0.4 * fall;
   p.body.rz = 0.2 * fall;
   p.body.rx = -0.08 * reel;
-  // The chin strikes the ground and the crown lies back
-  p.head.rx = -1.3 * fall - 0.25 * reel; p.head.rz = 0.35 * fall; p.head.ry = 0.25 * fall;
+  p.head.rx = -0.95 * fall - 0.3 * reel; p.head.rz = 0.3 * fall; p.head.ry = 0.25 * fall;
   p.cords.rx = -0.4 * reel + 0.2 * fall;
   p.jaw.rx = 0.5 * reel + 0.4 * fall;
   p.abdomen.rx = 0.1 * fall;
-  p.wingL.rx = p.wingR.rx = -0.75 * fall;
-  p.wingL.rz = -0.45 * fall; p.wingR.rz = 0.35 * fall;
-  p.wingMidL.rz = 0.5 * reel - 0.8 * curl; p.wingMidR.rz = -0.5 * reel + 0.9 * curl;
-  p.wingEndL.rz = -0.7 * curl; p.wingEndR.rz = 0.6 * curl;
+  // The spine limbs fly up and drop to both sides
+  p.wingL.rx = p.wingR.rx = -0.4 * reel - 0.35 * fall;
+  p.wingL.rz = -1.05 * curl; p.wingR.rz = 0.95 * curl;
+  p.wingMidL.rz = 0.5 * reel - 0.3 * curl; p.wingMidR.rz = -0.5 * reel + 0.4 * curl;
+  p.wingEndL.rz = 0.5 * curl; p.wingEndR.rz = -0.3 * curl;
   p.armL.rx = -0.5 * reel - 0.8 * fall; p.armR.rx = -0.5 * reel - 1.1 * fall;
 }

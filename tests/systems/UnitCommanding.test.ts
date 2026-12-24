@@ -126,15 +126,12 @@ describe('UnitCommanding', () => {
     expect(new Set(firstWaypoints).size).toBeGreaterThan(1);
   });
 
-  it('falls back to a direct per-unit waypoint when A* cannot find a path', () => {
+  it('stays put instead of walking through solid ground when nothing leads any closer', () => {
     const unit = track(spawnUnit(world, { x: 100, y: 100, factionId: Faction.Terran }));
     map.walkable.fill(0);
 
     issuePathCommand(world, [unit], 200, 200, map, CommandMode.Move);
 
-    expect(pathLengths[unit]).toBe(1);
-    expect(paths[unit][0]).toBe(200);
-    expect(paths[unit][1]).toBe(200);
-    expect(commandMode[unit]).toBe(CommandMode.Move);
+    expect(movePathIndex[unit]).toBe(-1);
   });
 });

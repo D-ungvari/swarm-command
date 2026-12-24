@@ -9,19 +9,19 @@ import {
   buildingType, hpCurrent, hpMax,
   supplyProvided as supplyProvidedArr,
   commandMode, workerState, workerBaseX, workerBaseY,
-  movePathIndex, setPath,
+  movePathIndex,
   baseArmor, atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
   burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedRow,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BuildState, BuildingType, CommandMode, WorkerState, WORKER_MINE_RANGE, Faction, TILE_SIZE, isHatchType } from '../constants';
+import { BuildState, BuildingType, CommandMode, WorkerState, Faction, TILE_SIZE, isHatchType } from '../constants';
 import type { PlayerResources } from '../types';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import { findNearestMineral } from '../ecs/queries';
 import { besideStructure, inBuildRange, walkToStructure, startConstruction, type CreateBuilding } from './Construction';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
-import { findPath } from '../map/Pathfinder';
+import { sendTo } from '../map/Routes';
 import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 
 /** Give a finished structure its weapon and armour. It holds position, so the combat rules never try to walk it anywhere. */
@@ -161,19 +161,7 @@ export function buildSystem(
             commandMode[w] = CommandMode.Gather;
             workerBaseX[w] = bx;
             workerBaseY[w] = by;
-            const resTile = worldToTile(posX[mineral], posY[mineral]);
-            const walkTile = findNearestWalkableTile(map, resTile.col, resTile.row);
-            if (walkTile) {
-              const startTile = worldToTile(posX[w], posY[w]);
-              const tilePath = findPath(map, startTile.col, startTile.row, walkTile.col, walkTile.row);
-              if (tilePath.length > 0) {
-                const wp: Array<[number, number]> = tilePath.map(([c, r]) => {
-                  const p = tileToWorld(c, r);
-                  return [p.x, p.y] as [number, number];
-                });
-                setPath(w, wp);
-              }
-            }
+            sendTo(w, posX[mineral], posY[mineral], map);
           }
         }
       }

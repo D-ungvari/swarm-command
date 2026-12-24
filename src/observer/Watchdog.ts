@@ -3,16 +3,18 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { bodyGap } from '../ecs/bodies';
 import {
-  ATTACK, atkDamage, atkLastTime, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, cloaked, commandMode, faction, hpCurrent, isAir, loadedInto,
-  morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, targetEntity, UNIT_TYPE, unitType,
+  ATTACK, atkDamage, atkLastTime, bodyRadius, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, cloaked, commandMode, faction, hpCurrent, isAir, loadedInto,
+  morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, targetEntity, UNIT_TYPE, unitType, velX, velY,
   WORKER, workerCarrying, workerState, workerTargetEid,
 } from '../ecs/components';
+import { spatialHash } from '../ecs/SpatialHash';
 import { hasComponents, type World } from '../ecs/world';
 import { worldToTile, type MapData } from '../map/MapData';
 import { unitOrders } from '../simulation/Orders';
 import { pendingCast } from '../systems/CastOrders';
 import { rooted } from '../systems/SpecialistSystem';
 import { weaponRange } from '../systems/weapons';
+import { closedByTank } from '../systems/SiegedGround';
 
 /** What a unit can get wrong. */
 export type Trouble =
@@ -123,6 +125,17 @@ export class Watchdog {
     this.onReport?.(report);
   }
 
+  /** In a crowd, the ones behind have to wait for the ones who are already shooting. Enemies in the way are nobody's mistake either. */
+  private heldUp(eid: number, time: number): boolean {
+    for (const other of spatialHash.queryRadius(posX[eid], posY[eid], 2 * TILE_SIZE)) {
+      if (other === eid || hpCurrent[other] <= 0 || isAir[other] !== isAir[eid] || (faction[other] === faction[eid] && time - atkLastTime[other] > 2.5)) continue;
+      const dx = posX[other] - posX[eid];
+      const dy = posY[other] - posY[eid];
+      if (Math.hypot(dx, dy) < bodyRadius[eid] + bodyRadius[other] + 8 && dx * velX[eid] + dy * velY[eid] > 0) return true;
+    }
+    return false;
+  }
+
   private lookAtStructure(eid: number, time: number): void {
     const underConstruction = buildState[eid] === BuildState.UnderConstruction;
     const value = underConstruction ? buildProgress[eid] : prodUnitType[eid] > 0 ? 1 + prodProgress[eid] : 0;
@@ -146,7 +159,8 @@ export class Watchdog {
     const moved = Math.hypot(posX[eid] - this.anchorX[eid], posY[eid] - this.anchorY[eid]);
     const still = moved < TILE_SIZE * 0.6;
     if (!still) { this.anchorX[eid] = posX[eid]; this.anchorY[eid] = posY[eid]; }
-    this.note('stuck', eid, still && movePathIndex[eid] >= 0 && !planted && !attacking && workerState[eid] !== WorkerState.Mining && !(unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0), time, facts);
+    const queueing = still && movePathIndex[eid] >= 0 && this.heldUp(eid, time);
+    this.note('stuck', eid, still && !queueing && movePathIndex[eid] >= 0 && !planted && !attacking && workerState[eid] !== WorkerState.Mining && !(unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0), time, facts);
 
     // Busy legs, no progress
     this.travelled[eid] += Math.hypot(posX[eid] - this.lastX[eid], posY[eid] - this.lastY[eid]);
@@ -178,7 +192,7 @@ export class Watchdog {
     this.note('cast', eid, pendingCast(world, eid) !== undefined && still, time, () => `ability ${pendingCast(world, eid)}; ${facts()}`);
 
     const tile = worldToTile(posX[eid], posY[eid]);
-    const solid = isAir[eid] === 0 && loadedInto[eid] === 0 && map.walkable[tile.row * map.cols + tile.col] !== 1 && !working;
+    const solid = isAir[eid] === 0 && loadedInto[eid] === 0 && map.walkable[tile.row * map.cols + tile.col] !== 1 && !closedByTank(map, tile.row * map.cols + tile.col) && !working;
     this.note('wall', eid, solid, time, facts);
 
     if (worker) {
@@ -193,13 +207,17 @@ export class Watchdog {
 
     if (!hasComponents(world, eid, ATTACK) || atkDamage[eid] <= 0 || helpless) return;
     const target = targetEntity[eid];
-    this.note('no-attack', eid, target > 0 && hpCurrent[target] > 0 && faction[target] !== faction[eid] && still && !attacking && !planted, time,
+    this.note('no-attack', eid, target > 0 && hpCurrent[target] > 0 && faction[target] !== faction[eid] && still && !queueing && !attacking && !planted, time,
       () => `target ${this.nameOf(target)} ${(bodyGap(eid, target) / TILE_SIZE).toFixed(1)} tiles away, range ${(weaponRange(eid, isAir[target] === 1) / TILE_SIZE).toFixed(1)}; ${facts()}`);
     const foe = attacking || target > 0 || planted ? 0 : this.enemyInReach(eid);
     this.note('passive', eid, foe > 0 && still, time, () => `${this.nameOf(foe)} ${(bodyGap(eid, foe) / TILE_SIZE).toFixed(1)} tiles away; ${facts()}`);
 
     const waiting = mode === CommandMode.Idle && !order && still && !planted && !attacking && unitType[eid] !== UnitType.Overlord && unitType[eid] !== UnitType.Overseer;
-    this.note('forgotten', eid, waiting && this.farFromHome(eid), time, facts);
+    this.note('forgotten', eid, waiting && this.farFromHome(eid) && !this.atTower(eid), time, facts);
+  }
+
+  private atTower(eid: number): boolean {
+    return this.map.watchtowerPositions.some(({ col, row }) => Math.hypot(posX[eid] / TILE_SIZE - col, posY[eid] / TILE_SIZE - row) < 3);
   }
 
   private enemyInReach(eid: number): number {

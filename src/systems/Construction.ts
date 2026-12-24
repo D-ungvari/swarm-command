@@ -9,7 +9,7 @@ import { hasComponents, type EntityRef, type World } from '../ecs/world';
 import { findNearestWalkableTile, isBuildable, isGeyserTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
 import type { CommandEffectResult } from '../simulation/Commands';
 import { unitOrders } from '../simulation/Orders';
-import { findPath } from '../map/Pathfinder';
+import { sendTo } from '../map/Routes';
 import { cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
 import type { PlayerResources } from '../types';
 
@@ -93,12 +93,7 @@ export function assignBuilder(world: World, worker: number, building: number, ma
 export function walkToStructure(worker: number, building: number, map: MapData): boolean {
   movePathIndex[worker] = -1;
   if (besideStructure(worker, building)) return true;
-  const from = worldToTile(posX[worker], posY[worker]);
-  const to = worldToTile(posX[building], posY[building]);
-  const path = findPath(map, from.col, from.row, to.col, to.row);
-  if (path.length === 0) return false;
-  setPath(worker, path.map(([col, row]) => { const at = tileToWorld(col, row); return [at.x, at.y] as [number, number]; }));
-  return true;
+  return sendTo(worker, posX[building], posY[building], map);
 }
 
 export function besideStructure(worker: number, building: number): boolean {

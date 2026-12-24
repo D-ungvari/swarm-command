@@ -7,7 +7,7 @@ import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/w
 import { resolveCastRange } from './CastOrders';
 import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX,
-  moveTargetY, hpMax, setPath, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
+  moveTargetY, hpMax, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
   moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
   buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
   burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
@@ -25,7 +25,7 @@ import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriend
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, snapToGeyser } from '../map/MapData';
-import { findPath } from '../map/Pathfinder';
+import { sendTo } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall, UpgradeType, MORPH_DEFS, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
   STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS,
@@ -871,15 +871,7 @@ export function commandSystem(
             workerState[eid] = WorkerState.Repairing;
             commandMode[eid] = CommandMode.Gather;
             targetEntity[eid] = -1;
-            const bldTile = worldToTile(posX[friendlyBuilding], posY[friendlyBuilding]);
-            const walkable = findNearestWalkableTile(map, bldTile.col, bldTile.row, worldToTile(posX[eid], posY[eid]));
-            if (walkable) {
-              const startTile = worldToTile(posX[eid], posY[eid]);
-              const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
-              if (tilePath.length > 0) {
-                setPath(eid, tilePath.map(([c, r]) => { const wp = tileToWorld(c, r); return [wp.x, wp.y] as [number, number]; }));
-              }
-            }
+            sendTo(eid, posX[friendlyBuilding], posY[friendlyBuilding], map);
           }
           if (others.length > 0) issuePathCommand(world, others, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
           if (scvs.length > 0) emitCommandPing(events, wx, wy, 0x44ff44, gameTime);
@@ -1286,12 +1278,7 @@ function gatherFrom(world: World, worker: number, target: number, map: MapData):
   workerState[worker] = WorkerState.MovingToResource;
   commandMode[worker] = CommandMode.Gather;
   targetEntity[worker] = -1;
-  const goal = worldToTile(posX[target], posY[target]);
-  const walkable = findNearestWalkableTile(map, goal.col, goal.row, worldToTile(posX[worker], posY[worker]));
-  if (!walkable) return;
-  const start = worldToTile(posX[worker], posY[worker]);
-  const path = findPath(map, start.col, start.row, walkable.col, walkable.row);
-  if (path.length > 0) setPath(worker, path.map(([c, row]) => { const at = tileToWorld(c, row); return [at.x, at.y] as [number, number]; }));
+  sendTo(worker, posX[target], posY[target], map);
 }
 
 function hasUnfinishedConstruction(world: World, worker: number): boolean {
@@ -1521,7 +1508,7 @@ export function issuePathCommand(
   let formationTargetX = tx;
   let formationTargetY = ty;
   let mainEndTile = worldToTile(tx, ty);
-  if (mainEndTile.col >= 0 && mainEndTile.col < map.cols && mainEndTile.row >= 0 && mainEndTile.row < map.rows) {
+  if (units.some((eid) => isAir[eid] === 0) && mainEndTile.col >= 0 && mainEndTile.col < map.cols && mainEndTile.row >= 0 && mainEndTile.row < map.rows) {
     if (map.walkable[mainEndTile.row * map.cols + mainEndTile.col] !== 1) {
       const walkable = findNearestWalkableTile(map, mainEndTile.col, mainEndTile.row, worldToTile(centreX, centreY));
       if (walkable) {

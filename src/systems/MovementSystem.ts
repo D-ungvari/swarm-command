@@ -1,12 +1,12 @@
 import { rooted } from './SpecialistSystem';
 import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
-  POSITION, MOVEMENT, BUILDING, RESOURCE, WORKER,
+  POSITION, MOVEMENT, BUILDING, WORKER,
   posX, posY, velX, velY,
   moveSpeed, moveTargetX, moveTargetY,
   movePathIndex, pathLengths, getPathWaypoint,
   slowFactor, siegeMode, faction, hpCurrent, bodyRadius, burrowed,
-  patrolOriginX, patrolOriginY, commandMode, setPath, targetEntity,
+  patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
   neuralStunEndTime,
   loadedInto,
@@ -16,12 +16,17 @@ import { spatialHash } from '../ecs/SpatialHash';
 import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
-import { findPath } from '../map/Pathfinder';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
-import { simplifyPath } from '../utils/pathUtils';
+import { clearWalk, sendTo } from '../map/Routes';
+import { closedByTank } from './SiegedGround';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 
+let tick = 0;
+
 const ARRIVAL_THRESHOLD = 8; // px — close enough to waypoint (generous to prevent oscillation)
+
+/** Within this distance of a corner a unit may squeeze past it. */
+const CORNER_REACH = 1.5 * TILE_SIZE;
 
 /** Where each unit last came to rest on an order, and whether it ran into friends already resting there. */
 const restX = new Float32Array(MAX_ENTITIES).fill(-1e6);
@@ -51,6 +56,7 @@ function endRoute(world: World, eid: number, map: MapData): void {
  */
 export function movementSystem(world: World, dt: number, map?: MapData, gameTime = 0): void {
   const bits = POSITION | MOVEMENT;
+  tick++;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, bits)) continue;
@@ -103,16 +109,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       const finalIdx = pathLengths[eid] - 1;
       const finalWp = finalIdx >= 0 ? getPathWaypoint(eid, finalIdx) : null;
       if (finalWp && map) {
-        const startTile = worldToTile(posX[eid], posY[eid]);
-        const endTile = worldToTile(finalWp[0], finalWp[1]);
-        const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-        if (tilePath.length > 0) {
-          const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-            const wp = tileToWorld(c, r);
-            return [wp.x, wp.y] as [number, number];
-          });
-          setPath(eid, simplifyPath(worldPath));
-        } else {
+        if (!sendTo(eid, finalWp[0], finalWp[1], map)) {
           movePathIndex[eid] = -1;
           if (commandMode[eid] === CommandMode.Move) {
             commandMode[eid] = CommandMode.Idle;
@@ -167,17 +164,8 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     if (pathIdx < 0) {
       // If patrolling and idle (path cleared by combat), re-issue path toward origin
       if (commandMode[eid] === CommandMode.Patrol && map && targetEntity[eid] < 1) {
-        const startTile = worldToTile(posX[eid], posY[eid]);
-        const endTile = worldToTile(patrolOriginX[eid], patrolOriginY[eid]);
-        const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-        if (tilePath.length > 0) {
-          const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-            const wp = tileToWorld(c, r);
-            return [wp.x, wp.y] as [number, number];
-          });
-          setPath(eid, simplifyPath(worldPath));
-          // Don't continue — fall through to the path-following logic below
-        } else {
+        // On success, fall through to the path-following logic below
+        if (!sendTo(eid, patrolOriginX[eid], patrolOriginY[eid], map)) {
           commandMode[eid] = CommandMode.Idle;
           velX[eid] = 0;
           velY[eid] = 0;
@@ -186,16 +174,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       } else if (commandMode[eid] === CommandMode.AttackMove && map && targetEntity[eid] < 1
                  && moveTargetX[eid] >= 0 && moveTargetY[eid] >= 0) {
         // Attack-move resume: re-path toward original destination after killing a target
-        const startTile = worldToTile(posX[eid], posY[eid]);
-        const endTile = worldToTile(moveTargetX[eid], moveTargetY[eid]);
-        const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-        if (tilePath.length > 0) {
-          const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-            const wp = tileToWorld(c, r);
-            return [wp.x, wp.y] as [number, number];
-          });
-          setPath(eid, simplifyPath(worldPath));
-        } else {
+        if (!sendTo(eid, moveTargetX[eid], moveTargetY[eid], map)) {
           commandMode[eid] = CommandMode.Idle;
           velX[eid] = 0;
           velY[eid] = 0;
@@ -206,6 +185,16 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
         velY[eid] = 0;
         continue;
       }
+    }
+
+    // Whoever sees the next corner already need not touch this one, least of all with a sieged tank on top of it.
+    // Being close will do as well: friends meeting at a corner would otherwise circle around it.
+    if (map && pathIdx + 1 < pathLengths[eid] && (tick + eid) % 4 === 0 && !isGathering(world, eid)) {
+      const corner = getPathWaypoint(eid, pathIdx)!;
+      const beyond = getPathWaypoint(eid, pathIdx + 1)!;
+      const away = Math.hypot(corner[0] - posX[eid], corner[1] - posY[eid]);
+      const width = away < CORNER_REACH ? 2 : bodyRadius[eid];
+      if (clearWalk(map, posX[eid], posY[eid], beyond[0], beyond[1], width)) movePathIndex[eid] = ++pathIdx;
     }
 
     // Get current waypoint
@@ -284,16 +273,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
           moveTargetX[eid] = newTargetX;
           moveTargetY[eid] = newTargetY;
           // Re-path to the old origin
-          const startTile = worldToTile(posX[eid], posY[eid]);
-          const endTile = worldToTile(newTargetX, newTargetY);
-          const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-          if (tilePath.length > 0) {
-            const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-              const wp = tileToWorld(c, r);
-              return [wp.x, wp.y] as [number, number];
-            });
-            setPath(eid, simplifyPath(worldPath));
-          } else {
+          if (!sendTo(eid, newTargetX, newTargetY, map)) {
             // No path found — stop patrol
             movePathIndex[eid] = -1;
       
@@ -391,7 +371,10 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
       if (distSq >= reach * reach) continue;
       // Flyers pass over one another on the move and spread out once they stop
       const air = isAir[eid] === 1;
-      if (air && movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && distSq > reach * reach * 0.2) continue;
+      if (air && (movePathIndex[eid] >= 0 || movePathIndex[other] >= 0)) {
+        const together = movePathIndex[eid] >= 0 && movePathIndex[other] >= 0;
+        if (!together || distSq > reach * reach * 0.2) continue;
+      }
       let dist = Math.sqrt(distSq);
       if (dist < 0.1) { const angle = eid * 2.4; dx = Math.cos(angle); dy = Math.sin(angle); dist = 1; }
 
@@ -416,7 +399,9 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
 /** Whoever comes to rest under a new structure, a rising depot or the corner of a cliff walks out to the nearest open tile. */
 function leaveSolidGround(eid: number, map: MapData, dt: number): void {
   const { col, row } = worldToTile(posX[eid], posY[eid]);
-  if (map.walkable[row * map.cols + col] === 1 || rooted(eid) || burrowed[eid] === 1 || siegeMode[eid] !== SiegeMode.Mobile || moveSpeed[eid] === 0) return;
+  const tile = row * map.cols + col;
+  // Whoever fights a dug-in tank may stand right up against it
+  if (map.walkable[tile] === 1 || (targetEntity[eid] >= 1 && closedByTank(map, tile)) || rooted(eid) || burrowed[eid] === 1 || siegeMode[eid] !== SiegeMode.Mobile || moveSpeed[eid] === 0) return;
   const open = findNearestWalkableTile(map, col, row, { col, row });
   if (!open) return;
   const goal = tileToWorld(open.col, open.row);

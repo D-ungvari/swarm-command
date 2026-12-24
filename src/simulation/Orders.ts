@@ -6,9 +6,7 @@ import {
   workerState, workerTargetEid,
 } from '../ecs/components';
 import type { MapData } from '../map/MapData';
-import { findNearestWalkableTile, tileToWorld, worldToTile } from '../map/MapData';
-import { findPath } from '../map/Pathfinder';
-import { simplifyPath } from '../utils/pathUtils';
+import { routeTo } from '../map/Routes';
 
 /** Development-only capacity. B03 must supply and certify the release ruleset limit. */
 export const DEVELOPMENT_MAX_UNIT_ORDERS = 64;
@@ -107,30 +105,7 @@ export function activateOrderRoute(world: World, eid: number, map: MapData, x?: 
   if (!order || order.kind === 'HoldPosition' || order.kind === 'AttackTarget') return false;
   const goalX = x ?? order.x;
   const goalY = y ?? order.y;
-  const from = worldToTile(posX[eid], posY[eid]);
-  let to = worldToTile(goalX, goalY);
-  if (to.col >= 0 && to.col < map.cols && to.row >= 0 && to.row < map.rows && map.walkable[to.row * map.cols + to.col] !== 1) {
-    const nearest = findNearestWalkableTile(map, to.col, to.row, from);
-    if (nearest) to = nearest;
-  }
-  const tilePath = from.col === to.col && from.row === to.row ? [[to.col, to.row] as [number, number]] : findPath(map, from.col, from.row, to.col, to.row);
-  let path = tilePath.length > 0
-    ? simplifyPath(tilePath.map(([col, row]) => {
-      const point = tileToWorld(col, row);
-      return [point.x, point.y] as [number, number];
-    }))
-    : [[goalX, goalY] as [number, number]];
-  if (path.length > 0) {
-    const last = path[path.length - 1];
-    const tile = worldToTile(last[0], last[1]);
-    if (tile.col >= 0 && tile.col < map.cols && tile.row >= 0 && tile.row < map.rows && map.walkable[tile.row * map.cols + tile.col] !== 1) {
-      const nearest = findNearestWalkableTile(map, tile.col, tile.row, from);
-      if (nearest) {
-        const point = tileToWorld(nearest.col, nearest.row);
-        path[path.length - 1] = [point.x, point.y];
-      }
-    }
-  }
+  const path = routeTo(eid, goalX, goalY, map);
   const orderMode = order.kind === 'AttackMove' ? CommandMode.AttackMove : order.kind === 'Patrol' ? CommandMode.Patrol : CommandMode.Move;
   commandMode[eid] = orderMode;
   targetEntity[eid] = -1;
@@ -141,7 +116,7 @@ export function activateOrderRoute(world: World, eid: number, map: MapData, x?: 
   workerState[eid] = WorkerState.Idle;
   workerTargetEid[eid] = -1;
   causticTarget[eid] = -1;
-  setPath(eid, path);
+  if (path.length > 0) setPath(eid, path); else movePathIndex[eid] = -1;
   return true;
 }
 

@@ -1,8 +1,8 @@
 import type { TilePos } from '../map/layouts';
 import {
-  enemyStart, findNearestWalkableTile, getResourceTiles, markBuildingTiles, playerStart, spawnRockEntities, tileToWorld, worldToTile, type MapData,
+  enemyStart, getResourceTiles, markBuildingTiles, playerStart, spawnRockEntities, tileToWorld, type MapData,
 } from '../map/MapData';
-import { findPath } from '../map/Pathfinder';
+import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { structureCargo } from '../data/cargo';
@@ -21,7 +21,7 @@ import {
   buildTimeTotal, builderEid, buildingType, canTargetAir, canTargetGround, cargoCapacity, cloaked, commandMode, detectionRange, energy,
   faction, hpCurrent, hpMax, isAir, isDetector, killCount, larvaCount, larvaRegenTimer, lastCombatTime, movePathIndex, moveSpeed,
   pendingDamage, posX, posY, prodProgress, prodTimeTotal, prodUnitType, rallyX, rallyY, renderHeight, renderTint, renderWidth,
-  resourceRemaining, resourceType, setPath, siegeMode, siegeTransitionEnd, slowEndTime, slowFactor, stimEndTime, supplyCost, supplyProvided,
+  resourceRemaining, resourceType, siegeMode, siegeTransitionEnd, slowEndTime, slowFactor, stimEndTime, supplyCost, supplyProvided,
   targetEntity, unitType, veterancyLevel, workerBaseX, workerBaseY, workerCarrying, workerMineTimer, workerState, workerTargetEid,
 } from '../ecs/components';
 
@@ -111,18 +111,7 @@ export class Spawner {
       commandMode[eid] = CommandMode.Gather;
 
       // Path the worker to the mineral patch
-      const resTile = worldToTile(posX[bestMineral], posY[bestMineral]);
-      const walkable = findNearestWalkableTile(this.map, resTile.col, resTile.row);
-      if (walkable) {
-        const startTile = worldToTile(posX[eid], posY[eid]);
-        const tilePath = findPath(this.map, startTile.col, startTile.row, walkable.col, walkable.row);
-        if (tilePath.length > 0) {
-          setPath(eid, tilePath.map(([c, r]) => {
-            const wp = tileToWorld(c, r);
-            return [wp.x, wp.y] as [number, number];
-          }));
-        }
-      }
+      sendTo(eid, posX[bestMineral], posY[bestMineral], this.map);
     }
   }
 

@@ -11,7 +11,7 @@ import {
   stimEndTime, slowEndTime, slowFactor,
   siegeMode, siegeTransitionEnd,
   lastCombatTime, movePathIndex,
-  energy, cloaked, burrowed, commandMode,
+  energy, cloaked, burrowed,
   injectTimer, buildingType, buildState,
   bileLandTime, bileLandX, bileLandY,
   fungalLandTime, fungalLandX, fungalLandY,
@@ -28,7 +28,7 @@ import {
 import { entityExists } from '../ecs/world';
 import { UNIT_DEFS } from '../data/units';
 import {
-  UnitType, Faction, SiegeMode, CommandMode, TILE_SIZE,
+  UnitType, Faction, SiegeMode, TILE_SIZE,
   SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT,

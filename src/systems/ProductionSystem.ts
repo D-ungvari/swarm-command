@@ -7,7 +7,7 @@ import {
   prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal,
   prodQueue, prodQueueLen, prodQueueProgress, PROD_QUEUE_MAX,
   posX, posY, faction, rallyX, rallyY, rallyTargetEid, hpCurrent, hpMax,
-  commandMode, setPath,
+  commandMode,
   workerState, workerTargetEid, workerBaseX, workerBaseY,
   WORKER,
   larvaCount, larvaRegenTimer, injectQueue, injectTimer,
@@ -18,7 +18,7 @@ import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
-import { findPath } from '../map/Pathfinder';
+import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { productionOrder } from '../data/techTree';
 import { findNearestMineral } from '../ecs/queries';
@@ -125,32 +125,11 @@ export function productionSystem(
         commandMode[newEid] = CommandMode.Gather;
         workerBaseX[newEid] = posX[eid];
         workerBaseY[newEid] = posY[eid];
-        const resTile = worldToTile(posX[rallyRes], posY[rallyRes]);
-        const walkTile = findNearestWalkableTile(map, resTile.col, resTile.row);
-        if (walkTile) {
-          const startTile = worldToTile(sx, sy);
-          const tilePath = findPath(map, startTile.col, startTile.row, walkTile.col, walkTile.row);
-          if (tilePath.length > 0) {
-            const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-              const wp2 = tileToWorld(c, r);
-              return [wp2.x, wp2.y] as [number, number];
-            });
-            setPath(newEid, worldPath);
-          }
-        }
+        sendTo(newEid, posX[rallyRes], posY[rallyRes], map);
       } else {
         // Combat units: attack-move to rally. Workers without resource target: move.
         commandMode[newEid] = isWorker ? CommandMode.Move : CommandMode.AttackMove;
-        const startTile = worldToTile(sx, sy);
-        const endTile = worldToTile(rallyX[eid], rallyY[eid]);
-        const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-        if (tilePath.length > 0) {
-          const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-            const wp2 = tileToWorld(c, r);
-            return [wp2.x, wp2.y] as [number, number];
-          });
-          setPath(newEid, worldPath);
-        }
+        sendTo(newEid, rallyX[eid], rallyY[eid], map);
       }
     }
 
@@ -162,19 +141,7 @@ export function productionSystem(
         commandMode[newEid] = CommandMode.Gather;
         workerBaseX[newEid] = posX[eid];
         workerBaseY[newEid] = posY[eid];
-        const resTile = worldToTile(posX[mineral], posY[mineral]);
-        const walkTile = findNearestWalkableTile(map, resTile.col, resTile.row);
-        if (walkTile) {
-          const startTile = worldToTile(sx, sy);
-          const tilePath = findPath(map, startTile.col, startTile.row, walkTile.col, walkTile.row);
-          if (tilePath.length > 0) {
-            const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-              const wp2 = tileToWorld(c, r);
-              return [wp2.x, wp2.y] as [number, number];
-            });
-            setPath(newEid, worldPath);
-          }
-        }
+        sendTo(newEid, posX[mineral], posY[mineral], map);
       }
     }
   }

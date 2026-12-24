@@ -21,6 +21,7 @@ import { fogSystem } from '../systems/FogSystem';
 import { detectionSystem } from '../systems/DetectionSystem';
 import { combatSystem } from '../systems/CombatSystem';
 import { abilitySystem } from '../systems/AbilitySystem';
+import { siegedGroundSystem } from '../systems/SiegedGround';
 import { morphSystem } from '../systems/MorphSystem';
 import { orbitalSystem } from '../systems/OrbitalSystem';
 import { gatherSystem } from '../systems/GatherSystem';
@@ -134,6 +135,7 @@ export class Simulation {
     // Make combat deaths logically dead before later ability, morph, or worker phases.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     abilitySystem(world, dt, gameTime, tickEvents);
+    siegedGroundSystem(world, map);
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);

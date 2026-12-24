@@ -17,6 +17,7 @@ import {
   REPAIR_RATE, REPAIR_COST_RATIO, MULE_CARRY, MULE_MINE_MULT, UnitType,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
+import { sendTo } from '../map/Routes';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
@@ -448,20 +449,7 @@ function setGatherPath(eid: number, tilePath: Array<[number, number]>): void {
 }
 
 function pathToEntity(eid: number, target: number, map: MapData): void {
-  const targetTile = worldToTile(posX[target], posY[target]);
-  const walkable = findNearestWalkableTile(map, targetTile.col, targetTile.row);
-  if (!walkable) return;
-
-  const startTile = worldToTile(posX[eid], posY[eid]);
-  const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
-
-  if (tilePath.length > 0) {
-    const worldPath: Array<[number, number]> = tilePath.map(([c, r]) => {
-      const wp = tileToWorld(c, r);
-      return [wp.x, wp.y] as [number, number];
-    });
-    setPath(eid, worldPath);
-  }
+  sendTo(eid, posX[target], posY[target], map);
 }
 
 function pathToResource(eid: number, target: number, map: MapData): boolean {

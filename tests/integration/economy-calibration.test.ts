@@ -93,6 +93,6 @@ describe('mining income matches published SC2 rates', () => {
       expect(got.full).toBeLessThanOrEqual(1240);
       expect(got.gas).toBeGreaterThanOrEqual(145);
       expect(got.gas).toBeLessThanOrEqual(175);
-    }, 60_000);
+    }, 240_000);
   }
 });

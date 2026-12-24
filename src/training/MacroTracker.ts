@@ -1,0 +1,130 @@
+import { type World, hasComponents } from '../ecs/world';
+import {
+  BUILDING, UNIT_TYPE, addonPending, addonType, buildState, buildingType, faction, hpCurrent, larvaCount,
+  prodUnitType, unitType, upgradingTo, workerState, WORKER, commandMode,
+} from '../ecs/components';
+import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, UnitType, isHatchType } from '../constants';
+import type { PlayerResources } from '../types';
+import { addUnitsInProduction, supplyInProduction } from '../systems/ProductionQueue';
+import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
+import type { BuildOrder, StepGoal } from './buildOrders';
+
+const SAMPLE_INTERVAL = 0.25;
+/** A step within this many seconds of the reference counts as on time. */
+export const ON_TIME_MARGIN = 5;
+
+export interface MacroReport {
+  /** Seconds spent at the supply limit. */
+  supplyBlocked: number;
+  /** Seconds in which no worker was being made while one could have been. */
+  townHallIdle: number;
+  /** Seconds of wasted larva regeneration, summed over hatcheries. */
+  larvaWasted: number;
+  averageMinerals: number;
+  averageGas: number;
+  idleWorkerSeconds: number;
+  /** Worker count at each full minute. */
+  workersByMinute: number[];
+  steps: { label: string; supply: number; target: number; done: number | null }[];
+}
+
+/** Watches one player's economy against a reference build. It only reads the match, never changes it. */
+export class MacroTracker {
+  readonly done: (number | null)[];
+  private sampled = 0;
+  private lastSample = 0;
+  private supplyBlocked = 0;
+  private townHallIdle = 0;
+  private larvaWasted = 0;
+  private bankMinerals = 0;
+  private bankGas = 0;
+  private idleWorkerSeconds = 0;
+  private readonly workersByMinute: number[] = [];
+  private readonly units = new Uint16Array(256);
+  private readonly structures = new Uint16Array(256);
+  private readonly addons = new Uint16Array(8);
+
+  constructor(private readonly owner: Faction, readonly order: BuildOrder | null) {
+    this.done = (order?.steps ?? []).map(() => null);
+  }
+
+  /** First step not started yet, or -1 once the build is complete. */
+  get nextStep(): number { return this.done.indexOf(null); }
+
+  /** Returns true when a build step was completed. */
+  update(world: World, res: PlayerResources, time: number): boolean {
+    const dt = time - this.lastSample;
+    if (dt < SAMPLE_INTERVAL) return false;
+    this.lastSample = time;
+    this.sampled += dt;
+    this.sampleEconomy(world, res, dt, time);
+
+    let changed = false;
+    this.order?.steps.forEach((step, i) => {
+      if (this.done[i] !== null || !this.reached(step.goal, res, world)) return;
+      this.done[i] = time;
+      changed = true;
+    });
+    return changed;
+  }
+
+  report(): MacroReport {
+    const seconds = Math.max(1, this.sampled);
+    return {
+      supplyBlocked: this.supplyBlocked, townHallIdle: this.townHallIdle, larvaWasted: this.larvaWasted,
+      averageMinerals: this.bankMinerals / seconds, averageGas: this.bankGas / seconds, idleWorkerSeconds: this.idleWorkerSeconds,
+      workersByMinute: [...this.workersByMinute],
+      steps: (this.order?.steps ?? []).map((step, i) => ({ label: step.label, supply: step.supply, target: step.time, done: this.done[i] })),
+    };
+  }
+
+  private sampleEconomy(world: World, res: PlayerResources, dt: number, time: number): void {
+    this.units.fill(0);
+    this.structures.fill(0);
+    this.addons.fill(0);
+    let workers = 0;
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (faction[eid] !== this.owner || hpCurrent[eid] <= 0) continue;
+      if (hasComponents(world, eid, BUILDING)) {
+        const type = buildingType[eid];
+        this.structures[type]++;
+        // A Lair is still a hatchery, and one that is being grown already counts as started
+        if (type !== BuildingType.Hatchery && isHatchType(type)) this.structures[BuildingType.Hatchery]++;
+        if (upgradingTo[eid] > 0) this.structures[upgradingTo[eid]]++;
+        const addon = addonType[eid] || addonPending[eid];
+        if (addon !== AddonType.None) this.addons[addon]++;
+        if (buildState[eid] !== BuildState.Complete) continue;
+        if (type === BuildingType.CommandCenter && prodUnitType[eid] === 0) this.townHallIdle += dt;
+        if (isHatchType(type) && larvaCount[eid] >= LARVA_MAX) this.larvaWasted += dt;
+      } else if (hasComponents(world, eid, UNIT_TYPE)) {
+        this.units[unitType[eid]]++;
+        if (hasComponents(world, eid, WORKER)) {
+          workers++;
+          if (workerState[eid] === 0 && commandMode[eid] === 0) this.idleWorkerSeconds += dt;
+        }
+      }
+    }
+    if (res.supplyProvided < 200 && res.supplyUsed + supplyInProduction(world, this.owner) >= res.supplyProvided) this.supplyBlocked += dt;
+    this.bankMinerals += res.minerals * dt;
+    this.bankGas += res.gas * dt;
+    if (time >= (this.workersByMinute.length + 1) * 60) this.workersByMinute.push(workers);
+    // Morphs use their source up; an overseer was an overlord once
+    this.units[UnitType.Overlord] += this.units[UnitType.Overseer];
+    addUnitsInProduction(world, this.owner, this.units);
+  }
+
+  private reached(goal: StepGoal, res: PlayerResources, world: World): boolean {
+    switch (goal.kind) {
+      case 'structure': return this.structures[goal.type] >= goal.count;
+      case 'unit': return this.units[goal.type] >= goal.count;
+      case 'addon': return this.addons[goal.type] >= goal.count;
+      case 'research': {
+        if (res.upgrades[goal.type] > 0) return true;
+        for (let eid = 1; eid < world.nextEid; eid++) {
+          if (faction[eid] === this.owner && hpCurrent[eid] > 0 && prodUnitType[eid] === UPGRADE_RESEARCH_OFFSET + goal.type) return true;
+        }
+        return false;
+      }
+    }
+  }
+}

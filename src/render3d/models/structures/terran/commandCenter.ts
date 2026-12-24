@@ -1,6 +1,6 @@
-import { clamp01, cylinder, gem, kick, lathe, ModelBuilder, ring, S, smooth, TAU, tint, type AnimState, type Model, type ModelMeta, type Poses } from '../../../kit';
+import { clamp01, cylinder, gem, kick, lathe, ModelBuilder, ring, S, smooth, TAU, tint, type AnimState, type Model, type ModelMeta, type PartPose, type Poses } from '../../../kit';
 import { fortressTurret } from './fortressTurret';
-import { orbitalUplink } from './orbitalUplink';
+import { BEAM, BEAM_TILT, orbitalUplink } from './orbitalUplink';
 import {
   antenna, arc, blink, bolts, boltRow, box, chamfered, chip, clutter, digits, dish, fanBlades, fanWell, floodlight, hazard, ladder, loft, nozzle, radial,
   railing, Rig, rod, roofUnit, runningLight, slab, T, tipToward, vent,
@@ -25,6 +25,7 @@ const SPILL = [0.75, 0.4, 0.18].map((glow) => tint(S.lightWarm, 0xe8701f, { glow
 /** Engine flame below its bell, longest while the hall climbs. */
 const FLAME = lathe([[0.02, -0.12], [0.12, 0.06], [0.22, 0.24], [0.23, 0.36], [0.19, 0.42], [0, 0.42]], 12);
 const CORE = tint(S.lightWarm, 0xff9a3c, { glow: 2.4 });
+const FLASH = [3, 1.7, 0.8].map((glow) => tint(S.lightWarm, 0xffb45c, { glow }));
 const STROBE = tint(S.lightWarm, 0xffa21c, { glow: 3.5 });
 const EMBER = tint(S.lightWarm, 0xff5a18, { glow: 1.7 });
 
@@ -32,6 +33,8 @@ function headquarters(kind: Kind): Model {
   const flies = kind !== 'fortress';
   const b = new ModelBuilder();
   b.part('body')
+    .part('lights', [0, 1, 0], 'body')
+    .part('flash', [0, 0.1, 1.98], 'body')
     .part('radar', [-1.2, 1.5, -1.16], 'body')
     .part('chase', [0, 1.5, 0], 'body')
     .part('runway', [0, 0.05, 2.22], 'body')
@@ -48,13 +51,15 @@ function headquarters(kind: Kind): Model {
     .part('cable', [-1.72, 1.65, -0.36], 'crane')
     .part('hook', [-1.72, 1.65, -0.36], 'crane');
   if (kind === 'fortress') {
+    b.part('heat', [0, 2.0, 0], 'body').part('signA', [0, 1.12, 0], 'body').part('signB', [0, 1.12, 0], 'body');
     b.part('mount', [0, 2.0, 0], 'body').part('turret', [0, 2.1, 0], 'mount')
       .part('gunL', [0.42, 2.44, 0.4], 'turret').part('gunR', [-0.42, 2.44, 0.4], 'turret').part('sight', [0, 2.84, -0.2], 'turret');
   } else {
     b.part('ring', [0, 2.0, 0], 'body').part('fanL', [1.5, 1.12, 1.5], 'body').part('fanR', [-1.5, 1.12, 1.5], 'body').part('flames', [0, 0.46, 0], 'body');
     LEGS.forEach(([sin, cos], i) => b.part(`leg${i}`, [2.24 * sin, 0.6, 2.24 * cos], 'body'));
   }
-  if (kind === 'orbital') b.part('uplink', [0, 2.2, 0], 'body').part('dish', [0, 2.72, 0], 'uplink').part('pulse', [0, 2.2, 0], 'body');
+  if (kind === 'orbital') b.part('uplink', [0, 2.2, 0], 'body').part('dish', [0, 2.72, 0], 'uplink').part('pulse', [0, 2.2, 0], 'body')
+    .part('beam', BEAM, 'dish').part('rim0', BEAM, 'dish').part('rim1', BEAM, 'dish').part('rim2', BEAM, 'dish').part('wave0', BEAM, 'dish').part('wave1', BEAM, 'dish');
   if (kind === 'plain') b.part('core', [0, 2.0, 0], 'body').part('crown', [0, 2.0, 0], 'body').part('beacon', [0, 2.2, 0], 'crown');
   const r = new Rig(b, 'body');
 
@@ -75,6 +80,9 @@ function headquarters(kind: Kind): Model {
     height: kind === 'plain' ? 2.6 : kind === 'orbital' ? 3.5 : 3.0,
     radius: 2.55,
     muzzles: kind === 'fortress' ? [{ part: 'gunL', at: [0.42, 2.44, 2.3] }, { part: 'gunR', at: [-0.42, 2.44, 2.3] }] : [],
+    // The outer two reactor stacks
+    exhausts: [{ part: 'body', at: [0.36, 1.42, -1.72] }, { part: 'body', at: [-0.36, 1.42, -1.72] }],
+    welds: [{ part: 'weld', at: [0.1, 0.36, 2.02] }],
   };
   return b.build(meta, (p, s) => {
     const busy = clamp01(s.busy);
@@ -86,10 +94,17 @@ function headquarters(kind: Kind): Model {
       p.crown.y = busy * (0.12 + 0.02 * Math.sin(s.time * 3.1));
       p.core.y = (busy - 1) * 0.12;
       p.beacon.ry = s.time;
+      show(p.beacon, s.death < LIGHTS_OUT);
     } else if (kind === 'orbital') animateUplink(p, s);
     else animateTurret(p, s);
   });
 }
+
+/** Share of the death pose after which the last lamp is out. */
+const LIGHTS_OUT = 0.3;
+
+/** Shows a part or folds it away into its pivot. */
+function show(p: PartPose, on: boolean): void { p.sx = p.sy = p.sz = on ? 1 : 0.001; }
 
 /** The front left leg gives way, the hall drops onto it and everything tall falls over. */
 function collapse(p: Poses, death: number): void {
@@ -115,6 +130,9 @@ function animateHall(p: Poses, s: AnimState, busy: number): void {
   // Below 40 % health the electrics stutter and the radar hangs
   const hurt = clamp01((0.4 - s.health) * 4);
   const stutter = hurt > 0 && Math.sin(time * 23) + Math.sin(time * 41) > 1.4 - hurt ? 1 : 0;
+  // Dark while it is a building site; the mains flicker twice and fail when it is destroyed
+  const dying = s.death > 0 && (s.death > LIGHTS_OUT || Math.sin(s.death * 60) < 0);
+  show(p.lights, !site && !stutter && !dying);
   p.radar.ry = time * 0.55;
   p.radar.rx = hurt * (0.3 + 0.04 * Math.sin(time * 9));
   p.array.ry = Math.sin(time * 0.4) * 1.3;
@@ -127,20 +145,25 @@ function animateHall(p: Poses, s: AnimState, busy: number): void {
   p.runway.z = -step * 0.085;
 
   // Door leaves run into the guide towers, half shut again now and then; the clamps ride with them
-  const open = busy * (0.72 + 0.28 * smooth(Math.sin(time * 0.9) * 1.6 + 0.8));
+  const out = clamp01(s.open);
+  const open = Math.max(out, busy * (0.72 + 0.28 * smooth(Math.sin(time * 0.9) * 1.6 + 0.8)));
   p.doorL.x = open * 0.24;
   p.doorR.x = -p.doorL.x;
   p.doorL.sx = p.doorR.sx = 1 - open * 0.72;
-  const clamp = 0.07 * (0.5 + 0.5 * Math.sin(time * 2.4)) * busy;
+  const clamp = 0.07 * (0.5 + 0.5 * Math.sin(time * 2.4)) * busy * (1 - out) - 0.05 * out;
   p.clampL.x = -clamp;
   p.clampR.x = clamp;
   p.pistons.y = 0.03 + Math.sin(time * 5) * busy * 0.05;
   p.glow.sz = 0.001 + open;
-  p.glow.y = busy > 0.02 ? 0 : -0.1;
+  p.glow.y = open > 0.02 ? 0 : -0.1;
+  // Somebody comes out: the light of the hall bursts down the ramp and shrinks back with the closing doors
+  p.flash.sx = 0.001 + out;
+  p.flash.sz = 0.001 + out * out;
+  p.flash.y = out > 0.02 ? 0 : -0.1;
   // Amber warning lamps pop up beside the bridge roof and flash in turn with the ramp lights
-  p.strobes.y = busy > 0.3 && blink(time, 0.8, 0.55) ? 0 : -0.14;
+  p.strobes.y = out > 0.1 || (busy > 0.3 && blink(time, 0.8, 0.55)) ? 0 : -0.14;
   // Welding on the new SCV: bursts of flicker with pauses
-  const arc = busy > 0.3 && Math.sin(time * 1.7) > -0.35 && Math.sin(time * 47) + Math.sin(time * 71) > -0.5;
+  const arc = busy > 0.3 && out < 0.05 && Math.sin(time * 1.7) > -0.35 && Math.sin(time * 47) + Math.sin(time * 71) > -0.5;
   p.weld.sx = p.weld.sy = arc ? 0.8 + 0.35 * Math.sin(time * 59) : 0.001;
   p.weld.x = Math.sin(time * 0.8) * 0.2;
 
@@ -194,7 +217,40 @@ function animateUplink(p: Poses, s: AnimState): void {
   const settle = t < 2.4 ? smooth(t / 2.1) : 1 + 0.03 * Math.sin((t - 2.1) * 7) * Math.exp(-(t - 2.1) * 2.2);
   p.uplink.ry = from + (to - from) * settle + 0.05 * t;
   p.dish.rx = 0.2 * Math.sin(n * 2.4) * settle + 0.2 * Math.sin((n - 1) * 2.4) * (1 - settle);
-  p.pulse.y = blink(s.time, t < 2.4 ? 0.45 : 1.3, 0.55) && s.build >= 1 ? 0 : -0.16;
+  const alive = s.build >= 1 && s.death === 0;
+  p.pulse.y = blink(s.time, t < 2.4 ? 0.45 : 1.3, 0.55) && alive ? 0 : -0.16;
+  show(p.beam, alive);
+  // At work an amber light runs round the rim of the dish
+  const lit = runningLight(s.time, 0.9, 3);
+  for (let i = 0; i < 3; i++) show(p[RIMS[i]], alive && s.busy > 0.3 && i === lit);
+  for (const wave of WAVES) show(p[wave], false);
+  if (s.sinceScan < SCAN) animateScan(p, s.sinceScan);
+}
+const RIMS = ['rim0', 'rim1', 'rim2'] as const;
+const WAVES = ['wave0', 'wave1'] as const;
+/** Seconds the scan gesture takes. */
+const SCAN = 2.1;
+
+/** The dish snaps up to the zenith, rings of light leave it, the masts flare; then it sinks back to its watch. */
+function animateScan(p: Poses, t: number): void {
+  const up = t < 1.45 ? 1 - Math.exp(-t * 14) * Math.cos(t * 17) : 1 - smooth((t - 1.45) / (SCAN - 1.45));
+  p.dish.rx += (-BEAM_TILT - p.dish.rx) * up;
+  p.dish.y = 0.05 * up;
+  // Light columns on the masts, stuttering first, then dying away
+  const flare = t < 1.4 ? (blink(t, 0.13, 0.6) || t > 0.5 ? 1 - t / 1.4 : 0) : 0;
+  p.pulse.y = flare > 0 ? flare * 0.42 : -0.16;
+  p.pulse.sy = 1 + flare * 6;
+  for (let i = 0; i < 2; i++) {
+    // Each ring runs twice
+    const q = t - 0.14 - i * 0.24;
+    const run = q >= 0 && q < 1.2 ? (q % 0.6) / 0.6 : -1;
+    if (run < 0) continue;
+    const wave = p[WAVES[i]];
+    const size = 0.25 + run * 1.5;
+    wave.sx = wave.sy = wave.sz = size;
+    wave.y = Math.cos(BEAM_TILT) * run * 1.5;
+    wave.z = Math.sin(BEAM_TILT) * run * 1.5;
+  }
 }
 const bearing = (n: number, seed: number): number => 0.9 * Math.sin(n * 1.7 + seed * 6);
 
@@ -218,6 +274,11 @@ function animateTurret(p: Poses, s: AnimState): void {
   p.gunL.rx = 0.3 * slump + 0.07 * calm + 0.03 * calm * Math.sin(s.time * 0.6);
   p.gunR.rx = 0.17 * slump + 0.07 * calm + 0.03 * calm * Math.sin(s.time * 0.6 + 0.7);
   p.sight.ry = Math.sin(s.time * 0.8) * 0.9 * calm;
+  // At work the collar under the turret glows and the bastions signal crosswise
+  const working = s.busy > 0.3 && s.death === 0;
+  show(p.heat, working);
+  show(p.signA, working && blink(s.time, 1, 0.5) > 0);
+  show(p.signB, working && blink(s.time, 1, 0.5) === 0);
 }
 /** Seconds between the two shots of a salvo, as in fx/weapons.ts. */
 const SECOND_GUN = 0.09;
@@ -236,7 +297,7 @@ function hull(r: Rig): void {
     for (const s of [-1, 1]) side.add(lower, T.pale, [0, 0, 0], [0, s * 0.23, 0]);
     for (const s of [-1, 0, 1]) {
       side.add(upper, s === 0 ? S.hull : T.pale, [0, 0, 0], [0, s * 0.325, 0]);
-      side.add(chip(0.05, 0.05, 0.03), s === 0 ? S.gunmetal : T.window, [Math.sin(s * 0.325) * 2.11, 0.77, Math.cos(s * 0.325) * 2.11], [0, s * 0.325, 0]);
+      side.on('lights').add(chip(0.05, 0.05, 0.03), s === 0 ? S.gunmetal : T.window, [Math.sin(s * 0.325) * 2.11, 0.77, Math.cos(s * 0.325) * 2.11], [0, s * 0.325, 0]);
       side.add(deck, S.armor, [0, 0, 0], [0, s * 0.385, 0]);
       side.add(inlay, S.armorDark, [0, 0, 0], [0, s * 0.385, 0]);
       for (const e of [-0.14, 0.14]) side.add(rod(0.02, 0.02, 5), T.pale, [Math.sin(s * 0.385 + e) * 1.88, 1.014, Math.cos(s * 0.385 + e) * 1.88]);
@@ -266,7 +327,7 @@ function cowling(f: Rig): void {
   f.add(loft([[0.48, 0.66, 0.6, 0.16, 0, 2.14], [0.6, 0.98, 0.9, 0.24, 0, 2.14], [0.66, 1.0, 0.92, 0.25, 0, 2.14], [0.92, 1.0, 0.92, 0.25, 0, 2.14], [1.02, 0.88, 0.8, 0.22, 0, 2.12]]), S.gunmetal);
   f.add(box(0.84, 0.44, 0.2, { bevel: 0.05, taper: [0.82, 0.8] }), S.armor, [0, 0.78, 2.56], [-0.24, 0, 0]);
   f.add(box(0.4, 0.06, 0.1, { bevel: 0.02 }), S.gunmetal, [0, 0.95, 2.6], [-0.24, 0, 0]);
-  f.add(chip(0.3, 0.05, 0.03), T.windowBlue, [0, 0.72, 2.68], [-0.24, 0, 0]);
+  f.on('lights').add(chip(0.3, 0.05, 0.03), T.windowBlue, [0, 0.72, 2.68], [-0.24, 0, 0]);
   for (const s of [1, -1]) {
     f.add(chip(0.02, 0.36, 0.03), S.frame, [0.24 * s, 0.76, 2.655], [-0.24, 0, 0]);
     f.add(rod(0.02, 0.02, 6), T.pale, [0.32 * s, 0.63, 2.698], [QUARTER - 0.24, 0, 0]);
@@ -297,7 +358,7 @@ function pod(r: Rig, a: number, i: number, kind: Kind): void {
     f.add(slab(0.68, 0.06, 0.6, 0.16, 0.02), S.armor, [0, 1.05, 2.14]);
     for (const s of [1, -1]) {
       f.add(lathe([[0.14, 1.04], [0.15, 1.2], [0.13, 1.22], [0.1, 1.22], [0.09, 1.1]], 14, true), T.burnt, [0.17 * s, 0, 2.14]);
-      f.add(rod(0.1, 0.02, 12), EMBER, [0.17 * s, 1.13, 2.14]);
+      f.on('lights').add(rod(0.1, 0.02, 12), EMBER, [0.17 * s, 1.13, 2.14]);
     }
   }
 }
@@ -315,7 +376,7 @@ function drum(r: Rig): void {
     f.add(chip(0.16, 0.025, 0.07), S.armorDark, [0.24, 1.485, 1.27], [0, 0.19, 0], true);
     for (const w of [-0.17, 0, 0.17]) {
       const at = r.frame([0, 0, 0], a + w * 0.78);
-      at.add(chip(0.11, 0.1, 0.03), i === 2 && w > 0 ? S.glass : T.window, [0, 1.23, 1.285]);
+      at.on('lights').add(chip(0.11, 0.1, 0.03), i === 2 && w > 0 ? S.glass : T.window, [0, 1.23, 1.285]);
       at.add(chip(0.13, 0.02, 0.05), S.steel, [0, 1.295, 1.29]);
     }
   });
@@ -332,7 +393,7 @@ function dome(r: Rig, kind: Kind): void {
     f.add(lower, kind === 'fortress' ? S.steel : T.shell);
     f.add(panel, kind !== 'fortress' ? S.armor : i % 2 ? T.pale : S.armorDark);
     f.add(chip(0.3, 0.02, 0.1), S.gunmetal, [0, 1.665, 1.222], [1.0, 0, 0]);
-    f.add(chip(0.24, 0.024, 0.045), T.windowBlue, [0, 1.67, 1.224], [1.0, 0, 0]);
+    f.on('lights').add(chip(0.24, 0.024, 0.045), T.windowBlue, [0, 1.67, 1.224], [1.0, 0, 0]);
     f.add(chip(0.14, 0.018, 0.05), S.armorDark, [0.08, 1.815, 1.107], [0.8, 0, 0]);
   });
   const rib = arc(chamfered([[1.2, 1.46], [1.34, 1.46], [1.32, 1.58], [1.22, 1.76], [1.09, 1.88], [0.92, 1.97], [0.88, 1.9]], 0.02), 0.095, 1, { bevel: 0.016 });
@@ -345,7 +406,7 @@ function dome(r: Rig, kind: Kind): void {
   // Two lit lamps opposite each other hop from foot to foot
   for (const a of [Math.PI / 8, Math.PI / 8 + Math.PI]) r.on('chase').frame([0, 0, 0], a).add(rod(0.062, 0.07, 8, 0.045), S.lightRed, [0, 1.585, 1.32]);
   r.add(lathe([[0.94, 1.87], [0.94, 1.93], [0.89, 1.96], [0.83, 1.95]], 32, true), S.steel);
-  radial(8, 0, (a) => r.frame([0, 0, 0], a).add(chip(0.12, 0.02, 0.05), T.window, [0, 1.955, 0.89], [0.3, 0, 0]));
+  radial(8, 0, (a) => r.frame([0, 0, 0], a).on('lights').add(chip(0.12, 0.02, 0.05), T.window, [0, 1.955, 0.89], [0.3, 0, 0]));
   if (kind !== 'plain') return;
 
   // Glowing seat, seen when the crown lifts
@@ -361,7 +422,8 @@ function dome(r: Rig, kind: Kind): void {
     for (const s of [1, -1]) f.add(rod(0.014, 0.018, 5), S.gunmetal, [0.2 * s, 2.0, 0.68], [0.36, 0, 0]);
   });
   top.add(lathe([[0.42, 2.04], [0.42, 2.12], [0.38, 2.15], [0.28, 2.15], [0.26, 2.11], [0, 2.11]], 24, true), S.gunmetal);
-  top.add(rod(0.2, 0.03, 18), T.windowBlue, [0, 2.12, 0]);
+  // Turns with the aerial, unseen, and goes out with it
+  r.on('beacon').add(rod(0.2, 0.03, 18), T.windowBlue, [0, 2.12, 0]);
   radial(6, 0, (a) => top.frame([0, 0, 0], a).add(chip(0.035, 0.03, 0.2), S.steel, [0, 2.145, 0.17]));
   const collar = r.on('ring');
   collar.add(lathe([[0.45, 2.08], [0.53, 2.09], [0.53, 2.15], [0.45, 2.17]], 28, true), S.steel);
@@ -388,6 +450,10 @@ function hangar(r: Rig): void {
   // Brightest at the threshold, fading and spreading down the ramp
   SPILL.forEach((surface, i) => r.on('glow').add(chip(0.7 + i * 0.09, 0.01, 0.062), surface, [0, 0.14 - i * 0.024, 2.055 + i * 0.066], [0.36, 0, 0]));
   for (const s of [1, -1]) r.on('strobes').add(rod(0.075, 0.1, 10, 0.055), STROBE, [0.62 * s, 1.36, 1.5]);
+  // Burst of light for a finished unit: a bright carpet and two beams along the towers
+  const flash = r.on('flash');
+  FLASH.forEach((surface, i) => flash.add(chip(0.6 + i * 0.13, 0.012, 0.09), surface, [0, 0.146 - i * 0.034, 2.06 + i * 0.094], [0.36, 0, 0]));
+  for (const s of [1, -1]) flash.add(chip(0.03, 0.5, 0.02), FLASH[0], [0.44 * s, 0.42, 2.05]);
   r.on('weld').add(gem(0.055), T.weld, [0.1, 0.34, 1.98]).add(chip(0.24, 0.02, 0.012), T.weld, [0.1, 0.34, 1.98]).add(chip(0.02, 0.24, 0.012), T.weld, [0.1, 0.34, 1.98]);
   for (const [part, s] of [['doorL', 1], ['doorR', -1]] as const) {
     const leaf = r.on(part);
@@ -404,7 +470,7 @@ function hangar(r: Rig): void {
     const t = r.frame([0.76 * s, 0, 2.02]);
     t.add(loft([[0, 0.34, 0.54, 0.07], [0.1, 0.34, 0.54, 0.07], [0.14, 0.3, 0.48, 0.06], [0.62, 0.28, 0.44, 0.06, 0, -0.02], [0.8, 0.24, 0.3, 0.05, 0, -0.06]]), T.pale);
     t.add(box(0.2, 0.4, 0.06, { bevel: 0.02 }), S.armor, [0, 0.4, 0.225], [-0.05, 0, 0]);
-    t.add(chip(0.1, 0.03, 0.02), T.window, [0, 0.66, 0.2], [-0.4, 0, 0]);
+    t.on('lights').add(chip(0.1, 0.03, 0.02), T.window, [0, 0.66, 0.2], [-0.4, 0, 0]);
     t.add(chip(0.24, 0.025, 0.24), S.hazard, [0, 0.805, -0.06]);
     floodlight(t, [0, 0.8, 0.02], 0, 0.1, 0.7);
     const c = r.on(s > 0 ? 'clampL' : 'clampR');
@@ -416,7 +482,7 @@ function hangar(r: Rig): void {
   // Bridge: raked glazing under an armoured brow
   r.add(loft([[0.9, 1.56, 0.68, 0.16, 0, 1.72], [1.0, 1.56, 0.68, 0.16, 0, 1.72], [1.03, 1.5, 0.62, 0.14, 0, 1.72]]), T.pale);
   r.add(loft([[1.02, 1.44, 0.58, 0.15, 0, 1.71], [1.2, 1.3, 0.36, 0.1, 0, 1.62]]), S.glass);
-  r.add(loft([[1.075, 1.41, 0.55, 0.145, 0, 1.7], [1.13, 1.37, 0.47, 0.13, 0, 1.672]]), T.window);
+  r.on('lights').add(loft([[1.075, 1.41, 0.55, 0.145, 0, 1.7], [1.13, 1.37, 0.47, 0.13, 0, 1.672]]), T.window);
   for (const x of [-0.44, -0.22, 0, 0.22, 0.44]) r.add(chip(0.035, 0.24, 0.03), S.gunmetal, [x, 1.11, 1.905], [-0.72, 0, 0]);
   r.add(box(0.05, 0.25, 0.06, { bevel: 0.01 }), S.gunmetal, [0.61, 1.11, 1.83], [-0.6, 0.7, 0], true);
   r.add(loft([[1.18, 1.38, 0.42, 0.12, 0, 1.6], [1.21, 1.46, 0.5, 0.14, 0, 1.6], [1.27, 1.46, 0.5, 0.14, 0, 1.6], [1.34, 1.24, 0.32, 0.1, 0, 1.55]]), S.armor);
@@ -437,13 +503,13 @@ function controlTower(r: Rig): void {
   for (let q = 0; q < 4; q++) {
     const f = t.frame([0, 0, 0], q * QUARTER);
     f.add(box(0.2, 0.5, 0.06, { bevel: 0.018 }), q % 2 ? S.gunmetal : S.armor, [0, 1.3, 0.37], [-0.1, 0, 0]);
-    for (const x of [-0.15, 0, 0.15]) f.add(chip(0.08, 0.06, 0.02), x === 0 && q === 0 ? S.glass : T.window, [x, 1.72, 0.335], [-0.1, 0, 0]);
+    for (const x of [-0.15, 0, 0.15]) f.on('lights').add(chip(0.08, 0.06, 0.02), x === 0 && q === 0 ? S.glass : T.window, [x, 1.72, 0.335], [-0.1, 0, 0]);
     // Brackets under the cab
     f.add(box(0.07, 0.2, 0.16, { bevel: 0.015, taper: [1, 1.8] }), S.steel, [0.2, 1.88, 0.36], [0.3, 0, 0], true);
   }
   t.add(loft([[1.86, 0.6, 0.6, 0.15], [2.02, 1.0, 0.96, 0.26], [2.08, 1.02, 0.98, 0.265], [2.12, 0.96, 0.92, 0.25]]), S.gunmetal);
   t.add(loft([[2.1, 0.84, 0.8, 0.21], [2.32, 0.94, 0.9, 0.24]]), S.glass);
-  t.add(loft([[2.15, 0.868, 0.828, 0.217], [2.2, 0.892, 0.852, 0.223]]), T.window);
+  t.on('lights').add(loft([[2.15, 0.868, 0.828, 0.217], [2.2, 0.892, 0.852, 0.223]]), T.window);
   radial(8, Math.PI / 8, (a) => t.frame([0, 0, 0], a).add(chip(0.04, 0.24, 0.035), T.pale, [0, 2.21, 0.462], [0.12, 0, 0]));
   t.add(loft([[2.3, 0.98, 0.94, 0.25], [2.33, 1.08, 1.04, 0.28], [2.38, 1.08, 1.04, 0.28], [2.45, 0.82, 0.78, 0.21]]), S.armor);
   t.add(slab(0.6, 0.05, 0.56, 0.16, 0.015), T.pale, [0, 2.46, 0]);
@@ -490,7 +556,7 @@ function sideDecks(r: Rig): void {
     for (let i = 0; i < 4; i++) side.add(box(0.68, 0.09, 0.035, { bevel: 0.012 }), T.mid, [0, 0.1 + i * 0.105, 2.115]);
     side.add(box(0.1, 0.5, 0.14, { bevel: 0.025, taper: [0.9, 0.7] }), S.armorDark, [0.42, 0.28, 2.12], [0, 0, 0], true);
     side.add(box(0.94, 0.1, 0.16, { bevel: 0.025 }), S.armor, [0, 0.55, 2.11]);
-    side.add(chip(0.24, 0.03, 0.02), T.window, [0, 0.55, 2.2]);
+    side.on('lights').add(chip(0.24, 0.03, 0.02), T.window, [0, 0.55, 2.2]);
     railing(side, [0, 0.98, 2.02], 1.1, 6, 0, 0.12);
     ladder(side, [0.52, 0.6, 2.09], 0.36);
   }
@@ -526,12 +592,12 @@ function rearDeck(r: Rig): void {
   back.add(slab(1.16, 0.08, 0.42, 0.1, 0.02), S.steel, [0, 1.07, 1.72]);
   for (const x of [-0.36, 0, 0.36]) {
     back.add(lathe([[0.17, 1.08], [0.15, 1.16], [0.15, 1.3], [0.18, 1.33], [0.18, 1.37], [0.12, 1.37], [0.11, 1.2]], 16, true), T.burnt, [x, 0, 1.72]);
-    back.add(rod(0.12, 0.02, 14), EMBER, [x, 1.25, 1.72]);
+    back.on('lights').add(rod(0.12, 0.02, 14), EMBER, [x, 1.25, 1.72]);
     back.add(chip(0.24, 0.02, 0.025), S.gunmetal, [x, 1.365, 1.72]).add(chip(0.025, 0.02, 0.24), S.gunmetal, [x, 1.365, 1.72]);
     back.pipe([[x, 0.5, 2.12], [x, 0.9, 2.12], [x, 1.02, 1.98], [x, 1.1, 1.84]], 0.045, x === 0 ? S.brass : S.steel, 7);
   }
   back.add(cylinder(0.2, 0.24, 0.2, 14), S.steel, [0.36, 0.34, 2.12], [QUARTER, 0, 0], true);
-  back.add(rod(0.14, 0.02, 14), T.furnace, [0.36, 0.34, 2.225], [QUARTER, 0, 0], true);
+  back.on('lights').add(rod(0.14, 0.02, 14), T.furnace, [0.36, 0.34, 2.225], [QUARTER, 0, 0], true);
   vent(back, [0, 0.36, 2.14], 0.3, 0.3, 4, [QUARTER, 0, 0]);
   boltRow(back, [-0.52, 1.115, 1.56], [0.52, 1.115, 1.56], 7);
 }

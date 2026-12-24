@@ -13,6 +13,8 @@ export const T = {
   black: tint(S.frame, 0x0b0c0e, { metal: 0.3, rough: 0.85 }),
   window: tint(S.lightWarm, 0xff9c38, { glow: 1.15 }),
   windowBlue: tint(S.lightBlue, 0x2a9cff, { glow: 1.5 }),
+  /** Amber signal light: this building is at work. */
+  work: tint(S.lightWarm, 0xffa21c, { glow: 3 }),
   furnace: tint(S.lightWarm, 0xff6a1c, { glow: 1.5 }),
   weld: tint(S.lightBlue, 0x9fdcff, { glow: 5 }),
   mark: tint(S.hull, 0xd4d8da, { metal: 0.1, rough: 0.6 }),

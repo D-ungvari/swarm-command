@@ -11,6 +11,9 @@ export function fortressTurret(r: Rig): void {
   const guard = arc(chamfered([[0.98, 1.9], [1.14, 1.86], [1.12, 2.04], [1.0, 2.1]], 0.02), TAU / 8 - 0.06, 4);
   radial(8, 0, (a, i) => r.frame([0, 0, 0], a).add(guard, i % 2 ? S.steel : T.pale));
 
+  // Glowing collar, shown while the hall works
+  r.on('heat').add(lathe([[1.2, 1.98], [1.18, 2.04], [1.13, 2.06], [1.11, 2.0]], 32, true), T.work);
+
   const m = r.on('mount');
   m.add(lathe([[0.94, 2.03], [0.96, 2.1], [0.94, 2.18], [0.84, 2.2]], 32, true), S.gunmetal);
   const t = r.on('turret');
@@ -87,7 +90,7 @@ function skirts(r: Rig): void {
       f.add(box(0.41, 0.36, 0.12, { bevel: 0.03, taper: [0.94, 0.9] }), S.armor, [x * 0.94, 0.77, 2.6], [-0.09, 0, 0]);
     }
     f.add(box(0.09, 0.8, 0.14, { bevel: 0.02 }), T.pale, [0, 0.55, 2.65], [-0.09, 0, 0]);
-    f.add(chip(0.22, 0.05, 0.03), T.windowBlue, [0, 0.86, 2.69], [-0.09, 0, 0]);
+    f.on('lights').add(chip(0.22, 0.05, 0.03), T.windowBlue, [0, 0.86, 2.69], [-0.09, 0, 0]);
     for (const s of [1, -1]) {
       const corner = f.frame([0.56 * s, 0, 2.48], 0.79 * s);
       corner.add(box(0.36, 0.76, 0.1, { bevel: 0.025, taper: [0.86, 0.9] }), T.pale, [0, 0.5, 0.01], [-0.1, 0, 0]);
@@ -100,6 +103,8 @@ function skirts(r: Rig): void {
     f.add(slab(1.02, 0.1, 0.9, 0.26, 0.035), S.hull, [0, 1.02, 2.13]);
     f.add(slab(0.78, 0.07, 0.68, 0.2, 0.025), i % 3 ? S.steel : S.armor, [0, 1.095, 2.13]);
     vent(f, [0, 1.13, 2.13], 0.4, 0.34, 5);
+    const sign = f.on(i % 2 ? 'signB' : 'signA');
+    for (const s of [1, -1]) sign.add(chip(0.07, 0.05, 0.42), T.work, [0.31 * s, 1.14, 2.13]);
     bolts(f, [0, 1.075, 2.13], 0.8, 0.7, 0.026);
     if (i === 0 || i === 3) for (const x of [-0.12, 0, 0.12]) f.add(cylinder(0.04, 0.045, 0.16, 8), S.gunmetal, [x, 1.13, 2.52], [0.7, 0, 0]);
     f.add(box(0.86, 0.34, 0.14, { bevel: 0.04, taper: [0.8, 0.8] }), T.pale, [0, 1.22, 1.6], [-0.42, 0, 0]);

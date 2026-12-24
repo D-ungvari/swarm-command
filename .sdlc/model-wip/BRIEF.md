@@ -13,14 +13,15 @@ If 1 or 2 suffers from 3, leave 3 out.
 - Damage falls at the first moment of the swing. `strike()` jumps straight to its peak when `sinceAttack` is 0, and the first blow has no windup at all.
 - A Zergling moves about 0.08 tiles towards its target when it bites, whatever the distance: nothing makes the blade arrive at the other body.
 - A Marine's bullet is a spark 0.09 tiles wide at 45 tiles per second: about 0.1 s on the screen at full range. Its muzzle flash lasts 0.07 s.
-- The target flashes white for 0.11 s when it loses health, before the bullet arrives. It never moves, and flesh, shell and steel answer alike.
+- The target flashes white for 0.11 s when it loses health, before the bullet arrives. Flesh, shell and steel all answer alike.
 - Every leg cycle has a stride constant set by hand. Nothing measures whether feet stay planted, and legs stand still while a unit turns on the spot.
 
 ## Stage 1: shared work, by one agent, before any model
 Owns `kit/anim.ts`, `kit/model.ts` (AnimState), `EntityRenderer.ts`, `fx/`, the viewer and its tools.
 - **Contact moment.** Every attack has a windup, a contact and a recovery. Blade, damage flash, impact effect and sound meet at contact. Models get the time to and since contact, and how far away the target's body is.
 - **Reach.** A melee attacker lunges so that its weapon meets the target's surface at contact, then returns. Drawing only: the simulation's positions never change.
-- **Being hit.** New state `hit` (0..1) and its direction: small units rock back, big ones only shudder, structures shake off dust. Many hits in a row must not turn into trembling.
+- **Being hit.** No knockback: a hit never pushes, tilts or rocks the target. It shows as a short flash where and when the blow lands, plus the impact effect.
+- **Hold at contact.** The attacker's striking part, and nothing else, rests for about 0.03 s when a melee blow lands. Barely noticeable by itself: if somebody can point at it in a fight at normal speed, it is too long. Never the whole game, never the target, not for ranged attacks, and it takes its time from the recovery, not from the attack speed.
 - **Impacts by what is hit**: flesh sprays, shell chips, steel sparks, structures give dust and splinters. Direction follows the shot.
 - **Bullets**: a bright streak with a visible length, ejected cases, a hit on the body that matches the flight time, now and then a miss into the ground. Forty Marines must still read as separate shots and must not white out the target.
 - **Feet**: a shared gait helper that takes stride length and leg length so that a planted foot stays planted; steps while turning; footfall moments for dust; weight by size.
@@ -34,7 +35,7 @@ Order: units that fight in melee, then massed ranged units, then vehicles and fl
 Start from the matching patch in this folder where its added detail keeps the design; leave out any part that redesigns it.
 
 ## Every unit: a motion sheet first
-Six lines, written before touching code: weight and gait (which feet move together, stride length) · idle habit · windup, contact, recovery in seconds and which part strikes · what the target shows · how it takes a hit · how it dies.
+Six lines, written before touching code: weight and gait (which feet move together, stride length) · idle habit · windup, contact, recovery in seconds and which part strikes · what the target shows on impact · turning and stopping · how it dies.
 
 ## Done means
 - Planted feet slide under 5% of the stride at full speed. Legs also work at half speed, when starting, stopping and turning.

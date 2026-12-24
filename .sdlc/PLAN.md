@@ -25,6 +25,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Console in the style of the genre: minimap, wireframes, portrait, 15-slot command card
 - [x] Control groups: set, add, steal, double-tap to centre, tabs, subgroups with Tab
 - [x] Eight camera saves on F5 to F8 with and without Shift, drawn above the minimap; Space for alerts, Backspace for town halls
+- [x] Model viewer that shows motion: film strips, foot slide, weapon reach, duels with the real rules and effects (`tools/film-strip.mjs`)
 - [x] Real collision radii, edge-to-edge range, crowd settling, mutual defence
 - [x] Stats, weapons and upgrades match StarCraft II 5.0.17, from Blizzard's patch notes and two stat tables; `tests/data/Sc2Stats.test.ts` pins them. Not confirmed by a source: radius and slow of Fungal Growth, EMP and Interference Matrix numbers
 - [x] Import of StarCraft II hotkey profiles (`.SC2Hotkeys`)

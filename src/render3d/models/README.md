@@ -36,5 +36,20 @@ match their density of detail and finish.
 - Parts: 20 or fewer for massed units, 30 for the rest. Build time under 150 ms each (raise the `cell` if slower).
 
 ## Checking
-`node tools/model-shot.mjs unit:<id> out.png idle,walk,attack,death 0.35` with the dev server on port 3000.
-The upper row is a close-up, the lower row is the in-game angle.
+`tools/model-shot.mjs` takes stills, `tools/film-strip.mjs` takes motion; both need the dev server on port 3000 and both accept
+`option=value` for the viewer (`view=back zoom=3 lod=medium theme=ember speed=2`, all listed in `src/render3d/viewer.ts`).
+`.sdlc/model-wip/shot.sh` runs either with a server of its own (`shot.sh unit:2 out.png`, `shot.sh strip unit:11 out.png walk`).
+```bash
+node tools/model-shot.mjs unit:2 out.png idle,walk50,contact,death     # 50 % of the walk cycle; the blow as it lands; also attack@0.2
+node tools/model-shot.mjs lineup:unit:2,unit:11,structure:22 out.png   # side by side at true relative size
+node tools/film-strip.mjs unit:11 out.png walk frames=10               # one cycle; prints stride length and foot slide
+node tools/film-strip.mjs unit:11 out.png attack                       # contact marked, dummy where the target's body begins; prints the reach
+node tools/film-strip.mjs unit:11,unit:2 out.png                       # attacker,target: real rules, real renderer, real effects
+```
+- Speed, attack period and contact time are the unit's own, from the data files.
+- *Foot slide* is the ground a planted sole covers, as a share of the stride. A foot that stands still has 0%, one that hangs from the body
+  as many percent as it is on the ground. The ground pattern in a walk strip lies still too, so slides are visible.
+- *Reach at contact* is the value for `meta.strikeReach`. With it set, the strip lunges the model as far as is missing to the dummy.
+- A duel takes `which=1` (the attack that opens the fight), `form=1` (siege mode, Hellbat, landed Viking), `kill=1`, `back=1`,
+  `distance=`, `unit:2*8,unit:11` (eight attackers); see `src/render3d/viewer/duel.ts`.
+- The upper row is a close-up, the lower one the in-game angle; the smallest copy is the size on a 1080p screen.

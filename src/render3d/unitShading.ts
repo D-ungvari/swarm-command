@@ -62,16 +62,17 @@ void readSurface() {
   triWeight /= triWeight.x + triWeight.y + triWeight.z + 1e-5;
   float px = max(length(dFdx(vRest.xyz)), length(dFdy(vRest.xyz))) + 1e-5;
 
+  // Multisampling reads varyings a little outside thin triangles, so nothing below may trust their range
   // Paint in the owner's colour: the base colour only sets how light it is
-  vec3 paint = vPaint.rgb;
+  vec3 paint = max(vPaint.rgb, 0.0);
   float value = dot(paint, vec3(0.3, 0.59, 0.11));
   float teamValue = dot(vTeam.rgb, vec3(0.3, 0.59, 0.11));
   vec3 livery = mix(vTeam.rgb, vec3(teamValue * 1.5), 0.08) * (0.1 + value * 1.4);
-  paint = mix(paint, livery + paint * 0.06, vPaint.a);
+  paint = mix(paint, livery + paint * 0.06, saturate1(vPaint.a));
 
-  float crease = vShape.y;
-  float ridge = vShape.z;
-  float wear = vShape.w;
+  float crease = saturate1(vShape.y);
+  float ridge = saturate1(vShape.z);
+  float wear = saturate1(vShape.w);
   #if SHADING > 0
     surface.light = volumeLight(n) * (1.0 - crease * 0.75);
   #else
@@ -80,8 +81,8 @@ void readSurface() {
   // Where dirt settles: folds, joints and undersides
   float shelter = saturate1(1.0 - surface.light * 1.12);
 
-  surface.rough = vMat.y;
-  surface.metal = vMat.x;
+  surface.rough = saturate1(vMat.y);
+  surface.metal = saturate1(vMat.x);
   surface.slope = vec3(0.0);
   surface.glow = paint * vMat.z;
   surface.coat = 0.0;
@@ -111,7 +112,7 @@ void readSurface() {
       float streak = 0.0;
     #endif
     float ragged = fine.mask.x * 0.72 + broad.mask.x * 0.28;
-    float rimLight = exp(-border / 0.011);
+    float rimLight = exp(-max(0.0, border) / 0.011);
     float exposed = max(ridge, rimLight * 0.8) * mix(0.35, 1.0, surface.light);
     surface.slope = fine.slope * (kind == 5 ? 0.6 : kind == 1 ? 0.8 : 0.6);
 

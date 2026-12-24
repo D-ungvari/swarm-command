@@ -133,13 +133,14 @@ export const enum BuildingType {
   // Terran Advanced
   FusionCore = 44,
   OrbitalCommand = 43,
+  PlanetaryFortress = 50,
   Bunker = 48,
   CreepTumor = 49,
 }
 
 /** A Command Center in any of its forms. */
 export function isCommandCenter(bt: number): boolean {
-  return bt === BuildingType.CommandCenter || bt === BuildingType.OrbitalCommand;
+  return bt === BuildingType.CommandCenter || bt === BuildingType.OrbitalCommand || bt === BuildingType.PlanetaryFortress;
 }
 
 /** Anything workers bring resources to. */

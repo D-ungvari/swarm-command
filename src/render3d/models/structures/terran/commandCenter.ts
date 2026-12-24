@@ -1,13 +1,16 @@
-import { block, cylinder, lathe, ModelBuilder, plate, S, sphere, type Model } from '../../../kit';
+import { block, cylinder, kick, lathe, ModelBuilder, plate, S, sphere, type Model } from '../../../kit';
 import { antenna, bayDoor, blink, chip, digits, dish, fanBlades, fanWell, hazard, lamp, loft, radial, railing, Rig, rod, roofPlate, slab, T, vent } from './parts';
 
 /** Terraced octagonal headquarters on four landing legs: ribbed dome, bridge tower, radar, docking bays. */
-export function commandCenter(): Model { return headquarters(false); }
+export function commandCenter(): Model { return headquarters('plain'); }
 
 /** The same hall with an uplink dish on the dome and four signal masts. */
-export function orbitalCommand(): Model { return headquarters(true); }
+export function orbitalCommand(): Model { return headquarters('orbital'); }
 
-function headquarters(orbital: boolean): Model {
+/** The hall under a heavy twin-gun turret, with armoured skirts. */
+export function planetaryFortress(): Model { return headquarters('fortress'); }
+
+function headquarters(kind: 'plain' | 'orbital' | 'fortress'): Model {
   const b = new ModelBuilder();
   b.part('body')
     .part('radar', [-1.12, 1.5, -1.12])
@@ -24,7 +27,10 @@ function headquarters(orbital: boolean): Model {
     .part('pistons', [0, 0.9, 0])
     .part('doorL', [0.25, 0.32, 2.15])
     .part('doorR', [-0.25, 0.32, 2.15])
-    .part('array', [1.12, 2.5, -1.1]);
+    .part('array', [1.12, 2.5, -1.1])
+    .part('turret', [0, 2.1, 0])
+    .part('gunL', [0.34, 2.62, 0.5], 'turret')
+    .part('gunR', [-0.34, 2.62, 0.5], 'turret');
   const r = new Rig(b, 'body');
 
   // Landing legs: wide pads, hydraulic struts and an armoured cowl that ties into the hull corner
@@ -162,14 +168,18 @@ function headquarters(orbital: boolean): Model {
     r.add(rod(0.05, 0.08, 8, 0.045), S.gunmetal, [x, 1.05, z]);
     lamps.add(rod(0.032, 0.05, 6, 0.025), S.lightRed, [x, 1.11, z]);
   }
-  if (orbital) uplink(r);
+  if (kind === 'orbital') uplink(r);
+  else if (kind === 'fortress') guns(r);
   else r.on('beacon').add(rod(0.02, 0.34, 6, 0.012), S.steel, [0, 2.36, 0]).add(sphere(0.035, 8), S.lightRed, [0, 2.54, 0]);
   const pistons = r.on('pistons');
   radial(4, Math.PI / 4, (a) => pistons.frame([0, 0, 0], a).add(cylinder(0.07, 0.07, 0.16, 10), S.brass, [0.24, 1.08, 1.62]).add(cylinder(0.07, 0.07, 0.16, 10), S.brass, [-0.24, 1.08, 1.62]));
   lamp(r, [0.46, 1.0, 1.98], T.window);
   lamp(r, [-0.46, 1.0, 1.98], T.window);
 
-  return b.build({ height: orbital ? 3.2 : 2.6, radius: 2.55 }, (p, s) => {
+  return b.build({ height: kind === 'plain' ? 2.6 : 3.2, radius: 2.55, muzzles: kind === 'fortress' ? [{ part: 'gunL', at: [0.34, 2.62, 2.3] }, { part: 'gunR', at: [-0.34, 2.62, 2.3] }] : [] }, (p, s) => {
+    p.turret.ry = s.aim + Math.sin(s.time * 0.35 + s.seed * 6) * 0.5 * (1 - s.combat);
+    p.gunL.z = -kick(s.sinceAttack, 0.5) * 0.28;
+    p.gunR.z = -(s.sinceAttack > 0.12 ? kick(s.sinceAttack - 0.12, 0.5) : 0) * 0.28;
     p.uplink.ry = s.time * 0.22 + Math.sin(s.time * 0.5) * 0.4;
     p.pulse.y = blink(s.time, 1.1, 0.55) ? 0 : -0.12;
     const spin = s.time * (0.7 + s.busy * 9);
@@ -189,6 +199,32 @@ function headquarters(orbital: boolean): Model {
     const clamp = 0.12 * (0.5 + 0.5 * Math.sin(s.time * 2.4)) * s.busy;
     p.clampL.x = -clamp;
     p.clampR.x = clamp;
+  });
+}
+
+function guns(r: Rig): void {
+  const t = r.on('turret');
+  t.add(lathe([[0.98, 2.04], [1.02, 2.1], [1.0, 2.22], [0.86, 2.28]], 28, true), S.gunmetal);
+  t.add(loft([[2.24, 1.7, 1.6, 0.42], [2.5, 1.62, 1.5, 0.4], [2.86, 1.16, 1.0, 0.3, 0, -0.1]]), S.armor);
+  t.add(slab(0.7, 0.08, 0.5, 0.14), T.pale, [0, 2.89, -0.14]);
+  t.add(block(0.24, 0.42, 1.1, { bevel: 0.05, taper: [0.7, 0.8] }), T.pale, [0.86, 2.5, -0.06], [0, 0, 0.1], true);
+  t.add(block(1.0, 0.36, 0.42, { bevel: 0.06 }), S.gunmetal, [0, 2.5, -0.86]);
+  vent(t, [0, 2.7, -0.86], 0.7, 0.26, 4);
+  t.add(chip(0.34, 0.05, 0.03), S.lightRed, [0, 2.76, 0.52], [-0.4, 0, 0]);
+  hazard(t, [0, 2.3, 0.82], 0.9, 0.07, [Math.PI / 2 - 0.1, 0, 0]);
+  antenna(t, [-0.42, 2.86, -0.4], 0.4);
+  for (const [part, s] of [['gunL', 1], ['gunR', -1]] as const) {
+    const gun = r.on(part);
+    gun.add(block(0.34, 0.34, 0.5, { bevel: 0.05 }), S.steel, [0.34 * s, 2.62, 0.74]);
+    gun.add(cylinder(0.11, 0.14, 1.2, 14), S.gunmetal, [0.34 * s, 2.62, 1.5], [Math.PI / 2, 0, 0]);
+    gun.add(cylinder(0.16, 0.16, 0.24, 14), T.pale, [0.34 * s, 2.62, 2.12], [Math.PI / 2, 0, 0]);
+    gun.add(rod(0.09, 0.02, 12), S.frame, [0.34 * s, 2.62, 2.245], [Math.PI / 2, 0, 0]);
+  }
+  // Armour slabs lean on the terrace between the legs
+  radial(4, Math.PI / 4, (a) => {
+    const f = r.frame([0, 0, 0], a);
+    f.add(block(1.0, 0.62, 0.2, { bevel: 0.05, taper: [0.8, 0.7] }), S.armor, [0, 1.3, 1.78], [-0.3, 0, 0]);
+    f.add(block(0.5, 0.1, 0.24, { bevel: 0.03 }), S.hazard, [0, 1.62, 1.68], [-0.3, 0, 0]);
   });
 }
 

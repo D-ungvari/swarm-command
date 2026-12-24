@@ -57,6 +57,7 @@ const UNIT_WEAPONS: Partial<Record<number, WeaponLook>> = {
 
 const STRUCTURE_WEAPONS: Partial<Record<number, WeaponLook>> = {
   [BuildingType.MissileTurret]: { delivery: 'missile', color: 0xffb060, burst: 2, size: 0.15, speed: 18, blast: 0.35 },
+  [BuildingType.PlanetaryFortress]: { delivery: 'shell', color: 0xffb040, burst: 2, size: 0.26, speed: 45, blast: 1.1 },
   [BuildingType.SpineCrawler]: { delivery: 'melee', color: 0xff8a6a, size: 0.35, speed: 0, blast: 0 },
   [BuildingType.SporeCrawler]: { delivery: 'glob', color: 0xa8ff50, size: 0.22, speed: 18, blast: 0.3 },
 };

@@ -8,7 +8,7 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Not verified: frame rate on a real GPU (only software rendering was available), Firefox.
 - The aggregate `test:integration` lane is still BLOCKED by the 7 existing TODO cases. The B02 and E06 notes below are unchanged.
 - Added since: Orbital Command and MULE, Bunker, creep tumors, model LODs, abilities of the Widow Mine, Lurker, Swarm Host, Brood Lord, Liberator and Raven, Tech Lab research beside production, SC2 armour tags, Medivac energy, an AI that researches and techs at real cost, menu loads without the engine.
-- Next: performance on real hardware, playtest AI difficulty, Planetary Fortress.
+- Next: performance on real hardware, playtest AI difficulty.
 
 ## Current Phase
 BLOCKED — E06 parent awaits exact B02/B03 reference evidence for morph inheritance.

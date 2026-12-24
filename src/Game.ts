@@ -1,4 +1,5 @@
 import { ArmorClass } from './constants';
+import { armStructure } from './systems/BuildSystem';
 import { ANTI_ARMOR, DEFENDER_ZONE, INTERFERENCE } from './constants';
 import { structureCargo } from './data/cargo';
 import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT, isTownHall, SCAN_RADIUS } from './constants';
@@ -1364,6 +1365,7 @@ export class Game {
     buildProgress[eid] = 1;
     hpCurrent[eid] = hpMax[eid];
     cargoCapacity[eid] = structureCargo(type);
+    armStructure(this.world, eid, BUILDING_DEFS[type]);
     const supply = BUILDING_DEFS[type].supplyProvided;
     supplyProvided[eid] = supply;
     this.resources[fac].supplyProvided += supply;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildingType, Faction, ORBITAL_ENERGY_START, TILE_SIZE, UnitType, WorkerState } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import {
-  buildingType, cloaked, energy, faction, hpCurrent, hpMax, posX, posY, prodUnitType, resetComponents, resourceRemaining, revealed, supplyProvided, unitType, upgradingTo, workerState,
+  buildingType, cloaked, energy, faction, hpCurrent, targetEntity, hpMax, posX, posY, prodUnitType, resetComponents, resourceRemaining, revealed, supplyProvided, unitType, upgradingTo, workerState,
 } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
@@ -91,6 +91,26 @@ describe('Orbital Command', () => {
     expect(buildingType[hall]).toBe(BuildingType.OrbitalCommand);
     expect(hpCurrent[hall]).toBe(900);
     expect(energy[hall]).toBeGreaterThanOrEqual(ORBITAL_ENERGY_START);
+  });
+
+  it('can become a Planetary Fortress that fires on ground units with splash', () => {
+    structure(BuildingType.EngineeringBay, 30, 20);
+    resources[Faction.Terran].gas = 150;
+    step(STEP, [{ type: CommandType.BuildingUpgrade, data: BuildingType.PlanetaryFortress, units: [hall] }]);
+    expect(resources[Faction.Terran].gas).toBe(0);
+    step(36.1);
+    expect(buildingType[hall]).toBe(BuildingType.PlanetaryFortress);
+    const zerglings = [0, 1].map((i) => spawnUnit(world, { x: posX[hall] + 6 * TILE_SIZE, y: posY[hall] + i * 12, unitTypeId: UnitType.Zergling, factionId: Faction.Zerg, damage: 0, hp: 500 }));
+    step(1);
+    for (const eid of zerglings) expect(hpCurrent[eid]).toBeLessThan(500);
+
+    // Focus fire pulls the guns off their own choice
+    const far = spawnUnit(world, { x: posX[hall] - 6 * TILE_SIZE, y: posY[hall], unitTypeId: UnitType.Zergling, factionId: Faction.Zerg, damage: 0, hp: 500 });
+    step(STEP, [{ type: CommandType.AttackMove, wx: posX[far], wy: posY[far], targetEid: far, units: [hall] }]);
+    expect(targetEntity[hall]).toBe(far);
+    step(2);
+    expect(hpCurrent[far]).toBeLessThan(500);
+    expect(posX[hall]).toBe(at(20));
   });
 
   it('drops a MULE that mines about 225 minerals beside an SCV, then leaves', () => {

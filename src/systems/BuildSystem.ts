@@ -1,4 +1,5 @@
 import { settleTumor } from './CreepTumorSystem';
+import type { BuildingDef } from '../types';
 import { structureCargo } from '../data/cargo';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
@@ -9,7 +10,7 @@ import {
   supplyProvided as supplyProvidedArr,
   commandMode, workerState, workerBaseX, workerBaseY,
   movePathIndex, setPath,
-  atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
+  baseArmor, atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
   burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedRow,
 } from '../ecs/components';
@@ -22,6 +23,22 @@ import { besideStructure, inBuildRange, walkToStructure, startConstruction, type
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { findPath } from '../map/Pathfinder';
 import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
+
+/** Give a finished structure its weapon and armour. It holds position, so the combat rules never try to walk it anywhere. */
+export function armStructure(world: World, eid: number, def: BuildingDef): void {
+  if (def.armor !== undefined) baseArmor[eid] = def.armor;
+  if (!def.damage) return;
+  world.mask[eid] |= ATTACK;
+  atkDamage[eid] = def.damage;
+  atkRange[eid] = (def.range ?? 0) * TILE_SIZE;
+  atkCooldown[eid] = def.attackCooldown ?? 0;
+  atkLastTime[eid] = 0;
+  atkSplash[eid] = def.splashRadius ?? 0;
+  canTargetGround[eid] = def.canTargetGround ?? 0;
+  canTargetAir[eid] = def.canTargetAir ?? 0;
+  targetEntity[eid] = -1;
+  commandMode[eid] = CommandMode.HoldPosition;
+}
 
 /**
  * Handles building construction progress.
@@ -97,20 +114,7 @@ export function buildSystem(
         }
       }
 
-      // Defensive building: add ATTACK component so CombatSystem targets enemies
-      if (def && def.damage && def.damage > 0) {
-        world.mask[eid] |= ATTACK;
-        atkDamage[eid] = def.damage;
-        atkRange[eid] = (def.range ?? 0) * TILE_SIZE;
-        atkCooldown[eid] = def.attackCooldown ?? 0;
-        atkLastTime[eid] = 0;
-        atkSplash[eid] = 0;
-        canTargetGround[eid] = def.canTargetGround ?? 0;
-        canTargetAir[eid] = def.canTargetAir ?? 0;
-        targetEntity[eid] = -1;
-        // HoldPosition prevents CombatSystem from trying to chase targets
-        commandMode[eid] = CommandMode.HoldPosition;
-      }
+      if (def) armStructure(world, eid, def);
 
       // Detector buildings: MissileTurret, SporeCrawler (range 11 tiles)
       const bt = buildingType[eid];

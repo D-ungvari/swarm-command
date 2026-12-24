@@ -1,3 +1,4 @@
+import { volleyDamage, volleyShots, weaponRange } from '../../systems/weapons';
 import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker } from '../../systems/CargoSystem';
@@ -8,7 +9,7 @@ import { BUILDING_DEFS } from '../../data/buildings';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
 import {
-  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, atkRange, baseArmor, BUILDING, buildingType, buildProgress, buildState, burrowed,
+  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, burrowed,
   cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, moveSpeed, prodProgress, prodQueue,
   PROD_QUEUE_MAX, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, RESOURCE,
   resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
@@ -69,6 +70,8 @@ interface QueueEntry { subject: Subject | null; glyph?: string; label: string; f
 /** Bottom bar: control groups, selection, live portrait and command card. The minimap sits on its left plate. */
 /** Armour tags as a list that starts with a comma. */
 const tagNames = (tags: number): string => (tags <= 0 ? '' : `${tags & ArmorClass.Light ? ', light' : ''}${tags & ArmorClass.Armored ? ', armored' : ''}${tags & ArmorClass.Massive ? ', massive' : ''}`);
+
+type StatLine = (label: string, read: () => string) => void;
 
 export class Console {
   readonly element = document.createElement('div');
@@ -316,6 +319,13 @@ export class Console {
         : isBunker(eid) ? (expiresAt[eid] > 0 ? 'Being salvaged' : `Garrison ${cargoCount[eid]}/${cargoCapacity[eid]}`)
         : resourceRemaining[eid] > 0 ? `${Math.round(resourceRemaining[eid])} gas remaining` : attached;
     });
+    if (queue.length === 0 && atkDamage[eid] > 0) {
+      const line = this.statLines(row);
+      this.weaponLines(eid, line);
+      line('Armor', () => num(baseArmor[eid]));
+      line('Kills', () => String(killCount[eid]));
+      return;
+    }
     const list = el('div', 'queue', row);
     queue.forEach((entry, i) => {
       const item = el('div', 'queue-item', list);
@@ -327,24 +337,40 @@ export class Console {
     });
   }
 
-  private unitDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
-    const type = unitType[eid];
-    const def = UNIT_DEFS[type];
+  private statLines(row: HTMLElement): StatLine {
     const stats = el('div', 'stat', row);
-    const line = (label: string, read: () => string): void => {
+    return (label, read) => {
       el('span', '', stats).textContent = label;
       const value = el('b', '', stats);
       this.live.push(() => { const text = read(); if (value.textContent !== text) value.textContent = text; });
     };
+  }
+
+  private weaponLines(eid: number, line: StatLine): void {
+    if (atkDamage[eid] <= 0) return;
+    const damage = (air: boolean): string => {
+      const shots = volleyShots(eid, air);
+      const bonus = bonusDmg[eid] > 0 ? ` (+${num(bonusDmg[eid] / shots)} vs ${tagNames(bonusVsTag[eid]).slice(2)})` : '';
+      return `${num(volleyDamage(eid, air) / shots)}${shots > 1 ? ` ×${shots}` : ''}${bonus}`;
+    };
+    const range = (air: boolean): string => num(weaponRange(eid, air) / TILE_SIZE);
+    const ground = canTargetGround[eid] === 1;
+    const twoWeapons = ground && canTargetAir[eid] === 1 && (damage(true) !== damage(false) || range(true) !== range(false));
+    line('Damage', () => damage(!ground));
+    if (twoWeapons) line('Damage to air', () => damage(true));
+    line('Weapon cooldown', () => `${num(atkCooldown[eid] / 1000)} s`);
+    line('Range', () => (twoWeapons && range(true) !== range(false) ? `${range(false)}, air ${range(true)}` : range(!ground)));
+  }
+
+  private unitDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
+    const type = unitType[eid];
+    const def = UNIT_DEFS[type];
+    const line = this.statLines(row);
     this.live.push(() => {
       const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}${tagNames(def?.armorClass ?? 0)}`;
       sub.textContent = burrowed[eid] === 1 ? `${kind}, burrowed` : siegeMode[eid] === 1 ? `${kind}, sieged` : kind;
     });
-    if (atkDamage[eid] > 0) {
-      line('Damage', () => num(atkDamage[eid]) + (def && bonusDmg[eid] > 0 ? ` (+${bonusDmg[eid]} vs ${tagNames(bonusVsTag[eid]).slice(2)})` : ''));
-      line('Weapon cooldown', () => `${num(atkCooldown[eid] / 1000)} s`);
-      line('Range', () => num(atkRange[eid] / TILE_SIZE));
-    }
+    this.weaponLines(eid, line);
     line('Armor', () => num(baseArmor[eid]));
     line('Speed', () => num(moveSpeed[eid] / TILE_SIZE));
     if (cargoCapacity[eid] > 0) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);

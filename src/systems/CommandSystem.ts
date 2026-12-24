@@ -6,7 +6,7 @@ import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralN
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
 import { resolveCastRange } from './CastOrders';
 import {
-  POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
+  ATTACK, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
   posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   setPath, pathLengths, faction, movePathIndex, unitType, velX, velY,
   targetEntity, commandMode,
@@ -66,6 +66,8 @@ import type { CameraView } from '../input/CameraView';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { startResearch } from './UpgradeSystem';
+import { weaponRange } from './weapons';
+import { bodyGap } from '../ecs/bodies';
 import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
@@ -93,8 +95,9 @@ export function commandSystem(
     switch (cmd.type) {
       case CommandType.Stop:
         if (cmd.units) {
+          for (const eid of cmd.units) if (hasComponents(world, eid, BUILDING)) targetEntity[eid] = -1;
           for (const eid of cmd.units) unitOrders(world).clear(eid);
-          stopUnits(world, cmd.units);
+          stopUnits(world, cmd.units.filter((eid) => !hasComponents(world, eid, BUILDING)));
         }
         break;
 
@@ -1000,12 +1003,16 @@ export function commandSystem(
       }
 
       case CommandType.AttackMove: {
-        const units = cmd.units ?? [];
-        if (units.length === 0) break;
+        if (!cmd.units?.length) break;
         // Check if clicking on an enemy
         const enemy = cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
           : findEnemyAt(world, cmd.wx!, cmd.wy!, playerFaction);
+        const units = focusStructures(world, cmd.units, enemy);
+        if (units.length === 0) {
+          if (enemy > 0) emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff8844, gameTime);
+          break;
+        }
         if (enemy > 0) {
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
@@ -1033,7 +1040,7 @@ export function commandSystem(
 
       case CommandType.Move: {
         // Right-click — CommandSystem reclassifies based on world state
-        const units = cmd.units ?? [];
+        let units = cmd.units ?? [];
         const wx = cmd.wx!;
         const wy = cmd.wy!;
 
@@ -1043,6 +1050,7 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | RESOURCE | RENDERABLE, (eid) => resourceRemaining[eid] > 0)
           : findResourceAt(world, wx, wy);
         for (const eid of selectedBuildings) {
+          if (BUILDING_DEFS[buildingType[eid]]?.produces.length === 0) continue;
           rallyX[eid] = wx;
           rallyY[eid] = wy;
           setOrderRelationship(world, 'rally', eid, rallyResource);
@@ -1195,6 +1203,7 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
           : findEnemyAt(world, wx, wy, playerFaction);
         if (enemy > 0) {
+          units = focusStructures(world, units, enemy);
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {
@@ -1369,6 +1378,19 @@ function thorModeSwitch(units: number[]): void {
     if (hpCurrent[eid] <= 0) continue;
     thorMode[eid] = thorMode[eid] === 0 ? 1 : 0;
   }
+}
+
+/** Point armed structures at `target` if they can hit it, and return the units, which walk there instead. */
+function focusStructures(world: World, actors: readonly number[], target: number): number[] {
+  const units: number[] = [];
+  for (const eid of actors) {
+    if (!hasComponents(world, eid, BUILDING)) { units.push(eid); continue; }
+    if (target < 1 || !hasComponents(world, eid, ATTACK)) continue;
+    const air = isAir[target] === 1;
+    if (air ? canTargetAir[eid] === 0 : canTargetGround[eid] === 0) continue;
+    if (bodyGap(eid, target) <= weaponRange(eid, air)) targetEntity[eid] = target;
+  }
+  return units;
 }
 
 function stopUnits(world: World, units: number[]): void {
@@ -1566,7 +1588,7 @@ function executeBuildingUpgrade(
   const current = buildingType[eid];
   if (!((current === BuildingType.Hatchery && type === BuildingType.Lair) ||
     (current === BuildingType.Lair && type === BuildingType.Hive) ||
-    (current === BuildingType.CommandCenter && type === BuildingType.OrbitalCommand && queuedCount(eid) === 0))) return effectRejected('invalid-state');
+    (current === BuildingType.CommandCenter && (type === BuildingType.OrbitalCommand || type === BuildingType.PlanetaryFortress) && queuedCount(eid) === 0))) return effectRejected('invalid-state');
   const res = resources?.[playerFaction];
   const def = BUILDING_DEFS[type];
   if (!res || !def) return effectRejected('unavailable');

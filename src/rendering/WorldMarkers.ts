@@ -207,7 +207,7 @@ export class WorldMarkers {
       }
     }
     this.view.entities.drawPlacement(p.type, x, z, p.valid, p.faction);
-    const reach = p.type === BuildingType.MissileTurret || p.type === BuildingType.SporeCrawler || p.type === BuildingType.SpineCrawler ? 7 : 0;
+    const reach = def.range ? def.range + def.tileWidth / 2 : 0;
     if (reach > 0) this.view.lines.circle(x, z, reach, color, 0.5, 0.06, 0.7);
   }
 }

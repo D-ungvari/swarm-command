@@ -1,6 +1,6 @@
 import { rooted } from '../systems/SpecialistSystem';
 import {
-  BUILDING, HEALTH, MOVEMENT, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
+  BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto } from '../ecs/components';
 import { AddonType, BuildState, BuildingType, Faction, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -392,7 +392,7 @@ export class CommandGateway {
       if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) return false;
       return (buildingType[eid] === BuildingType.Hatchery && data === BuildingType.Lair) ||
         (buildingType[eid] === BuildingType.Lair && data === BuildingType.Hive) ||
-        (buildingType[eid] === BuildingType.CommandCenter && data === BuildingType.OrbitalCommand);
+        (buildingType[eid] === BuildingType.CommandCenter && (data === BuildingType.OrbitalCommand || data === BuildingType.PlanetaryFortress));
     }
     const structure = hasComponents(this.world, eid, BUILDING);
     if (commandType === CommandType.PlantTumor) return structure ? buildingType[eid] === BuildingType.CreepTumor : unitType[eid] === UnitType.Queen;
@@ -410,6 +410,9 @@ export class CommandGateway {
     if (commandType === CommandType.Move) {
       if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;
       return hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT);
+    }
+    if (structure && (commandType === CommandType.AttackMove || commandType === CommandType.Stop)) {
+      return hasComponents(this.world, eid, ATTACK) && buildState[eid] === BuildState.Complete;
     }
     if (!hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT)) return false;
     if (commandType === CommandType.Gather) return hasComponents(this.world, eid, WORKER);
@@ -433,7 +436,7 @@ export class CommandGateway {
       return data === AddonType.TechLab || data === AddonType.Reactor;
     }
     if (commandType === CommandType.BuildingUpgrade) {
-      return data === BuildingType.Lair || data === BuildingType.Hive || data === BuildingType.OrbitalCommand;
+      return data === BuildingType.Lair || data === BuildingType.Hive || data === BuildingType.OrbitalCommand || data === BuildingType.PlanetaryFortress;
     }
     return true;
   }

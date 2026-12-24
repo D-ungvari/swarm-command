@@ -1,4 +1,5 @@
 import { type World, hasComponents } from '../ecs/world';
+import { armStructure } from './BuildSystem';
 import {
   BUILDING, POSITION,
   buildState, buildingType,
@@ -83,6 +84,7 @@ export function productionSystem(
       if (targetDef) {
         hpCurrent[eid] += targetDef.hp - hpMax[eid];
         hpMax[eid] = targetDef.hp;
+        armStructure(world, eid, targetDef);
       }
       if (targetType === BuildingType.OrbitalCommand) energy[eid] = ORBITAL_ENERGY_START;
       upgradingTo[eid] = 0;

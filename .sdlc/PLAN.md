@@ -43,7 +43,8 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Armour tags (Light, Armored, Massive, none), armoured structures, line attacks for Hellion and Lurker
 - [x] Medivac heals one patient at a time for energy, with a beam
 - [x] Start screen loads in 44 kB; engine and Three.js load behind it
-- [ ] Planetary Fortress
+- [x] Planetary Fortress; armed structures take Attack and Stop orders and show their weapon
+- [x] Weapon numbers in one place (`systems/weapons.ts`); Thors look for flyers at their full anti-air range
 
 ## What's Built (Shipped)
 

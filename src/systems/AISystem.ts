@@ -780,11 +780,15 @@ function runOrbitals(world: World, res: PlayerResources, gameTime: number): bool
     }
   }
   if (site === 0 || currentDifficulty === Difficulty.Easy) return false;
-  const def = BUILDING_DEFS[BuildingType.OrbitalCommand]!;
+  // Two Orbitals pay for themselves; later bases are far from home and get guns
+  const next = countBuildings(world, BuildingType.OrbitalCommand) >= 2 ? BuildingType.PlanetaryFortress : BuildingType.OrbitalCommand;
+  const def = BUILDING_DEFS[next]!;
   if (def.requires !== null && !hasCompletedBuilding(world, currentAIFaction, def.requires)) return false;
+  if (res.gas < def.costGas) return false;
   if (res.minerals < def.costMinerals) return true;
   res.minerals -= def.costMinerals;
-  upgradingTo[site] = BuildingType.OrbitalCommand;
+  res.gas -= def.costGas;
+  upgradingTo[site] = next;
   upgradeProgress[site] = upgradeTimeTotal[site] = def.buildTime;
   return false;
 }

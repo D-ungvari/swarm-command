@@ -232,6 +232,11 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   const ready: Subgroup = { ...group, ids: finished };
   const busy = finished.some((eid) => prodUnitType[eid] > 0 || labResearch[eid] > 0 || addonPending[eid] > 0 || upgradingTo[eid] > 0);
 
+  if (def.damage) {
+    card.push({ slot: 3, key: key('T'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: finished } });
+    card.push({ slot: 4, key: key('A'), label: 'Attack', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } });
+  }
+
   if (isHatchType(group.type)) {
     if (ctx.allowProduction !== false) {
       const larvae = finished.reduce((sum, eid) => sum + larvaCount[eid], 0);
@@ -254,13 +259,15 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
 
   if (group.type === BuildingType.CommandCenter) {
     const site = finished.find((eid) => upgradingTo[eid] === 0 && prodUnitType[eid] === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
-    const to = BUILDING_DEFS[BuildingType.OrbitalCommand]!;
     if (site !== undefined) {
-      card.push({
-        slot: 10, key: key('B'), label: `Upgrade to ${to.name}`, icon: { kind: 'building', type: to.type }, minerals: to.costMinerals, gas: to.costGas, time: to.buildTime,
-        locked: requirement(ctx, to.requires) ?? (prodUnitType[site] > 0 ? 'Finish training first' : undefined),
-        action: { kind: 'command', command: CommandType.BuildingUpgrade, data: to.type, actors: [site] },
-      });
+      for (const [slot, letter, next] of [[10, 'B', BuildingType.OrbitalCommand], [11, 'P', BuildingType.PlanetaryFortress]] as const) {
+        const to = BUILDING_DEFS[next]!;
+        card.push({
+          slot, key: key(letter), label: `Upgrade to ${to.name}`, icon: { kind: 'building', type: next }, minerals: to.costMinerals, gas: to.costGas, time: to.buildTime,
+          locked: requirement(ctx, to.requires) ?? (prodUnitType[site] > 0 ? 'Finish training first' : undefined),
+          action: { kind: 'command', command: CommandType.BuildingUpgrade, data: next, actors: [site] },
+        });
+      }
     }
   }
   if (group.type === BuildingType.OrbitalCommand) {

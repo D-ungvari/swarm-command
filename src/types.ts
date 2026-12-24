@@ -66,4 +66,6 @@ export interface BuildingDef {
   attackCooldown?: number;
   canTargetGround?: number;
   canTargetAir?: number;
+  splashRadius?: number;
+  armor?: number;
 }

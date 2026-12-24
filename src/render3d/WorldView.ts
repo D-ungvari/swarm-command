@@ -47,7 +47,7 @@ export class WorldView {
     this.lighting = new Lighting(scene, renderer, theme.light, profile.shadowSize);
     this.stage.setBackground(theme.haze);
     this.terrain = new Terrain(renderer, map, theme, this.uniforms, profile.textureSize);
-    this.models = new ModelField(this.uniforms, createUnitMaterial(this.uniforms, { fogOfWar: true }), createUnitDepthMaterial(this.uniforms));
+    this.models = new ModelField(this.uniforms, createUnitMaterial(this.uniforms, { fogOfWar: true }), createUnitDepthMaterial(this.uniforms), undefined, profile.lod);
     this.particles = new Particles(this.uniforms);
     this.decals = new GroundDecals(this.terrain.field, this.uniforms);
     this.lines = new GroundLines(this.terrain.field);

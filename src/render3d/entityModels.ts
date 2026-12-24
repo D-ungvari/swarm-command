@@ -1,5 +1,6 @@
 import { BuildingType, UnitType } from '../constants';
 import type { Model } from './kit';
+import { simplifierReady } from './kit/lod';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from './models';
 
 /** Units whose weapon turns independently of the hull. */
@@ -37,6 +38,7 @@ export function propModel(name: string): Model | null {
 
 /** Build every model ahead of the match, yielding so the loading screen can move. */
 export async function preloadModels(progress: (done: number, total: number) => void): Promise<void> {
+  await simplifierReady;
   const factories = [...Object.values(UNIT_MODELS), ...Object.values(STRUCTURE_MODELS), ...Object.values(PROP_MODELS)];
   let last = performance.now();
   for (let i = 0; i < factories.length; i++) {

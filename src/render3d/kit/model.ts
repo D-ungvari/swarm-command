@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Matrix3, Matrix4, Vector3 } from 'three';
+import { buildLods, type LodRange } from './lod';
 import { Detail, type Surface } from './surfaces';
 import { placementMatrix, type Placement, type Vec3 } from './geometry';
 import type { Sculpt } from './sdf';
@@ -77,6 +78,8 @@ export class Model {
   private readonly poseList: PartPose[] = [];
   private readonly globals: Float64Array;
   readonly partIndex = new Map<string, number>();
+  /** Index ranges by detail level. */
+  readonly lods: readonly LodRange[];
 
   constructor(
     readonly geometry: BufferGeometry,
@@ -91,13 +94,14 @@ export class Model {
       this.partIndex.set(part.name, i);
     });
     this.globals = new Float64Array(parts.length * 12);
+    this.lods = buildLods(geometry);
   }
 
   get partCount(): number { return this.parts.length; }
 
   get stats(): ModelStats {
     return {
-      triangles: (this.geometry.index?.count ?? 0) / 3,
+      triangles: this.lods[0].count / 3,
       vertices: this.geometry.getAttribute('position').count,
       parts: this.parts.length,
     };

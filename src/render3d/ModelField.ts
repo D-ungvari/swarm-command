@@ -3,6 +3,7 @@ import {
   NearestFilter, RGBAFormat, type Material,
 } from 'three';
 import type { AnimState, Model } from './kit/model';
+import { Lod } from './kit/lod';
 import type { SharedUniforms } from './UnitMaterial';
 
 const TEXELS_PER_BONE = 3;
@@ -50,6 +51,7 @@ export class ModelField {
     private readonly material: Material,
     private readonly depthMaterial: Material,
     initialBones = 4096,
+    private readonly lod: Lod = Lod.Full,
   ) {
     const rows = Math.ceil((initialBones * TEXELS_PER_BONE) / TEXTURE_WIDTH);
     this.bones = new Float32Array(TEXTURE_WIDTH * rows * 4);
@@ -163,6 +165,11 @@ export class ModelField {
     geometry.instanceCount = 0;
     const mesh = new Mesh(geometry, this.material);
     mesh.customDepthMaterial = this.depthMaterial;
+    const color = model.lods[Math.min(this.lod, model.lods.length - 1)];
+    const shadow = model.lods[model.lods.length - 1];
+    geometry.setDrawRange(color.start, color.count);
+    mesh.onBeforeShadow = () => geometry.setDrawRange(shadow.start, shadow.count);
+    mesh.onAfterShadow = () => geometry.setDrawRange(color.start, color.count);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;

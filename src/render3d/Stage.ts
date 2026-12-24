@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { Lod } from './kit/lod';
 import type { WorldCamera } from './WorldCamera';
 
 export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
@@ -16,13 +17,15 @@ export interface QualityProfile {
   textureSize: number;
   /** Scenery density multiplier. */
   scenery: number;
+  /** Detail of unit and structure models. */
+  lod: Lod;
 }
 
 const PROFILES: Record<QualityLevel, QualityProfile> = {
-  low: { pixelRatio: 0.75, shadowSize: 1024, samples: 0, bloom: false, textureSize: 512, scenery: 0.5 },
-  medium: { pixelRatio: 1, shadowSize: 2048, samples: 2, bloom: true, textureSize: 1024, scenery: 0.8 },
-  high: { pixelRatio: 1.5, shadowSize: 4096, samples: 4, bloom: true, textureSize: 1024, scenery: 1 },
-  ultra: { pixelRatio: 2, shadowSize: 4096, samples: 4, bloom: true, textureSize: 2048, scenery: 1 },
+  low: { pixelRatio: 0.75, shadowSize: 1024, samples: 0, bloom: false, textureSize: 512, scenery: 0.5, lod: Lod.Light },
+  medium: { pixelRatio: 1, shadowSize: 2048, samples: 2, bloom: true, textureSize: 1024, scenery: 0.8, lod: Lod.Medium },
+  high: { pixelRatio: 1.5, shadowSize: 4096, samples: 4, bloom: true, textureSize: 1024, scenery: 1, lod: Lod.Medium },
+  ultra: { pixelRatio: 2, shadowSize: 4096, samples: 4, bloom: true, textureSize: 2048, scenery: 1, lod: Lod.Full },
 };
 
 const STORAGE_KEY = 'swarm-quality';

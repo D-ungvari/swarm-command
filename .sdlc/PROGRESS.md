@@ -7,7 +7,8 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Evidence: typecheck PASS (source and tests); `vitest` 469 passed, 7 TODO; `npm run build` PASS; Chromium production smoke 3 of 3. Headless match simulations of 7 to 8 minutes for both AI races: average tick under 2 ms.
 - Not verified: frame rate on a real GPU (only software rendering was available), Firefox.
 - The aggregate `test:integration` lane is still BLOCKED by the 7 existing TODO cases. The B02 and E06 notes below are unchanged.
-- Next: performance on real hardware, then Orbital Command and MULE, Bunker, creep tumors.
+- Added since: Orbital Command and MULE, Bunker, creep tumors, model LODs, and the abilities of the Widow Mine, Lurker, Swarm Host, Brood Lord, Liberator and Raven.
+- Next: performance on real hardware, AI balance, bundle size.
 
 ## Current Phase
 BLOCKED — E06 parent awaits exact B02/B03 reference evidence for morph inheritance.

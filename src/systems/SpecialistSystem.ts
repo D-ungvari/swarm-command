@@ -1,0 +1,186 @@
+import {
+  ANTI_ARMOR, AUTO_TURRET, BROODLING, BURROW_TIME, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN,
+  TILE_SIZE, UnitType,
+} from '../constants';
+import {
+  armorShredEnd, atkLastTime, BUILDING, burrowed, cloaked, commandMode, digState, digUntil, energy, expiresAt, faction, hpCurrent, isAir, jammedUntil, loadedInto,
+  movePathIndex, posX, posY, targetEntity, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
+} from '../ecs/components';
+import { hasComponents, type World } from '../ecs/world';
+import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
+import type { SimulationEventSink } from '../simulation/SimulationEvents';
+import { unitOrders } from '../simulation/Orders';
+
+/** Abilities of the units that change the ground they stand on or bring others along. */
+
+export const enum Dig { None = 0, Down = 1, Up = 2 }
+export const enum Zone { None = 0, Deploying = 1, Active = 2, Leaving = 3 }
+
+const digs = (eid: number): boolean => unitType[eid] === UnitType.WidowMine || unitType[eid] === UnitType.Lurker;
+
+/** Units that cannot move until they pull up again. */
+export function rooted(eid: number): boolean {
+  return zoneState[eid] !== Zone.None || digState[eid] !== Dig.None || (burrowed[eid] === 1 && digs(eid));
+}
+export const jammed = (eid: number, gameTime: number): boolean => jammedUntil[eid] > gameTime;
+
+function halt(world: World, eid: number): void {
+  unitOrders(world).clear(eid);
+  movePathIndex[eid] = -1;
+  velX[eid] = velY[eid] = 0;
+  targetEntity[eid] = -1;
+  commandMode[eid] = CommandMode.Idle;
+}
+
+export function setBurrow(world: World, eid: number, down: boolean, gameTime: number): boolean {
+  if (!digs(eid) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || digState[eid] !== Dig.None || (burrowed[eid] === 1) === down) return false;
+  halt(world, eid);
+  burrowed[eid] = cloaked[eid] = 0;
+  digState[eid] = down ? Dig.Down : Dig.Up;
+  digUntil[eid] = gameTime + (BURROW_TIME[unitType[eid] as UnitType] ?? 1);
+  return true;
+}
+
+export function deployZone(world: World, eid: number, x: number, y: number, gameTime: number): boolean {
+  if (unitType[eid] !== UnitType.Liberator || hpCurrent[eid] <= 0 || zoneState[eid] !== Zone.None) return false;
+  if (Math.hypot(x - posX[eid], y - posY[eid]) > (DEFENDER_ZONE.range + 0.5) * TILE_SIZE) return false;
+  halt(world, eid);
+  zoneX[eid] = x;
+  zoneY[eid] = y;
+  zoneState[eid] = Zone.Deploying;
+  zoneUntil[eid] = gameTime + DEFENDER_ZONE.deploy;
+  return true;
+}
+
+export function leaveZone(eid: number, gameTime: number): boolean {
+  if (zoneState[eid] !== Zone.Active || hpCurrent[eid] <= 0) return false;
+  zoneState[eid] = Zone.Leaving;
+  zoneUntil[eid] = gameTime + DEFENDER_ZONE.leave;
+  targetEntity[eid] = -1;
+  return true;
+}
+
+interface Arrival { type: UnitType; owner: number; x: number; y: number; at: number; life: number; target: number; goal?: { x: number; y: number } }
+const arrivals = new WeakMap<World, Arrival[]>();
+function arrive(world: World, arrival: Arrival): void {
+  const list = arrivals.get(world);
+  if (list) list.push(arrival); else arrivals.set(world, [arrival]);
+}
+
+export function spawnLocusts(world: World, host: number, x: number, y: number, gameTime: number): boolean {
+  if (unitType[host] !== UnitType.SwarmHost || hpCurrent[host] <= 0) return false;
+  if (atkLastTime[host] > 0 && gameTime - atkLastTime[host] < LOCUST.cooldown) return false;
+  atkLastTime[host] = gameTime;
+  const angle = Math.atan2(y - posY[host], x - posX[host]);
+  for (const side of [-0.5, 0.5]) {
+    arrive(world, {
+      type: UnitType.Locust, owner: faction[host], x: posX[host] + Math.cos(angle + side) * TILE_SIZE * 1.2, y: posY[host] + Math.sin(angle + side) * TILE_SIZE * 1.2,
+      at: gameTime + 0.3, life: LOCUST.life, target: 0, goal: { x, y },
+    });
+  }
+  return true;
+}
+
+/** Each brood lord shot lands two broodlings beside its target. */
+export function flingBroodlings(world: World, lord: number, target: number, gameTime: number): void {
+  const flight = Math.hypot(posX[target] - posX[lord], posY[target] - posY[lord]) / (11 * TILE_SIZE);
+  const angle = Math.atan2(posY[lord] - posY[target], posX[lord] - posX[target]);
+  for (const side of [-0.7, 0.7]) {
+    arrive(world, { type: UnitType.Broodling, owner: faction[lord], x: posX[target] + Math.cos(angle + side) * TILE_SIZE, y: posY[target] + Math.sin(angle + side) * TILE_SIZE, at: gameTime + flight, life: BROODLING.life, target });
+  }
+}
+
+export function dropAutoTurret(world: World, raven: number, x: number, y: number, map: MapData, gameTime: number): boolean {
+  if (unitType[raven] !== UnitType.Raven || hpCurrent[raven] <= 0 || energy[raven] < AUTO_TURRET.energy) return false;
+  const tile = worldToTile(x, y);
+  if (tile.col < 0 || tile.row < 0 || tile.col >= map.cols || tile.row >= map.rows || map.walkable[tile.row * map.cols + tile.col] !== 1) return false;
+  energy[raven] -= AUTO_TURRET.energy;
+  arrive(world, { type: UnitType.AutoTurret, owner: faction[raven], x, y, at: gameTime + 0.5, life: AUTO_TURRET.life, target: 0 });
+  return true;
+}
+
+const PSIONIC: ReadonlySet<number> = new Set([UnitType.Ghost, UnitType.Queen, UnitType.Infestor, UnitType.Viper]);
+const FLESH: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost]);
+/** Interference Matrix works on machines and psionics. */
+export function canJam(world: World, eid: number): boolean {
+  if (!hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) return false;
+  const terranMachine = faction[eid] === 1 && !FLESH.has(unitType[eid]);
+  return PSIONIC.has(unitType[eid]) || terranMachine;
+}
+
+export function jam(world: World, raven: number, target: number, gameTime: number, events?: SimulationEventSink): boolean {
+  if (unitType[raven] !== UnitType.Raven || hpCurrent[raven] <= 0 || energy[raven] < INTERFERENCE.energy) return false;
+  if (target <= 0 || hpCurrent[target] <= 0 || faction[target] === faction[raven] || !canJam(world, target)) return false;
+  energy[raven] -= INTERFERENCE.energy;
+  jammedUntil[target] = gameTime + INTERFERENCE.duration;
+  targetEntity[target] = -1;
+  bolt(raven, posX[target], posY[target], gameTime, events);
+  return true;
+}
+
+export function shredArmor(world: World, raven: number, x: number, y: number, gameTime: number, events?: SimulationEventSink): boolean {
+  if (unitType[raven] !== UnitType.Raven || hpCurrent[raven] <= 0 || energy[raven] < ANTI_ARMOR.energy) return false;
+  energy[raven] -= ANTI_ARMOR.energy;
+  const reach = (ANTI_ARMOR.radius * TILE_SIZE) ** 2;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, UNIT_TYPE) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0) continue;
+    if ((posX[eid] - x) ** 2 + (posY[eid] - y) ** 2 <= reach) armorShredEnd[eid] = gameTime + ANTI_ARMOR.duration;
+  }
+  bolt(raven, x, y, gameTime, events);
+  return true;
+}
+
+function bolt(raven: number, x: number, y: number, time: number, events?: SimulationEventSink): void {
+  events?.emit({ type: 'projectile', fromX: posX[raven], fromY: posY[raven], toX: x, toY: y, unitType: UnitType.Raven, speed: 14 * TILE_SIZE, time });
+}
+
+export const armorLost = (eid: number, gameTime: number): number => (armorShredEnd[eid] > gameTime ? ANTI_ARMOR.armor : 0);
+
+/** Nearest visible ground enemy inside a deployed Liberator's zone. */
+export function zoneTarget(world: World, eid: number, visible: (other: number) => boolean): number {
+  const reach = (DEFENDER_ZONE.radius * TILE_SIZE) ** 2;
+  let best = 0;
+  let bestDistance = reach;
+  for (let other = 1; other < world.nextEid; other++) {
+    // Defender Mode hits units on the ground, never structures
+    if (faction[other] === faction[eid] || faction[other] === 0 || hpCurrent[other] <= 0 || isAir[other] === 1 || loadedInto[other] > 0) continue;
+    if (!hasComponents(world, other, UNIT_TYPE) || hasComponents(world, other, BUILDING) || !visible(other)) continue;
+    const distance = (posX[other] - zoneX[eid]) ** 2 + (posY[other] - zoneY[eid]) ** 2;
+    if (other === targetEntity[eid] && distance <= reach) return other;
+    if (distance <= bestDistance) { best = other; bestDistance = distance; }
+  }
+  return best;
+}
+
+export type SendUnits = (units: number[], x: number, y: number, mode: CommandMode) => void;
+
+export function specialistSystem(
+  world: World, dt: number, gameTime: number, map: MapData, spawnUnit: (type: number, owner: number, x: number, y: number) => number, send: SendUnits,
+): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (hpCurrent[eid] <= 0) continue;
+    if (digState[eid] !== Dig.None && gameTime >= digUntil[eid]) {
+      if (digState[eid] === Dig.Down) burrowed[eid] = cloaked[eid] = 1;
+      digState[eid] = Dig.None;
+    }
+    if (zoneState[eid] !== Zone.None && zoneState[eid] !== Zone.Active && gameTime >= zoneUntil[eid]) {
+      zoneState[eid] = zoneState[eid] === Zone.Deploying ? Zone.Active : Zone.None;
+    }
+    if (unitType[eid] === UnitType.Raven && energy[eid] < RAVEN_ENERGY_MAX) energy[eid] = Math.min(RAVEN_ENERGY_MAX, energy[eid] + RAVEN_ENERGY_REGEN * dt);
+  }
+  const list = arrivals.get(world);
+  if (!list) return;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const next = list[i];
+    if (gameTime < next.at) continue;
+    list.splice(i, 1);
+    const tile = worldToTile(next.x, next.y);
+    const open = findNearestWalkableTile(map, tile.col, tile.row);
+    const at = open && (open.col !== tile.col || open.row !== tile.row) ? tileToWorld(open.col, open.row) : next;
+    const eid = spawnUnit(next.type, next.owner, at.x, at.y);
+    if (eid <= 0) continue;
+    expiresAt[eid] = gameTime + next.life;
+    if (next.goal) send([eid], next.goal.x, next.goal.y, CommandMode.AttackMove);
+    else if (next.target > 0 && hpCurrent[next.target] > 0) targetEntity[eid] = next.target;
+  }
+}

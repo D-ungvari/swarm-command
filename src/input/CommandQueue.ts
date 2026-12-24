@@ -57,6 +57,13 @@ export const enum CommandType {
   ExtraSupplies = 52,
   Salvage = 53,
   PlantTumor = 54,
+  Burrow = 55,
+  SpawnLocusts = 56,
+  DefenderZone = 57,
+  FighterMode = 58,
+  AutoTurret = 59,
+  InterferenceMatrix = 60,
+  AntiArmorMissile = 61,
 }
 
 export interface GameCommand {

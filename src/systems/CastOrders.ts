@@ -1,6 +1,7 @@
+import { jammed } from './SpecialistSystem';
 import {
   BLINDING_CLOUD_RANGE, CAUSTIC_SPRAY_RANGE, CommandMode, EMP_RANGE, KD8_RANGE, LOCKON_RANGE, NEURAL_PARASITE_RANGE, PARASITIC_BOMB_RANGE,
-  SNIPE_RANGE, TILE_SIZE, TRANSFUSE_RANGE, VIPER_CONSUME_RANGE,
+  ANTI_ARMOR, AUTO_TURRET, DEFENDER_ZONE, INTERFERENCE, SNIPE_RANGE, TILE_SIZE, TRANSFUSE_RANGE, VIPER_CONSUME_RANGE,
 } from '../constants';
 import { BUILDING, commandMode, hpCurrent, movePathIndex, posX, posY, renderWidth, velX, velY } from '../ecs/components';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
@@ -25,6 +26,10 @@ const CAST_RANGE: Partial<Record<CommandType, number>> = {
   [CommandType.NeuralParasite]: NEURAL_PARASITE_RANGE,
   [CommandType.InjectLarva]: 1,
   [CommandType.PlantTumor]: 1,
+  [CommandType.DefenderZone]: DEFENDER_ZONE.range,
+  [CommandType.AutoTurret]: AUTO_TURRET.range,
+  [CommandType.InterferenceMatrix]: INTERFERENCE.range,
+  [CommandType.AntiArmorMissile]: ANTI_ARMOR.range,
   [CommandType.LoadTransport]: 1.2,
 };
 const REPATH_SECONDS = 0.4;
@@ -82,6 +87,9 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
       if (!command.shiftHeld) for (const eid of command.units ?? []) waiting.delete(eid);
       return command;
     }
+    // A jammed caster cannot answer
+    if (command.units.some((eid) => jammed(eid, gameTime))) command = { ...command, units: command.units.filter((eid) => !jammed(eid, gameTime)) };
+    if (!command.units?.length) return command;
     const mover = moverOf(command);
     if (mover <= 0 || hasComponents(world, mover, BUILDING)) return command;
     // Several casters given one order keep the old rule: whoever is in range fires

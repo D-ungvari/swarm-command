@@ -1,3 +1,6 @@
+import { armorLost, flingBroodlings, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
+import { DEFENDER_ZONE, LURKER_SPINE_WIDTH } from '../constants';
+import { cloaked, moveSpeed, revealed, zoneState } from '../ecs/components';
 import { garrisonReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
@@ -133,6 +136,46 @@ function getArmorBonus(resources: Record<number, PlayerResources>, defenderFacti
   return upgrades[UpgradeType.ZergCarapace]; // all Zerg units
 }
 
+/** A plain secondary hit: damage and bonus against armour, with upgrades, credit and the damage number. */
+function strike(world: World, eid: number, victim: number, damage: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const armor = baseArmor[victim] + getArmorBonus(resources, faction[victim], unitType[victim] as UnitType) - armorLost(victim, gameTime);
+  const dealt = Math.max(0.5, damage - armor);
+  hpCurrent[victim] -= dealt;
+  lastCombatTime[victim] = lastCombatTime[eid] = gameTime;
+  events?.emit({ type: 'damage-indicator', damage: { x: posX[victim], y: posY[victim], amount: dealt, time: gameTime, color: faction[victim] === Faction.Terran ? 0xff4444 : 0xaaddff } });
+  if (faction[victim] === Faction.Terran) { lastTerranHitTime = gameTime; lastTerranHitX = posX[victim]; lastTerranHitY = posY[victim]; }
+  if (hpCurrent[victim] <= 0) { killCount[eid]++; updateVeterancy(eid); pendingDamage[victim] = 0; }
+  else if (gameTime >= nextHelpCall[victim]) { nextHelpCall[victim] = gameTime + 0.5; callForHelp(world, victim, eid); }
+}
+
+function fireIntoZone(world: World, eid: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const hidden = (other: number): boolean => (cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0;
+  const target = zoneTarget(world, eid, (other) => !hidden(other));
+  targetEntity[eid] = target || -1;
+  if (target === 0 || gameTime - atkLastTime[eid] < DEFENDER_ZONE.cooldown) return;
+  atkLastTime[eid] = gameTime;
+  events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
+  strike(world, eid, target, DEFENDER_ZONE.damage + 5 * getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType), gameTime, resources, events);
+}
+
+/** Lurker spines run the full length of their reach and hit everything on the way but the target itself. */
+function impale(world: World, eid: number, target: number, range: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const length = range + bodyRadius[eid];
+  const angle = Math.atan2(posY[target] - posY[eid], posX[target] - posX[eid]);
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const bonus = getWeaponBonus(resources, faction[eid], UnitType.Lurker) * 2;
+  for (let other = 1; other < world.nextEid; other++) {
+    if (other === target || faction[other] === faction[eid] || faction[other] === 0 || isAir[other] === 1 || hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
+    if (!hasComponents(world, other, POSITION | HEALTH)) continue;
+    const dx = posX[other] - posX[eid];
+    const dy = posY[other] - posY[eid];
+    const along = dx * ux + dy * uy;
+    if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > (LURKER_SPINE_WIDTH / 2) * TILE_SIZE + bodyRadius[other]) continue;
+    strike(world, eid, other, atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + bonus, gameTime, resources, events);
+  }
+}
+
 /**
  * Handles target acquisition, attack execution, damage, splash, and chase logic.
  * Runs every tick after MovementSystem.
@@ -168,6 +211,14 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // Widow Mine attacks via sentinel missile ability (AbilitySystem), not normal combat
     if (unitType[eid] === UnitType.WidowMine) continue;
+
+    if (jammed(eid, gameTime)) continue;
+
+    if (zoneState[eid] !== Zone.None) {
+      if (zoneState[eid] === Zone.Active) fireIntoZone(world, eid, gameTime, resources, events);
+      continue;
+    }
+    const fixed = sm === SiegeMode.Sieged || loadedInto[eid] > 0 || moveSpeed[eid] === 0 || rooted(eid);
 
     const target = targetEntity[eid];
     let range = atkRange[eid] + (loadedInto[eid] > 0 ? garrisonReach(eid) : 0);
@@ -214,7 +265,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
       // SC2 scans at least five tiles around a unit, further when the weapon reaches further.
       // Units holding position, or sieged, only look as far as they can shoot.
-      const aggroRange = commandMode[eid] === CommandMode.HoldPosition || sm === SiegeMode.Sieged
+      const aggroRange = commandMode[eid] === CommandMode.HoldPosition || fixed
         ? range
         : Math.max(range + TILE_SIZE, MIN_SCAN_RANGE);
       const enemy = findBestTarget(world, eid, aggroRange);
@@ -249,7 +300,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const gap = bodyGap(eid, tgt);
     if (gap > range) {
       // Sieged tanks can't chase — drop target and let auto-acquire find in-range one
-      if (sm === SiegeMode.Sieged) {
+      if (fixed) {
         pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
         targetEntity[eid] = -1;
         continue;
@@ -341,7 +392,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const armorBonus = getArmorBonus(resources, faction[tgt], unitType[tgt] as UnitType);
     const vetBonus = veterancyEnabled ? veterancyLevel[eid] : 0; // 0-3 extra damage
     const vetArmor = veterancyEnabled ? veterancyLevel[tgt] : 0; // 0-3 extra armor
-    const totalArmor = baseArmor[tgt] + armorBonus + vetArmor;
+    const totalArmor = baseArmor[tgt] + armorBonus + vetArmor - armorLost(tgt, gameTime);
     // Multi-hit: split damage evenly, apply armor per hit
     const perHitDmg = baseDmg / hits;
     const perHitBonus = bonus / hits;
@@ -487,7 +538,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     }
 
     // Splash damage — SC2 uses 3 zones: inner 100%, middle 50%, outer 25%
-    if (atkSplash[eid] > 0) {
+    if (unitType[eid] === UnitType.BroodLord) flingBroodlings(world, eid, tgt, gameTime);
+    if (unitType[eid] === UnitType.Lurker) impale(world, eid, tgt, range, gameTime, resources, events);
+    else if (atkSplash[eid] > 0) {
       const splashRange = atkSplash[eid] * TILE_SIZE;
       const splashRangeSq = splashRange * splashRange;
       const innerSq = (splashRange * 0.4) * (splashRange * 0.4);   // 0-40% radius: 100%

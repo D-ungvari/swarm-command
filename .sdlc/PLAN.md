@@ -32,8 +32,12 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Build order coach and macro report at the end of the match
 - [x] New start screen with graphics and coach settings
 - [ ] Performance pass on real graphics hardware
-- [ ] Orbital Command and MULE, Bunker, creep tumors
-- [ ] Command-card abilities for Raven, Liberator, Widow Mine, Swarm Host, Brood Lord, Lurker
+- [x] Orbital Command: MULE, Scanner Sweep, Extra Supplies
+- [x] Bunker: cargo slots, longer reach from inside, Stimpack, salvage
+- [x] Creep tumors from Queens and from older tumors, burrowed until detected
+- [x] Zerg AI injects at every base and spreads creep; Terran AI mans bunkers and uses Orbitals
+- [x] Lighter model versions for shadows and lower quality tiers
+- [x] Abilities for Raven, Liberator, Widow Mine, Swarm Host, Brood Lord and Lurker, for the player and the AI
 
 ## What's Built (Shipped)
 

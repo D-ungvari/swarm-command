@@ -4,7 +4,7 @@ import { simplifierReady } from './kit/lod';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from './models';
 
 /** Units whose weapon turns independently of the hull. */
-export const TURRETED = new Set<number>([UnitType.SiegeTank, UnitType.Hellion, UnitType.Cyclone]);
+export const TURRETED = new Set<number>([UnitType.SiegeTank, UnitType.Hellion, UnitType.Cyclone, UnitType.AutoTurret]);
 /** Hull turn rate in radians per second; the rest snap round almost at once. */
 export const SLOW_TURN: Partial<Record<number, number>> = {
   [UnitType.SiegeTank]: 5, [UnitType.Thor]: 5, [UnitType.Battlecruiser]: 2.2, [UnitType.Ultralisk]: 6, [UnitType.BroodLord]: 2.5,

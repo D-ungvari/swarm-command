@@ -1,3 +1,5 @@
+import { rooted } from '../systems/SpecialistSystem';
+import { ANTI_ARMOR, AUTO_TURRET, INTERFERENCE, LOCUST } from '../constants';
 import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
 import { isTumor, tumorReady } from '../systems/CreepTumorSystem';
 import { canBoard } from '../systems/CargoSystem';
@@ -56,10 +58,15 @@ const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   load: CommandType.LoadTransport,
   inject: CommandType.InjectLarva,
   tumor: CommandType.PlantTumor,
+  locusts: CommandType.SpawnLocusts,
+  zone: CommandType.DefenderZone,
+  autoTurret: CommandType.AutoTurret,
+  matrix: CommandType.InterferenceMatrix,
+  antiArmor: CommandType.AntiArmorMissile,
 };
 
 /** Spells one unit casts per click, whoever is closest with enough energy. */
-interface CasterNeed { unit?: UnitType; structure?: BuildingType; energy: number }
+interface CasterNeed { unit?: UnitType; structure?: BuildingType; energy: number; able?: (eid: number) => boolean }
 const SMART_CAST: Partial<Record<CommandTarget, CasterNeed>> = {
   mule: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
   scan: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
@@ -74,6 +81,10 @@ const SMART_CAST: Partial<Record<CommandTarget, CasterNeed>> = {
   transfuse: { unit: UnitType.Queen, energy: TRANSFUSE_ENERGY_COST },
   inject: { unit: UnitType.Queen, energy: INJECT_LARVA_COST },
   fungal: { unit: UnitType.Infestor, energy: 100 },
+  zone: { unit: UnitType.Liberator, energy: 0, able: (eid) => !rooted(eid) },
+  autoTurret: { unit: UnitType.Raven, energy: AUTO_TURRET.energy },
+  matrix: { unit: UnitType.Raven, energy: INTERFERENCE.energy },
+  antiArmor: { unit: UnitType.Raven, energy: ANTI_ARMOR.energy },
   neuralParasite: { unit: UnitType.Infestor, energy: NEURAL_PARASITE_COST },
   abduct: { unit: UnitType.Viper, energy: 75 },
   blindingCloud: { unit: UnitType.Viper, energy: BLINDING_CLOUD_COST },
@@ -348,6 +359,13 @@ export class InputProcessor {
       const caster = this.pickTumorSource(units, at);
       return caster === 0 ? undefined : this.pushSimulation({ type: CommandType.PlantTumor, wx: at.x, wy: at.y, units: [caster], ...queued });
     }
+    // Every Swarm Host answers at once, as in SC2
+    if (target === 'locusts') {
+      const now = this.cardSettings().gameTime ?? 0;
+      const ready = units.filter((unit) => unitType[unit] === UnitType.SwarmHost && (atkLastTime[unit] === 0 || now - atkLastTime[unit] >= LOCUST.cooldown));
+      if (ready.length === 0) { this.onRefused?.('on-cooldown'); return undefined; }
+      return this.pushSimulation({ type: CommandType.SpawnLocusts, wx: at.x, wy: at.y, units: ready });
+    }
     const cast = SMART_CAST[target];
     if (cast) {
       const caster = this.pickCaster(units, target, cast, at);
@@ -384,6 +402,7 @@ export class InputProcessor {
     let refusal: Refusal | null = null;
     for (const eid of units) {
       if (cast.structure !== undefined ? buildingType[eid] !== cast.structure || buildState[eid] !== BuildState.Complete : unitType[eid] !== cast.unit) continue;
+      if (cast.able && !cast.able(eid)) continue;
       if (energy[eid] < cast.energy) { refusal = 'insufficient-energy'; continue; }
       if (now !== undefined && cooldown !== undefined && atkLastTime[eid] > 0 && atkLastTime[eid] + cooldown > now) { refusal ??= 'on-cooldown'; continue; }
       // Calls from orbit reach everywhere, so spend from the fullest

@@ -82,6 +82,9 @@ export const enum UnitType {
   BroodLord  = 34,
   SwarmHost  = 35,
   MULE       = 36,
+  Locust     = 37,
+  Broodling  = 38,
+  AutoTurret = 39,
 }
 
 // ── Command modes ──
@@ -335,6 +338,17 @@ export const LARVA_INJECT_MAX = 19;    // max larva including injects
 export const LARVA_REGEN_TIME = 11;        // seconds per larva
 export const QUEEN_ENERGY_MAX = 200;
 export const QUEEN_ENERGY_REGEN = 0.7875;  // per second
+/** Ranges and radii in tiles, times in seconds. */
+export const DEFENDER_ZONE = { range: 10, radius: 5, damage: 75, cooldown: 1.14, deploy: 2.86, leave: 1.07 } as const;
+export const LOCUST = { cooldown: 43, life: 18 } as const;
+export const BROODLING = { life: 3.57 } as const;
+export const AUTO_TURRET = { energy: 50, range: 2, life: 7.9 } as const;
+export const INTERFERENCE = { energy: 75, range: 9, duration: 8 } as const;
+export const ANTI_ARMOR = { energy: 75, range: 10, radius: 2.88, duration: 21, armor: 2 } as const;
+export const RAVEN_ENERGY_MAX = 200;
+export const RAVEN_ENERGY_REGEN = 0.7875;
+export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.14, [UnitType.Lurker]: 1.43 };
+export const LURKER_SPINE_WIDTH = 0.5;
 export const CREEP_TUMOR_COST = 25;
 /** Tiles: how far a tumor can plant the next one. */
 export const CREEP_TUMOR_RANGE = 10;

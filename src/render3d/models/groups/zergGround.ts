@@ -1,3 +1,4 @@
+import { broodling, locust } from '../zerg/broods';
 import type { ModelFactory } from '../../kit';
 import { UnitType } from '../../../constants';
 import { baneling } from '../zerg/baneling';
@@ -23,5 +24,7 @@ export const ZERG_GROUND: Partial<Record<number, ModelFactory>> = {
   [UnitType.SwarmHost]: swarmhost,
   [UnitType.Ravager]: ravager,
   [UnitType.Queen]: queen,
+  [UnitType.Locust]: locust,
+  [UnitType.Broodling]: broodling,
   [UnitType.Lurker]: lurker,
 };

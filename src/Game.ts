@@ -1,3 +1,4 @@
+import { ANTI_ARMOR, DEFENDER_ZONE, INTERFERENCE } from './constants';
 import { structureCargo } from './data/cargo';
 import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT, isTownHall, SCAN_RADIUS } from './constants';
 import {
@@ -107,7 +108,9 @@ const GEYSER_SNAP_TILES = 3;
 const CAMERA_KEYS = ['F5', 'F6', 'F7', 'F8'];
 const TARGET_HINTS: Record<CommandTarget, string> = {
   attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas',
-  rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
+  rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep',
+  locusts: 'Spawn Locusts: choose where to attack', zone: 'Defender Mode: choose an area', autoTurret: 'Auto-Turret: choose a place',
+  matrix: 'Interference Matrix: choose a machine or caster', antiArmor: 'Anti-Armor Missile: choose an area', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
   corrosiveBile: 'Corrosive Bile: choose an area', fungal: 'Fungal Growth: choose an area', snipe: 'Steady Targeting: choose an enemy', yamato: 'Yamato Cannon: choose an enemy',
   abduct: 'Abduct: choose an enemy', transfuse: 'Transfusion: choose an ally', lockOn: 'Lock On: choose an enemy', causticSpray: 'Caustic Spray: choose a structure',
   blindingCloud: 'Blinding Cloud: choose an area', parasiticBomb: 'Parasitic Bomb: choose an air unit', emp: 'EMP Round: choose an area', kd8Charge: 'KD8 Charge: choose an area',
@@ -133,10 +136,16 @@ const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
   fungal: { range: 10 * TILE_SIZE, unitType: UnitType.Infestor, color: 0x55ff88 },
   blindingCloud: { range: BLINDING_CLOUD_RANGE * TILE_SIZE, unitType: UnitType.Viper, color: 0x9a55ff },
   parasiticBomb: { range: PARASITIC_BOMB_RANGE * TILE_SIZE, unitType: UnitType.Viper, color: 0xff5599 },
+  zone: { range: DEFENDER_ZONE.range * TILE_SIZE, unitType: UnitType.Liberator, color: 0x6fb8ff },
+  matrix: { range: INTERFERENCE.range * TILE_SIZE, unitType: UnitType.Raven, color: 0x6fd8ff },
+  antiArmor: { range: ANTI_ARMOR.range * TILE_SIZE, unitType: UnitType.Raven, color: 0xffb060 },
   kd8Charge: { range: KD8_RANGE * TILE_SIZE, unitType: UnitType.Reaper, color: 0xff7a30 },
 };
 
 const ABILITY_AREAS: Partial<Record<CommandTarget, { radius: number; color: number }>> = {
+  zone: { radius: DEFENDER_ZONE.radius * TILE_SIZE, color: 0x6fb8ff },
+  antiArmor: { radius: ANTI_ARMOR.radius * TILE_SIZE, color: 0xffb060 },
+  autoTurret: { radius: 1 * TILE_SIZE, color: 0x6fd8ff },
   tumor: { radius: 10 * TILE_SIZE, color: 0xb060ff },
   corrosiveBile: { radius: 1.5 * TILE_SIZE, color: 0xff6a30 },
   fungal: { radius: 2.25 * TILE_SIZE, color: 0x55ff88 },

@@ -48,6 +48,10 @@ const UNIT_WEAPONS: Partial<Record<number, WeaponLook>> = {
   [UnitType.Mutalisk]: { delivery: 'glaive', color: 0xb8ff50, size: 0.2, speed: 17, blast: 0.2 },
   [UnitType.Corruptor]: { delivery: 'glob', color: 0xb070ff, size: 0.2, speed: 16, blast: 0.3 },
   [UnitType.BroodLord]: { delivery: 'glob', color: 0xc8784a, size: 0.3, speed: 11, blast: 0.3 },
+  [UnitType.Raven]: { delivery: 'missile', color: 0x8fe0ff, size: 0.18, speed: 14, blast: 1 },
+  [UnitType.AutoTurret]: { delivery: 'bullet', color: 0xffe0a0, burst: 2, size: 0.1, speed: 45, blast: 0 },
+  [UnitType.Locust]: { delivery: 'spike', color: 0xb8ff60, size: 0.1, speed: 24, blast: 0.08 },
+  [UnitType.Broodling]: { delivery: 'melee', color: 0xff9a5a, size: 0.12, speed: 0, blast: 0 },
   [UnitType.SwarmHost]: { delivery: 'glob', color: 0x9be82a, size: 0.2, speed: 14, blast: 0.2 },
 };
 
@@ -58,6 +62,7 @@ const STRUCTURE_WEAPONS: Partial<Record<number, WeaponLook>> = {
 };
 
 const SIEGE_CANNON: WeaponLook = { delivery: 'shell', color: 0xffb040, size: 0.3, speed: 70, blast: 1.5 };
+const DEFENDER_GUN: WeaponLook = { delivery: 'shell', color: 0x9fd8ff, size: 0.26, speed: 80, blast: 0.9 };
 const HELLBAT_FLAME: WeaponLook = { delivery: 'flame', color: 0xff9a30, size: 0.6, speed: 9, blast: 0 };
 
 interface Shot {
@@ -87,6 +92,7 @@ export class CombatEffects {
   weaponFor(unitType: number, structureType: number, alternate: boolean): WeaponLook {
     if (structureType) return STRUCTURE_WEAPONS[structureType] ?? DEFAULT_WEAPON;
     if (alternate && unitType === UnitType.SiegeTank) return SIEGE_CANNON;
+    if (alternate && unitType === UnitType.Liberator) return DEFENDER_GUN;
     if (alternate && unitType === UnitType.Hellion) return HELLBAT_FLAME;
     return UNIT_WEAPONS[unitType] ?? DEFAULT_WEAPON;
   }

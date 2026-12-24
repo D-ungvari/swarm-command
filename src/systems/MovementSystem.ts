@@ -1,3 +1,4 @@
+import { rooted } from './SpecialistSystem';
 import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
   POSITION, MOVEMENT, BUILDING, RESOURCE, WORKER,
@@ -60,7 +61,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
 
     // Siege immobilization: sieged or transitioning tanks can't move
     const sm = siegeMode[eid] as SiegeMode;
-    if (sm === SiegeMode.Sieged || sm === SiegeMode.Packing || sm === SiegeMode.Unpacking) {
+    if (sm === SiegeMode.Sieged || sm === SiegeMode.Packing || sm === SiegeMode.Unpacking || rooted(eid)) {
       velX[eid] = 0;
       velY[eid] = 0;
       movePathIndex[eid] = -1;
@@ -358,7 +359,7 @@ const SLIDE = 0.35;
 
 /** 0 stands its ground, 1 gives way freely. Fighting, sieged and holding units do not budge. */
 function yields(eid: number): number {
-  if (siegeMode[eid] !== SiegeMode.Mobile || burrowed[eid] === 1 || commandMode[eid] === CommandMode.HoldPosition || commandMode[eid] === CommandMode.Build) return 0;
+  if (siegeMode[eid] !== SiegeMode.Mobile || moveSpeed[eid] === 0 || rooted(eid) || burrowed[eid] === 1 || commandMode[eid] === CommandMode.HoldPosition || commandMode[eid] === CommandMode.Build) return 0;
   if (movePathIndex[eid] >= 0) return 1;
   return targetEntity[eid] >= 1 ? 0.05 : 0.7;
 }

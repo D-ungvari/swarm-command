@@ -1,3 +1,4 @@
+import { specialistSystem } from '../systems/SpecialistSystem';
 import { salvageSystem } from '../systems/CargoSystem';
 import type { CameraView } from '../input/CameraView';
 import type { GameCommand } from '../input/CommandQueue';
@@ -9,7 +10,7 @@ import type { PlayerResources } from '../types';
 import type { Faction } from '../constants';
 import { SimulationEventQueue, type SimulationEvent, type SimulationEventSink } from './SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
-import { commandSystem } from '../systems/CommandSystem';
+import { commandSystem, issuePathCommand } from '../systems/CommandSystem';
 import type { CommandEffectResult } from './Commands';
 import { buildSystem } from '../systems/BuildSystem';
 import { productionSystem } from '../systems/ProductionSystem';
@@ -133,6 +134,7 @@ export class Simulation {
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
+    specialistSystem(world, dt, gameTime, map, input.spawnUnit, (units, x, y, mode) => { issuePathCommand(world, units, x, y, map, mode); });
     salvageSystem(world, gameTime, resources);
     orbitalSystem(world, dt, gameTime, map, input.spawnUnit);
     gatherSystem(world, dt, map, resources, tickEvents);

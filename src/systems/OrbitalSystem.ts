@@ -82,8 +82,9 @@ export function orbitalSystem(
 ): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hpCurrent[eid] <= 0) continue;
-    if (unitType[eid] === UnitType.MULE && expiresAt[eid] > 0 && gameTime >= expiresAt[eid]) {
-      vanished[eid] = 1;
+    if (expiresAt[eid] > 0 && gameTime >= expiresAt[eid] && !hasComponents(world, eid, BUILDING)) {
+      // MULEs fly home; everything else that was summoned falls apart
+      if (unitType[eid] === UnitType.MULE) vanished[eid] = 1;
       hpCurrent[eid] = 0;
     } else if (buildingType[eid] === BuildingType.OrbitalCommand && energy[eid] < ORBITAL_ENERGY_MAX && hasComponents(world, eid, BUILDING)) {
       energy[eid] = Math.min(ORBITAL_ENERGY_MAX, energy[eid] + ORBITAL_ENERGY_REGEN * dt);

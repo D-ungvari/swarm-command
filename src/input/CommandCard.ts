@@ -159,6 +159,20 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   [UnitType.Roach]: [
     { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.RoachBurrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.RoachBurrow, data: 2 },
   ],
+  [UnitType.WidowMine]: [
+    { key: 'E', label: 'Activate Mine', glyph: 'burrow', slot: 10, command: CommandType.Burrow, data: 1 }, { key: 'D', label: 'Deactivate Mine', glyph: 'unburrow', slot: 11, command: CommandType.Burrow, data: 2 },
+  ],
+  [UnitType.Lurker]: [
+    { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2 },
+  ],
+  [UnitType.SwarmHost]: [{ key: 'C', label: 'Spawn Locusts', glyph: 'locusts', slot: 10, target: 'locusts' }],
+  [UnitType.Liberator]: [
+    { key: 'E', label: 'Defender Mode', glyph: 'zone', slot: 10, target: 'zone' }, { key: 'D', label: 'Fighter Mode', glyph: 'fly', slot: 11, command: CommandType.FighterMode },
+  ],
+  [UnitType.Raven]: [
+    { key: 'T', label: 'Auto-Turret', glyph: 'turret', slot: 10, target: 'autoTurret' }, { key: 'C', label: 'Interference Matrix', glyph: 'neural', slot: 11, target: 'matrix' },
+    { key: 'R', label: 'Anti-Armor Missile', glyph: 'shell', slot: 12, target: 'antiArmor' },
+  ],
   [UnitType.Ravager]: [{ key: 'C', label: 'Corrosive Bile', glyph: 'bile', slot: 10, target: 'corrosiveBile' }],
   [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 10, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'neural', slot: 11, target: 'neuralParasite' }],
   [UnitType.Corruptor]: [{ key: 'C', label: 'Caustic Spray', glyph: 'bile', slot: 10, target: 'causticSpray' }],

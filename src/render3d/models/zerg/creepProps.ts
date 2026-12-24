@@ -58,47 +58,6 @@ export function buildCocoon(): Model {
   });
 }
 
-const THORNS = ['thorn0', 'thorn1', 'thorn2'] as const;
-
-export function creepTumor(): Model {
-  const b = new FlyerBuilder();
-  b.part('base', [0, 0, 0]).part('bulb', [0, 0.1, 0], 'base');
-  for (let i = 0; i < 3; i++) b.part(THORNS[i], [0, 0.08, 0], 'base');
-  const mound = blendAll(0.09, ellipsoid(0, 0.02, 0, 0.3, 0.15, 0.3), ellipsoid(0, 0.1, 0, 0.2, 0.15, 0.2));
-  b.addSculpt('base', sculpt(displace(mound, (x, y, z) => 0.03 * Math.cos(Math.atan2(x, z) * 5) + noise3(x * 11, y * 11, z * 11) * 0.02), {
-    min: [-0.4, -0.02, -0.4], max: [0.4, 0.31, 0.4], cell: 0.058,
-    paint: (_x, y) => (y > 0.17 ? S.chitinTeam : y > 0.09 ? S.chitin : S.fleshDark),
-  }));
-  const bulb = blendAll(0.06, ellipsoid(0, 0.27, 0, 0.155, 0.13, 0.155), ellipsoid(0.01, 0.37, 0.0, 0.085, 0.12, 0.085));
-  vessels(b, 'bulb', bulb, [0, 0, 0], 0.16, 0.46, 5, 0.013, SAC.vein);
-  b.addSculpt('bulb', sculpt(displace(bulb, (x, y, z) => veins(x, y, z, 11) * 0.012), {
-    min: [-0.18, 0.11, -0.18], max: [0.18, 0.5, 0.18], cell: 0.039, occlusion: 0,
-    paint: (x, y, z) => mixSurface(mixSurface(tint(S.biolume, 0xa848d8, { glow: 0.8 }), tint(S.biolume, 0x5a2478, { glow: 0.2 }), noise3(x * 9, y * 9, z * 9) * 0.6 + (y - 0.25) * 2), SAC.vein, veins(x, y, z, 11)),
-  }));
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + 0.2;
-    const tall = 0.42 + 0.13 * noise3(i * 4.3, 1, 3);
-    b.add(THORNS[i % 3], horn([polar(a, 0.2, 0.08), polar(a + 0.05, 0.29, 0.24), polar(a + 0.12, 0.25, tall)], 0.045, 0.001, 6, 7), i % 3 === 1 ? tint(S.bone, 0xb39c74) : i % 3 ? S.chitinTeam : S.claw);
-  }
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2;
-    const reach = 0.44 + 0.05 * noise3(i * 3.1, 6, 2);
-    b.add('base', horn([polar(a, 0.2, 0.09), polar(a + 0.12, 0.34, 0.055), polar(a + 0.02, reach, 0.004)], 0.05, 0.005, 5, 6), i % 2 ? S.flesh : S.fleshDark);
-  }
-  return b.build({ height: 0.5, radius: 0.45 }, (p, s) => {
-    const t = s.time + s.seed * 10;
-    const thump = heart(t * 0.55);
-    p.bulb.sx = p.bulb.sz = 0.96 + thump * 0.09;
-    p.bulb.sy = 0.97 + thump * 0.11 + Math.sin(t * 1.7) * 0.015;
-    for (let i = 0; i < 3; i++) {
-      const q = p[THORNS[i]];
-      q.sx = q.sz = 1 + thump * 0.05 + Math.sin(t * 1.1 + i * 2.1) * 0.035;
-      q.ry = Math.sin(t * 0.8 + i * 2.1) * 0.06;
-    }
-    if (s.death > 0) { p.bulb.sy = p.bulb.sx = p.bulb.sz = 1 - s.death * 0.9; for (const q of THORNS) { p[q].sx = p[q].sz = 1 + s.death * 0.5; p[q].sy = 1 - s.death * 0.6; } }
-  });
-}
-
 /** Low blister that breathes on open creep. */
 export function creepPod(): Model {
   const b = new ModelBuilder();

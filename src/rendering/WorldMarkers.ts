@@ -1,3 +1,5 @@
+import { DEFENDER_ZONE } from '../constants';
+import { zoneState, zoneX, zoneY } from '../ecs/components';
 import { SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
 import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
@@ -54,6 +56,7 @@ export class WorldMarkers {
         if (isSelected) this.selectedExtras(world, eid, input);
       }
       if (buildingType[eid] === 0) this.effects(eid, input);
+      if (zoneState[eid] !== 0) this.zone(eid, input);
     }
     for (const scan of activeScans(world)) this.scan(scan, input.time);
     if (input.area) this.view.decals.add(Decal.Area, input.area.x / TILE_SIZE, input.area.y / TILE_SIZE, input.area.radius / TILE_SIZE, input.area.color, 1);
@@ -114,6 +117,18 @@ export class WorldMarkers {
     } else if (attacking && targetEntity[eid] > 0) {
       lines.line(x, z, entities.x[targetEntity[eid]], entities.z[targetEntity[eid]], color, 0.5, 0.06, 0.6);
     }
+  }
+
+  /** Defender Mode: a circle both sides can see, thin while the Liberator is still setting up. */
+  private zone(eid: number, input: MarkerInput): void {
+    if (faction[eid] !== input.playerFaction && this.view.entities.drawn[eid] === 0) return;
+    const color = faction[eid] === input.playerFaction ? 0x6fb8ff : 0xff5a3a;
+    const active = zoneState[eid] === 2;
+    const x = zoneX[eid] / TILE_SIZE;
+    const z = zoneY[eid] / TILE_SIZE;
+    const { lines, decals } = this.view;
+    if (active) decals.add(Decal.Area, x, z, DEFENDER_ZONE.radius, color, 0.1);
+    lines.circle(x, z, DEFENDER_ZONE.radius, color, active ? 0.85 : 0.35, 0.08, active ? 0 : 0.7);
   }
 
   /** Scanner sweep: a bright edge with a beam turning over the ground inside. */

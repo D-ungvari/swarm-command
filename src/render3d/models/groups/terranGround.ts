@@ -1,3 +1,4 @@
+import { autoTurret } from '../terran/autoTurret';
 import type { ModelFactory } from '../../kit';
 import { UnitType } from '../../../constants';
 import { cyclone } from '../terran/cyclone';
@@ -23,5 +24,6 @@ export const TERRAN_GROUND: Partial<Record<number, ModelFactory>> = {
   [UnitType.WidowMine]: widowMine,
   [UnitType.Cyclone]: cyclone,
   [UnitType.Thor]: thor,
+  [UnitType.AutoTurret]: autoTurret,
   [UnitType.Hellion]: hellion,
 };

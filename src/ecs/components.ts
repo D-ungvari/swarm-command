@@ -323,6 +323,17 @@ export const supplyProvided = new Uint8Array(MAX_ENTITIES);
 /** Game time at which a temporary unit ends, or 0. */
 /** Game time at which a creep tumor may plant another; 0 when it cannot. */
 export const tumorReadyAt = new Float32Array(MAX_ENTITIES);
+/** Burrowing or unburrowing (Dig in SpecialistSystem), until `digUntil`. */
+export const digState = new Uint8Array(MAX_ENTITIES);
+export const digUntil = new Float32Array(MAX_ENTITIES);
+/** Liberator Defender Mode (Zone in SpecialistSystem) and its target circle. */
+export const zoneState = new Uint8Array(MAX_ENTITIES);
+export const zoneUntil = new Float32Array(MAX_ENTITIES);
+export const zoneX = new Float32Array(MAX_ENTITIES);
+export const zoneY = new Float32Array(MAX_ENTITIES);
+/** Raven effects: cannot attack or cast; loses armour. */
+export const jammedUntil = new Float32Array(MAX_ENTITIES);
+export const armorShredEnd = new Float32Array(MAX_ENTITIES);
 export const expiresAt = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
@@ -514,6 +525,14 @@ export function resetComponents(eid: number): void {
   prodSlot2TimeTotal[eid] = 0;
   supplyProvided[eid] = 0;
   expiresAt[eid] = 0;
+  digState[eid] = 0;
+  digUntil[eid] = 0;
+  zoneState[eid] = 0;
+  zoneUntil[eid] = 0;
+  zoneX[eid] = 0;
+  zoneY[eid] = 0;
+  jammedUntil[eid] = 0;
+  armorShredEnd[eid] = 0;
   tumorReadyAt[eid] = 0;
   gatherLegSpeed[eid] = 0;
   supplyCost[eid] = 0;

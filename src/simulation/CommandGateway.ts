@@ -1,3 +1,4 @@
+import { rooted } from '../systems/SpecialistSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto } from '../ecs/components';
@@ -42,6 +43,8 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
+  CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
+  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -56,6 +59,8 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce, CommandType.BuildPlace,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
+  CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
+  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
@@ -68,8 +73,11 @@ const WORLD_POINT_COMMANDS = new Set<number>([
   CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct, CommandType.Transfuse,
   CommandType.Snipe, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
   CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
-  CommandType.TacticalJump, CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
+  CommandType.TacticalJump, CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.PlantTumor,
+  CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile,
 ]);
+/** Orders that dug-in and deployed units ignore. */
+const ROOTED_REFUSES = new Set<number>([CommandType.Move, CommandType.AttackMove, CommandType.Patrol]);
 const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.Stim, [UnitType.Marine, UnitType.Marauder]],
   [CommandType.SiegeToggle, [UnitType.SiegeTank, UnitType.Viking, UnitType.Hellion, UnitType.Thor]],
@@ -95,6 +103,13 @@ const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.UnloadTransport, [UnitType.Medivac]],
   [CommandType.MedivacBoost, [UnitType.Medivac]],
   [CommandType.TacticalJump, [UnitType.Battlecruiser]],
+  [CommandType.Burrow, [UnitType.WidowMine, UnitType.Lurker]],
+  [CommandType.SpawnLocusts, [UnitType.SwarmHost]],
+  [CommandType.DefenderZone, [UnitType.Liberator]],
+  [CommandType.FighterMode, [UnitType.Liberator]],
+  [CommandType.AutoTurret, [UnitType.Raven]],
+  [CommandType.InterferenceMatrix, [UnitType.Raven]],
+  [CommandType.AntiArmorMissile, [UnitType.Raven]],
 ]);
 
 function createSessionId(): string {
@@ -207,6 +222,7 @@ export class CommandGateway {
       case CommandType.Snipe:
       case CommandType.LockOn:
       case CommandType.NeuralParasite:
+      case CommandType.InterferenceMatrix:
         return findEnemyAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.CalldownMule:
         return findResourceAt(this.world, wx, wy) || undefined;
@@ -390,6 +406,7 @@ export class CommandGateway {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.OrbitalCommand;
     }
     if (BUILDING_COMMANDS.has(commandType)) return hasComponents(this.world, eid, BUILDING);
+    if (rooted(eid) && ROOTED_REFUSES.has(commandType)) return false;
     if (commandType === CommandType.Move) {
       if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;
       return hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT);

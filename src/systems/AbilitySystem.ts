@@ -1,3 +1,5 @@
+import { jammed } from './SpecialistSystem';
+import { revealed } from '../ecs/components';
 import { loadedInto } from '../ecs/components';
 import { type World, hasComponents } from '../ecs/world';
 import {
@@ -59,7 +61,6 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processReaperRegen(world, dt, gameTime);
   processGhostCloak(world, dt);
   processQueenEnergyRegen(world, dt);
-  processWidowMineBurrow(world);
   processWidowMineSentinel(world, gameTime, events);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
@@ -278,20 +279,6 @@ function processQueenEnergyRegen(world: World, dt: number): void {
   }
 }
 
-function processWidowMineBurrow(world: World): void {
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (unitType[eid] !== UnitType.WidowMine && unitType[eid] !== UnitType.Lurker) continue;
-    if (hpCurrent[eid] <= 0) continue;
-    if (commandMode[eid] === CommandMode.Idle && movePathIndex[eid] < 0) {
-      burrowed[eid] = 1;
-      cloaked[eid] = 1; // burrowed units are also cloaked
-    } else {
-      burrowed[eid] = 0;
-      cloaked[eid] = 0;
-    }
-  }
-}
-
 /** Widow Mine Sentinel Missile: auto-fires at nearest enemy while burrowed, 29s cooldown */
 function processWidowMineSentinel(world: World, gameTime: number, events?: SimulationEventSink): void {
   const SENTINEL_DAMAGE = 125;
@@ -303,10 +290,10 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.WidowMine) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (burrowed[eid] === 0) continue;
+    if (burrowed[eid] === 0 || jammed(eid, gameTime)) continue;
 
     // Cooldown check (atkLastTime stores gameTime of last fire)
-    if (gameTime - atkLastTime[eid] < SENTINEL_COOLDOWN) continue;
+    if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < SENTINEL_COOLDOWN) continue;
 
     const mx = posX[eid];
     const my = posY[eid];
@@ -322,7 +309,8 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
 
     for (const other of candidates) {
       if (faction[other] === myFac || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0 || !hasComponents(world, other, UNIT_TYPE) || hasComponents(world, other, BUILDING)) continue;
+      if ((cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0) continue;
       const dx = posX[other] - mx;
       const dy = posY[other] - my;
       const distSq = dx * dx + dy * dy;

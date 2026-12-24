@@ -1,3 +1,4 @@
+import { digState, jammedUntil, zoneState } from '../ecs/components';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
@@ -393,7 +394,7 @@ export class EntityRenderer {
   private alternate(eid: number): number {
     const siege = siegeMode[eid];
     // Packing leaves siege mode, so only "sieged" and "unpacking into siege" count
-    return siege === SiegeMode.Sieged || siege === SiegeMode.Unpacking || burrowed[eid] === 1 || hellbatMode[eid] === 1 ? 1 : 0;
+    return siege === SiegeMode.Sieged || siege === SiegeMode.Unpacking || burrowed[eid] === 1 || digState[eid] === 1 || zoneState[eid] === 1 || zoneState[eid] === 2 || hellbatMode[eid] === 1 ? 1 : 0;
   }
 
   private drawUnit(ctx: FrameContext, eid: number, onScreen: boolean): void {
@@ -459,7 +460,9 @@ export class EntityRenderer {
     this.applyAttack(ctx, eid, s, this.aim[eid]);
     const look = this.resetLook(faction[eid]);
     look.flash = this.flash[eid];
-    if (cloaked[eid] === 1) { look.fade = 0.55; look.shimmer = 1; }
+    // A burrowed unit is a disturbed patch of ground, not a ghost
+    if (cloaked[eid] === 1 && burrowed[eid] === 0) { look.fade = 0.55; look.shimmer = 1; }
+    if (jammedUntil[eid] > ctx.time) look.shimmer = 0.8;
     if (stimEndTime[eid] > ctx.time) look.shimmer = Math.max(look.shimmer ?? 0, 0.35);
     const slopeX = isAir[eid] === 1 ? 0 : this.field.heightAt(x + 0.3, z) - this.field.heightAt(x - 0.3, z);
     const slopeZ = isAir[eid] === 1 ? 0 : this.field.heightAt(x, z + 0.3) - this.field.heightAt(x, z - 0.3);

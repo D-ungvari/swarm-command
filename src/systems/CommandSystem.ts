@@ -1,3 +1,4 @@
+import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { plantTumor, type TumorRefusal } from './CreepTumorSystem';
 import { board, salvage, unloadAll } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
@@ -926,6 +927,36 @@ export function commandSystem(
         break;
       }
 
+      case CommandType.Burrow: {
+        const down = cmd.data !== 2;
+        for (const eid of cmd.units ?? []) setBurrow(world, eid, down, gameTime);
+        break;
+      }
+
+      case CommandType.SpawnLocusts:
+        for (const eid of cmd.units ?? []) spawnLocusts(world, eid, cmd.wx!, cmd.wy!, gameTime);
+        break;
+
+      case CommandType.DefenderZone:
+        for (const eid of cmd.units ?? []) deployZone(world, eid, cmd.wx!, cmd.wy!, gameTime);
+        break;
+
+      case CommandType.FighterMode:
+        for (const eid of cmd.units ?? []) leaveZone(eid, gameTime);
+        break;
+
+      case CommandType.AutoTurret:
+        for (const eid of cmd.units ?? []) dropAutoTurret(world, eid, cmd.wx!, cmd.wy!, map, gameTime);
+        break;
+
+      case CommandType.InterferenceMatrix:
+        for (const eid of cmd.units ?? []) if (jam(world, eid, cmd.targetEid ?? 0, gameTime, events)) break;
+        break;
+
+      case CommandType.AntiArmorMissile:
+        for (const eid of cmd.units ?? []) if (shredArmor(world, eid, cmd.wx!, cmd.wy!, gameTime, events)) break;
+        break;
+
       case CommandType.PlantTumor:
         if (createBuilding && cmd.wx !== undefined && cmd.wy !== undefined) {
           let refusal: TumorRefusal | null = 'unavailable';
@@ -1735,7 +1766,7 @@ export function issuePathCommand(
   for (let i = 0; i < units.length; i++) {
     const eid = units[i];
 
-    if (siegeMode[eid] === SiegeMode.Sieged || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking) {
+    if (siegeMode[eid] === SiegeMode.Sieged || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking || rooted(eid)) {
       continue;
     }
 

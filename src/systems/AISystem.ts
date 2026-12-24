@@ -1,3 +1,5 @@
+import { deployZone, dropAutoTurret, leaveZone, setBurrow, spawnLocusts } from './SpecialistSystem';
+import { burrowed, isAir, zoneState } from '../ecs/components';
 import { board, isBunker } from './CargoSystem';
 import { isTumor, plantTumor, tumorReady, tumorSpot } from './CreepTumorSystem';
 import { cargoCapacity, cargoCount, loadedInto, prodUnitType } from '../ecs/components';
@@ -404,7 +406,7 @@ function claimNewUnits(world: World): void {
     if (hasComponents(world, eid, WORKER)) continue;
     if (faction[eid] !== currentAIFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (unitType[eid] === UnitType.Overlord) continue;
+    if (unitType[eid] === UnitType.Overlord || SUMMONED.has(unitType[eid])) continue;
 
     // Queens go to dedicated roster (stay home for inject)
     if (unitType[eid] === UnitType.Queen) {
@@ -1243,6 +1245,7 @@ export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Fa
   aiBuildingsPlaced = new Set();
   terranBuildingsPlaced = new Set();
   bunkerSites.clear();
+  regroup.clear();
   garrisonEids.clear();
   harassSquad1 = new Set();
   harassSquad2 = new Set();
@@ -2045,6 +2048,70 @@ function runBunkers(world: World, map: MapData, resources: Record<number, Player
   for (const eid of free) garrisonEids.delete(eid);
 }
 
+/** Short-lived units fight by themselves and never join an army. */
+const SUMMONED: ReadonlySet<number> = new Set([UnitType.Locust, UnitType.Broodling, UnitType.AutoTurret]);
+
+function nearestEnemy(world: World, eid: number, tiles: number, wants: (other: number) => boolean): number {
+  let best = 0;
+  let bestDistance = (tiles * TILE_SIZE) ** 2;
+  for (let other = 1; other < world.nextEid; other++) {
+    if (faction[other] !== enemyFaction || hpCurrent[other] <= 0 || loadedInto[other] > 0 || !hasComponents(world, other, POSITION | HEALTH) || !wants(other)) continue;
+    const distance = (posX[other] - posX[eid]) ** 2 + (posY[other] - posY[eid]) ** 2;
+    if (distance < bestDistance) { bestDistance = distance; best = other; }
+  }
+  return best;
+}
+
+/** Units that must dig in, deploy or call help to be worth anything. */
+function runSpecialists(world: World, map: MapData, gameTime: number): void {
+  const grounded = (other: number): boolean => isAir[other] === 0;
+  const groundUnit = (other: number): boolean => isAir[other] === 0 && !hasComponents(world, other, BUILDING);
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) continue;
+    let resume = false;
+    switch (unitType[eid]) {
+      case UnitType.Lurker:
+      case UnitType.WidowMine: {
+        const reach = unitType[eid] === UnitType.Lurker ? 8 : 5;
+        const seek = unitType[eid] === UnitType.Lurker ? grounded : (other: number): boolean => !hasComponents(world, other, BUILDING);
+        if (burrowed[eid] === 0) { if (nearestEnemy(world, eid, reach, seek) > 0) setBurrow(world, eid, true, gameTime); }
+        else if (nearestEnemy(world, eid, reach + 3, seek) === 0) resume = setBurrow(world, eid, false, gameTime);
+        break;
+      }
+      case UnitType.SwarmHost: {
+        const target = nearestEnemy(world, eid, 16, grounded);
+        if (target > 0) spawnLocusts(world, eid, posX[target], posY[target], gameTime);
+        break;
+      }
+      case UnitType.Liberator: {
+        if (zoneState[eid] === 0) {
+          const target = nearestEnemy(world, eid, 10, groundUnit);
+          if (target > 0 && nearestEnemy(world, eid, 7, (other) => isAir[other] === 1) === 0) deployZone(world, eid, posX[target], posY[target], gameTime);
+        } else if (nearestEnemy(world, eid, 16, groundUnit) === 0) resume = leaveZone(eid, gameTime);
+        break;
+      }
+      case UnitType.Raven: {
+        if (energy[eid] < 50) break;
+        const target = nearestEnemy(world, eid, 7, grounded);
+        if (target > 0) dropAutoTurret(world, eid, (posX[eid] + posX[target]) / 2, (posY[eid] + posY[target]) / 2, map, gameTime);
+        break;
+      }
+      default: break;
+    }
+    if (resume) regroup.set(eid, gameTime + 2.5);
+  }
+  // Back to the attack once they can move again
+  for (const [eid, at] of regroup) {
+    if (gameTime < at) continue;
+    regroup.delete(eid);
+    if (!entityExists(world, eid) || hpCurrent[eid] <= 0 || !isAttacking) continue;
+    const target = findAttackTarget(world);
+    commandMode[eid] = CommandMode.AttackMove;
+    pathTo(eid, target.x, target.y, map);
+  }
+}
+const regroup = new Map<number, number>();
+
 function runAIAbilities(world: World, _gameTime: number): void {
   // Queen inject is now handled by manageQueens()
   // This function remains for future non-Queen army abilities
@@ -2095,6 +2162,8 @@ function runTerranAI(
   runMacroManagement(world, map, resources, gameTime, spawnBuildingFn);
 
   runBunkers(world, map, resources, gameTime, spawnBuildingFn);
+
+  runSpecialists(world, map, gameTime);
 
   // Clean up dead army units
   for (const eid of [...terranArmyEids]) {
@@ -2211,6 +2280,7 @@ export function aiSystem(
   if (currentAIFaction === Faction.Zerg) {
     manageQueens(world, gameTime, map, spawnBuildingFn);
     spreadCreep(world, map, gameTime, spawnBuildingFn);
+    runSpecialists(world, map, gameTime);
   }
 
   // Rebuild critical buildings if destroyed

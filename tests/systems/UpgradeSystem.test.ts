@@ -10,10 +10,10 @@ import {
   UnitType,
   BuildingType,
   BuildState,
+  strikeBy,
 } from '../helpers';
 import { getUpgradeCost, upgradeSystem, encodeResearch } from '../../src/systems/UpgradeSystem';
 import { productionSystem } from '../../src/systems/ProductionSystem';
-import { combatSystem } from '../../src/systems/CombatSystem';
 import {
   prodUnitType,
   prodProgress,
@@ -250,7 +250,7 @@ describe('upgrade combat bonus', () => {
     const startHp  = hpCurrent[target];
 
     const map = createTestMap();
-    combatSystem(world, 1 / 60, 1, map, resources);
+    strikeBy(world, 1 / 60, 1, map, resources);
 
     // 6 * 1.0 - 0 = 6
     expect(hpCurrent[target]).toBeCloseTo(startHp - 6, 4);
@@ -264,7 +264,7 @@ describe('upgrade combat bonus', () => {
     resources[Faction.Terran].upgrades[UpgradeType.InfantryWeapons] = 2;
 
     const map = createTestMap();
-    combatSystem(world, 1 / 60, 1, map, resources);
+    strikeBy(world, 1 / 60, 1, map, resources);
 
     // (6 + 2) * 1.0 - 0 = 8
     expect(hpCurrent[target]).toBeCloseTo(startHp - 8, 4);
@@ -278,7 +278,7 @@ describe('upgrade combat bonus', () => {
     resources[Faction.Zerg].upgrades[UpgradeType.ZergCarapace] = 2;
 
     const map = createTestMap();
-    combatSystem(world, 1 / 60, 1, map, resources);
+    strikeBy(world, 1 / 60, 1, map, resources);
 
     // max(1, 6*1.0 - 2) = max(1, 4) = 4
     expect(hpCurrent[target]).toBeCloseTo(startHp - 4, 4);

@@ -40,6 +40,7 @@ import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { rng } from '../utils/SeededRng';
 import { fightingWorth, forceNear, fullPrice } from './ArmyWorth';
+import { windingUp } from './weapons';
 import { choosePlan, planId, planName, type BuildOrderStep, type CompositionTarget, type Plan, type Share } from '../data/aiPlans';
 
 // ─────────────────────────────────────────
@@ -84,7 +85,8 @@ function living(world: World, units: Iterable<number>): number[] {
 
 /** One small correction per unit and `seconds`; without the pause they would twitch between two ideas. */
 function mayMicro(eid: number, seconds: number): boolean {
-  if (brain.cachedGameTime < brain.microAt[eid] || brain.ordered.has(eid)) return false;
+  // An order now would cost it the shot it is about to fire
+  if (windingUp(eid) || brain.cachedGameTime < brain.microAt[eid] || brain.ordered.has(eid)) return false;
   brain.microAt[eid] = brain.cachedGameTime + seconds;
   return true;
 }
@@ -1722,7 +1724,7 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
   const grounded = (other: number): boolean => isAir[other] === 0;
   const groundUnit = (other: number): boolean => isAir[other] === 0 && !hasComponents(world, other, BUILDING);
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING) || loadedInto[eid] > 0 || hasCastOrder(world, eid)) continue;
+    if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING) || loadedInto[eid] > 0 || hasCastOrder(world, eid) || windingUp(eid)) continue;
     let resume = false;
     switch (unitType[eid]) {
       case UnitType.Lurker:

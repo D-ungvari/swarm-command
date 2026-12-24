@@ -172,7 +172,7 @@ describe('simulation session', () => {
 
   it('emits combat audio, projectile and damage visuals without mutating presentation stores', () => {
     const world = createWorld();
-    const attacker = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marine, range: 128, damage: 6, hp: 45 });
+    const attacker = spawnUnit(world, { x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marauder, range: 128, damage: 6, hp: 45 });
     const target = spawnUnit(world, { x: 64, y: 32, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, damage: 0, hp: 35 });
     targetEntity[attacker] = target;
 
@@ -192,7 +192,7 @@ describe('simulation session', () => {
 
     const emitted = events.drain();
     expect(hpCurrent[target], JSON.stringify(emitted)).toBeLessThan(35);
-    expect(emitted).toContainEqual(expect.objectContaining({ type: 'sound', cue: 'attack-at', x: 32, y: 32, unitType: UnitType.Marine }));
+    expect(emitted).toContainEqual(expect.objectContaining({ type: 'sound', cue: 'attack-at', x: 32, y: 32, unitType: UnitType.Marauder }));
     expect(emitted.some((event) => event.type === 'projectile')).toBe(true);
     expect(emitted.some((event) => event.type === 'damage-indicator')).toBe(true);
   });
@@ -215,7 +215,7 @@ describe('simulation session', () => {
     const world = createWorld();
     const target = spawnUnit(world, { x: 64, y: 64, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, damage: 0, hp: 100_000 });
     const attackers = Array.from({ length: 600 }, () => spawnUnit(world, {
-      x: 32, y: 64, factionId: Faction.Terran, unitTypeId: UnitType.Marine, damage: 1, range: 128, cooldown: 0,
+      x: 32, y: 64, factionId: Faction.Terran, unitTypeId: UnitType.Marauder, damage: 1, range: 128, cooldown: 0,
     }));
     attackers.forEach((attacker) => { targetEntity[attacker] = target; });
     const events = new SimulationEventQueue(2);
@@ -273,7 +273,7 @@ describe('simulation session', () => {
   it('prevents a combat-killed worker from depositing during the later gather phase', () => {
     const world = createWorld();
     const attacker = spawnUnit(world, {
-      x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marine,
+      x: 32, y: 32, factionId: Faction.Terran, unitTypeId: UnitType.Marauder,
       damage: 10, range: 128, cooldown: 0,
     });
     const worker = spawnWorker(world, {

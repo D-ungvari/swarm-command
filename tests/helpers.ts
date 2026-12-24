@@ -6,7 +6,8 @@
  */
 
 import { createWorld, addEntity, type World } from '../src/ecs/world';
-import { resetCombatEntity } from '../src/systems/CombatSystem';
+import { combatSystem, resetCombatEntity } from '../src/systems/CombatSystem';
+import type { SimulationEventSink } from '../src/simulation/SimulationEvents';
 import {
   addUnitComponents,
   addWorkerComponent,
@@ -302,4 +303,10 @@ export function createPlayerResources(): Record<number, PlayerResources> {
     [Faction.Terran]: { minerals: 50, gas: 0, supplyUsed: 0, supplyProvided: 10, upgrades: new Uint8Array(6) },
     [Faction.Zerg]: { minerals: 50, gas: 0, supplyUsed: 0, supplyProvided: 10, upgrades: new Uint8Array(6) },
   };
+}
+
+/** Combat with enough time before `gameTime` for a blow to be started: whatever is started then has landed by `gameTime`. */
+export function strikeBy(world: World, dt: number, gameTime: number, map: MapData, ...rest: [resources?: Record<number, PlayerResources>, events?: SimulationEventSink]): void {
+  combatSystem(world, dt, gameTime - 0.3, map, ...rest);
+  combatSystem(world, dt, gameTime, map, ...rest);
 }

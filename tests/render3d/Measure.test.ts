@@ -23,7 +23,7 @@ function walker(drag: number) {
     p.left.y = footLift(s.stride, STRIDE, 0) * 0.1;
     p.right.z = footAhead(s.stride, STRIDE, 0.5) * (1 - drag);
     p.right.y = footLift(s.stride, STRIDE, 0.5) * 0.1;
-    p.body.z = s.sinceAttack === s.contactAt ? 0.3 : 0;
+    p.body.z = Math.abs(s.sinceAttack - s.contactAt) < 1e-6 ? 0.3 : 0;
   });
 }
 
@@ -52,7 +52,9 @@ describe('viewer measurements', () => {
   it('puts one frame of an attack strip exactly on contact', () => {
     const moments = momentsOf('attack', 10, facts, 1);
     expect(moments).toHaveLength(10);
-    expect(moments.filter((m) => m.contact).map((m) => m.t)).toEqual([facts.contactAt]);
+    const contacts = moments.filter((m) => m.contact);
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0].t).toBeCloseTo(facts.contactAt, 6);
     for (let i = 1; i < 10; i++) expect(moments[i].t).toBeGreaterThan(moments[i - 1].t);
   });
 });

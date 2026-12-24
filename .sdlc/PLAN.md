@@ -158,6 +158,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - ~~SCV Repair~~ — right-click damaged building/mech
 - ~~Ghost Snipe~~ — 170 damage, 75 energy
 - ~~Queen Transfuse~~ — 75 HP heal, 50 energy
+- ~~Damage points~~ — an attack hits a moment after it starts (`data/damagePoints.ts`); moving earlier calls it off
 - ~~Overkill prevention~~ — pendingDamage tracking in combat
 - ~~Supply Depot lowering~~ — L key toggle, updates walkability
 - ~~Production UI overhaul~~ — 14-key command card, SC2-style buttons

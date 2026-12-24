@@ -1,5 +1,6 @@
-import { ArmorClass, TILE_SIZE, UnitType } from '../constants';
-import { atkCooldown, atkDamage, atkHitCount, atkRange, bonusDmg, bonusVsTag, hellbatMode, thorMode, unitType } from '../ecs/components';
+import { ArmorClass, SiegeMode, TILE_SIZE, UnitType } from '../constants';
+import { damagePointOf, reachSlack } from '../data/damagePoints';
+import { atkCooldown, atkDamage, atkHitCount, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, hellbatMode, isAir, siegeMode, thorMode, unitType, zoneState } from '../ecs/components';
 
 /** Units with a second weapon for flyers: what one volley does against ground (air = false) or air targets. */
 
@@ -59,3 +60,34 @@ const BONUS_GROWS: ReadonlySet<number> = new Set([UnitType.Marauder, UnitType.Gh
 export function bonusStep(eid: number): number {
   return BONUS_GROWS.has(unitType[eid]) && hellbatMode[eid] === 0 ? 1 : 0;
 }
+
+/** Sieged, Hellbat, landed Viking or a Liberator over its zone. */
+export function altForm(eid: number): boolean {
+  return siegeMode[eid] === SiegeMode.Sieged || hellbatMode[eid] === 1 || (unitType[eid] === UnitType.Viking && isAir[eid] === 0) || zoneState[eid] !== 0;
+}
+
+/** Seconds from the start of an attack until its damage. */
+export const damagePoint = (eid: number, air: boolean): number => damagePointOf(unitType[eid], buildingType[eid], altForm(eid), air);
+
+/** How far past the weapon's range, in pixels, a blow that has started still lands. */
+export const blowSlack = (eid: number): number => reachSlack(unitType[eid], buildingType[eid], altForm(eid)) * TILE_SIZE;
+
+/** An attack has started and its damage is still to come. Any order but an attack-move calls it off. */
+export const windingUp = (eid: number): boolean => blowTarget[eid] > 0;
+
+/** Start an attack on `victim`. The time between attacks counts from here. */
+export function windUp(eid: number, victim: number, gameTime: number): void {
+  blowBefore[eid] = atkLastTime[eid];
+  atkLastTime[eid] = blowStart[eid] = gameTime;
+  blowTarget[eid] = victim;
+}
+
+/** Give up a blow that has not landed. The weapon is ready again at once. */
+export function callOff(eid: number): void {
+  if (blowTarget[eid] === 0) return;
+  atkLastTime[eid] = blowBefore[eid];
+  blowTarget[eid] = 0;
+}
+
+/** Whether the damage point of the blow under way has come, to the nearest tick. */
+export const due = (eid: number, versusAir: boolean, gameTime: number, dt: number): boolean => gameTime - blowStart[eid] >= damagePoint(eid, versusAir) - dt / 2;

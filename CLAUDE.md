@@ -49,6 +49,7 @@ src/
 - **Models are code**: units and structures are built from `render3d/kit` helpers and drawn as instanced batches. All designs are original; do not copy Blizzard assets.
 - **Sim and view are separate**: `simulation/` never touches the renderer; it emits events that `Game.ts` turns into effects.
 - **Unit bodies**: ranges and melee reach are edge to edge (`bodyGap`), using the radii in `data/bodies.ts`.
+- **Damage points**: an attack starts at `atkLastTime` and hits `damagePointOf` seconds later (`data/damagePoints.ts`, Blizzard's own values). Until then `windingUp(eid)` is true, the unit stands still, and any order but an attack-move calls the blow off and frees the weapon; computer micro must wait for it.
 - **Hotkeys go through `input/Keymap.ts`**: global commands and card buttons go by StarCraft II's own ids (`input/sc2Ids.ts`), so an imported `.SC2Hotkeys` profile can move them. A new button needs an id there, and a label must come from the keymap, never a written-out key.
 - **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks. Colours, fonts and sizes come from the tokens in `ui/ui.css`; panels are scaled by `--ui` (`ui/scale.ts`), so hit tests on them need `uiScale()`.
 - **Send units with `sendTo` / `routeTo`** (`map/Routes.ts`), not with `findPath` directly: flyers go straight, walkers end on the exact point, and dug-in tanks are walked around (`systems/SiegedGround.ts`).

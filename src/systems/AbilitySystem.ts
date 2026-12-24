@@ -1,6 +1,7 @@
-import { hellbatMode, targetEntity } from '../ecs/components';
+import { blowTarget, hellbatMode, targetEntity } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { jammed } from './SpecialistSystem';
+import { callOff, due, windUp } from './weapons';
 import { revealed } from '../ecs/components';
 import { loadedInto } from '../ecs/components';
 import { type World, hasComponents } from '../ecs/world';
@@ -64,7 +65,7 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processReaperRegen(world, dt, gameTime);
   processGhostCloak(world, dt);
   processQueenEnergyRegen(world, dt);
-  processWidowMineSentinel(world, gameTime, events);
+  processWidowMineSentinel(world, dt, gameTime, events);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
   processCorrosiveBile(world, gameTime, events);
@@ -286,52 +287,55 @@ function processQueenEnergyRegen(world: World, dt: number): void {
   }
 }
 
-/** Widow Mine Sentinel Missile: auto-fires at nearest enemy while burrowed, 29s cooldown */
-function processWidowMineSentinel(world: World, gameTime: number, events?: SimulationEventSink): void {
+const SENTINEL_RANGE = 5 * TILE_SIZE;
+
+function mineCanHit(world: World, mine: number, other: number): boolean {
+  return faction[other] !== faction[mine] && faction[other] !== 0 && hpCurrent[other] > 0 && loadedInto[other] === 0 && hasComponents(world, other, UNIT_TYPE) && !hasComponents(world, other, BUILDING)
+    && ((cloaked[other] === 0 && burrowed[other] === 0) || revealed[other] === 1) && (posX[other] - posX[mine]) ** 2 + (posY[other] - posY[mine]) ** 2 <= SENTINEL_RANGE * SENTINEL_RANGE;
+}
+
+/** Targets a Widow Mine has locked on to; the next one looks for another. */
+const locked = new Set<number>();
+
+/** Widow Mine Sentinel Missile: while burrowed it locks on to the nearest enemy and fires after its damage point, 29s cooldown. The lock breaks if the target gets out of reach or the mine digs up. */
+function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   const SENTINEL_DAMAGE = 125;
-  const SENTINEL_RANGE = 5 * TILE_SIZE;       // 5 tiles in pixels
   const SENTINEL_SPLASH = 1.5 * TILE_SIZE;
   const SENTINEL_SPLASH_DAMAGE = 40;
   const SENTINEL_COOLDOWN = 29.0;             // seconds
   const SENTINEL_PROJ_SPEED = 400;            // px/s for visual
 
+  locked.clear();
+  for (let eid = 1; eid < world.nextEid; eid++) if (unitType[eid] === UnitType.WidowMine && hpCurrent[eid] > 0 && blowTarget[eid] > 0) locked.add(blowTarget[eid]);
+
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.WidowMine) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (burrowed[eid] === 0 || jammed(eid, gameTime)) continue;
-
-    // Cooldown check (atkLastTime stores gameTime of last fire)
-    if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < SENTINEL_COOLDOWN) continue;
+    if (burrowed[eid] === 0 || jammed(eid, gameTime) || neuralStunEndTime[eid] > gameTime) { callOff(eid); continue; }
+    if (blowTarget[eid] > 0 && !mineCanHit(world, eid, blowTarget[eid])) callOff(eid);
 
     const mx = posX[eid];
     const my = posY[eid];
-    const myFac = faction[eid];
+    if (blowTarget[eid] === 0) {
+      // Cooldown check (atkLastTime stores gameTime of last fire)
+      if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < SENTINEL_COOLDOWN) continue;
 
-    // Find nearest enemy within range using spatial hash
-    spatialHash.ensureBuilt(world);
-    const candidates = spatialHash.queryRadius(mx, my, SENTINEL_RANGE);
-
-    let nearestEid = 0;
-    let nearestDistSq = Infinity;
-    const rangeSq = SENTINEL_RANGE * SENTINEL_RANGE;
-
-    for (const other of candidates) {
-      if (faction[other] === myFac || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0 || !hasComponents(world, other, UNIT_TYPE) || hasComponents(world, other, BUILDING)) continue;
-      if ((cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0) continue;
-      const dx = posX[other] - mx;
-      const dy = posY[other] - my;
-      const distSq = dx * dx + dy * dy;
-      if (distSq <= rangeSq && distSq < nearestDistSq) {
-        nearestDistSq = distSq;
-        nearestEid = other;
+      // Find nearest enemy within range using spatial hash
+      spatialHash.ensureBuilt(world);
+      let nearest = 0;
+      let nearestDistSq = Infinity;
+      for (const other of spatialHash.queryRadius(mx, my, SENTINEL_RANGE)) {
+        if (locked.has(other) || !mineCanHit(world, eid, other)) continue;
+        const distSq = (posX[other] - mx) ** 2 + (posY[other] - my) ** 2;
+        if (distSq < nearestDistSq) { nearestDistSq = distSq; nearest = other; }
       }
+      if (nearest === 0) continue;
+      windUp(eid, nearest, gameTime);
+      locked.add(nearest);
     }
-
-    if (nearestEid === 0) continue;
-
-    // Fire sentinel missile — set cooldown
-    atkLastTime[eid] = gameTime;
+    if (!due(eid, false, gameTime, dt)) continue;
+    const nearestEid = blowTarget[eid];
+    blowTarget[eid] = 0;
 
     // Deal 125 raw damage to primary target
     hpCurrent[nearestEid] = Math.max(0, hpCurrent[nearestEid] - SENTINEL_DAMAGE);

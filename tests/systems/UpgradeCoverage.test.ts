@@ -5,10 +5,9 @@ import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType } from '../../src/input/CommandQueue';
 import { commandCard } from '../../src/input/CommandCard';
 import { subgroupsOf } from '../../src/input/Subgroups';
-import { combatSystem } from '../../src/systems/CombatSystem';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import type { PlayerResources } from '../../src/types';
-import { createTestMap, spawnUnit } from '../helpers';
+import { createTestMap, spawnUnit, strikeBy } from '../helpers';
 
 const player = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(32) });
 
@@ -24,7 +23,7 @@ describe('which upgrade a unit uses', () => {
     const resources = { [Faction.Terran]: player(), [Faction.Zerg]: player() };
     if (upgrade !== undefined) resources[owner as 1 | 2].upgrades[upgrade] = 1;
     const before = hpCurrent[enemy];
-    combatSystem(world, 1 / 60, 100, map, resources);
+    strikeBy(world, 1 / 60, 100, map, resources);
     const dealt = before - hpCurrent[enemy];
     resetComponents(attacker);
     resetComponents(enemy);

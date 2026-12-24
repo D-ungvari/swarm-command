@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArmorClass, BuildingType, Faction, SNIPE_CHANNEL_TIME, SNIPE_ENERGY_COST, UnitType, UpgradeType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
+import { damagePointOf } from '../../src/data/damagePoints';
 import { UNIT_DEFS } from '../../src/data/units';
 import { armorClass, atkHitCount, baseArmor, bonusVsTag, energy, hpCurrent, resetComponents, snipeEnd, thorMode } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
@@ -12,7 +13,7 @@ import { commandSystem } from '../../src/systems/CommandSystem';
 import { getResearchCost, getUpgradeCost } from '../../src/systems/UpgradeSystem';
 import { weaponCooldown, weaponRange } from '../../src/systems/weapons';
 import type { PlayerResources } from '../../src/types';
-import { spawnUnit } from '../helpers';
+import { spawnUnit, strikeBy } from '../helpers';
 
 /**
  * StarCraft II's own numbers (patch 5.0.17, "Faster" seconds), so that no balancing here drifts away from them.
@@ -92,6 +93,31 @@ describe('StarCraft II stats', () => {
   });
 });
 
+/** Blizzard's WeaponData.xml, in its own "normal" seconds. [on its own, against flyers if that differs, in its other form] */
+const DAMAGE_POINTS: Record<string, [point: number, air?: number, form?: number]> = {
+  SCV: [0.167], Marine: [0.05], Marauder: [0], Reaper: [0], Ghost: [0.083], Hellion: [0.25, undefined, 0.167], 'Siege Tank': [0.167, undefined, 0.167], Cyclone: [0.167],
+  Thor: [0.831, 0.167], Viking: [0.05, undefined, 0.167], Banshee: [0.167], Liberator: [0.167, undefined, 0.125], Battlecruiser: [0.167], 'Auto-Turret': [0.167], 'Widow Mine': [1.5],
+  Drone: [0.167], Zergling: [0.167], Baneling: [0], Queen: [0.167], Roach: [0.167], Ravager: [0.2], Hydralisk: [0.14], Lurker: [0], Ultralisk: [0.3332], Mutalisk: [0],
+  Corruptor: [0.0625], 'Brood Lord': [0], Locust: [0.2666], Broodling: [0.167],
+};
+
+describe('damage points', () => {
+  it.each(Object.entries(DAMAGE_POINTS))('%s', (name, [point, air = point, form]) => {
+    const def = Object.values(UNIT_DEFS).find((unit) => unit!.name === name)!;
+    expect(damagePointOf(def.type, 0, false)).toBeCloseTo(point / 1.4, 6);
+    expect(damagePointOf(def.type, 0, false, true)).toBeCloseTo(air / 1.4, 6);
+    if (form !== undefined) expect(damagePointOf(def.type, 0, true)).toBeCloseTo(form / 1.4, 6);
+    // Damage falls before the next attack starts
+    if (def.attackCooldown > 0) expect(point / 1.4).toBeLessThan(def.attackCooldown / 1000);
+  });
+
+  it('covers every unit with a weapon', () => expect(Object.keys(DAMAGE_POINTS).sort()).toEqual(Object.values(UNIT_DEFS).filter((unit) => unit!.damage > 0).map((unit) => unit!.name).sort()));
+
+  it.each([[BuildingType.PlanetaryFortress, 0.167], [BuildingType.MissileTurret, 0.167], [BuildingType.SpineCrawler, 0.3332], [BuildingType.SporeCrawler, 0.167]])('armed structure %i', (type, point) => {
+    expect(damagePointOf(0, type, false)).toBeCloseTo(point / 1.4, 6);
+  });
+});
+
 describe('weapons', () => {
   let row = 0;
   function volley(type: UnitType, side: number, tags: number, level = 0, air = true): number {
@@ -108,7 +134,7 @@ describe('weapons', () => {
     const resources = { [Faction.Terran]: bank(), [Faction.Zerg]: bank() };
     resources[side as Faction.Terran].upgrades.fill(level, 0, 6);
     baseArmor[victim] = 0;
-    combatSystem(world, 1 / 60, 5, map as never, resources);
+    strikeBy(world, 1 / 60, 5, map as never, resources);
     return 1000 - hpCurrent[victim];
   }
 

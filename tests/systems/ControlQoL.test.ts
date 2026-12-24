@@ -6,8 +6,8 @@ import {
   createTestMap,
   Faction,
   CommandType,
+  strikeBy,
 } from '../helpers';
-import { combatSystem } from '../../src/systems/CombatSystem';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import { findFriendlyAt } from '../../src/ecs/queries';
 import { hasComponents } from '../../src/ecs/world';
@@ -62,7 +62,7 @@ describe('ControlQoL', () => {
       commandMode[attacker] = CM_HOLD_POSITION;
       atkLastTime[attacker] = -999; // allow immediate attack
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[enemy]).toBe(40); // 50 - 10
     });
@@ -77,7 +77,7 @@ describe('ControlQoL', () => {
       targetEntity[attacker] = enemy;
       atkLastTime[attacker] = -999;
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       // HoldPosition must drop the target rather than chase
       expect(targetEntity[attacker]).toBe(-1);
@@ -93,7 +93,7 @@ describe('ControlQoL', () => {
       commandMode[attacker] = CM_HOLD_POSITION;
       atkLastTime[attacker] = -999;
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       // Should not have acquired the out-of-range target
       expect(targetEntity[attacker]).toBe(-1);

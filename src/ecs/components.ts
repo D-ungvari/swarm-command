@@ -35,6 +35,11 @@ export const atkCooldown = new Float32Array(MAX_ENTITIES);
 export const atkLastTime = new Float32Array(MAX_ENTITIES);
 /** Game time from which the unit's ability with a cooldown (Yamato, Bile, charge, Fungal, Lock On) can be used again. Attacks do not touch it. */
 export const abilityReadyAt = new Float32Array(MAX_ENTITIES);
+/** Whom the attack that has started will hit at its damage point; 0 while no blow is under way. */
+export const blowTarget = new Int32Array(MAX_ENTITIES);
+/** When that attack started, and `atkLastTime` before it, given back if the blow is called off. */
+export const blowStart = new Float32Array(MAX_ENTITIES);
+export const blowBefore = new Float32Array(MAX_ENTITIES);
 export const atkSplash = new Float32Array(MAX_ENTITIES);
 export const atkMinRange = new Float32Array(MAX_ENTITIES);
 export const atkHitCount = new Uint8Array(MAX_ENTITIES);
@@ -440,6 +445,7 @@ export function resetComponents(eid: number): void {
   velX[eid] = 0; velY[eid] = 0;
   hpCurrent[eid] = 0; hpMax[eid] = 0;
   atkDamage[eid] = 0; atkRange[eid] = 0; atkCooldown[eid] = 0;
+  blowTarget[eid] = 0; blowStart[eid] = 0; blowBefore[eid] = 0;
   atkLastTime[eid] = 0; abilityReadyAt[eid] = 0; atkSplash[eid] = 0; atkMinRange[eid] = 0; atkHitCount[eid] = 1;
   bonusDmg[eid] = 0; bonusVsTag[eid] = -1; armorClass[eid] = 0; baseArmor[eid] = 0;
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;

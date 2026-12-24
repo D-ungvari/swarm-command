@@ -1,3 +1,4 @@
+import { combatSystem } from '../../src/systems/CombatSystem';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   createTestWorld,
@@ -7,8 +8,8 @@ import {
   Faction,
   UnitType,
   CommandMode,
+  strikeBy,
 } from '../helpers';
-import { combatSystem } from '../../src/systems/CombatSystem';
 import {
   hpCurrent,
   atkLastTime,
@@ -64,7 +65,7 @@ describe('CombatSystem', () => {
         x: 150, y: 100, factionId: Faction.Zerg, hp: 50,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(targetEntity[attacker]).toBe(enemy);
     });
@@ -77,7 +78,7 @@ describe('CombatSystem', () => {
         x: 120, y: 100, factionId: Faction.Terran, hp: 50,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(targetEntity[attacker]).not.toBe(friendly);
     });
@@ -90,7 +91,7 @@ describe('CombatSystem', () => {
         x: 300, y: 300, factionId: Faction.Zerg, hp: 50,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(targetEntity[attacker]).toBe(-1);
     });
@@ -106,7 +107,7 @@ describe('CombatSystem', () => {
         x: 130, y: 100, factionId: Faction.Zerg, hp: 50,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(targetEntity[attacker]).toBe(nearEnemy);
     });
@@ -125,7 +126,7 @@ describe('CombatSystem', () => {
       }));
       atkLastTime[attacker] = -999; // long ago
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[enemy]).toBe(40); // 50 - 10
     });
@@ -140,11 +141,11 @@ describe('CombatSystem', () => {
       }));
 
       // First attack at t=1.0
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
       expect(hpCurrent[enemy]).toBe(40);
 
       // Try again at t=1.5 (only 0.5s later, cooldown is 1.0s)
-      combatSystem(world, 1 / 60, 1.5, map);
+      strikeBy(world, 1 / 60, 1.5, map);
       expect(hpCurrent[enemy]).toBe(40); // no second hit
     });
 
@@ -158,11 +159,11 @@ describe('CombatSystem', () => {
       }));
 
       // First attack at t=1.0
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
       expect(hpCurrent[enemy]).toBe(40);
 
       // Second attack at t=2.1 (1.1s later, cooldown = 1.0s)
-      combatSystem(world, 1 / 60, 2.1, map);
+      strikeBy(world, 1 / 60, 2.1, map);
       expect(hpCurrent[enemy]).toBe(30);
     });
   });
@@ -179,7 +180,7 @@ describe('CombatSystem', () => {
         x: 140, y: 100, factionId: Faction.Zerg, hp: 80,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[enemy]).toBe(65); // 80 - 15
     });
@@ -193,7 +194,7 @@ describe('CombatSystem', () => {
         x: 140, y: 100, factionId: Faction.Zerg, hp: 20,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[enemy]).toBeLessThanOrEqual(0);
     });
@@ -207,7 +208,7 @@ describe('CombatSystem', () => {
         x: 140, y: 100, factionId: Faction.Zerg, hp: 50,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(atkFlashTimer[attacker]).toBeGreaterThan(0);
     });
@@ -221,7 +222,7 @@ describe('CombatSystem', () => {
         x: 140, y: 100, factionId: Faction.Zerg, hp: 50,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[enemy]).toBe(50); // untouched
       expect(targetEntity[medivac]).toBe(-1);
@@ -256,7 +257,7 @@ describe('CombatSystem', () => {
       // Force target
       targetEntity[attacker] = target;
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[target]).toBe(80);       // 100 - 20 direct hit
       expect(hpCurrent[splashVictim]).toBe(80);  // 100 - 20 splash
@@ -277,7 +278,7 @@ describe('CombatSystem', () => {
       }));
 
       targetEntity[attacker] = target;
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[friendly]).toBe(100); // not splashed
     });
@@ -319,12 +320,12 @@ describe('CombatSystem', () => {
       // Attack and kill
       targetEntity[attacker] = enemy;
       commandMode[attacker] = CommandMode.AttackTarget;
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       // Enemy now has hp <= 0. Run combat again so attacker detects dead target.
       // First, simulate death system removing the entity.
       hpCurrent[enemy] = 0;
-      combatSystem(world, 1 / 60, 2.0, map);
+      strikeBy(world, 1 / 60, 2.0, map);
 
       expect(targetEntity[attacker]).toBe(-1);
       expect(commandMode[attacker]).toBe(CommandMode.Idle);
@@ -344,7 +345,7 @@ describe('CombatSystem', () => {
       // Remove enemy from world entirely
       removeEntity(world, enemy);
 
-      combatSystem(world, 1 / 60, 2.0, map);
+      strikeBy(world, 1 / 60, 2.0, map);
 
       expect(targetEntity[attacker]).toBe(-1);
     });
@@ -365,7 +366,7 @@ describe('CombatSystem', () => {
         x: 120, y: 100, factionId: Faction.Zerg, hp: 100,
       }));
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(hpCurrent[enemy]).toBe(100); // untouched
     });
@@ -392,7 +393,7 @@ describe('CombatSystem', () => {
       }));
       atkFlashTimer[unit] = 0.005;
 
-      combatSystem(world, 1 / 60, 1.0, map);
+      strikeBy(world, 1 / 60, 1.0, map);
 
       expect(atkFlashTimer[unit]).toBe(0);
     });
@@ -442,7 +443,7 @@ describe('CombatSystem', () => {
         hp: 100,
       }));
 
-      combatSystem(world, 1 / 60, 5.0, map);
+      strikeBy(world, 1 / 60, 5.0, map);
 
       expect(slowEndTime[enemy]).toBe(0);
       expect(slowFactor[enemy]).toBe(0);
@@ -465,7 +466,7 @@ describe('CombatSystem', () => {
       }));
 
       const gameTime = 7.5;
-      combatSystem(world, 1 / 60, gameTime, map);
+      strikeBy(world, 1 / 60, gameTime, map);
 
       expect(lastCombatTime[attacker]).toBe(gameTime);
       expect(lastCombatTime[enemy]).toBe(gameTime);

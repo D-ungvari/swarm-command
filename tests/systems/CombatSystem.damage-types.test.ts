@@ -1,3 +1,4 @@
+import { combatSystem } from '../../src/systems/CombatSystem';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   createTestWorld,
@@ -8,8 +9,8 @@ import {
   UnitType,
   CommandMode,
   ArmorClass,
+  strikeBy,
 } from '../helpers';
-import { combatSystem } from '../../src/systems/CombatSystem';
 import { findBestTarget } from '../../src/ecs/queries';
 import { getBonusDamage } from '../../src/combat/damageCalc';
 import {
@@ -104,7 +105,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 0;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // 6 + 0 - 0 = 6
     expect(hpCurrent[target]).toBe(39);
@@ -128,7 +129,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 1;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // max(1, 10 + 10 - 1) = 19
     expect(hpCurrent[target]).toBe(126);
@@ -152,7 +153,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 0;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // 10 + 0 - 0 = 10
     expect(hpCurrent[target]).toBe(25);
@@ -200,7 +201,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 0;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // max(1, 8 + 6 - 0) = 14
     expect(hpCurrent[target]).toBe(21);
@@ -224,7 +225,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 1;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // max(1, 15 + 10 - 1) = 24
     expect(hpCurrent[target]).toBe(121);
@@ -248,7 +249,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 0;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // max(1, 15 + 0 - 0) = 15
     expect(hpCurrent[target]).toBe(85);
@@ -271,7 +272,7 @@ describe('SC2 bonus-damage combat formula', () => {
     baseArmor[target] = 5;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // max(0.5, 1 + 0 - 5) = max(0.5, -4) = 0.5
     expect(hpCurrent[target]).toBe(49.5);
@@ -296,7 +297,7 @@ describe('kill counter', () => {
     });
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     expect(killCount[attacker]).toBe(1);
   });
@@ -314,7 +315,7 @@ describe('kill counter', () => {
     });
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     expect(killCount[attacker]).toBe(0);
     expect(hpCurrent[target]).toBeGreaterThan(0);
@@ -350,7 +351,7 @@ describe('focus fire invariant', () => {
     targetEntity[attacker] = farEnemy;
     atkLastTime[attacker] = -999;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // Must still be locked onto farEnemy, not switched to closeEnemy
     expect(targetEntity[attacker]).toBe(farEnemy);
@@ -395,7 +396,7 @@ describe('overkill prevention', () => {
     pendingDamage[primaryTarget] = 0;
     pendingDamage[altTarget] = 0;
 
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
 
     // primaryTarget must be dead (at least one attacker hit it)
     expect(hpCurrent[primaryTarget]).toBeLessThanOrEqual(0);
@@ -501,8 +502,8 @@ describe('armour tags', () => {
     unit({ x: 320, y: 320, factionId: Faction.Terran, unitTypeId: UnitType.Hellion, hp: 90, damage: 8, range: 160, bonusDamage: 6, bonusVsTag: ArmorClass.Light });
     const [near, far, beside] = [[400, 320], [470, 322], [400, 390]].map(([x, y]) =>
       unit({ x, y, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 35, damage: 0 }));
-    combatSystem(world, 0.016, 10, map);
-    combatSystem(world, 0.016, 10.2, map);
+    strikeBy(world, 0.016, 10, map);
+    strikeBy(world, 0.016, 10.2, map);
     expect(hpCurrent[near]).toBe(21);
     expect(hpCurrent[far]).toBe(21);
     expect(hpCurrent[beside]).toBe(35);
@@ -513,10 +514,10 @@ describe('automatic targets', () => {
   it('leaves an unarmed unit for a soldier that comes into reach', () => {
     const marine = unit({ x: 320, y: 320, factionId: Faction.Terran, unitTypeId: UnitType.Marine, hp: 45, damage: 6, range: 160, cooldown: 610 });
     const host = unit({ x: 400, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Infestor, hp: 400, damage: 0 });
-    combatSystem(world, 1 / 60, 1, map);
+    strikeBy(world, 1 / 60, 1, map);
     expect(targetEntity[marine]).toBe(host);
     const zergling = unit({ x: 440, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 35, damage: 5, range: 3 });
-    for (let time = 1; time < 3; time += 0.1) combatSystem(world, 0.1, time, map);
+    for (let time = 1; time < 3; time += 0.1) strikeBy(world, 0.1, time, map);
     expect(targetEntity[marine]).toBe(zergling);
   });
 });

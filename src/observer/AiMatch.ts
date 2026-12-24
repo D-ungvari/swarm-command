@@ -1,5 +1,5 @@
-import { type Difficulty, Faction, MAX_ENTITIES, setActivePlayerFaction, STARTING_MINERALS, UpgradeType } from '../constants';
-import { BUILDING, buildingType, faction, hpCurrent, resetComponents, vanished } from '../ecs/components';
+import { type Difficulty, Faction, MAX_ENTITIES, isTownHall, setActivePlayerFaction, STARTING_MINERALS, UpgradeType } from '../constants';
+import { atkDamage, BUILDING, buildingType, faction, hpCurrent, POSITION, resetComponents, vanished, WORKER } from '../ecs/components';
 import { createWorld, hasComponents, type World } from '../ecs/world';
 import type { CameraView } from '../input/CameraView';
 import { generateMap, type MapData, type MapType } from '../map/MapData';
@@ -76,6 +76,18 @@ export class AiMatch {
       return false;
     });
     return standing.length === 1 ? standing[0] : null;
+  }
+
+  /** Workers, fighting units and town halls of one side. */
+  census(owner: Faction): { workers: number; army: number; bases: number } {
+    const census = { workers: 0, army: 0, bases: 0 };
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (faction[eid] !== owner || hpCurrent[eid] <= 0 || !hasComponents(this.world, eid, POSITION)) continue;
+      if (hasComponents(this.world, eid, BUILDING)) { if (isTownHall(buildingType[eid])) census.bases++; }
+      else if (hasComponents(this.world, eid, WORKER)) census.workers++;
+      else if (atkDamage[eid] > 0) census.army++;
+    }
+    return census;
   }
 
   dispose(): void { this.simulation.dispose(); }

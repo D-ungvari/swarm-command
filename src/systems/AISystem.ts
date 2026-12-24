@@ -817,10 +817,15 @@ function resumeConstruction(world: World): void {
   }
 }
 
+/** Workers past this number bring in little more. */
+const MOST_WORKERS: Record<Difficulty, number> = {
+  [Difficulty.Easy]: 24, [Difficulty.Normal]: 42, [Difficulty.Hard]: 58, [Difficulty.Brutal]: 66,
+};
+
 /** When each extra base is due, in seconds. Zerg expand first because their larva depend on it. */
 const EXPANSION_TIMES = {
-  [Faction.Zerg]: [45, 200, 420],
-  [Faction.Terran]: [80, 300, 540],
+  [Faction.Zerg]: [30, 170, 330],
+  [Faction.Terran]: [45, 240, 420],
 };
 
 function basesDue(gameTime: number): number {
@@ -871,7 +876,7 @@ function runOrbitals(world: World, res: PlayerResources, gameTime: number): bool
       if (patch > 0) {
         order(world, CommandType.CalldownMule, [eid], { wx: posX[patch], wy: posY[patch], targetEid: patch });
       }
-    } else if (buildingType[eid] === BuildingType.CommandCenter && upgradingTo[eid] === 0 && queuedCount(eid) === 0) {
+    } else if (buildingType[eid] === BuildingType.CommandCenter && upgradingTo[eid] === 0) {
       site = eid;
     }
   }
@@ -881,7 +886,8 @@ function runOrbitals(world: World, res: PlayerResources, gameTime: number): bool
   const def = BUILDING_DEFS[next]!;
   if (def.requires !== null && !hasCompletedBuilding(world, brain.currentAIFaction, def.requires)) return false;
   if (res.gas < def.costGas) return false;
-  if (res.minerals < def.costMinerals) return true;
+  // Let the last SCV finish and save up meanwhile
+  if (res.minerals < def.costMinerals || queuedCount(site) > 0) return true;
   res.minerals -= def.costMinerals;
   res.gas -= def.costGas;
   upgradingTo[site] = next;
@@ -988,6 +994,20 @@ function runMacroManagement(
 
   if (brain.currentAIFaction === Faction.Terran && runOrbitals(world, res, gameTime)) return;
 
+  // Workers without a break until every base is full; a base on its way counts
+  const zerg = brain.currentAIFaction === Faction.Zerg;
+  const workerCount = countAIWorkers(world);
+  const baseCount = countAIBases(world);
+  const army = brain.armyEids.size + brain.terranArmyEids.size + brain.defenseEids.size;
+  const wanted = Math.min(MOST_WORKERS[brain.currentDifficulty], brain.workerCap + (basesStarted(world) - 1) * 16 + countGasBuildings(world) * 3);
+  // Past the opening, workers and troops grow together. Zerg leans on Queens and larvae for safety, so its Drones run further ahead
+  const armyLags = gameTime > 150 && workerCount > 20 + baseCount * 7 && army < workerCount * (zerg ? 0.4 : 0.45);
+  // The first Zerg structures wait for no more Drones than a player would make first
+  const opening = zerg && (basesStarted(world) < 2 || countBuildings(world, BuildingType.SpawningPool) === 0) && workerCount >= 16;
+  if (workerCount < wanted && !opening && res.minerals >= 50 && (!armyLags || res.minerals >= 400)) {
+    aiQueueUnit(world, zerg ? UnitType.Drone : UnitType.SCV, resources);
+  }
+
   // Without a Spawning Pool there are no Queens and no army: once the natural is down, save for it
   if (brain.currentAIFaction === Faction.Zerg && gameTime > 45 && res.minerals < 200 && basesStarted(world) > 1 && countBuildings(world, BuildingType.SpawningPool) === 0) {
     brain.savingForTech = true;
@@ -1007,23 +1027,6 @@ function runMacroManagement(
   if (brain.savingForBase) {
     attemptExpansion(world, resources);
     return;
-  }
-
-  // 3. Keep making workers until saturated (max ~16 per base)
-  const workerCount = countAIWorkers(world);
-  const baseCount = countAIBases(world);
-  // Every extra base and gas building needs its own workers
-  const wanted = Math.min(50, brain.workerCap + (baseCount - 1) * 14 + countGasBuildings(world) * 3);
-  // Past the opening, workers and troops grow together
-  // Zerg leans on Queens and larvae for safety, so its Drones run further ahead of the army
-  const zerg = brain.currentAIFaction === Faction.Zerg;
-  const armyLags = gameTime > 120 && workerCount > 18 + baseCount * (zerg ? 7 : 3) && brain.armyEids.size + brain.terranArmyEids.size < workerCount * (zerg ? 0.4 : 0.6);
-  if (workerCount < wanted && res.minerals >= 50 && (!armyLags || res.minerals >= 400)) {
-    if (brain.currentAIFaction === Faction.Zerg) {
-      aiQueueUnit(world, UnitType.Drone, resources);
-    } else {
-      aiQueueUnit(world, UnitType.SCV, resources);
-    }
   }
 
   if (brain.currentAIFaction === Faction.Zerg) advanceHatchery(world, res, gameTime);

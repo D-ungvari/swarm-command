@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CommandMode, Faction, MAX_ENTITIES, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
-import { commandMode, posX, posY, resetComponents, setPath } from '../../src/ecs/components';
+import { commandMode, movePathIndex, posX, posY, resetComponents, setPath, stoppedAt } from '../../src/ecs/components';
 import { createWorld } from '../../src/ecs/world';
 import { generateMap } from '../../src/map/MapData';
 import { Watchdog } from '../../src/observer/Watchdog';
-import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
+import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS, unitOrders } from '../../src/simulation/Orders';
 import { Spawner } from '../../src/simulation/Spawner';
 
 const at = (tile: number): number => (tile + 0.5) * TILE_SIZE;
@@ -37,6 +37,23 @@ describe('Watchdog', () => {
     commandMode[marine] = CommandMode.Move;
     watch(1, 20, () => { posX[marine] += 1.6 * TILE_SIZE; });
     expect(dog.reports).toEqual([]);
+  });
+
+  it('tells a unit that was told to stop from one that gave up', () => {
+    const halted = spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, at(20), at(40));
+    const lost = spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, at(20), at(60));
+    for (const eid of [halted, lost]) {
+      setPath(eid, [[at(110), posY[eid]]]);
+      commandMode[eid] = CommandMode.Move;
+      unitOrders(spawner.world).issue(eid, { kind: 'Move', x: at(110), y: posY[eid], target: null }, false);
+    }
+    watch(1, 12, (t) => {
+      if (t < 6) { posX[halted] += 1.6 * TILE_SIZE; posX[lost] += 1.6 * TILE_SIZE; return; }
+      if (t > 6) return;
+      for (const eid of [halted, lost]) { movePathIndex[eid] = -1; commandMode[eid] = CommandMode.Idle; unitOrders(spawner.world).clear(eid); }
+      stoppedAt[halted] = t;
+    });
+    expect(dog.reports.map(({ kind, eid }) => [kind, eid])).toEqual([['gave-up', lost]]);
   });
 
   it('notices a unit that runs back and forth', () => {

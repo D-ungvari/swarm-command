@@ -4,7 +4,7 @@ import { UNIT_DEFS } from '../data/units';
 import { bodyGap } from '../ecs/bodies';
 import {
   ATTACK, atkDamage, atkLastTime, bodyRadius, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, cloaked, commandMode, faction, hpCurrent, isAir, loadedInto,
-  morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, targetEntity, UNIT_TYPE, unitType, velX, velY,
+  morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, stoppedAt, targetEntity, UNIT_TYPE, unitType, velX, velY,
   WORKER, workerCarrying, workerState, workerTargetEid,
 } from '../ecs/components';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -185,6 +185,8 @@ export class Watchdog {
       this.goalX[eid] = order.x;
       this.goalY[eid] = order.y;
       this.note('gave-up', eid, false, time, facts);
+    } else if (this.goalX[eid] >= 0 && stoppedAt[eid] > 0 && time - stoppedAt[eid] < 2 * LOOK) {
+      this.goalX[eid] = -1; // told to stop there
     } else if (this.goalX[eid] >= 0) {
       const short = Math.hypot(posX[eid] - this.goalX[eid], posY[eid] - this.goalY[eid]);
       const abandoned = !order && mode === CommandMode.Idle && !planted && !attacking && !working && short > 6 * TILE_SIZE + moveSpeed[eid] * LOOK;

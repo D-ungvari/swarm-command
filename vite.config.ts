@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   base: '/swarm-command/',
@@ -6,6 +6,8 @@ export default defineConfig({
     port: 3000,
     open: true,
   },
+  // Worktrees hold copies of the tests
+  test: { exclude: [...configDefaults.exclude, '.claude/**'] },
   build: {
     target: 'es2022',
     outDir: 'dist',

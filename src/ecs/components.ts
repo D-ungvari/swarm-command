@@ -231,6 +231,8 @@ export const kd8LandY = new Float32Array(MAX_ENTITIES);
 /** Entity ID of the building being channeled on, -1 = no channel */
 export const causticTarget = new Int16Array(MAX_ENTITIES);
 /** When the acid started on its present target, and which one that was. */
+/** When the unit was last told to stop. */
+export const stoppedAt = new Float32Array(MAX_ENTITIES);
 export const causticSince = new Float32Array(MAX_ENTITIES);
 export const causticOn = new Int16Array(MAX_ENTITIES);
 /** Ghost taking aim: its target, when the shot goes off (0 = not aiming) and its own health when it started. */
@@ -505,6 +507,7 @@ export function resetComponents(eid: number): void {
   kd8LandY[eid] = 0;
   causticTarget[eid] = -1;
   causticOn[eid] = -1;
+  stoppedAt[eid] = 0;
   snipeEnd[eid] = 0;
   snipeTarget[eid] = -1;
   fungalEnd[eid] = 0;

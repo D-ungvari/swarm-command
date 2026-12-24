@@ -8,7 +8,7 @@ import { resolveCastRange } from './CastOrders';
 import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX,
   moveTargetY, hpMax, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
-  armorClass, snipeEnd, snipeHealth, snipeTarget, moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
+  stoppedAt, armorClass, snipeEnd, snipeHealth, snipeTarget, moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
   buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
   burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
   bonusVsTag, atkLastTime, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
@@ -84,7 +84,7 @@ export function commandSystem(
       case CommandType.Stop:
         if (cmd.units) {
           for (const eid of cmd.units) if (hasComponents(world, eid, BUILDING)) targetEntity[eid] = -1;
-          for (const eid of cmd.units) unitOrders(world).clear(eid);
+          for (const eid of cmd.units) { unitOrders(world).clear(eid); stoppedAt[eid] = gameTime; }
           stopUnits(world, cmd.units.filter((eid) => !hasComponents(world, eid, BUILDING)));
         }
         break;

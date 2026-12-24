@@ -1,6 +1,8 @@
-import { BufferAttribute, BufferGeometry, Color, Matrix3, Matrix4, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Float16BufferAttribute, Matrix3, Matrix4, Vector3 } from 'three';
+import { readForm } from './hardSurface';
 import { buildLods, type LodRange } from './lod';
-import { Detail, type Surface } from './surfaces';
+import { bakeVolume, volumeLight, type OcclusionVolume } from './occlusion';
+import { Detail, Pattern, type Surface } from './surfaces';
 import { placementMatrix, type Placement, type Vec3 } from './geometry';
 import type { Sculpt } from './sdf';
 
@@ -86,6 +88,8 @@ export class Model {
     readonly parts: ReadonlyArray<PartRecord>,
     readonly meta: ModelMeta,
     readonly animate: Animator,
+    /** Soft shape volume for per-pixel ambient occlusion. */
+    readonly volume: OcclusionVolume,
   ) {
     parts.forEach((part, i) => {
       const pose: PartPose = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 };
@@ -202,11 +206,17 @@ export class ModelBuilder {
   private readonly parts: PartRecord[] = [];
   private readonly position: number[] = [];
   private readonly normal: number[] = [];
+  /** sRGB bytes plus the share of team colour. */
   private readonly color: number[] = [];
   private readonly material: number[] = [];
   private readonly bone: number[] = [];
-  private readonly extra: number[] = [];
+  /** Light, crease, edge, wear; the light is filled in by `build`. */
+  private readonly shape: number[] = [];
+  private readonly face: number[] = [];
   private readonly index: number[] = [];
+  private shapes = 0;
+  /** Subclasses may address vertices by number, so theirs are never merged. */
+  private readonly mergeVertices = this.constructor === ModelBuilder;
 
   /** Declare a joint. Parents must be declared first. */
   part(name: string, pivot: Vec3 = [0, 0, 0], parent?: string): this {
@@ -250,26 +260,30 @@ export class ModelBuilder {
     surfaceAt: (vertex: number) => Surface, occlusion?: Float32Array, skin?: SkinBlend,
   ): void {
     const positions = geometry.getAttribute('position');
-    const normals = geometry.getAttribute('normal');
+    const form = readForm(geometry);
     const normalMatrix = new Matrix3().getNormalMatrix(matrix);
-    const flip = matrix.determinant() < 0;
+    const determinant = matrix.determinant();
+    const flip = determinant < 0;
+    const size = Math.cbrt(Math.abs(determinant));
     const base = this.position.length / 3;
     const p = new Vector3();
     const n = new Vector3();
-    const color = new Color();
-    const edges = geometry.getAttribute('edge');
     const skinPart = skin ? this.find(skin.part) : part;
+    const seed = (this.shapes++ * 97 + part * 41) % 256;
     for (let i = 0; i < positions.count; i++) {
       p.fromBufferAttribute(positions, i).applyMatrix4(matrix);
-      n.fromBufferAttribute(normals, i).applyMatrix3(normalMatrix).normalize();
+      n.fromArray(form.normals, i * 3).applyMatrix3(normalMatrix).normalize();
       const surface = surfaceAt(i);
-      color.set(surface.color);
       this.position.push(p.x, p.y, p.z);
       this.normal.push(n.x, n.y, n.z);
-      this.color.push(color.r, color.g, color.b);
-      this.material.push(surface.metal, surface.rough, surface.glow ?? 0, surface.team ?? 0);
-      this.bone.push(part, skinPart, skin ? Math.max(0, Math.min(1, skin.weight(p.x, p.y, p.z))) : 0);
-      this.extra.push(surface.detail ?? Detail.None, occlusion ? occlusion[i] : 1, edges ? edges.getX(i) : 0);
+      this.color.push((surface.color >> 16) & 255, (surface.color >> 8) & 255, surface.color & 255, clampByte((surface.team ?? 0) * 255));
+      this.material.push(
+        clampByte(surface.metal * 255), clampByte(surface.rough * 255),
+        clampByte(Math.sqrt((surface.glow ?? 0) / GLOW_RANGE) * 255), surface.detail ?? Detail.None);
+      this.bone.push(part, skinPart, skin ? Math.max(0, Math.min(1, skin.weight(p.x, p.y, p.z))) : 0, seed + 256 * (surface.pattern ?? Pattern.Auto));
+      this.shape.push(255, clampByte((1 - (occlusion ? occlusion[i] : 1) * (1 - form.crease[i] * 0.6)) * 255), clampByte(form.edge[i] * 255), clampByte((surface.wear ?? 0.5) * 255));
+      const f = i * 4;
+      this.face.push(form.face[f], form.face[f + 1], packLength(form.face[f + 2] * size), packLength(form.face[f + 3] * size));
     }
     const source = geometry.getIndex();
     const count = source ? source.count : positions.count;
@@ -282,99 +296,89 @@ export class ModelBuilder {
     }
   }
 
-  /**
-   * Darken crevices and undersides. The rest pose is voxelised, then each vertex looks outward over
-   * its hemisphere. This is what makes stacked plates read as separate pieces from far away.
-   */
-  private bakeOcclusion(grounded: boolean): void {
-    const p = this.position;
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < p.length; i++) {
-      min[i % 3] = Math.min(min[i % 3], p[i]);
-      max[i % 3] = Math.max(max[i % 3], p[i]);
+  build(meta: ModelMeta, animate: Animator = () => {}): Model {
+    const count = this.position.length / 3;
+    const volume = bakeVolume(this.position, this.index, meta.hover === undefined);
+    const { position: p, normal: n } = this;
+    for (let i = 0; i < count; i++) {
+      this.shape[i * 4] = clampByte(volumeLight(volume, p[i * 3], p[i * 3 + 1], p[i * 3 + 2], n[i * 3], n[i * 3 + 1], n[i * 3 + 2]) * 255);
     }
-    const span = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-    const cell = Math.max(span / 56, 0.012);
-    const nx = Math.ceil((max[0] - min[0]) / cell) + 2;
-    const ny = Math.ceil((max[1] - min[1]) / cell) + 2;
-    const nz = Math.ceil((max[2] - min[2]) / cell) + 2;
-    const solid = new Uint8Array(nx * ny * nz);
-    const mark = (x: number, y: number, z: number): void => {
-      solid[(((z - min[2]) / cell + 1) | 0) * nx * ny + (((y - min[1]) / cell + 1) | 0) * nx + (((x - min[0]) / cell + 1) | 0)] = 1;
+    const keep = this.mergeVertices ? this.merge() : null;
+    const total = keep ? keep.length : count;
+    const pick = <T extends { [i: number]: number }>(source: number[], size: number, out: T, scale = 1): T => {
+      for (let i = 0; i < total; i++) {
+        const from = (keep ? keep[i] : i) * size;
+        for (let k = 0; k < size; k++) out[i * size + k] = scale === 1 ? source[from + k] : Math.round(source[from + k] * scale);
+      }
+      return out;
     };
-    for (let t = 0; t < this.index.length; t += 3) {
-      const a = this.index[t] * 3;
-      const b = this.index[t + 1] * 3;
-      const c = this.index[t + 2] * 3;
-      const longest = Math.max(
-        Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]),
-        Math.hypot(p[b] - p[c], p[b + 1] - p[c + 1], p[b + 2] - p[c + 2]),
-        Math.hypot(p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]));
-      const steps = Math.min(64, Math.max(1, Math.ceil(longest / (cell * 0.8))));
-      for (let i = 0; i <= steps; i++) {
-        for (let j = 0; j <= steps - i; j++) {
-          const u = i / steps;
-          const v = j / steps;
-          const w = 1 - u - v;
-          mark(p[a] * w + p[b] * u + p[c] * v, p[a + 1] * w + p[b + 1] * u + p[c + 1] * v, p[a + 2] * w + p[b + 2] * u + p[c + 2] * v);
-        }
-      }
+    const normals = new Int16Array(total * 4);
+    for (let i = 0; i < total; i++) {
+      const from = (keep ? keep[i] : i) * 3;
+      for (let k = 0; k < 3; k++) normals[i * 4 + k] = Math.round(n[from + k] * 32767);
     }
-    const DIRECTIONS = 14;
-    const reach = Math.max(4, Math.min(9, Math.round(0.22 * span / cell)));
-    for (let i = 0; i < p.length / 3; i++) {
-      const vx = p[i * 3];
-      const vy = p[i * 3 + 1];
-      const vz = p[i * 3 + 2];
-      const mx = this.normal[i * 3];
-      const my = this.normal[i * 3 + 1];
-      const mz = this.normal[i * 3 + 2];
-      let open = 0;
-      let total = 0;
-      for (let k = 0; k < DIRECTIONS; k++) {
-        // Even spread over the sphere, folded onto the hemisphere around the normal
-        const h = 1 - (2 * (k + 0.5)) / DIRECTIONS;
-        const r = Math.sqrt(1 - h * h);
-        let dx = Math.cos(k * 2.39996) * r;
-        let dy = h;
-        let dz = Math.sin(k * 2.39996) * r;
-        const facing = dx * mx + dy * my + dz * mz;
-        if (facing < 0) { dx = -dx; dy = -dy; dz = -dz; }
-        const weight = Math.abs(facing);
-        if (weight < 0.2) continue;
-        total += weight;
-        let light = 1;
-        for (let s = 2; s <= reach; s++) {
-          const x = vx + (dx * s + mx * 0.9) * cell;
-          const y = vy + (dy * s + my * 0.9) * cell;
-          const z = vz + (dz * s + mz * 0.9) * cell;
-          if (grounded && y < -cell) { light = Math.min(1, 0.35 + s / reach * 0.5); break; }
-          const gx = ((x - min[0]) / cell + 1) | 0;
-          const gy = ((y - min[1]) / cell + 1) | 0;
-          const gz = ((z - min[2]) / cell + 1) | 0;
-          if (gx < 0 || gy < 0 || gz < 0 || gx >= nx || gy >= ny || gz >= nz) break;
-          if (solid[gz * nx * ny + gy * nx + gx]) { light = ((s - 2) / reach) * 0.6; break; }
-        }
-        open += light * weight;
-      }
-      this.extra[i * 3 + 1] *= Math.min(1, 0.12 + (total > 0 ? open / total : 1) * 1.05);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(pick(p, 3, new Float32Array(total * 3)), 3));
+    geometry.setAttribute('normal', new BufferAttribute(normals, 4, true));
+    geometry.setAttribute('aColor', new BufferAttribute(pick(this.color, 4, new Uint8Array(total * 4)), 4, true));
+    geometry.setAttribute('aMat', new BufferAttribute(pick(this.material, 4, new Uint8Array(total * 4)), 4));
+    const bone = new Float16BufferAttribute(total * 4, 4);
+    for (let i = 0; i < total; i++) {
+      const from = (keep ? keep[i] : i) * 4;
+      bone.setXYZW(i, this.bone[from], this.bone[from + 1], this.bone[from + 2], this.bone[from + 3]);
     }
+    geometry.setAttribute('aBone', bone);
+    geometry.setAttribute('aShape', new BufferAttribute(pick(this.shape, 4, new Uint8Array(total * 4)), 4, true));
+    geometry.setAttribute('aFace', new BufferAttribute(pick(this.face, 4, new Int16Array(total * 4), 32767), 4, true));
+    geometry.setIndex(new BufferAttribute(new Uint32Array(this.index), 1));
+    return new Model(geometry, this.parts, meta, animate, volume);
   }
 
-  build(meta: ModelMeta, animate: Animator = () => {}): Model {
-    const geometry = new BufferGeometry();
-    const attribute = (name: string, data: number[], size: number): void => {
-      geometry.setAttribute(name, new BufferAttribute(new Float32Array(data), size));
-    };
-    attribute('position', this.position, 3);
-    attribute('normal', this.normal, 3);
-    attribute('aColor', this.color, 3);
-    attribute('aMat', this.material, 4);
-    attribute('aBone', this.bone, 3);
-    this.bakeOcclusion(meta.hover === undefined);
-    attribute('aExtra', this.extra, 3);
-    geometry.setIndex(new BufferAttribute(new Uint32Array(this.index), 1));
-    return new Model(geometry, this.parts, meta, animate);
+  /** Fuse identical vertices; `index` is rewritten and the kept vertices are returned. */
+  private merge(): number[] {
+    const count = this.position.length / 3;
+    const words = new Int32Array(9);
+    const heads = new Int32Array(1 << Math.max(8, Math.ceil(Math.log2(count + 1)))).fill(-1);
+    const chain = new Int32Array(count);
+    const all = new Int32Array(count * 9);
+    const remap = new Uint32Array(count);
+    const keep: number[] = [];
+    const { position: p, normal: n, color: c, material: m, bone: b, shape: s, face: f } = this;
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      const i4 = i * 4;
+      words[0] = Math.round(p[i3] * 16384); words[1] = Math.round(p[i3 + 1] * 16384); words[2] = Math.round(p[i3 + 2] * 16384);
+      words[3] = (Math.round(n[i3] * 500) + 512) * 1048576 + (Math.round(n[i3 + 1] * 500) + 512) * 1024 + Math.round(n[i3 + 2] * 500) + 512;
+      words[4] = c[i4] | (c[i4 + 1] << 8) | (c[i4 + 2] << 16) | (c[i4 + 3] << 24);
+      words[5] = m[i4] | (m[i4 + 1] << 8) | (m[i4 + 2] << 16) | (m[i4 + 3] << 24);
+      words[6] = b[i4] | (b[i4 + 1] << 6) | (Math.round(b[i4 + 2] * 255) << 12) | (b[i4 + 3] << 20);
+      words[7] = s[i4 + 1] | (s[i4 + 2] << 8) | (s[i4 + 3] << 16);
+      words[8] = (Math.round(f[i4] * 100) + 128) | ((Math.round(f[i4 + 1] * 100) + 128) << 8) | ((Math.round(f[i4 + 2] * 100) + 128) << 16) | (Math.round(f[i4 + 3] * 100) << 24);
+      let hash = 17;
+      for (let k = 0; k < 9; k++) hash = Math.imul(hash ^ words[k], 0x01000193) ^ (hash >>> 15);
+      const slot = (hash >>> 0) & (heads.length - 1);
+      let at = heads[slot];
+      search: for (; at >= 0; at = chain[at]) {
+        for (let k = 0; k < 9; k++) if (all[at * 9 + k] !== words[k]) continue search;
+        break;
+      }
+      if (at >= 0) { remap[i] = remap[at]; continue; }
+      all.set(words, i * 9);
+      chain[i] = heads[slot];
+      heads[slot] = i;
+      remap[i] = keep.length;
+      keep.push(i);
+    }
+    for (let i = 0; i < this.index.length; i++) this.index[i] = remap[this.index[i]];
+    return keep;
   }
 }
+
+/** Largest emissive strength a vertex can store; the square root keeps faint glows precise. */
+export const GLOW_RANGE = 8;
+/** Longest half side of a plate a vertex can store, in tiles. */
+export const FACE_RANGE = 4;
+
+function clampByte(v: number): number { return Math.max(0, Math.min(255, Math.round(v))); }
+/** Signed square root, so that tiny plates keep their precision. */
+function packLength(v: number): number { return Math.sign(v) * Math.sqrt(Math.min(1, Math.abs(v) / FACE_RANGE)); }

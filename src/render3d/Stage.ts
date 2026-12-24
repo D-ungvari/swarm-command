@@ -5,6 +5,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { Lod } from './kit/lod';
 import { getQualitySetting, type QualityLevel, type QualitySetting } from './quality';
+import { Shading } from './UnitMaterial';
 import type { WorldCamera } from './WorldCamera';
 
 export interface QualityProfile {
@@ -17,13 +18,14 @@ export interface QualityProfile {
   scenery: number;
   /** Detail of unit and structure models. */
   lod: Lod;
+  shading: Shading;
 }
 
 const PROFILES: Record<QualityLevel, QualityProfile> = {
-  low: { pixelRatio: 0.75, shadowSize: 1024, samples: 0, bloom: false, textureSize: 512, scenery: 0.5, lod: Lod.Light },
-  medium: { pixelRatio: 1, shadowSize: 2048, samples: 2, bloom: true, textureSize: 1024, scenery: 0.8, lod: Lod.Medium },
-  high: { pixelRatio: 1.5, shadowSize: 4096, samples: 4, bloom: true, textureSize: 1024, scenery: 1, lod: Lod.Medium },
-  ultra: { pixelRatio: 2, shadowSize: 4096, samples: 4, bloom: true, textureSize: 2048, scenery: 1, lod: Lod.Full },
+  low: { pixelRatio: 0.75, shadowSize: 1024, samples: 0, bloom: false, textureSize: 512, scenery: 0.5, lod: Lod.Light, shading: Shading.Light },
+  medium: { pixelRatio: 1, shadowSize: 2048, samples: 2, bloom: true, textureSize: 1024, scenery: 0.8, lod: Lod.Medium, shading: Shading.Medium },
+  high: { pixelRatio: 1.5, shadowSize: 4096, samples: 4, bloom: true, textureSize: 1024, scenery: 1, lod: Lod.Medium, shading: Shading.Full },
+  ultra: { pixelRatio: 2, shadowSize: 4096, samples: 4, bloom: true, textureSize: 2048, scenery: 1, lod: Lod.Full, shading: Shading.Full },
 };
 
 /** Tone mapping, colour grade and vignette in one pass. */

@@ -4,7 +4,7 @@ import type { AnimState, Model } from '../../render3d/kit';
 import { Lighting, type LightRig } from '../../render3d/Lighting';
 import { ModelField } from '../../render3d/ModelField';
 import { teamColor } from '../../render3d/TeamColors';
-import { createDetailTextures, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from '../../render3d/UnitMaterial';
+import { createSharedUniforms, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from '../../render3d/UnitMaterial';
 
 const STUDIO_RIG: LightRig = { sun: 0xfff2e0, sunIntensity: 3.6, sky: 0xa8ccff, ground: 0x51443c, ambient: 1.3, reflection: 0.8 };
 const ICON_SIZE = 112;
@@ -41,10 +41,7 @@ export class PortraitStudio {
     this.renderer.setPixelRatio(1);
     this.renderer.setClearColor(0x000000, 0);
     this.lighting = new Lighting(this.scene, this.renderer, STUDIO_RIG, 512);
-    const textures = createDetailTextures();
-    this.uniforms = {
-      uBones: { value: null }, uDetail: { value: textures.detail }, uDetailSlope: { value: textures.slope }, uTime: { value: 0 }, uFog: { value: null }, uMapSize: { value: 128 },
-    };
+    this.uniforms = createSharedUniforms();
     this.field = new ModelField(this.uniforms, createUnitMaterial(this.uniforms), createUnitDepthMaterial(this.uniforms), 512);
     this.ground = new Mesh(new PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x2c3440, roughness: 0.9 }));
     this.ground.receiveShadow = true;

@@ -11,7 +11,7 @@ import { Lighting } from './Lighting';
 import { ModelField } from './ModelField';
 import type { QualitySetting } from './quality';
 import { Stage } from './Stage';
-import { createDetailTextures, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from './UnitMaterial';
+import { createSharedUniforms, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from './UnitMaterial';
 import { WorldCamera } from './WorldCamera';
 import { FogOfWar } from './world/fogOfWar';
 import { Scenery } from './world/Scenery';
@@ -40,15 +40,11 @@ export class WorldView {
     this.stage = new Stage(this.camera, quality);
     const { renderer, scene, profile } = this.stage;
     const theme = THEMES[map.theme ?? 'verdant'];
-    const detail = createDetailTextures();
-    this.uniforms = {
-      uBones: { value: null }, uDetail: { value: detail.detail }, uDetailSlope: { value: detail.slope }, uTime: { value: 0 },
-      uFog: { value: this.fog.texture }, uMapSize: { value: MAP_COLS },
-    };
+    this.uniforms = createSharedUniforms(this.fog.texture, MAP_COLS);
     this.lighting = new Lighting(scene, renderer, theme.light, profile.shadowSize);
     this.stage.setBackground(theme.haze);
     this.terrain = new Terrain(renderer, map, theme, this.uniforms, profile.textureSize);
-    this.models = new ModelField(this.uniforms, createUnitMaterial(this.uniforms, { fogOfWar: true }), createUnitDepthMaterial(this.uniforms), undefined, profile.lod);
+    this.models = new ModelField(this.uniforms, createUnitMaterial(this.uniforms, { fogOfWar: true, shading: profile.shading }), createUnitDepthMaterial(this.uniforms), undefined, profile.lod);
     this.particles = new Particles(this.uniforms);
     this.decals = new GroundDecals(this.terrain.field, this.uniforms);
     this.lines = new GroundLines(this.terrain.field);

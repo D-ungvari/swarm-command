@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { AnimState, Model } from './kit/model';
 import { Lod } from './kit/lod';
+import { occlusionAtlas } from './OcclusionAtlas';
 import type { SharedUniforms } from './UnitMaterial';
 
 const TEXELS_PER_BONE = 3;
@@ -11,6 +12,8 @@ const FLOATS_PER_BONE = TEXELS_PER_BONE * 4;
 /** Row width in texels; a multiple of 3 so a bone never straddles two rows. */
 const TEXTURE_WIDTH = 1536;
 const NO_CLIP = 1000;
+/** Instances sharing one attribute value: more than any batch will hold. */
+const VOLUME_REPEAT = 1 << 20;
 
 export interface InstanceLook {
   /** Linear RGB team colour. */
@@ -159,6 +162,11 @@ export class ModelField {
     const base = make(1);
     const team = make(4);
     const fx = make(4);
+    // Where the model's occlusion volume lies: the same for every instance; a negative scale marks flyers
+    const { origin, scale, grounded } = model.volume;
+    const at = occlusionAtlas.place(model);
+    const volume = new InstancedBufferAttribute(new Float32Array([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2], grounded ? scale : -scale]), 4, false, VOLUME_REPEAT);
+    geometry.setAttribute('iVolume', volume);
     geometry.setAttribute('iBase', base);
     geometry.setAttribute('iTeam', team);
     geometry.setAttribute('iFx', fx);

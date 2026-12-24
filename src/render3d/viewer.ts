@@ -5,7 +5,7 @@ import { Lighting, NEUTRAL_RIG } from './Lighting';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS, type ModelFactory } from './models';
 import { ModelField } from './ModelField';
 import { teamColor } from './TeamColors';
-import { createDetailTextures, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from './UnitMaterial';
+import { createSharedUniforms, createUnitDepthMaterial, createUnitMaterial } from './UnitMaterial';
 
 /**
  * Development page that renders a contact sheet of one model. URL parameters:
@@ -34,10 +34,7 @@ const lighting = new Lighting(scene, renderer, NEUTRAL_RIG, 2048);
 const ground = new Mesh(new PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x5b5a50, roughness: 0.95 }));
 ground.receiveShadow = true;
 scene.add(ground);
-const textures = createDetailTextures();
-const uniforms: SharedUniforms = {
-  uBones: { value: null }, uDetail: { value: textures.detail }, uDetailSlope: { value: textures.slope }, uTime: { value: 0 }, uFog: { value: null }, uMapSize: { value: 128 },
-};
+const uniforms = createSharedUniforms();
 const field = new ModelField(uniforms, createUnitMaterial(uniforms), createUnitDepthMaterial(uniforms));
 scene.add(field.group);
 const zergIds = new Set([10, 11, 12, 13, 14, 15, 16, 17, 24, 25, 26, 27, 28, 29, 33, 34, 35]);

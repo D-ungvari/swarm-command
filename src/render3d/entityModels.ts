@@ -1,6 +1,7 @@
 import { BuildingType, UnitType } from '../constants';
 import type { Model } from './kit';
 import { simplifierReady } from './kit/lod';
+import { occlusionAtlas } from './OcclusionAtlas';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from './models';
 
 /** Units whose weapon turns independently of the hull. */
@@ -44,7 +45,7 @@ export async function preloadModels(progress: (done: number, total: number) => v
   let last = performance.now();
   for (let i = 0; i < factories.length; i++) {
     const factory = factories[i];
-    if (factory) getModel(factory);
+    if (factory) occlusionAtlas.place(getModel(factory));
     if (performance.now() - last > 60) {
       progress(i + 1, factories.length);
       await new Promise((resolve) => setTimeout(resolve, 0));

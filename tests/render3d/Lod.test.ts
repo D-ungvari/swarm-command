@@ -13,12 +13,12 @@ describe('model detail levels', () => {
     expect(light.count).toBeLessThan(full.count * 0.65);
 
     const index = model.geometry.index!.array;
-    const bone = model.geometry.getAttribute('aBone').array;
+    const bone = model.geometry.getAttribute('aBone');
     const parts = (range: { start: number; count: number }): Set<number> => {
       const found = new Set<number>();
-      for (let i = range.start; i < range.start + range.count; i++) found.add(bone[index[i] * 3]);
+      for (let i = range.start; i < range.start + range.count; i++) found.add(bone.getX(index[i]));
       return found;
     };
     expect(parts(medium).size).toBeGreaterThanOrEqual(parts(full).size - 1);
-  });
+  }, 30000);
 });

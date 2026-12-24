@@ -399,6 +399,85 @@ export function crawl(upper: PartPose, lower: PartPose, side: number, phase: num
   lower.rz -= lift * raise * 0.55 * side * amount;
 }
 
+/** Rest pose of a two-part leg in model space, for its own side (mirror X for the left and right leg). */
+export interface LegRest { hip: Vec3; knee: Vec3; foot: Vec3 }
+
+const goal = { x: 0, y: 0, z: 0 };
+
+/** Bring `goal` from the space around a moved part into the part's own rest space. */
+function intoPart(pose: PartPose, pivot: Vec3): void {
+  const x = goal.x - pivot[0] - pose.x;
+  const y = goal.y - pivot[1] - pose.y;
+  const z = goal.z - pivot[2] - pose.z;
+  // Undo yaw, pitch, roll in turn
+  const cy = Math.cos(pose.ry); const sy = Math.sin(pose.ry);
+  const x1 = cy * x - sy * z;
+  const z1 = sy * x + cy * z;
+  const cx = Math.cos(pose.rx); const sx = Math.sin(pose.rx);
+  const y2 = cx * y + sx * z1;
+  const z2 = -sx * y + cx * z1;
+  const cz = Math.cos(pose.rz); const sz = Math.sin(pose.rz);
+  goal.x = cz * x1 + sz * y2 + pivot[0];
+  goal.y = -sz * x1 + cz * y2 + pivot[1];
+  goal.z = z2 + pivot[2];
+}
+
+/** Pose = yaw by `turn` after a rotation by `angle` in the upright plane that faces azimuth (`sin`, `cos`). */
+function tilt(pose: PartPose, angle: number, sin: number, cos: number, turn: number): void {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const k = 1 - c;
+  // Rotation about (-cos, 0, sin), as the Euler angles of PartPose
+  pose.rx = -Math.asin(Math.max(-1, Math.min(1, cos * s)));
+  pose.rz = Math.atan2(sin * s, c);
+  pose.ry = Math.atan2(-cos * sin * k, c + sin * sin * k) + turn;
+}
+
+/**
+ * Planted version of `crawl` and `pace` for any two-part leg, splayed or upright. Puts the foot `ahead` (+Z), `up` and `out` (+X) tiles
+ * from its resting place on the ground, whatever the body does: pass the parts the hip hangs from, outermost first, with their pivots,
+ * after posing them. Feed `ahead` and `up` from `footAhead` and `footLift`. Overwrites the leg's rotation; add extra motion afterwards.
+ */
+export function plant(
+  upper: PartPose, lower: PartPose, rest: LegRest, ahead: number, up: number, out = 0,
+  body?: PartPose, bodyPivot?: Vec3, inner?: PartPose, innerPivot?: Vec3,
+): void {
+  const { hip, knee, foot } = rest;
+  goal.x = foot[0] + out;
+  goal.y = foot[1] + up;
+  goal.z = foot[2] + ahead;
+  if (body && bodyPivot) intoPart(body, bodyPivot);
+  if (inner && innerPivot) intoPart(inner, innerPivot);
+  // Work in the upright plane through hip and foot; what the knee sticks out of it never changes
+  const fx = foot[0] - hip[0];
+  const fz = foot[2] - hip[2];
+  const fu = Math.hypot(fx, fz) || 1e-6;
+  const sin = fx / fu;
+  const cos = fz / fu;
+  const fv = foot[1] - hip[1];
+  const ku = (knee[0] - hip[0]) * sin + (knee[2] - hip[2]) * cos;
+  const kv = knee[1] - hip[1];
+  const gx = goal.x - hip[0];
+  const gz = goal.z - hip[2];
+  // Signed distance along the plane, so a foot that passes under the hip does not spin the leg round
+  let turn = Math.atan2(gx, gz) - Math.atan2(fx, fz);
+  turn -= Math.PI * 2 * Math.round(turn / (Math.PI * 2));
+  let gu = Math.hypot(gx, gz);
+  if (Math.abs(turn) > Math.PI / 2) { turn -= Math.sign(turn) * Math.PI; gu = -gu; }
+  const gv = goal.y - hip[1];
+  const thigh = Math.hypot(ku, kv);
+  const shin = Math.hypot(fu - ku, fv - kv);
+  const reach = Math.max(Math.abs(thigh - shin) + 1e-4, Math.min(thigh + shin - 1e-4, Math.hypot(gu, gv)));
+  const bend = Math.acos(Math.max(-1, Math.min(1, (thigh * thigh + reach * reach - shin * shin) / (2 * thigh * reach))));
+  const side = ku * fv - kv * fu > 0 ? -1 : 1;
+  const toFoot = Math.atan2(gv, gu);
+  const upperAngle = toFoot + side * bend;
+  const lowerAngle = Math.atan2(Math.sin(toFoot) * reach - Math.sin(upperAngle) * thigh, Math.cos(toFoot) * reach - Math.cos(upperAngle) * thigh);
+  const first = upperAngle - Math.atan2(kv, ku);
+  tilt(upper, first, sin, cos, turn);
+  tilt(lower, lowerAngle - Math.atan2(fv - kv, fu - ku) - first, sin, cos, 0);
+}
+
 /** Fore-and-aft step for upright legs that swing under the body. */
 export function pace(upper: PartPose, lower: PartPose, phase: number, amount: number, reach: number, bend: number, stance = 0.6): number {
   const c = stepCycle(phase, stance);

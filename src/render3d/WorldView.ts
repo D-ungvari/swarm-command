@@ -1,0 +1,112 @@
+import { MAP_COLS } from '../constants';
+import type { MapData } from '../map/MapData';
+import { preloadModels } from './entityModels';
+import { EntityRenderer, type FrameContext } from './EntityRenderer';
+import { CombatEffects } from './fx/CombatEffects';
+import { GroundDecals } from './fx/GroundDecals';
+import { GroundLines } from './fx/GroundLines';
+import { Particles } from './fx/Particles';
+import type { Model } from './kit';
+import { Lighting } from './Lighting';
+import { ModelField } from './ModelField';
+import { Stage, type QualitySetting } from './Stage';
+import { createDetailTextures, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from './UnitMaterial';
+import { WorldCamera } from './WorldCamera';
+import { FogOfWar } from './world/fogOfWar';
+import { Scenery } from './world/Scenery';
+import { Terrain } from './world/Terrain';
+import { THEMES } from './world/themes';
+import { Weather } from './world/Weather';
+
+/** The rendered battlefield. Owns every GPU resource of a match. */
+export class WorldView {
+  readonly camera = new WorldCamera();
+  readonly stage: Stage;
+  readonly entities: EntityRenderer;
+  readonly particles: Particles;
+  readonly decals: GroundDecals;
+  readonly lines: GroundLines;
+  readonly effects: CombatEffects;
+  readonly fog = new FogOfWar();
+  readonly terrain: Terrain;
+  private readonly lighting: Lighting;
+  private readonly models: ModelField;
+  private readonly scenery: Scenery;
+  private readonly weather: Weather;
+  private readonly uniforms: SharedUniforms;
+
+  constructor(map: MapData, quality?: QualitySetting) {
+    this.stage = new Stage(this.camera, quality);
+    const { renderer, scene, profile } = this.stage;
+    const theme = THEMES[map.theme ?? 'verdant'];
+    const detail = createDetailTextures();
+    this.uniforms = {
+      uBones: { value: null }, uDetail: { value: detail.detail }, uDetailSlope: { value: detail.slope }, uTime: { value: 0 },
+      uFog: { value: this.fog.texture }, uMapSize: { value: MAP_COLS },
+    };
+    this.lighting = new Lighting(scene, renderer, theme.light, profile.shadowSize);
+    this.stage.setBackground(theme.haze);
+    this.terrain = new Terrain(renderer, map, theme, this.uniforms, profile.textureSize);
+    this.models = new ModelField(this.uniforms, createUnitMaterial(this.uniforms, { fogOfWar: true }), createUnitDepthMaterial(this.uniforms));
+    this.particles = new Particles(this.uniforms);
+    this.decals = new GroundDecals(this.terrain.field, this.uniforms);
+    this.lines = new GroundLines(this.terrain.field);
+    this.effects = new CombatEffects(this.particles, this.decals, this.terrain.field);
+    this.entities = new EntityRenderer(this.models, this.camera);
+    this.entities.attach(map, this.terrain.field, this.effects, this.decals);
+    this.scenery = new Scenery(map, this.terrain.field, theme, profile.scenery);
+    this.weather = new Weather(theme);
+    this.camera.setField(this.terrain.field);
+    scene.add(this.terrain.group, this.models.group, this.decals.mesh, this.lines.mesh, this.particles.mesh);
+  }
+
+  static async create(map: MapData, progress: (done: number, total: number) => void, quality?: QualitySetting): Promise<WorldView> {
+    await preloadModels(progress);
+    const view = new WorldView(map, quality);
+    view.terrain.settleCreep();
+    return view;
+  }
+
+  /**
+   * Draw one frame. `overlay` runs after the entities are placed, so selection rings and
+   * order lines can use this frame's interpolated positions.
+   */
+  render(ctx: FrameContext, frameMs: number, overlay?: () => void): void {
+    this.uniforms.uTime.value = ctx.time;
+    this.fog.setEnabled(ctx.fogEnabled);
+    this.fog.update(frameMs / 1000);
+    this.terrain.updateCreep(ctx.dt);
+    const seen = this.camera.visibleTiles();
+    this.decals.begin(ctx.time);
+    this.lines.begin(ctx.time);
+    this.models.begin();
+    this.scenery.draw(this.models, ctx.time, seen);
+    // Effects read the clock for spawn times, so it must be current before entities fire
+    this.particles.update(ctx.time);
+    this.entities.render(ctx);
+    this.effects.update();
+    this.weather.update(this.particles, ctx.dt, seen);
+    overlay?.();
+    this.models.end();
+    this.decals.end();
+    this.lines.end();
+    this.particles.update(ctx.time);
+
+    const half = Math.max(seen.right - seen.left, seen.bottom - seen.top) * 0.5 + 3;
+    this.lighting.follow((seen.left + seen.right) / 2, (seen.top + seen.bottom) / 2 + 0.5, Math.ceil(half));
+    this.stage.render(frameMs);
+  }
+
+  /** Place a stand-alone prop for this frame; call from the overlay callback. */
+  drawProp(model: Model, x: number, z: number, owner: number, time: number): void {
+    this.entities.drawProp(model, x, z, owner, time);
+  }
+
+  dispose(): void {
+    this.terrain.dispose();
+    this.models.dispose();
+    this.lighting.dispose();
+    this.fog.dispose();
+    this.stage.dispose();
+  }
+}

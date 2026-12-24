@@ -17,8 +17,8 @@ export const NEUTRAL_RIG: LightRig = {
   sun: 0xfff0dc, sunIntensity: 3.4, sky: 0x9fc4ff, ground: 0x4a4038, ambient: 0.85, reflection: 0.55,
 };
 
-/** Sun direction: high from the upper left, so shadows fall toward the viewer's lower right. */
-export const SUN_OFFSET = { x: -14, y: 26, z: -9 } as const;
+/** Sun direction: high from the lower left, so cliff faces and units are lit on the side the camera sees. */
+export const SUN_OFFSET = { x: -15, y: 24, z: 8 } as const;
 
 export class Lighting {
   readonly sun: DirectionalLight;

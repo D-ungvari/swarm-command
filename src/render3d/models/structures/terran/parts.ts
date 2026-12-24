@@ -115,7 +115,7 @@ export function loft(layers: ReadonlyArray<Layer>): BufferGeometry {
 
 /**
  * A structure repeats the same small shapes dozens of times, and preparing a shape costs more than placing it. Shapes from here are
- * shared: never change one, clone it first.
+ * shared: never change one, clone it first. Moving one throws, because it would move the same shape in every other model too.
  */
 const shapes = new Map<string, BufferGeometry>();
 function shared(key: string, make: () => BufferGeometry): BufferGeometry {
@@ -124,6 +124,8 @@ function shared(key: string, make: () => BufferGeometry): BufferGeometry {
     // Enough for one structure; the next one starts afresh
     if (shapes.size > 400) shapes.clear();
     shapes.set(key, shape = make());
+    // translate, rotate and scale all end here; a clone has the usual method again
+    shape.applyMatrix4 = () => { throw new Error(`Shared shape ${key} was changed in place: clone it first`); };
   }
   return shape;
 }

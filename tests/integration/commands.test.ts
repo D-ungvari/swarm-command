@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
-import { Faction, UnitType, BuildingType, BuildState, TILE_SIZE } from '../../src/constants';
+import { armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
+import { ArmorClass, Faction, UnitType, BuildingType, BuildState, TILE_SIZE } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { addEntity, createWorld, entityIsAlive } from '../../src/ecs/world';
 import { disposeEntity } from '../../src/ecs/EntityLifecycle';
@@ -169,6 +169,7 @@ describe('E04 canonical command envelopes', () => {
     energy[caster] = 200;
     const target = spawnActor(world, Faction.Zerg);
     unitType[target] = UnitType.Zergling;
+    armorClass[target] = ArmorClass.Light | ArmorClass.Biological;
     posX[target] = 20;
     posY[target] = 20;
     const gateway = new CommandGateway(world);
@@ -187,8 +188,8 @@ describe('E04 canonical command envelopes', () => {
     const batch = gateway.execute([admission.envelope], 1, Faction.Terran, resources);
     commandSystem(world, batch.commands, null as never, map as never, 1, resources, Faction.Terran);
 
-    expect(hpCurrent[target]).toBeLessThan(hpMax[target]);
-    expect(hpCurrent[decoy]).toBe(hpMax[decoy]);
+    expect(snipeEnd[caster]).toBeGreaterThan(1);
+    expect(snipeTarget[caster]).toBe(target);
   });
 
   it('keeps a captured air target for Parasitic Bomb', () => {

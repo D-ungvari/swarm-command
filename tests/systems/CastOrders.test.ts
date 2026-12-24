@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, TILE_SIZE, UnitType } from '../../src/constants';
-import { cargoCapacity, commandMode, energy, hpCurrent, injectQueue, injectTimer, loadedInto, posX, posY, resetComponents } from '../../src/ecs/components';
+import { cargoCapacity, commandMode, energy, hpCurrent, injectQueue, injectTimer, loadedInto, posX, posY, resetComponents, snipeEnd } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import type { MapData } from '../../src/map/MapData';
@@ -96,11 +96,12 @@ describe('casts on something out of reach', () => {
     const snipe: GameCommand = { type: CommandType.Snipe, wx: at(25), wy: at(5), targetEid: target, units: [caster] };
     step([snipe]);
     posY[target] = at(25);
-    run(20, () => energy[caster] < 100);
-    expect(energy[caster]).toBe(25);
+    run(20, () => snipeEnd[caster] > 0);
+    expect(snipeEnd[caster]).toBeGreaterThan(0);
     expect(posY[caster]).toBeGreaterThan(at(6));
 
     energy[caster] = 100;
+    snipeEnd[caster] = 0;
     posX[target] = at(55);
     step([{ ...snipe, wx: at(55), wy: at(25) }]);
     run(0.5);

@@ -13,7 +13,7 @@ import {
   boostEndTime, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
 import { spatialHash } from '../ecs/SpatialHash';
-import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
+import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MUSCULAR_AUGMENTS_ON_CREEP } from '../constants';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
@@ -307,12 +307,12 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       const row = Math.floor(posY[eid] / TILE_SIZE);
       if (col >= 0 && col < map.cols && row >= 0 && row < map.rows) {
         if (map.creepMap[row * map.cols + col] === 1) {
-          effectiveSpeed *= unitType[eid] === UnitType.Queen ? 2.67 : 1.3;
+          effectiveSpeed *= unitType[eid] === UnitType.Queen ? 2.67 : unitType[eid] === UnitType.Hydralisk && moveSpeed[eid] > 3.5 * TILE_SIZE ? MUSCULAR_AUGMENTS_ON_CREEP : 1.3;
         }
       }
     }
 
-    // Medivac Boost: 50% speed increase while active
+    // Medivac Boost
     if (boostEndTime[eid] > 0 && gameTime < boostEndTime[eid]) {
       effectiveSpeed *= MEDIVAC_BOOST_SPEED_MULT;
     }

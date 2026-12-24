@@ -17,7 +17,7 @@ import {
   fungalLandTime, fungalLandX, fungalLandY,
   kd8LandTime, kd8LandX, kd8LandY,
   bonusDmg, bonusVsTag,
-  causticTarget,
+  armorClass, atkFlashTimer, causticOn, causticSince, causticTarget, fungalEnd, killCount, snipeEnd, snipeHealth, snipeTarget,
   lockOnTarget, lockOnEndTime,
   isAir,
   parasiticBombEndTime, parasiticBombCasterFaction,
@@ -36,7 +36,8 @@ import {
   QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN,
   INJECT_LARVA_COST, INJECT_LARVA_TIME,
   BuildState, isHatchType,
-  CAUSTIC_SPRAY_DPS, CAUSTIC_SPRAY_RANGE,
+  CAUSTIC_SPRAY_DPS, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_RANGE, CAUSTIC_SPRAY_WARM_UP,
+  SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_LEASH, SNIPE_PSIONIC_BONUS,
   LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE,
   PARASITIC_BOMB_RADIUS, PARASITIC_BOMB_DPS,
   KD8_DAMAGE, KD8_RADIUS,
@@ -69,6 +70,8 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processCorrosiveBile(world, gameTime, events);
   processKD8Charge(world, gameTime, events);
   processFungalGrowth(world, gameTime, events);
+  processFungalDamage(world, dt, gameTime);
+  processSnipes(world, gameTime, events);
   processCausticSpray(world, dt, gameTime, events);
   processLockOn(world, dt, gameTime, events);
   processParasiticBomb(world, dt, gameTime, events);
@@ -287,7 +290,8 @@ function processQueenEnergyRegen(world: World, dt: number): void {
 function processWidowMineSentinel(world: World, gameTime: number, events?: SimulationEventSink): void {
   const SENTINEL_DAMAGE = 125;
   const SENTINEL_RANGE = 5 * TILE_SIZE;       // 5 tiles in pixels
-  const SENTINEL_SPLASH = 2.0 * TILE_SIZE;    // 2 tile splash radius in pixels
+  const SENTINEL_SPLASH = 1.5 * TILE_SIZE;
+  const SENTINEL_SPLASH_DAMAGE = 40;
   const SENTINEL_COOLDOWN = 29.0;             // seconds
   const SENTINEL_PROJ_SPEED = 400;            // px/s for visual
 
@@ -343,7 +347,7 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
         color: dmgColor,
     });
 
-    // Splash: deal 125 raw damage to ALL units within 2.0 tiles (SC2: friendly fire enabled)
+    // Splash: everyone near the target, friends included
     const splashSq = SENTINEL_SPLASH * SENTINEL_SPLASH;
     const splashCandidates = spatialHash.queryRadius(posX[nearestEid], posY[nearestEid], SENTINEL_SPLASH);
     for (const other of splashCandidates) {
@@ -354,13 +358,13 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
       const sdx = posX[other] - posX[nearestEid];
       const sdy = posY[other] - posY[nearestEid];
       if (sdx * sdx + sdy * sdy <= splashSq) {
-        hpCurrent[other] = Math.max(0, hpCurrent[other] - SENTINEL_DAMAGE);
+        hpCurrent[other] = Math.max(0, hpCurrent[other] - SENTINEL_SPLASH_DAMAGE);
         const splashFac = faction[other] as Faction;
         const splashColor = splashFac === Faction.Terran ? 0xff4444 : 0xaaddff;
         emitDamageIndicator(events, {
             x: posX[other],
             y: posY[other],
-            amount: SENTINEL_DAMAGE,
+            amount: SENTINEL_SPLASH_DAMAGE,
             time: gameTime,
             color: splashColor,
         });
@@ -477,11 +481,46 @@ function processKD8Charge(world: World, gameTime: number, events?: SimulationEve
   }
 }
 
+const FUNGAL = { damage: 25, duration: 3, slow: 0.75 } as const;
+
+/** Whoever stood in a fungal cloud loses its damage bit by bit. */
+function processFungalDamage(world: World, dt: number, gameTime: number): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (fungalEnd[eid] <= 0) continue;
+    if (gameTime >= fungalEnd[eid] || hpCurrent[eid] <= 0) { fungalEnd[eid] = 0; continue; }
+    hpCurrent[eid] = Math.max(0, hpCurrent[eid] - (FUNGAL.damage / FUNGAL.duration) * dt);
+    lastCombatTime[eid] = gameTime;
+  }
+}
+
+/** Steady Targeting: Ghosts aim for a moment, then fire. Damage, a new order or a target out of reach breaks it off at no cost. */
+function processSnipes(world: World, gameTime: number, events?: SimulationEventSink): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (snipeEnd[eid] <= 0) continue;
+    const target = snipeTarget[eid];
+    if (hpCurrent[eid] <= 0 || hpCurrent[eid] < snipeHealth[eid] || !entityExists(world, target) || hpCurrent[target] <= 0 || loadedInto[target] > 0
+      || (armorClass[target] & ArmorClass.Biological) === 0 || bodyGap(eid, target) > SNIPE_LEASH * TILE_SIZE) {
+      snipeEnd[eid] = 0;
+      continue;
+    }
+    snipeHealth[eid] = hpCurrent[eid];
+    if (gameTime < snipeEnd[eid]) continue;
+    snipeEnd[eid] = 0;
+    energy[eid] -= SNIPE_ENERGY_COST;
+    const damage = SNIPE_DAMAGE + ((armorClass[target] & ArmorClass.Psionic) !== 0 ? SNIPE_PSIONIC_BONUS : 0);
+    hpCurrent[target] = Math.max(0, hpCurrent[target] - damage);
+    lastCombatTime[target] = gameTime;
+    if (hpCurrent[target] <= 0) killCount[eid]++;
+    atkFlashTimer[eid] = 0.12;
+    events?.emit({ type: 'projectile', fromX: posX[eid], fromY: posY[eid], toX: posX[target], toY: posY[target], unitType: UnitType.Ghost, speed: 900, time: gameTime });
+    emitDamageIndicator(events, { x: posX[target], y: posY[target], amount: damage, time: gameTime, color: 0x00ccff });
+    events?.emit({ type: 'sound', cue: 'snipe' });
+  }
+}
+
 function processFungalGrowth(world: World, gameTime: number, events?: SimulationEventSink): void {
-  const FUNGAL_DAMAGE = 30;
   const FUNGAL_RADIUS = 2.25 * TILE_SIZE;
   const FUNGAL_RADIUS_SQ = FUNGAL_RADIUS * FUNGAL_RADIUS;
-  const FUNGAL_SLOW_DURATION = 2.85; // seconds (SC2 LotV)
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Infestor) continue;
@@ -499,11 +538,12 @@ function processFungalGrowth(world: World, gameTime: number, events?: Simulation
       const dx = posX[other] - fx;
       const dy = posY[other] - fy;
       if (dx * dx + dy * dy <= FUNGAL_RADIUS_SQ) {
-        hpCurrent[other] = Math.max(0, hpCurrent[other] - FUNGAL_DAMAGE);
-        // Full root for 2.85s (SC2 LotV) — Ultralisk immune (Frenzied passive)
+        // A second cloud starts the time again but does not bite twice as hard
+        fungalEnd[other] = gameTime + FUNGAL.duration;
+        // Ultralisks cannot be slowed (Frenzied)
         if (unitType[other] !== UnitType.Ultralisk) {
-          slowFactor[other] = 1.0;
-          slowEndTime[other] = gameTime + FUNGAL_SLOW_DURATION;
+          slowFactor[other] = FUNGAL.slow;
+          slowEndTime[other] = gameTime + FUNGAL.duration;
         }
       }
     }
@@ -522,14 +562,14 @@ function processFungalGrowth(world: World, gameTime: number, events?: Simulation
 function processCausticSpray(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   // Half a tile of grace, so standing exactly at the edge does not cut the stream
   const reach = (CAUSTIC_SPRAY_RANGE + 0.5) * TILE_SIZE;
-  const dmg = CAUSTIC_SPRAY_DPS * dt;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Corruptor) continue;
     if (hpCurrent[eid] <= 0) continue;
 
     const tgt = resolveOrderRelationship(world, 'caustic', eid) ?? causticTarget[eid];
-    if (tgt < 1) continue;
+    if (tgt < 1) { causticOn[eid] = -1; continue; }
+    if (causticOn[eid] !== tgt) { causticOn[eid] = tgt; causticSince[eid] = gameTime; }
 
     // Validate target is still alive and is a building
     if (hpCurrent[tgt] <= 0 || !hasComponents(world, tgt, BUILDING | HEALTH)) {
@@ -544,7 +584,8 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
     }
 
     // Deal channeled damage
-    hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dmg);
+    const dps = gameTime - causticSince[eid] < CAUSTIC_SPRAY_WARM_UP ? CAUSTIC_SPRAY_DPS : CAUSTIC_SPRAY_FULL_DPS;
+    hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dps * dt);
 
     // Push periodic damage events (throttle to once per second for visual clarity)
     if (Math.random() < dt * 2) {
@@ -553,7 +594,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
       emitDamageIndicator(events, {
         x: posX[tgt],
         y: posY[tgt],
-        amount: CAUSTIC_SPRAY_DPS,
+        amount: dps,
         time: gameTime,
         color: dmgColor,
       });

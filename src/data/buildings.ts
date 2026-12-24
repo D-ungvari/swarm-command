@@ -1,4 +1,4 @@
-import { Faction, BuildingType, UnitType, BUILDING_COLOR, ZERG_COLOR, ROCK_COLOR } from '../constants';
+import { ArmorClass, Faction, BuildingType, UnitType, BUILDING_COLOR, ZERG_COLOR, ROCK_COLOR } from '../constants';
 import type { BuildingDef } from '../types';
 
 export const BUILDING_DEFS: Record<number, BuildingDef> = {
@@ -50,7 +50,7 @@ export const BUILDING_DEFS: Record<number, BuildingDef> = {
     range: 6,
     attackCooldown: 1430,
     splashRadius: 1.25,
-    armor: 3,
+    armor: 2,
     canTargetGround: 1,
     canTargetAir: 0,
   },
@@ -248,7 +248,8 @@ export const BUILDING_DEFS: Record<number, BuildingDef> = {
     produces: [],
     color: BUILDING_COLOR,
     requires: BuildingType.EngineeringBay,
-    damage: 12,
+    damage: 24,
+    shots: 2,
     range: 7,
     attackCooldown: 610,
     canTargetGround: 0,
@@ -403,9 +404,12 @@ export const BUILDING_DEFS: Record<number, BuildingDef> = {
     produces: [],
     color: ZERG_COLOR,
     requires: BuildingType.SpawningPool,
-    damage: 25.9,
+    damage: 25,
+    bonusDamage: 5,
+    bonusVsTag: ArmorClass.Armored,
+    armor: 2,
     range: 7,
-    attackCooldown: 1430,
+    attackCooldown: 1320,
     canTargetGround: 1,
     canTargetAir: 0,
   },
@@ -423,9 +427,11 @@ export const BUILDING_DEFS: Record<number, BuildingDef> = {
     produces: [],
     color: ZERG_COLOR,
     requires: BuildingType.SpawningPool,
-    damage: 15,
+    damage: 20,
+    bonusDamage: 10,
+    bonusVsTag: ArmorClass.Biological,
     range: 7,
-    attackCooldown: 860,
+    attackCooldown: 610,
     canTargetGround: 0,
     canTargetAir: 1,
   },

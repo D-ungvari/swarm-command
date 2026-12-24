@@ -8,7 +8,7 @@ import { resolveCastRange } from './CastOrders';
 import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX,
   moveTargetY, hpMax, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
-  moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
+  armorClass, snipeEnd, snipeHealth, snipeTarget, moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
   buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
   burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
   bonusVsTag, atkLastTime, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
@@ -31,7 +31,7 @@ import {
   STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS,
   SIEGE_PACK_TIME,
   INJECT_LARVA_COST, INJECT_LARVA_TIME, 
-  SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_RANGE,
+  SNIPE_CHANNEL_TIME, SNIPE_ENERGY_COST, SNIPE_RANGE,
   EMP_RANGE, EMP_RADIUS, EMP_ENERGY_DRAIN, EMP_ENERGY_COST,
   TRANSFUSE_HEAL, TRANSFUSE_ENERGY_COST, TRANSFUSE_RANGE,
   CAUSTIC_SPRAY_RANGE,
@@ -434,30 +434,17 @@ export function commandSystem(
         if (!cmd.units) break;
         const SNIPE_RANGE_PX = SNIPE_RANGE * TILE_SIZE;
         for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Ghost) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < SNIPE_ENERGY_COST) continue;
+          if (unitType[eid] !== UnitType.Ghost || hpCurrent[eid] <= 0 || snipeEnd[eid] > 0 || energy[eid] < SNIPE_ENERGY_COST) continue;
           const myFac = faction[eid];
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | UNIT_TYPE | HEALTH, SNIPE_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
-          if (bestTgt === 0) continue;
-          energy[eid] -= SNIPE_ENERGY_COST;
-          hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - SNIPE_DAMAGE);
-          events?.emit({ type: 'projectile',
-            fromX: posX[eid], fromY: posY[eid],
-            toX: posX[bestTgt], toY: posY[bestTgt],
-            unitType: UnitType.Ghost,
-            speed: 400,
-            time: gameTime,
-          });
-          events?.emit({ type: 'damage-indicator', damage: {
-            x: posX[bestTgt],
-            y: posY[bestTgt],
-            amount: SNIPE_DAMAGE,
-            time: gameTime,
-            color: 0x00ccff,
-          } });
-          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x00ccff, gameTime);
-          events?.emit({ type: 'sound', cue: 'snipe' });
+          const target = pickTarget(world, cmd, eid, POSITION | UNIT_TYPE | HEALTH, SNIPE_RANGE_PX,
+            (other) => faction[other] !== myFac && faction[other] !== 0 && (armorClass[other] & ArmorClass.Biological) !== 0);
+          if (target === 0) continue;
+          // Stand and take aim; processSnipes in AbilitySystem fires the round
+          stopUnits(world, [eid]);
+          snipeTarget[eid] = target;
+          snipeEnd[eid] = gameTime + SNIPE_CHANNEL_TIME;
+          snipeHealth[eid] = hpCurrent[eid];
+          emitCommandPing(events, posX[target], posY[target], 0x00ccff, gameTime);
         }
         break;
       }
@@ -1066,8 +1053,8 @@ export function vikingTransform(world: World, units: number[]): void {
       atkDamage[eid] = 12;
       atkHitCount[eid] = 1;
       atkCooldown[eid] = 710;
-      bonusDmg[eid] = 0;
-      bonusVsTag[eid] = -1;
+      bonusDmg[eid] = 8;
+      bonusVsTag[eid] = ArmorClass.Mechanical;
     } else {
       // Assault (ground) → Fighter (air)
       isAir[eid] = 1;
@@ -1100,7 +1087,7 @@ function hellionTransform(units: number[]): void {
       atkCooldown[eid] = 1430;
       moveSpeed[eid] = 3.15 * TILE_SIZE;
       atkSplash[eid] = 1.0;
-      bonusDmg[eid] = 0; // +12 only with Infernal Pre-Igniter, which is not in the game
+      bonusDmg[eid] = 0; // +12 vs Light only with Infernal Pre-Igniter, which is not in the game
       renderWidth[eid] = 20;
       renderHeight[eid] = 16;
     } else {
@@ -1121,7 +1108,7 @@ function hellionTransform(units: number[]): void {
   }
 }
 
-/** Toggle Thor anti-air mode: Javelin Missiles (0) ↔ Explosive Payload (1) */
+/** Toggle Thor anti-air mode: High Impact Payload (0) ↔ Explosive Payload (1) */
 function thorModeSwitch(units: number[]): void {
   for (const eid of units) {
     if (unitType[eid] !== UnitType.Thor) continue;

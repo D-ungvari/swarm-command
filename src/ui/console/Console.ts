@@ -1,4 +1,4 @@
-import { volleyDamage, volleyShots, weaponRange } from '../../systems/weapons';
+import { volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponRange } from '../../systems/weapons';
 import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker } from '../../systems/CargoSystem';
@@ -9,7 +9,7 @@ import { BUILDING_DEFS } from '../../data/buildings';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
 import {
-  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, burrowed,
+  addonPending, addonProgress, addonTimeTotal, addonType, armorClass, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, burrowed,
   cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, moveSpeed, prodProgress, prodQueue,
   PROD_QUEUE_MAX, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, RESOURCE,
   resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
@@ -86,7 +86,7 @@ interface QueueEntry { subject: Subject | null; glyph?: string; label: string; f
 
 /** Bottom bar: control groups, selection, live portrait and command card. The minimap sits on its left plate. */
 /** Armour tags as a list that starts with a comma. */
-const tagNames = (tags: number): string => (tags <= 0 ? '' : `${tags & ArmorClass.Light ? ', light' : ''}${tags & ArmorClass.Armored ? ', armored' : ''}${tags & ArmorClass.Massive ? ', massive' : ''}`);
+const tagNames = (tags: number): string => (tags <= 0 ? '' : `${tags & ArmorClass.Light ? ', light' : ''}${tags & ArmorClass.Armored ? ', armored' : ''}${tags & ArmorClass.Biological ? ', biological' : ''}${tags & ArmorClass.Mechanical ? ', mechanical' : ''}${tags & ArmorClass.Psionic ? ', psionic' : ''}${tags & ArmorClass.Massive ? ', massive' : ''}`);
 
 type StatLine = (label: string, read: () => string) => void;
 
@@ -428,7 +428,7 @@ export class Console {
     if (atkDamage[eid] <= 0) return;
     const damage = (air: boolean): string => {
       const shots = volleyShots(eid, air);
-      const bonus = bonusDmg[eid] > 0 ? ` (+${num(bonusDmg[eid] / shots)} vs ${tagNames(bonusVsTag[eid]).slice(2)})` : '';
+      const bonus = volleyBonus(eid, air) > 0 ? ` (+${num(volleyBonus(eid, air) / shots)} vs ${tagNames(volleyBonusTags(eid, air)).slice(2)})` : '';
       return `${num(volleyDamage(eid, air) / shots)}${shots > 1 ? ` ×${shots}` : ''}${bonus}`;
     };
     const range = (air: boolean): string => num(weaponRange(eid, air) / TILE_SIZE);
@@ -436,7 +436,8 @@ export class Console {
     const twoWeapons = ground && canTargetAir[eid] === 1 && (damage(true) !== damage(false) || range(true) !== range(false));
     line('Damage', () => damage(!ground));
     if (twoWeapons) line('Damage to air', () => damage(true));
-    line('Weapon cooldown', () => `${num(atkCooldown[eid] / 1000)} s`);
+    const pause = (air: boolean): string => num(weaponCooldown(eid, air) / 1000);
+    line('Weapon cooldown', () => (twoWeapons && pause(true) !== pause(false) ? `${pause(false)} s, air ${pause(true)} s` : `${pause(!ground)} s`));
     line('Range', () => (twoWeapons && range(true) !== range(false) ? `${range(false)}, air ${range(true)}` : range(!ground)));
   }
 
@@ -445,7 +446,7 @@ export class Console {
     const def = UNIT_DEFS[type];
     const line = this.statLines(row);
     this.live.push(() => {
-      const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}${tagNames(def?.armorClass ?? 0)}`;
+      const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}${tagNames(armorClass[eid])}`;
       sub.textContent = burrowed[eid] === 1 ? `${kind}, burrowed` : siegeMode[eid] === 1 ? `${kind}, sieged` : kind;
     });
     this.weaponLines(eid, line);

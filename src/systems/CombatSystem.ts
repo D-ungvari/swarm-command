@@ -12,7 +12,7 @@ import {
   movePathIndex, setPath,
   unitType,
   slowEndTime, slowFactor, siegeMode, lastCombatTime,
-  bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime,
+  snipeEnd, bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime,
   burrowed,
   isAir, canTargetGround, canTargetAir,
   thorMode,
@@ -20,7 +20,7 @@ import {
   neuralStunEndTime,
 } from '../ecs/components';
 import { findBestTarget } from '../ecs/queries';
-import { volleyDamage, volleyShots, weaponRange } from './weapons';
+import { bonusStep, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponRange } from './weapons';
 import { bodyGap } from '../ecs/bodies';
 import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
@@ -173,7 +173,9 @@ function impale(world: World, eid: number, target: number, range: number, width:
     const dy = posY[other] - posY[eid];
     const along = dx * ux + dy * uy;
     if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > (width / 2) * TILE_SIZE + bodyRadius[other]) continue;
-    strike(world, eid, other, atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + weapon, gameTime, resources, events);
+    const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
+    const growth = bonus > 0 ? getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType) * bonusStep(eid) : 0;
+    strike(world, eid, other, atkDamage[eid] + bonus + growth + weapon, gameTime, resources, events);
   }
 }
 
@@ -219,7 +221,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Widow Mine attacks via sentinel missile ability (AbilitySystem), not normal combat
     if (unitType[eid] === UnitType.WidowMine) continue;
 
-    if (jammed(eid, gameTime)) continue;
+    if (jammed(eid, gameTime) || snipeEnd[eid] > 0) continue;
 
     if (zoneState[eid] !== Zone.None) {
       if (zoneState[eid] === Zone.Active) fireIntoZone(world, eid, gameTime, resources, events);
@@ -342,7 +344,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // --- Attack execution ---
     // Convert cooldown from ms to seconds for comparison
-    const cooldownSec = atkCooldown[eid] / 1000;
+    const cooldownSec = weaponCooldown(eid, versusAir) / 1000;
     if (gameTime - atkLastTime[eid] < cooldownSec) continue;
 
     // Fire!
@@ -375,7 +377,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const hits = volleyShots(eid, versusAir);
     const baseDmg = unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING) ? BANELING_BUILDING_DAMAGE : volleyDamage(eid, versusAir);
     const thorSplashActive = unitType[eid] === UnitType.Thor && versusAir && thorMode[eid] !== 0;
-    const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[tgt]);
+    const bonus = getBonusDamage(volleyBonus(eid, versusAir), volleyBonusTags(eid, versusAir), armorClass[tgt]);
     const weaponBonus = getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType);
     const armorBonus = getArmorBonus(resources, faction[tgt], unitType[tgt] as UnitType);
     const vetBonus = veterancyEnabled ? veterancyLevel[eid] : 0; // 0-3 extra damage
@@ -386,10 +388,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const perHitBonus = bonus / hits;
     // Heavier shots gain more per weapon level: +1 below 15 damage, +2 below 25, +3 below 40
     const perHitWeapon = weaponBonus * (perHitDmg < 15 ? 1 : perHitDmg < 25 ? 2 : perHitDmg < 40 ? 3 : 4);
+    const perHitGrowth = bonus > 0 ? weaponBonus * bonusStep(eid) : 0;
     const perHitVet = vetBonus / hits;
     let rawDmg = 0;
     for (let h = 0; h < hits; h++) {
-      rawDmg += Math.max(0.5, (perHitDmg + perHitBonus + perHitWeapon + perHitVet) - totalArmor);
+      rawDmg += Math.max(0.5, (perHitDmg + perHitBonus + perHitGrowth + perHitWeapon + perHitVet) - totalArmor);
     }
 
     // Apply damage
@@ -551,7 +554,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
           const sBonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
           const sArmorBonus = getArmorBonus(resources, faction[other], unitType[other] as UnitType);
           const base = unitType[eid] === UnitType.Baneling && hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE : atkDamage[eid] + sBonus;
-          const fullDmg = Math.max(0.5, (base + perHitWeapon) - (baseArmor[other] + sArmorBonus));
+          const fullDmg = Math.max(0.5, (base + (sBonus > 0 ? weaponBonus * bonusStep(eid) : 0) + perHitWeapon) - (baseArmor[other] + sArmorBonus));
           // SC2 splash zones: inner 100%, middle 50%, outer 25%
           // Banelings hit evenly; an ultralisk's cleave is a third
           const splashMult = unitType[eid] === UnitType.Baneling ? 1 : unitType[eid] === UnitType.Ultralisk ? 0.33 : distSq <= innerSq ? 1.0 : distSq <= middleSq ? 0.5 : 0.25;
@@ -593,9 +596,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         const sdy = posY[other] - ty;
         const dSq = sdx * sdx + sdy * sdy;
         if (dSq <= thorSplashRangeSq) {
-          const sBonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
-          const sArmorBonus = getArmorBonus(resources, faction[other], unitType[other] as UnitType);
-          const sDmg = Math.max(0.5, (baseDmg + sBonus + weaponBonus) - (baseArmor[other] + sArmorBonus));
+          const sBonus = getBonusDamage(volleyBonus(eid, true), volleyBonusTags(eid, true), armorClass[other]);
+          const sArmor = baseArmor[other] + getArmorBonus(resources, faction[other], unitType[other] as UnitType) - armorLost(other, gameTime);
+          const sDmg = hits * Math.max(0.5, perHitDmg + sBonus / hits + perHitWeapon + (sBonus > 0 ? weaponBonus : 0) - sArmor);
           hpCurrent[other] -= sDmg;
           lastCombatTime[other] = gameTime;
 

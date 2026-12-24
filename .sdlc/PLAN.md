@@ -26,7 +26,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Control groups: set, add, steal, double-tap to centre, tabs, subgroups with Tab
 - [x] Eight camera saves on F5 to F8 with and without Shift, drawn above the minimap; Space for alerts, Backspace for town halls
 - [x] Real collision radii, edge-to-edge range, crowd settling, mutual defence
-- [x] Stats, costs, build times and upgrades checked against Liquipedia
+- [x] Stats, weapons and upgrades match StarCraft II 5.0.17, from Blizzard's patch notes and two stat tables; `tests/data/Sc2Stats.test.ts` pins them. Not confirmed by a source: radius and slow of Fungal Growth, EMP and Interference Matrix numbers
 - [x] Import of StarCraft II hotkey profiles (`.SC2Hotkeys`)
 - [x] Watch AI vs AI, with a watchdog for confused units, and `npm run observe` for the same matches without a screen
 - [x] Computer player gives the same orders as a person, keeps a proper worker count, and finishes its matches
@@ -80,7 +80,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 ### Units (13 types)
 - **Terran:** SCV, Marine, Marauder, Siege Tank, Medivac, Ghost, Hellion
 - **Zerg:** Drone, Zergling, Baneling, Hydralisk, Roach, Mutalisk, Queen
-- All stats match SC2 LotV Liquipedia values (Faster speed)
+- All stats match SC2 LotV values (Faster speed)
 - Per-unit base armor, multi-shot attacks, abilities
 
 ### Buildings & Economy

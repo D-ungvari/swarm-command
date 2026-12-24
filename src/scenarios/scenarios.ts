@@ -183,8 +183,8 @@ export const SCENARIOS: Scenario[] = [
     },
     tips: [
       'Cloak Ghosts (C) to approach without being targeted',
-      'Snipe (D) kills Hydralisks in 1 hit — use it to thin the pack',
-      'Each Ghost has 200 energy, snipe costs 75 — that\'s 2 snipes per Ghost',
+      'Steady Targeting kills a Hydralisk in one shot: the Ghost aims for 1.4 seconds, and any damage breaks it off',
+      'Each Ghost has 200 energy, a shot costs 50, so that is 4 shots per Ghost',
       'Send Marines in after Ghosts have sniped several targets',
     ],
   },

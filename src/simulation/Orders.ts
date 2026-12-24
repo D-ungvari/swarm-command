@@ -1,7 +1,7 @@
 import { type EntityRef, entityRef, resolveEntityRef, type World } from '../ecs/world';
 import { CommandMode, WorkerState } from '../constants';
 import {
-  causticTarget, commandMode, movePathIndex, moveTargetX, moveTargetY,
+  snipeEnd, causticTarget, commandMode, movePathIndex, moveTargetX, moveTargetY,
   patrolOriginX, patrolOriginY, posX, posY, setPath, targetEntity, velX, velY,
   workerState, workerTargetEid,
 } from '../ecs/components';
@@ -39,6 +39,7 @@ export class UnitOrderStore {
     if (!owner) return { accepted: false, activated: false };
     let queue = this.getQueue(eid);
     if (!queue || !append) {
+      snipeEnd[eid] = 0;
       queue = { owner, items: [] };
       this.queues.set(eid, queue);
     }
@@ -64,7 +65,7 @@ export class UnitOrderStore {
     return queue.items[0];
   }
 
-  clear(eid: number): void { this.queues.delete(eid); }
+  clear(eid: number): void { this.queues.delete(eid); snipeEnd[eid] = 0; }
   count(eid: number): number { return this.getQueue(eid)?.items.length ?? 0; }
   snapshot(eid: number): readonly UnitOrder[] { return this.getQueue(eid)?.items.slice() ?? []; }
 

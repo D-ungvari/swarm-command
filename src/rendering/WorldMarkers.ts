@@ -6,7 +6,7 @@ import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } f
 import { BUILDING_DEFS } from '../data/buildings';
 import { forEachPlannedSite, siteCentre } from '../systems/Construction';
 import {
-  atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
+  atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, snipeEnd, snipeTarget, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
   fungalLandTime, fungalLandX, fungalLandY, hpCurrent, isAir, isDetector, kd8LandTime, kd8LandX, kd8LandY, lockOnEndTime, lockOnTarget, movePathIndex,
   MOVEMENT, neuralEndTime, neuralTarget, parasiticBombEndTime, pathLengths, paths, POSITION, rallyX, rallyY, selected,
   slowEndTime, targetEntity, unitType,
@@ -183,6 +183,7 @@ export class WorldMarkers {
       particles.spawn(Sprite.Beam, { x, y: y + 0.5, z, toX: entities.x[target], toY: entities.y[target] + 0.4, toZ: entities.z[target], life: 0.025, size, color, gain: 1.6 });
     };
     if (lockOnEndTime[eid] > time) beam(lockOnTarget[eid], 0xff5040, 0.05);
+    if (snipeEnd[eid] > time) beam(snipeTarget[eid], 0x40d0ff, 0.035);
     if (neuralEndTime[eid] > time) beam(neuralTarget[eid], 0xc060ff, 0.12);
     if (causticTarget[eid] > 0) beam(causticTarget[eid], 0x9be82a, 0.14);
     if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0) {

@@ -64,6 +64,10 @@ export interface BuildingDef {
   damage?: number;
   range?: number;
   attackCooldown?: number;
+  /** Shots per volley; `damage` and `bonusDamage` are for all of them together. */
+  shots?: number;
+  bonusDamage?: number;
+  bonusVsTag?: number;
   canTargetGround?: number;
   canTargetAir?: number;
   splashRadius?: number;

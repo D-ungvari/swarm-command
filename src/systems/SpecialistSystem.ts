@@ -1,7 +1,8 @@
 import {
   ANTI_ARMOR, AUTO_TURRET, BROODLING, BURROW_TIME, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN,
-  TILE_SIZE, UnitType,
+  ArmorClass, makeup, TILE_SIZE, UnitType,
 } from '../constants';
+import { UNIT_DEFS } from '../data/units';
 import {
   armorShredEnd, atkLastTime, BUILDING, burrowed, cloaked, commandMode, digState, digUntil, energy, expiresAt, faction, hpCurrent, isAir, jammedUntil, loadedInto,
   movePathIndex, posX, posY, targetEntity, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
@@ -99,13 +100,10 @@ export function dropAutoTurret(world: World, raven: number, x: number, y: number
   return true;
 }
 
-const PSIONIC: ReadonlySet<number> = new Set([UnitType.Ghost, UnitType.Queen, UnitType.Infestor, UnitType.Viper]);
-const FLESH: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost]);
 /** Interference Matrix works on machines and psionics. */
 export function canJam(world: World, eid: number): boolean {
   if (!hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) return false;
-  const terranMachine = faction[eid] === 1 && !FLESH.has(unitType[eid]);
-  return PSIONIC.has(unitType[eid]) || terranMachine;
+  return (makeup(unitType[eid], UNIT_DEFS[unitType[eid]].faction) & (ArmorClass.Mechanical | ArmorClass.Psionic)) !== 0;
 }
 
 export function jam(world: World, raven: number, target: number, gameTime: number, events?: SimulationEventSink): boolean {

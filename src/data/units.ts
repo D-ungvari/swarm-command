@@ -40,8 +40,8 @@ export const UNIT_DEFS: Record<number, UnitDef> = {
     type: UnitType.Broodling,
     name: 'Broodling',
     faction: Faction.Zerg,
-    hp: 20, damage: 4, range: 0.1, speed: 5.37,
-    attackCooldown: 460, splashRadius: 0,
+    hp: 20, damage: 4, range: 0.1, speed: 4.13,
+    attackCooldown: 570, splashRadius: 0,
     width: 10, height: 10, color: ZERG_COLOR,
     costMinerals: 0, costGas: 0, buildTime: 0,
     bonusDamage: 0, bonusVsTag: -1, armorClass: ArmorClass.Light, baseArmor: 0,
@@ -110,7 +110,7 @@ export const UNIT_DEFS: Record<number, UnitDef> = {
     attackCooldown: 1070, splashRadius: 0,
     width: 14, height: 14, color: 0x55aadd,
     costMinerals: 150, costGas: 125, buildTime: 29,
-    bonusDamage: 10, bonusVsTag: ArmorClass.Light, armorClass: ArmorClass.None, baseArmor: 0,
+    bonusDamage: 10, bonusVsTag: ArmorClass.Light, armorClass: ArmorClass.Light, baseArmor: 0,
     isAir: 0, canTargetGround: 1, canTargetAir: 1, supply: 2,
   },
   [UnitType.Hellion]: {
@@ -165,7 +165,7 @@ export const UNIT_DEFS: Record<number, UnitDef> = {
     attackCooldown: 710, splashRadius: 0,
     width: 14, height: 12, color: 0x447788,
     costMinerals: 150, costGas: 100, buildTime: 32,
-    bonusDamage: 12, bonusVsTag: ArmorClass.Armored, armorClass: ArmorClass.Armored, baseArmor: 1,
+    bonusDamage: 0, bonusVsTag: -1, armorClass: ArmorClass.Armored, baseArmor: 1,
     isAir: 0, canTargetGround: 1, canTargetAir: 1, supply: 3,
   },
   [UnitType.Thor]: {

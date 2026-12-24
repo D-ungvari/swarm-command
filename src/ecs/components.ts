@@ -83,9 +83,9 @@ export const atkFlashTimer = new Float32Array(MAX_ENTITIES);
 // ── Bonus damage & armor ──
 /** Extra damage applied when target has matching armor tag */
 export const bonusDmg = new Float32Array(MAX_ENTITIES);
-/** ArmorClass value that triggers bonus (-1 = no bonus, 0 = Light, 1 = Armored) */
+/** ArmorClass bits that trigger the bonus (-1 = no bonus) */
 export const bonusVsTag = new Int8Array(MAX_ENTITIES);
-/** ArmorClass enum: Light=0, Armored=1 */
+/** ArmorClass bits */
 export const armorClass = new Uint8Array(MAX_ENTITIES);
 /** Flat damage reduction applied before final damage (upgraded by armor upgrades) */
 export const baseArmor = new Float32Array(MAX_ENTITIES);
@@ -230,6 +230,15 @@ export const kd8LandY = new Float32Array(MAX_ENTITIES);
 // ── Ability: Caustic Spray (Corruptor) ──
 /** Entity ID of the building being channeled on, -1 = no channel */
 export const causticTarget = new Int16Array(MAX_ENTITIES);
+/** When the acid started on its present target, and which one that was. */
+export const causticSince = new Float32Array(MAX_ENTITIES);
+export const causticOn = new Int16Array(MAX_ENTITIES);
+/** Ghost taking aim: its target, when the shot goes off (0 = not aiming) and its own health when it started. */
+export const snipeTarget = new Int16Array(MAX_ENTITIES);
+export const snipeEnd = new Float32Array(MAX_ENTITIES);
+export const snipeHealth = new Float32Array(MAX_ENTITIES);
+/** Fungal Growth eats at the unit until then. */
+export const fungalEnd = new Float32Array(MAX_ENTITIES);
 
 // ── Ability: Cyclone Lock-On ──
 /** Target entity ID for Lock-On channel, -1 = no lock */
@@ -238,7 +247,7 @@ export const lockOnTarget = new Int16Array(MAX_ENTITIES);
 export const lockOnEndTime = new Float32Array(MAX_ENTITIES);
 
 // ── Ability: Thor Anti-Air Mode ──
-/** 0 = Javelin Missiles (single-target, 24 dmg, 11 range), 1 = Explosive Payload (splash, 6 dmg, 10 range) */
+/** 0 = High Impact Payload (one large target, range 11), 1 = Explosive Payload (splash, range 10); numbers in systems/weapons.ts */
 export const thorMode = new Uint8Array(MAX_ENTITIES);
 
 // ── Ability: Blinding Cloud (debuff on victim) ──
@@ -495,6 +504,10 @@ export function resetComponents(eid: number): void {
   kd8LandX[eid] = 0;
   kd8LandY[eid] = 0;
   causticTarget[eid] = -1;
+  causticOn[eid] = -1;
+  snipeEnd[eid] = 0;
+  snipeTarget[eid] = -1;
+  fungalEnd[eid] = 0;
   lockOnTarget[eid] = -1;
   lockOnEndTime[eid] = 0;
   thorMode[eid] = 0;

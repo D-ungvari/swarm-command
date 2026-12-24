@@ -11,7 +11,7 @@ import { armStructure } from '../systems/BuildSystem';
 import type { PlayerResources } from '../types';
 import { addEntity, hasComponents, type World } from '../ecs/world';
 import {
-  ADRENAL_COOLDOWN_MULT, ArmorClass, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
+  ADRENAL_COOLDOWN_MULT, ArmorClass, makeup, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
   MAP_COLS, METABOLIC_BOOST_SPEED, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, MUSCULAR_AUGMENTS_SPEED, ResourceType,
   STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, UpgradeType, WorkerState, isHatchType,
 } from '../constants';
@@ -166,7 +166,7 @@ export class Spawner {
     hpMax[eid] = def.hp;
 
     buildingType[eid] = type;
-    armorClass[eid] = ArmorClass.Armored;
+    armorClass[eid] = ArmorClass.Armored | (def.faction === Faction.Zerg ? ArmorClass.Biological : ArmorClass.Mechanical);
     baseArmor[eid] = type === BuildingType.CreepTumor ? 0 : type === BuildingType.SpineCrawler ? 2 : 1;
     buildState[eid] = BuildState.UnderConstruction;
     buildProgress[eid] = 0;
@@ -236,7 +236,7 @@ export class Spawner {
     else atkHitCount[eid] = 1;
     bonusDmg[eid] = def.bonusDamage;
     bonusVsTag[eid] = def.bonusVsTag;
-    armorClass[eid] = def.armorClass;
+    armorClass[eid] = def.armorClass | makeup(type, def.faction);
     baseArmor[eid] = def.baseArmor;
     pendingDamage[eid] = 0;
     killCount[eid] = 0;
@@ -271,7 +271,7 @@ export class Spawner {
       energy[eid] = 50;
     }
     if (type === UnitType.Infestor) {
-      energy[eid] = 50;
+      energy[eid] = 75;
     }
     if (type === UnitType.Viper) {
       energy[eid] = 50;

@@ -19,13 +19,13 @@ const levels = (...costs: [number, number, number]): [UpgradeCost, UpgradeCost, 
   costs.map((cost, i) => ({ minerals: cost, gas: cost, time: LEVEL_TIMES[i] })) as [UpgradeCost, UpgradeCost, UpgradeCost];
 
 const UPGRADE_COSTS: Record<number, [UpgradeCost, UpgradeCost, UpgradeCost]> = {
-  [UpgradeType.InfantryWeapons]: levels(100, 175, 250),
-  [UpgradeType.InfantryArmor]: levels(100, 175, 250),
+  [UpgradeType.InfantryWeapons]: levels(100, 150, 200),
+  [UpgradeType.InfantryArmor]: levels(100, 150, 200),
   [UpgradeType.VehicleWeapons]: levels(100, 175, 250),
   [UpgradeType.VehicleArmor]: levels(100, 175, 250),
   [UpgradeType.ZergMelee]: levels(100, 150, 200),
   [UpgradeType.ZergRanged]: levels(100, 150, 200),
-  [UpgradeType.ZergCarapace]: levels(150, 225, 300),
+  [UpgradeType.ZergCarapace]: levels(150, 200, 250),
 };
 
 // ── Unit-specific research costs (single-level, boolean unlock) ──
@@ -37,8 +37,8 @@ const RESEARCH_COSTS: Partial<Record<UpgradeType, ResearchDef>> = {
   [UpgradeType.ConcussiveShells]: { minerals: 50,  gas: 50,  time: 43 },
   [UpgradeType.MetabolicBoost]:   { minerals: 100, gas: 100, time: 79 },
   [UpgradeType.AdrenalGlands]:    { minerals: 200, gas: 200, time: 93 },
-  [UpgradeType.GroovedSpines]:    { minerals: 100, gas: 100, time: 57 },
-  [UpgradeType.MuscularAugments]: { minerals: 100, gas: 100, time: 57 },
+  [UpgradeType.GroovedSpines]:    { minerals: 75, gas: 75, time: 50 },
+  [UpgradeType.MuscularAugments]: { minerals: 100, gas: 100, time: 64 },
 };
 
 /** Returns cost for a unit-specific research, or null if already researched. */

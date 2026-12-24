@@ -78,4 +78,5 @@ npm run build
 - Always update .sdlc/PROGRESS.md after completing any phase
 - Pathfinding grid must be rebuilt when map changes
 - Component data lives in TypedArrays — no object allocation in hot paths
+- Unit stats are StarCraft II's own and pinned by `tests/data/Sc2Stats.test.ts`: never change them for balance, change the AI instead
 - Range/speed values in data files use tile units; convert to px in Game.spawnUnit

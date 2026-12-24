@@ -10,7 +10,7 @@ import {
   supplyProvided as supplyProvidedArr,
   commandMode, workerState, workerBaseX, workerBaseY,
   movePathIndex,
-  baseArmor, atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
+  atkHitCount, bonusDmg, bonusVsTag, baseArmor, atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
   burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedPatience, plannedRow,
 } from '../ecs/components';
@@ -35,6 +35,9 @@ export function armStructure(world: World, eid: number, def: BuildingDef): void 
   atkRange[eid] = (def.range ?? 0) * TILE_SIZE;
   atkCooldown[eid] = def.attackCooldown ?? 0;
   atkLastTime[eid] = 0;
+  atkHitCount[eid] = def.shots ?? 1;
+  bonusDmg[eid] = def.bonusDamage ?? 0;
+  bonusVsTag[eid] = def.bonusVsTag ?? -1;
   atkSplash[eid] = def.splashRadius ?? 0;
   canTargetGround[eid] = def.canTargetGround ?? 0;
   canTargetAir[eid] = def.canTargetAir ?? 0;

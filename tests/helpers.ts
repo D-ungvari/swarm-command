@@ -82,7 +82,7 @@ export const CommandType = {
   CycleSubgroup: 19, Cloak: 20, InjectLarva: 21,
   Yamato: 22, CorrosiveBile: 23, FungalGrowth: 24, Abduct: 25,
 } as const;
-export const ArmorClass = { None: 0, Light: 1, Armored: 2, Massive: 4 } as const;
+export const ArmorClass = { None: 0, Light: 1, Armored: 2, Massive: 4, Biological: 8 } as const;
 
 export interface SpawnOpts {
   x?: number;
@@ -156,7 +156,7 @@ export function spawnUnit(world: World, opts: SpawnOpts = {}): number {
   // Bonus damage & armor
   bonusDmg[eid] = opts.bonusDamage ?? 0;
   bonusVsTag[eid] = opts.bonusVsTag ?? -1;
-  armorClass[eid] = opts.armorClassId ?? ArmorClass.Light;
+  armorClass[eid] = opts.armorClassId ?? (ArmorClass.Light | (opts.factionId === Faction.Zerg ? ArmorClass.Biological : 0));
   baseArmor[eid] = opts.armorClassId === ArmorClass.Armored ? 1 : 0;
   pendingDamage[eid] = 0;
   killCount[eid] = 0;

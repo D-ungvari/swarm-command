@@ -203,6 +203,19 @@ export const enum ArmorClass {
   Light = 1,
   Armored = 2,
   Massive = 4,
+  Biological = 8,
+  Mechanical = 16,
+  Psionic = 32,
+}
+
+/** What Zerg are always made of; Terrans are listed one by one. */
+const TERRAN_FLESH: ReadonlySet<UnitType> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost]);
+const PSIONIC: ReadonlySet<UnitType> = new Set([UnitType.Ghost, UnitType.Queen, UnitType.Infestor, UnitType.Viper]);
+/** Biological, Mechanical and Psionic bits of a unit. */
+export function makeup(type: UnitType, owner: number): number {
+  const both = type === UnitType.SCV ? ArmorClass.Biological | ArmorClass.Mechanical : 0;
+  const flesh = owner === Faction.Zerg || TERRAN_FLESH.has(type);
+  return both || ((flesh ? ArmorClass.Biological : ArmorClass.Mechanical) | (PSIONIC.has(type) ? ArmorClass.Psionic : 0));
 }
 
 // ── Upgrade types ──
@@ -251,22 +264,27 @@ export function getMorphDef(fromType: UnitType): MorphDef | undefined {
 
 // ── Ability constants ──
 // Medivac Boost (Afterburners)
-export const MEDIVAC_BOOST_DURATION = 5.71;
+export const MEDIVAC_BOOST_DURATION = 4.3;
 export const MEDIVAC_BOOST_COOLDOWN = 14;
-export const MEDIVAC_BOOST_SPEED_MULT = 1.5;
+export const MEDIVAC_BOOST_SPEED_MULT = 1.7; // 3.5 to 5.95
 
 // BC Tactical Jump
 export const TACTICAL_JUMP_CHANNEL = 1.0;
 export const TACTICAL_JUMP_COOLDOWN = 71;
 
 // Ghost Snipe
-export const SNIPE_DAMAGE = 170;
-export const SNIPE_ENERGY_COST = 75;
+export const SNIPE_DAMAGE = 130;
+export const SNIPE_PSIONIC_BONUS = 40;
+export const SNIPE_ENERGY_COST = 50;
 export const SNIPE_RANGE = 10; // tiles
-export const SNIPE_CHANNEL_TIME = 1.5; // seconds (instant for now)
+export const SNIPE_LEASH = 13.5; // tiles the target may get away to while the Ghost aims
+export const SNIPE_CHANNEL_TIME = 1.43; // seconds of aiming; any damage breaks it off
 
 // Corruptor Caustic Spray
-export const CAUSTIC_SPRAY_DPS = 4.7;
+export const CAUSTIC_SPRAY_DPS = 7;
+/** Once it has eaten in for this many seconds, the acid does far more. */
+export const CAUSTIC_SPRAY_WARM_UP = 4.29;
+export const CAUSTIC_SPRAY_FULL_DPS = 35;
 export const CAUSTIC_SPRAY_RANGE = 6; // tiles
 
 // Cyclone Lock-On
@@ -302,6 +320,8 @@ export const STIM_HP_COST_MARAUDER = 20;   // Marauder HP cost
 /** What finished research adds to a unit, in tiles per second or as a cooldown factor. */
 export const METABOLIC_BOOST_SPEED = 2.45;
 export const MUSCULAR_AUGMENTS_SPEED = 0.98;
+/** Hydralisks with Muscular Augments run at 4.13 and gain less from creep than others: 4.83. */
+export const MUSCULAR_AUGMENTS_ON_CREEP = 4.83 / 4.13;
 export const ADRENAL_COOLDOWN_MULT = 0.712;
 
 export const STIM_SPEED_MULT = 1.5;
@@ -334,8 +354,8 @@ export const ROACH_REGEN_IDLE = 7.0;
 export const ROACH_COMBAT_TIMEOUT = 3.0;
 
 // Reaper Regen (passive out-of-combat only)
-export const REAPER_REGEN_RATE = 2.0;      // HP per second
-export const REAPER_REGEN_TIMEOUT = 3.0;   // seconds after last damage
+export const REAPER_REGEN_RATE = 2.8;      // HP per second
+export const REAPER_REGEN_TIMEOUT = 7.0;   // seconds after last damage
 
 // Larva / Queen (Hatchery mechanics)
 export const STARTING_WORKERS = 12;
@@ -343,7 +363,7 @@ export const STARTING_LARVA = 3;
 export const LARVA_ON_NEW_HATCHERY = 1;  // a freshly built Hatchery spawns one larva
 export const LARVA_MAX = 3;            // natural regen cap per Hatchery
 export const LARVA_INJECT_MAX = 19;    // max larva including injects
-export const LARVA_REGEN_TIME = 11;        // seconds per larva
+export const LARVA_REGEN_TIME = 10.7;        // seconds per larva
 export const QUEEN_ENERGY_MAX = 200;
 export const QUEEN_ENERGY_REGEN = 0.7875;  // per second
 /** Ranges and radii in tiles, times in seconds. */
@@ -410,7 +430,7 @@ export const EMP_ENERGY_COST = 75;   // energy cost to cast
 // Viper: Blinding Cloud
 export const BLINDING_CLOUD_RANGE = 11;      // tiles (cast range)
 export const BLINDING_CLOUD_RADIUS = 2;      // tiles (effect area)
-export const BLINDING_CLOUD_DURATION = 6;    // seconds
+export const BLINDING_CLOUD_DURATION = 5.71;    // seconds
 export const BLINDING_CLOUD_COST = 100;      // energy
 
 // Viper: Parasitic Bomb
@@ -422,7 +442,7 @@ export const PARASITIC_BOMB_COST = 125;      // energy
 
 // Viper Consume
 export const VIPER_CONSUME_RANGE = 7;       // tiles
-export const VIPER_CONSUME_HP_COST = 200;   // HP drained from allied building
+export const VIPER_CONSUME_HP_COST = 150;   // HP drained from allied building
 export const VIPER_CONSUME_ENERGY = 50;     // energy restored
 
 // Infestor Neural Parasite

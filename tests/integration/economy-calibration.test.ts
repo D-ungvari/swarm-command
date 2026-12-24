@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CameraView } from '../../src/input/CameraView';
-import { Game } from '../../src/Game';
-import { createWorld, type World } from '../../src/ecs/world';
+import { createWorld } from '../../src/ecs/world';
 import {
   hpCurrent, hpMax, resetComponents, buildState, resourceRemaining, workerBaseX, workerBaseY, workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { BuildingType, BuildState, Faction, MAX_ENTITIES, TileType, UnitType, UpgradeType, WorkerState } from '../../src/constants';
-import { generateMap, playerStart, getResourceTiles, tileToWorld, type MapData, type MapType } from '../../src/map/MapData';
+import { generateMap, playerStart, getResourceTiles, tileToWorld, type MapType } from '../../src/map/MapData';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
 import { Simulation } from '../../src/simulation/Simulation';
+import { Spawner } from '../../src/simulation/Spawner';
 import type { PlayerResources } from '../../src/types';
 
 /**
@@ -20,27 +20,15 @@ const STEP = 1 / 60;
 let active: Simulation | null = null;
 afterEach(() => { active?.dispose(); active = null; });
 
-interface Harness {
-  world: World;
-  map: MapData;
-  resources: Record<number, PlayerResources>;
-  spawnResourceNodes(): void;
-  spawnBuilding(type: BuildingType, fac: Faction, col: number, row: number): number;
-  spawnUnitAt(type: number, fac: number, x: number, y: number): number;
-  sendWorkersToMine(fac: number): void;
-}
-
 function pool(): PlayerResources {
   return { minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 200, upgrades: new Uint8Array(UpgradeType.COUNT) };
 }
 
 function income(mapType: number, workers: number, gas = false, faction = Faction.Terran): number {
-  const game = Object.create(Game.prototype) as Harness;
   for (let eid = 0; eid < MAX_ENTITIES; eid++) resetComponents(eid); // component arrays outlive a world
-  game.world = createWorld();
-  game.map = generateMap(mapType as MapType);
-  const start = playerStart(game.map);
-  game.resources = { [Faction.Terran]: pool(), [Faction.Zerg]: pool() };
+  const map = generateMap(mapType as MapType);
+  const start = playerStart(map);
+  const game = new Spawner(createWorld(), map, { [Faction.Terran]: pool(), [Faction.Zerg]: pool() });
   game.spawnResourceNodes();
   const base = tileToWorld(start.col, start.row);
   const hall = game.spawnBuilding(BuildingType.CommandCenter, faction, start.col, start.row);

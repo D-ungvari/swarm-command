@@ -1,6 +1,8 @@
-import { BufferAttribute, BufferGeometry, Float16BufferAttribute, Matrix3, Matrix4, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Float16BufferAttribute, Matrix3, Matrix4, Vector3, type TypedArray } from 'three';
 import { readForm } from './hardSurface';
 import { buildLods, type LodRange } from './lod';
+import { canSimplify } from './lodCore';
+import { skeleton } from './skeleton';
 import { bakeVolume, volumeLight, type OcclusionVolume } from './occlusion';
 import { Detail, Pattern, type Surface } from './surfaces';
 import { placementMatrix, type Placement, type Vec3 } from './geometry';
@@ -104,8 +106,11 @@ export class Model {
   readonly partIndex = new Map<string, number>();
   /** 0..1: how much light runs along its contour, to stand out from the ground. Units 1, structures and props less. */
   rim = 1;
-  /** Index ranges by detail level. */
-  readonly lods: readonly LodRange[];
+  private levels: readonly LodRange[] | null = null;
+  /** Goes up when the geometry changes. */
+  version = 0;
+  /** Joints and measurements as text, to compare a skeleton with the shape a worker made for it. */
+  get frame(): string { return JSON.stringify([this.parts, this.meta]); }
 
   constructor(
     readonly geometry: BufferGeometry,
@@ -113,7 +118,7 @@ export class Model {
     readonly meta: ModelMeta,
     readonly animate: Animator,
     /** Soft shape volume for per-pixel ambient occlusion. */
-    readonly volume: OcclusionVolume,
+    public volume: OcclusionVolume,
   ) {
     parts.forEach((part, i) => {
       const pose: PartPose = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 };
@@ -122,7 +127,34 @@ export class Model {
       this.partIndex.set(part.name, i);
     });
     this.globals = new Float64Array(parts.length * 12);
-    this.lods = buildLods(geometry);
+  }
+
+  /** Fill in the shape of a model that so far was only a skeleton. */
+  adopt(shape: ModelShape): void {
+    for (const name of Object.keys(this.geometry.attributes)) this.geometry.deleteAttribute(name);
+    for (const { name, array, itemSize, normalized } of shape.attributes) this.geometry.setAttribute(name, new BufferAttribute(array, itemSize, normalized));
+    this.geometry.setIndex(new BufferAttribute(shape.index, 1));
+    this.volume = shape.volume;
+    this.setLevels([{ start: 0, count: shape.index.length }]);
+  }
+
+  /**
+   * Index ranges by detail level. The lighter ones are made when they are first asked for, because some factories still change
+   * a model after building it; that replaces the index and the vertex arrays, so read this before those.
+   */
+  get lods(): readonly LodRange[] {
+    if (this.levels) return this.levels;
+    const { index } = this.geometry;
+    if (!index) return [];
+    if (!canSimplify()) return [{ start: 0, count: index.count }];
+    this.setLevels(buildLods(this.geometry));
+    return this.levels!;
+  }
+
+  /** The geometry has changed and now has these levels. */
+  setLevels(lods: readonly LodRange[]): void {
+    this.levels = lods;
+    this.version++;
   }
 
   get partCount(): number { return this.parts.length; }
@@ -205,6 +237,23 @@ export class Model {
   }
 }
 
+/** Everything of a model that can travel between threads. */
+export interface ModelShape {
+  attributes: Array<{ name: string; array: TypedArray; itemSize: number; normalized: boolean }>;
+  index: Uint32Array;
+  volume: OcclusionVolume;
+  frame: string;
+}
+
+export function shapeOf(model: Model): ModelShape {
+  return {
+    attributes: Object.entries(model.geometry.attributes).map(([name, { array, itemSize, normalized }]) => ({ name, array, itemSize, normalized })),
+    index: model.geometry.index!.array as Uint32Array,
+    volume: model.volume,
+    frame: model.frame,
+  };
+}
+
 /** Transform a rest-pose point with the matrices last written for that part. */
 export function transformPoint(matrices: Float32Array, offset: number, at: Vec3, out: Vector3): Vector3 {
   const m = matrices;
@@ -222,22 +271,44 @@ export interface SkinBlend {
   weight: (x: number, y: number, z: number) => number;
 }
 
+/** Working arrays of a builder: three or four values per vertex, and the index. */
+interface Room {
+  position: Float64Array;
+  normal: Float64Array;
+  /** sRGB bytes plus the share of team colour. */
+  color: Uint8Array;
+  material: Uint8Array;
+  bone: Float64Array;
+  /** Light, crease, edge, wear; the light is filled in by `build`. */
+  shape: Uint8Array;
+  face: Float64Array;
+  index: Uint32Array;
+}
+
+/** Of a model that has no shape yet. */
+const NO_VOLUME: OcclusionVolume = { data: new Uint8Array(0), size: [0, 0, 0], origin: [0, 0, 0], scale: 1, grounded: true };
+
+/** Vertices a new room holds. Rooms grow as needed and go from builder to builder, so that they are made only once. */
+const FIRST_ROOM = 16384;
+const spareRooms: Room[] = [];
+
+/** Give the working arrays back once all models are built. */
+export function dropSpareRooms(): void { spareRooms.length = 0; }
+
 /**
  * Collects shapes into parts. Author everything in model space at rest pose: +Y up, +Z forward,
  * ground at y = 0 (air units: body around y = 0), 1 unit = 1 tile.
  */
 export class ModelBuilder {
   private readonly parts: PartRecord[] = [];
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  /** sRGB bytes plus the share of team colour. */
-  private readonly color: number[] = [];
-  private readonly material: number[] = [];
-  private readonly bone: number[] = [];
-  /** Light, crease, edge, wear; the light is filled in by `build`. */
-  private readonly shape: number[] = [];
-  private readonly face: number[] = [];
-  private readonly index: number[] = [];
+  /** Vertices and index entries so far; the arrays below are longer. */
+  private count = 0;
+  private corners = 0;
+  private room: Room = spareRooms.pop() ?? {
+    position: new Float64Array(3 * FIRST_ROOM), normal: new Float64Array(3 * FIRST_ROOM),
+    color: new Uint8Array(4 * FIRST_ROOM), material: new Uint8Array(4 * FIRST_ROOM), bone: new Float64Array(4 * FIRST_ROOM),
+    shape: new Uint8Array(4 * FIRST_ROOM), face: new Float64Array(4 * FIRST_ROOM), index: new Uint32Array(6 * FIRST_ROOM),
+  };
   private shapes = 0;
   /** Subclasses may address vertices by number, so theirs are never merged. */
   private readonly mergeVertices = this.constructor === ModelBuilder;
@@ -283,53 +354,108 @@ export class ModelBuilder {
     part: number, geometry: BufferGeometry, matrix: Matrix4,
     surfaceAt: (vertex: number) => Surface, occlusion?: Float32Array, skin?: SkinBlend,
   ): void {
+    if (skeleton.on) return;
     const positions = geometry.getAttribute('position');
     const form = readForm(geometry);
     const normalMatrix = new Matrix3().getNormalMatrix(matrix);
     const determinant = matrix.determinant();
     const flip = determinant < 0;
     const size = Math.cbrt(Math.abs(determinant));
-    const base = this.position.length / 3;
-    const p = new Vector3();
-    const n = new Vector3();
+    const base = this.count;
+    const count = positions.count;
+    const source = geometry.getIndex();
+    const corners = source ? source.count : count;
+    this.reserve(base + count, this.corners + corners);
+    const { position, normal, color, material, bone, shape, face, index } = this.room;
+    const from = positions.array;
+    const { normals, crease, edge, face: plate } = form;
+    const m = matrix.elements;
+    const k = normalMatrix.elements;
     const skinPart = skin ? this.find(skin.part) : part;
     const seed = (this.shapes++ * 97 + part * 41) % 256;
-    for (let i = 0; i < positions.count; i++) {
-      p.fromBufferAttribute(positions, i).applyMatrix4(matrix);
-      n.fromArray(form.normals, i * 3).applyMatrix3(normalMatrix).normalize();
+    // Neighbours mostly share their surface, so it is packed only when it changes
+    let last: Surface | null = null;
+    let red = 0; let green = 0; let blue = 0; let team = 0; let metal = 0; let rough = 0; let glow = 0; let detail = 0; let style = 0; let wear = 0;
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      const i4 = i * 4;
+      const o3 = (base + i) * 3;
+      const o4 = (base + i) * 4;
+      const x = from[i3]; const y = from[i3 + 1]; const z = from[i3 + 2];
+      const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+      const px = position[o3] = (m[0] * x + m[4] * y + m[8] * z + m[12]) * w;
+      const py = position[o3 + 1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) * w;
+      const pz = position[o3 + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
+      const a = normals[i3]; const b = normals[i3 + 1]; const c = normals[i3 + 2];
+      const nx = k[0] * a + k[3] * b + k[6] * c;
+      const ny = k[1] * a + k[4] * b + k[7] * c;
+      const nz = k[2] * a + k[5] * b + k[8] * c;
+      const shrink = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      normal[o3] = nx * shrink; normal[o3 + 1] = ny * shrink; normal[o3 + 2] = nz * shrink;
       const surface = surfaceAt(i);
-      this.position.push(p.x, p.y, p.z);
-      this.normal.push(n.x, n.y, n.z);
-      this.color.push((surface.color >> 16) & 255, (surface.color >> 8) & 255, surface.color & 255, clampByte((surface.team ?? 0) * 255));
-      this.material.push(
-        clampByte(surface.metal * 255), clampByte(surface.rough * 255),
-        clampByte(Math.sqrt((surface.glow ?? 0) / GLOW_RANGE) * 255), surface.detail ?? Detail.None);
-      this.bone.push(part, skinPart, skin ? Math.max(0, Math.min(1, skin.weight(p.x, p.y, p.z))) : 0, seed + 256 * (surface.pattern ?? Pattern.Auto));
-      this.shape.push(255, clampByte((1 - (occlusion ? occlusion[i] : 1) * (1 - form.crease[i] * 0.6)) * 255), clampByte(form.edge[i] * 255), clampByte((surface.wear ?? 0.5) * 255));
-      const f = i * 4;
-      this.face.push(form.face[f], form.face[f + 1], packLength(form.face[f + 2] * size), packLength(form.face[f + 3] * size));
+      if (surface !== last) {
+        last = surface;
+        red = (surface.color >> 16) & 255; green = (surface.color >> 8) & 255; blue = surface.color & 255; team = clampByte((surface.team ?? 0) * 255);
+        metal = clampByte(surface.metal * 255); rough = clampByte(surface.rough * 255);
+        glow = clampByte(Math.sqrt((surface.glow ?? 0) / GLOW_RANGE) * 255); detail = surface.detail ?? Detail.None;
+        style = seed + 256 * (surface.pattern ?? Pattern.Auto);
+        wear = clampByte((surface.wear ?? 0.5) * 255);
+      }
+      color[o4] = red; color[o4 + 1] = green; color[o4 + 2] = blue; color[o4 + 3] = team;
+      material[o4] = metal; material[o4 + 1] = rough; material[o4 + 2] = glow; material[o4 + 3] = detail;
+      bone[o4] = part; bone[o4 + 1] = skinPart; bone[o4 + 2] = skin ? Math.max(0, Math.min(1, skin.weight(px, py, pz))) : 0; bone[o4 + 3] = style;
+      shape[o4] = 255; shape[o4 + 1] = clampByte((1 - (occlusion ? occlusion[i] : 1) * (1 - crease[i] * 0.6)) * 255);
+      shape[o4 + 2] = clampByte(edge[i] * 255); shape[o4 + 3] = wear;
+      face[o4] = plate[i4]; face[o4 + 1] = plate[i4 + 1]; face[o4 + 2] = packLength(plate[i4 + 2] * size); face[o4 + 3] = packLength(plate[i4 + 3] * size);
     }
-    const source = geometry.getIndex();
-    const count = source ? source.count : positions.count;
-    for (let i = 0; i < count; i += 3) {
-      const a = base + (source ? source.getX(i) : i);
-      const b = base + (source ? source.getX(i + 1) : i + 1);
-      const c = base + (source ? source.getX(i + 2) : i + 2);
-      if (flip) this.index.push(a, c, b);
-      else this.index.push(a, b, c);
+    let at = this.corners;
+    const order = source?.array;
+    for (let i = 0; i < corners; i += 3) {
+      const a = base + (order ? order[i] : i);
+      const b = base + (order ? order[i + 1] : i + 1);
+      const c = base + (order ? order[i + 2] : i + 2);
+      index[at++] = a;
+      index[at++] = flip ? c : b;
+      index[at++] = flip ? b : c;
     }
+    this.count += count;
+    this.corners = at;
+  }
+
+  private reserve(count: number, corners: number): void {
+    const { room } = this;
+    const size = room.position.length / 3;
+    if (count > size) {
+      const next = Math.max(count, size * 2);
+      room.position = grow(room.position, next * 3);
+      room.normal = grow(room.normal, next * 3);
+      room.color = grow(room.color, next * 4);
+      room.material = grow(room.material, next * 4);
+      room.bone = grow(room.bone, next * 4);
+      room.shape = grow(room.shape, next * 4);
+      room.face = grow(room.face, next * 4);
+    }
+    if (corners > room.index.length) room.index = grow(room.index, Math.max(corners, room.index.length * 2));
   }
 
   build(meta: ModelMeta, animate: Animator = () => {}): Model {
-    const count = this.position.length / 3;
-    const volume = bakeVolume(this.position, this.index, meta.hover === undefined);
-    const { position: p, normal: n } = this;
+    if (skeleton.on) {
+      spareRooms.push(this.room);
+      const hollow = new BufferGeometry();
+      hollow.setAttribute('aBone', new BufferAttribute(new Float32Array(4), 4));
+      return new Model(hollow, this.parts, meta, animate, NO_VOLUME);
+    }
+    const { count, room } = this;
+    const { normal: n } = room;
+    const p = room.position.subarray(0, count * 3);
+    const index = room.index.subarray(0, this.corners);
+    const volume = bakeVolume(p, index, meta.hover === undefined);
     for (let i = 0; i < count; i++) {
-      this.shape[i * 4] = clampByte(volumeLight(volume, p[i * 3], p[i * 3 + 1], p[i * 3 + 2], n[i * 3], n[i * 3 + 1], n[i * 3 + 2]) * 255);
+      room.shape[i * 4] = clampByte(volumeLight(volume, p[i * 3], p[i * 3 + 1], p[i * 3 + 2], n[i * 3], n[i * 3 + 1], n[i * 3 + 2]) * 255);
     }
     const keep = this.mergeVertices ? this.merge() : null;
     const total = keep ? keep.length : count;
-    const pick = <T extends { [i: number]: number }>(source: number[], size: number, out: T, scale = 1): T => {
+    const pick = <T extends { [i: number]: number }>(source: ArrayLike<number>, size: number, out: T, scale = 1): T => {
       for (let i = 0; i < total; i++) {
         const from = (keep ? keep[i] : i) * size;
         for (let k = 0; k < size; k++) out[i * size + k] = scale === 1 ? source[from + k] : Math.round(source[from + k] * scale);
@@ -344,30 +470,33 @@ export class ModelBuilder {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(pick(p, 3, new Float32Array(total * 3)), 3));
     geometry.setAttribute('normal', new BufferAttribute(normals, 4, true));
-    geometry.setAttribute('aColor', new BufferAttribute(pick(this.color, 4, new Uint8Array(total * 4)), 4, true));
-    geometry.setAttribute('aMat', new BufferAttribute(pick(this.material, 4, new Uint8Array(total * 4)), 4));
+    geometry.setAttribute('aColor', new BufferAttribute(pick(room.color, 4, new Uint8Array(total * 4)), 4, true));
+    geometry.setAttribute('aMat', new BufferAttribute(pick(room.material, 4, new Uint8Array(total * 4)), 4));
     const bone = new Float16BufferAttribute(total * 4, 4);
     for (let i = 0; i < total; i++) {
       const from = (keep ? keep[i] : i) * 4;
-      bone.setXYZW(i, this.bone[from], this.bone[from + 1], this.bone[from + 2], this.bone[from + 3]);
+      bone.setXYZW(i, room.bone[from], room.bone[from + 1], room.bone[from + 2], room.bone[from + 3]);
     }
     geometry.setAttribute('aBone', bone);
-    geometry.setAttribute('aShape', new BufferAttribute(pick(this.shape, 4, new Uint8Array(total * 4)), 4, true));
-    geometry.setAttribute('aFace', new BufferAttribute(pick(this.face, 4, new Int16Array(total * 4), 32767), 4, true));
-    geometry.setIndex(new BufferAttribute(new Uint32Array(this.index), 1));
+    geometry.setAttribute('aShape', new BufferAttribute(pick(room.shape, 4, new Uint8Array(total * 4)), 4, true));
+    geometry.setAttribute('aFace', new BufferAttribute(pick(room.face, 4, new Int16Array(total * 4), 32767), 4, true));
+    geometry.setIndex(new BufferAttribute(index.slice(), 1));
+    // The next builder takes over the arrays; this one is finished
+    spareRooms.push(room);
     return new Model(geometry, this.parts, meta, animate, volume);
   }
 
   /** Fuse identical vertices; `index` is rewritten and the kept vertices are returned. */
-  private merge(): number[] {
-    const count = this.position.length / 3;
+  private merge(): Uint32Array {
+    const { count } = this;
     const words = new Int32Array(9);
     const heads = new Int32Array(1 << Math.max(8, Math.ceil(Math.log2(count + 1)))).fill(-1);
     const chain = new Int32Array(count);
     const all = new Int32Array(count * 9);
     const remap = new Uint32Array(count);
-    const keep: number[] = [];
-    const { position: p, normal: n, color: c, material: m, bone: b, shape: s, face: f } = this;
+    const keep = new Uint32Array(count);
+    let kept = 0;
+    const { position: p, normal: n, color: c, material: m, bone: b, shape: s, face: f, index } = this.room;
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;
       const i4 = i * 4;
@@ -390,11 +519,11 @@ export class ModelBuilder {
       all.set(words, i * 9);
       chain[i] = heads[slot];
       heads[slot] = i;
-      remap[i] = keep.length;
-      keep.push(i);
+      remap[i] = kept;
+      keep[kept++] = i;
     }
-    for (let i = 0; i < this.index.length; i++) this.index[i] = remap[this.index[i]];
-    return keep;
+    for (let i = 0; i < this.corners; i++) index[i] = remap[index[i]];
+    return keep.subarray(0, kept);
   }
 }
 
@@ -402,6 +531,13 @@ export class ModelBuilder {
 export const GLOW_RANGE = 8;
 /** Longest half side of a plate a vertex can store, in tiles. */
 export const FACE_RANGE = 4;
+
+
+function grow<T extends Float64Array | Uint8Array | Uint32Array>(array: T, length: number): T {
+  const next = new (array.constructor as new (length: number) => T)(length);
+  next.set(array);
+  return next;
+}
 
 function clampByte(v: number): number { return Math.max(0, Math.min(255, Math.round(v))); }
 /** Signed square root, so that tiny plates keep their precision. */

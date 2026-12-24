@@ -23,6 +23,9 @@ export function readForm(geometry: BufferGeometry): FormData {
   return form;
 }
 
+const SIDE_FROM = [0, 1, 2, 1, 2, 0];
+const SIDE_TO = [1, 2, 0, 0, 1, 2];
+
 /** Curvature of a shared-vertex mesh: how far the neighbours fall below or rise above the tangent plane. */
 function readSmooth(geometry: BufferGeometry): FormData {
   const position = geometry.getAttribute('position').array;
@@ -32,21 +35,20 @@ function readSmooth(geometry: BufferGeometry): FormData {
   const count = position.length / 3;
   const bend = new Float32Array(count);
   const weight = new Float32Array(count);
-  const visit = (a: number, b: number): void => {
-    const dx = position[b * 3] - position[a * 3];
-    const dy = position[b * 3 + 1] - position[a * 3 + 1];
-    const dz = position[b * 3 + 2] - position[a * 3 + 2];
-    const length = Math.hypot(dx, dy, dz);
-    if (length < 1e-7) return;
-    // Sine of the angle to the tangent plane; a flat neighbourhood gives 0
-    bend[a] -= (dx * normals[a * 3] + dy * normals[a * 3 + 1] + dz * normals[a * 3 + 2]) / length;
-    weight[a]++;
-  };
   for (let i = 0; i < index.length; i += 3) {
-    const a = index[i];
-    const b = index[i + 1];
-    const c = index[i + 2];
-    visit(a, b); visit(b, c); visit(c, a); visit(b, a); visit(c, b); visit(a, c);
+    // Both ends of each side in turn
+    for (let side = 0; side < 6; side++) {
+      const a = index[i + SIDE_FROM[side]] * 3;
+      const b = index[i + SIDE_TO[side]] * 3;
+      const dx = position[b] - position[a];
+      const dy = position[b + 1] - position[a + 1];
+      const dz = position[b + 2] - position[a + 2];
+      const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (length < 1e-7) continue;
+      // Sine of the angle to the tangent plane; a flat neighbourhood gives 0
+      bend[a / 3] -= (dx * normals[a] + dy * normals[a + 1] + dz * normals[a + 2]) / length;
+      weight[a / 3]++;
+    }
   }
   const edge = new Float32Array(count);
   const crease = new Float32Array(count);

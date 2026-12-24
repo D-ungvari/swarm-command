@@ -5,6 +5,7 @@ import { generateMap, playerStart, type MapType } from '../map/MapData';
 import { Spawner } from '../simulation/Spawner';
 import type { PlayerResources } from '../types';
 import { openGround } from './viewer/openGround';
+import { modelPool } from './modelPool';
 import { WorldView } from './WorldView';
 
 /**
@@ -20,6 +21,8 @@ const units = params.get('units')?.split(',').map(Number) ?? [];
 const place = units.length > 0 ? openGround(map) : playerStart(map);
 const world = createWorld();
 const t0 = performance.now();
+// Pictures need every detail level at once
+modelPool.active = false;
 const view = await WorldView.create(map, () => undefined);
 document.body.appendChild(view.stage.canvas);
 

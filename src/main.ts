@@ -141,6 +141,8 @@ const engine = import('./Game');
 engine.catch(() => { /* reported by launch() */ });
 const mapsPainted = paintMapCards();
 mapsPainted.catch(() => { /* the cards still work without a picture */ });
+// Then the models, in the gaps, so that a match usually starts at once
+void mapsPainted.then(() => import('./render3d/entityModels')).then(({ prebuildModels }) => prebuildModels()).catch(() => { /* reported by launch() */ });
 
 /** Build the models behind a progress bar, then hand over to the match. */
 async function launch(title: string, tips: readonly string[], configure: (game: Game) => void): Promise<void> {

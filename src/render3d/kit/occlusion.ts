@@ -45,6 +45,12 @@ export function bakeVolume(p: ArrayLike<number>, index: ArrayLike<number>, groun
     const ax = p[a] * scale + ox; const ay = p[a + 1] * scale + oy; const az = p[a + 2] * scale + oz;
     const ux = p[b] * scale + ox - ax; const uy = p[b + 1] * scale + oy - ay; const uz = p[b + 2] * scale + oz - az;
     const vx = p[c] * scale + ox - ax; const vy = p[c + 1] * scale + oy - ay; const vz = p[c + 2] * scale + oz - az;
+    // Small triangles mostly lie in a single cell
+    const x0 = ax | 0; const y0 = ay | 0; const z0 = az | 0;
+    if (((ax + ux) | 0) === x0 && ((ax + vx) | 0) === x0 && ((ay + uy) | 0) === y0 && ((ay + vy) | 0) === y0 && ((az + uz) | 0) === z0 && ((az + vz) | 0) === z0) {
+      if (x0 >= 0 && y0 >= 0 && z0 >= 0 && x0 < nx && y0 < ny && z0 < nz) solid[z0 * slice + y0 * row + x0] = 1;
+      continue;
+    }
     const nu = Math.min(80, Math.ceil(Math.hypot(ux, uy, uz) * 1.3) + 1);
     const nv = Math.min(80, Math.ceil(Math.hypot(vx, vy, vz) * 1.3) + 1);
     const steps = Math.max(nu, nv);
@@ -93,14 +99,15 @@ export function bakeVolume(p: ArrayLike<number>, index: ArrayLike<number>, groun
 function blur(source: Uint8Array<ArrayBuffer>, stride: number): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(source.length);
   const last = source.length - 1;
-  for (let i = 0; i < source.length; i++) {
-    out[i] = (source[Math.max(0, i - stride)] + source[i] * 2 + source[Math.min(last, i + stride)] + 2) >> 2;
-  }
+  const inner = source.length - stride;
+  for (let i = 0; i < stride && i < source.length; i++) out[i] = (source[0] + source[i] * 2 + source[Math.min(last, i + stride)] + 2) >> 2;
+  for (let i = stride; i < inner; i++) out[i] = (source[i - stride] + source[i] * 2 + source[i + stride] + 2) >> 2;
+  for (let i = Math.max(stride, inner); i < source.length; i++) out[i] = (source[i - stride] + source[i] * 2 + source[last] + 2) >> 2;
   return out;
 }
 
 function sample(v: OcclusionVolume, x: number, y: number, z: number): number {
-  const [nx, ny, nz] = v.size;
+  const nx = v.size[0]; const ny = v.size[1]; const nz = v.size[2];
   const cx = Math.max(0, Math.min(nx - 1.001, x - 0.5));
   const cy = Math.max(0, Math.min(ny - 1.001, y - 0.5));
   const cz = Math.max(0, Math.min(nz - 1.001, z - 0.5));
@@ -108,10 +115,12 @@ function sample(v: OcclusionVolume, x: number, y: number, z: number): number {
   const fx = cx - ix; const fy = cy - iy; const fz = cz - iz;
   const i = iz * nx * ny + iy * nx + ix;
   const d = v.data;
-  const line = (k: number): number => d[k] + (d[k + 1] - d[k]) * fx;
-  const face = (k: number): number => { const a = line(k); return a + (line(k + nx) - a) * fy; };
-  const a = face(i);
-  return (a + (face(i + nx * ny) - a) * fz) / 255;
+  const j = i + nx * ny;
+  const a = d[i] + (d[i + 1] - d[i]) * fx;
+  const b = a + (d[i + nx] + (d[i + nx + 1] - d[i + nx]) * fx - a) * fy;
+  const c = d[j] + (d[j + 1] - d[j]) * fx;
+  const e = c + (d[j + nx] + (d[j + nx + 1] - d[j + nx]) * fx - c) * fy;
+  return (b + (e - b) * fz) / 255;
 }
 
 /** Light reaching a surface point, 0..1. Must match `volumeLight` in the unit shader. */

@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry,
   IcosahedronGeometry, LatheGeometry, Matrix4, Shape, SphereGeometry, TorusGeometry, Euler, Vector2, Vector3, Quaternion,
 } from 'three';
+import { skeleton, stubShape } from './skeleton';
 
 /**
  * Shape vocabulary for models. Everything is centred on the origin unless noted, in tile units
@@ -42,6 +43,7 @@ export interface BlockOptions {
 
 /** Chamfered box: the workhorse of hard-surface modelling. Flat shaded. */
 export function block(w: number, h: number, d: number, options: BlockOptions = {}): BufferGeometry {
+  // Real even for a skeleton: it is cheap, and model files keep blocks to use them again
   const { taper = [1, 1], shear = [0, 0] } = options;
   const bevel = Math.min(options.bevel ?? Math.min(w, h, d) * 0.12, w * 0.49, h * 0.49, d * 0.49);
   const half: Vec3 = [w / 2, h / 2, d / 2];
@@ -91,6 +93,7 @@ export function block(w: number, h: number, d: number, options: BlockOptions = {
 
 /** Extruded outline. `outline` is [x, y] going counter-clockwise; depth runs along Z, centred. */
 export function plate(outline: ReadonlyArray<readonly [number, number]>, depth: number, bevel = 0.02): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
   const geometry = new ExtrudeGeometry(shape, {
     depth: Math.max(0.001, depth - bevel * 2), bevelEnabled: bevel > 0, bevelSize: bevel, bevelOffset: -bevel,
@@ -109,6 +112,7 @@ export function plate(outline: ReadonlyArray<readonly [number, number]>, depth: 
 
 /** Cylinder or cone along Y with chamfered rims. */
 export function cylinder(rTop: number, rBottom: number, h: number, segments = 16, bevel = Math.min(h, rTop, rBottom) * 0.15): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   if (bevel <= 0.0005) return new CylinderGeometry(rTop, rBottom, h, segments);
   const b = Math.min(bevel, h / 2);
   return lathe([
@@ -119,6 +123,7 @@ export function cylinder(rTop: number, rBottom: number, h: number, segments = 16
 
 /** Surface of revolution from [radius, y] points, bottom to top. `hard` keeps edges crisp. */
 export function lathe(profile: ReadonlyArray<readonly [number, number]>, segments = 20, hard = false): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   if (!hard) return new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), segments);
   const out: number[] = [];
   const normals: number[] = [];
@@ -152,21 +157,25 @@ export function lathe(profile: ReadonlyArray<readonly [number, number]>, segment
 }
 
 export function sphere(r: number, segments = 18): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   return new SphereGeometry(r, segments, Math.max(6, Math.round(segments * 0.7)));
 }
 
 /** Faceted ball; good for rocks and crystals. */
 export function gem(r: number, detail = 0): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   return new IcosahedronGeometry(r, detail);
 }
 
 /** Capsule along Y; `length` excludes the caps. */
 export function capsule(r: number, length: number, segments = 12): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   return new CapsuleGeometry(r, length, 5, segments);
 }
 
 /** Ring around Y. */
 export function ring(r: number, thickness: number, segments = 24, tubeSegments = 8): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   return new TorusGeometry(r, thickness, tubeSegments, segments).rotateX(Math.PI / 2);
 }
 
@@ -175,6 +184,7 @@ export function ring(r: number, thickness: number, segments = 24, tubeSegments =
  * horns and tentacles: `horn([[0,0,0],[0,.3,.1]], 0.08, 0)` tapers to a spike.
  */
 export function horn(points: ReadonlyArray<Vec3>, r0: number, r1: number, segments = 8, steps = Math.max(6, points.length * 4), bulge = 0): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   const frames = curve.computeFrenetFrames(steps, false);
   const positions: number[] = [];
@@ -218,6 +228,7 @@ export function horn(points: ReadonlyArray<Vec3>, r0: number, r1: number, segmen
 
 /** Thin curved sheet between two edges (wings, fins, frills). Edges need equal point counts. Two-sided. */
 export function sheet(edgeA: ReadonlyArray<Vec3>, edgeB: ReadonlyArray<Vec3>, thickness = 0.012, across = 4): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const n = edgeA.length;
   const grid: Vector3[][] = [];
   for (let i = 0; i < n; i++) {

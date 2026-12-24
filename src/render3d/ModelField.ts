@@ -42,6 +42,8 @@ interface Batch {
   hit: InstancedBufferAttribute;
   count: number;
   capacity: number;
+  /** `Model.version` it was made from. */
+  version: number;
 }
 
 /**
@@ -150,22 +152,31 @@ export class ModelField {
     if (!batch) {
       batch = this.createBatch(model, 16);
       this.batches.set(model, batch);
+    } else if (batch.version !== model.version) {
+      // The lighter levels have arrived since: same instances, new geometry
+      batch = this.replaceBatch(model, batch, batch.capacity);
     } else if (batch.count >= batch.capacity) {
-      const grown = this.createBatch(model, batch.capacity * 2);
-      grown.base.array.set(batch.base.array);
-      grown.team.array.set(batch.team.array);
-      grown.fx.array.set(batch.fx.array);
-      grown.hit.array.set(batch.hit.array);
-      grown.count = batch.count;
-      this.group.remove(batch.mesh);
-      batch.geometry.dispose();
-      batch = grown;
-      this.batches.set(model, batch);
+      batch = this.replaceBatch(model, batch, batch.capacity * 2);
     }
     return batch;
   }
 
+  private replaceBatch(model: Model, old: Batch, capacity: number): Batch {
+    const next = this.createBatch(model, capacity);
+    next.base.array.set(old.base.array);
+    next.team.array.set(old.team.array);
+    next.fx.array.set(old.fx.array);
+    next.hit.array.set(old.hit.array);
+    next.count = old.count;
+    this.group.remove(old.mesh);
+    old.geometry.dispose();
+    this.batches.set(model, next);
+    return next;
+  }
+
   private createBatch(model: Model, capacity: number): Batch {
+    // First of all, because it may still change the geometry
+    const { lods } = model;
     const geometry = new InstancedBufferGeometry();
     geometry.index = model.geometry.index;
     for (const [name, attribute] of Object.entries(model.geometry.attributes)) geometry.setAttribute(name, attribute);
@@ -190,8 +201,8 @@ export class ModelField {
     geometry.instanceCount = 0;
     const mesh = new Mesh(geometry, this.material);
     mesh.customDepthMaterial = this.depthMaterial;
-    const color = model.lods[Math.min(this.lod, model.lods.length - 1)];
-    const shadow = model.lods[model.lods.length - 1];
+    const color = lods[Math.min(this.lod, lods.length - 1)];
+    const shadow = lods[lods.length - 1];
     geometry.setDrawRange(color.start, color.count);
     mesh.onBeforeShadow = () => geometry.setDrawRange(shadow.start, shadow.count);
     mesh.onAfterShadow = () => geometry.setDrawRange(color.start, color.count);
@@ -199,7 +210,7 @@ export class ModelField {
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.group.add(mesh);
-    return { mesh, geometry, base, team, fx, hit, count: 0, capacity };
+    return { mesh, geometry, base, team, fx, hit, count: 0, capacity, version: model.version };
   }
 
   dispose(): void {

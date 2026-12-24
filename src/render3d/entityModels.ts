@@ -1,6 +1,8 @@
 import { BuildingType, UnitType } from '../constants';
-import type { Model } from './kit';
+import { dropSpareRooms, type Model } from './kit';
 import { simplifierReady } from './kit/lod';
+import { ALL_MODELS } from './modelList';
+import { modelPool } from './modelPool';
 import { occlusionAtlas } from './OcclusionAtlas';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from './models';
 
@@ -48,19 +50,57 @@ export function propModel(name: string): Model | null {
   return factory ? lit(getModel(factory), PROP_RIM) : null;
 }
 
-/** Build every model ahead of the match, yielding so the loading screen can move. */
+// ── Building all models ahead ──
+let started = 0;
+let idle: number | undefined;
+let rushing = false;
+
+/** Start the next model: its skeleton here and its shape in a worker, or all of it here if there are no workers. */
+function startNext(): boolean {
+  if (started >= ALL_MODELS.length) return false;
+  if (modelPool.active) modelPool.request(started);
+  // Asking for the levels makes them
+  else void getModel(ALL_MODELS[started]).lods;
+  if (++started === ALL_MODELS.length) dropSpareRooms();
+  return true;
+}
+
+// Safari has no idle callbacks; a pause between two models does there
+const whenIdle = (work: () => void): number => (typeof requestIdleCallback === 'function' ? requestIdleCallback(work) : window.setTimeout(work, 60));
+const cancelIdle = (id: number): void => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); };
+
+/** Build models while the player is in the menu: one at a time, whenever the page has nothing else to do. */
+export async function prebuildModels(): Promise<void> {
+  if (!modelPool.active) await simplifierReady;
+  if (rushing || idle !== undefined) return;
+  // The other half of the processor is for the menu
+  modelPool.open(0.5);
+  const step = (): void => {
+    idle = undefined;
+    if (!rushing && startNext()) idle = whenIdle(step);
+  };
+  idle = whenIdle(step);
+}
+
+/** Build whatever is still missing before the match, yielding so the loading screen can move. */
 export async function preloadModels(progress: (done: number, total: number) => void): Promise<void> {
-  await simplifierReady;
-  const factories = [...Object.values(UNIT_MODELS), ...Object.values(STRUCTURE_MODELS), ...Object.values(PROP_MODELS)];
+  rushing = true;
+  if (idle !== undefined) cancelIdle(idle);
+  idle = undefined;
+  if (!modelPool.active) await simplifierReady;
+  modelPool.open(1);
   let last = performance.now();
-  for (let i = 0; i < factories.length; i++) {
-    const factory = factories[i];
-    if (factory) occlusionAtlas.place(getModel(factory));
-    if (performance.now() - last > 60) {
-      progress(i + 1, factories.length);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      last = performance.now();
-    }
+  const report = async (): Promise<void> => {
+    progress(started - modelPool.missing, ALL_MODELS.length);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    last = performance.now();
+  };
+  while (startNext()) if (performance.now() - last > 60) await report();
+  while (modelPool.missing > 0) {
+    if (modelPool.active) await modelPool.next();
+    else await modelPool.rescueNext();
+    if (performance.now() - last > 60) await report();
   }
-  progress(factories.length, factories.length);
+  for (const factory of ALL_MODELS) occlusionAtlas.place(getModel(factory));
+  progress(1, 1);
 }

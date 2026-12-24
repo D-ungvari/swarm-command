@@ -3,6 +3,7 @@ import { Faction } from '../../constants';
 import type { AnimState, ModelFactory } from '../kit';
 import { blow } from '../kit/anim';
 import { Lod, simplifierReady } from '../kit/lod';
+import { modelPool } from '../modelPool';
 import { STRUCTURE_RIM } from '../entityModels';
 import { Lighting, NEUTRAL_RIG } from '../Lighting';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from '../models';
@@ -48,6 +49,8 @@ function find(kind: string, id: string): Subject {
   return { kind, id, model, zerg };
 }
 
+// Pictures need every detail level at once
+modelPool.active = false;
 await simplifierReady;
 const start = performance.now();
 const isSheet = lineup !== null || request.startsWith('sheet:');

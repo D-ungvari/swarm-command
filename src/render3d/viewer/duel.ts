@@ -18,6 +18,7 @@ import { seedRng } from '../../utils/SeededRng';
 import { isZergStructure, structureModel, unitModel } from '../entityModels';
 import { UNIT_DEFS } from '../../data/units';
 import type { QualitySetting } from '../quality';
+import { modelPool } from '../modelPool';
 import { WorldView } from '../WorldView';
 import { openGround } from './openGround';
 import { factsOf, momentsOf } from './poses';
@@ -181,6 +182,8 @@ info.textContent = 'fighting ...';
 const rehearsal = rehearse();
 const fight = new Fight();
 const quality = (params.get('quality') ?? 'high') as QualitySetting;
+// Pictures need every detail level at once
+modelPool.active = false;
 const view = await WorldView.create(fight.map, () => undefined, quality);
 const lead = fight.attackers[0];
 const attackerModel = modelOf(attacker);

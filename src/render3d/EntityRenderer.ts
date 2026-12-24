@@ -5,10 +5,10 @@ import {
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import {
-  addonType, atkCooldown, atkLastTime, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
+  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkLastTime, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
   depotLowered, faction, HEALTH, hellbatMode, hpCurrent, hpMax, isAir, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
   POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2UnitType, prodTimeTotal,
-  prodUnitType, RESOURCE, resourceRemaining, resourceType, revealed, siegeMode, stimEndTime, targetEntity, unitType, UNIT_TYPE, upgradingTo,
+  prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, stimEndTime, targetEntity, unitType, UNIT_TYPE, upgradingTo,
   workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE,
 } from '../ecs/components';
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
@@ -267,7 +267,7 @@ export class EntityRenderer {
     this.remember(eid, model, y);
     if (!onScreen) { this.trackQuietly(eid); return; }
 
-    const working = !building && (prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0);
+    const working = !building && (prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0 || addonPending[eid] > 0);
     this.busy[eid] = approach(this.busy[eid], working ? 1 : 0, ctx.dt * 2);
     this.alt[eid] = approach(this.alt[eid], depotLowered[eid], ctx.dt * 2.2);
     const s = this.resetState(ctx.time, eid);
@@ -303,14 +303,21 @@ export class EntityRenderer {
       this.effects.burning(x, y, z, size * 0.5, 1 - health, !zerg, ctx.dt);
     }
     if (type !== BuildingType.Rock) this.decals.add(Decal.Contact, x, z, size * 0.72, 0, 0.75);
-    if (addonType[eid] > 0) {
-      const addon = propModel(addonType[eid] === 1 ? 'techLab' : 'reactor');
+    const addonKind = addonType[eid] || addonPending[eid];
+    if (addonKind > 0) {
+      const addon = propModel(addonKind === 1 ? 'techLab' : 'reactor');
       if (addon) {
         const a = this.resetState(ctx.time, eid);
         a.busy = this.busy[eid];
         const ax = x + size / 2 + 1;
         const az = z + size / 2 - 1;
-        this.models.add(addon, a, ax, this.field.heightAt(ax, az), az, 0, this.resetLook(faction[eid]));
+        const ay = this.field.heightAt(ax, az);
+        const addonLook = this.resetLook(faction[eid]);
+        if (addonPending[eid] > 0) {
+          a.build = 1 - addonProgress[eid] / addonTimeTotal[eid];
+          addonLook.clipY = ay + Math.max(0.05, a.build * addon.meta.height);
+        }
+        this.models.add(addon, a, ax, ay, az, 0, addonLook);
       }
     }
     if (isHatchType(type) && !building) this.drawBrood(ctx, eid, x, z);
@@ -522,6 +529,7 @@ export class EntityRenderer {
   }
 
   private die(ctx: FrameContext, eid: number, structure: boolean): void {
+    if (vanished[eid] === 1) return;
     if (this.drawnDeath(eid)) return;
     const type = structure ? buildingType[eid] : unitType[eid];
     const model = structure ? structureModel(type) : unitModel(type);

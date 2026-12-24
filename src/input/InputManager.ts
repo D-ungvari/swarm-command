@@ -41,6 +41,14 @@ export interface InputState {
   altHeld: boolean;
 }
 
+/** Keys the game owns; the browser would reload (F5), search (F3, '), move focus (Tab) or switch tabs (Ctrl+1). */
+function isGameKey(e: KeyboardEvent): boolean {
+  if (/^F([1-9]|10)$/.test(e.code)) return true;
+  if (['Tab', 'Space', 'Backspace', 'AltLeft', 'AltRight', 'Quote', 'Slash', 'Home', 'End'].includes(e.code) || e.code.startsWith('Arrow')) return true;
+  if (e.code.startsWith('Digit')) return e.ctrlKey || e.altKey || e.metaKey;
+  return e.ctrlKey && !e.shiftKey && /^Key[ASDFGHBEP]$/.test(e.code);
+}
+
 export class InputManager {
   state: InputState;
   private canvas: HTMLCanvasElement;
@@ -170,10 +178,7 @@ export class InputManager {
       const ke = e as KeyboardEvent;
       const target = ke.target as HTMLElement | null;
       if (target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-      // Prevent browser tab switching on Ctrl+1-9
-      if (ke.ctrlKey && ke.code.startsWith('Digit')) {
-        ke.preventDefault();
-      }
+      if (isGameKey(ke)) ke.preventDefault();
       this.rawKeysDown.add(ke.code);
       this.rawKeysJustPressed.add(ke.code);
       this.pendingMouseEvents.push(Object.freeze({
@@ -184,7 +189,10 @@ export class InputManager {
     });
 
     this.on(window, 'keyup', (e) => {
-      this.rawKeysDown.delete((e as KeyboardEvent).code);
+      const ke = e as KeyboardEvent;
+      // Releasing Alt would otherwise open the browser menu
+      if (ke.code === 'AltLeft' || ke.code === 'AltRight') ke.preventDefault();
+      this.rawKeysDown.delete(ke.code);
     });
 
     this.on(window, 'blur', () => this.clearTransientState());

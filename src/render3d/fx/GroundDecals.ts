@@ -80,7 +80,7 @@ export class GroundDecals {
             float width = max(0.035 / vRadius, px * 1.3);
             float d = abs(r - 0.93);
             a = smoothstep(width + px, width - px, d);
-            a += smoothstep(0.93, 0.55, r) * 0.05 + smoothstep(0.5, 0.93, r) * step(r, 0.93) * 0.16;
+            a += smoothstep(0.7, 0.93, r) * step(r, 0.93) * 0.045;
             c *= 1.25;
           } else if (vKind < 1.5) { a = smoothstep(1.0, 0.15, r) * 0.55; c = vec3(0.0); }
           else if (vKind < 2.5) {

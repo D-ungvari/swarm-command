@@ -1,4 +1,7 @@
-import type { Viewport } from 'pixi-viewport';
+import type { CameraView } from './CameraView';
+
+/** Over a HUD panel only the outermost pixels scroll, so the console never blocks the screen edge. */
+const HUD_EDGE = 3;
 
 export interface CameraSettings {
   edgeScrollZone: number;
@@ -9,9 +12,9 @@ export interface CameraSettings {
 }
 
 export const DEFAULT_CAMERA_SETTINGS: Readonly<CameraSettings> = Object.freeze({
-  edgeScrollZone: 20,
-  edgeScrollSpeed: 720,
-  panSpeed: 720,
+  edgeScrollZone: 12,
+  edgeScrollSpeed: 1500,
+  panSpeed: 1500,
   zoomSpeed: 0.1,
   hudScale: 1,
 });
@@ -24,7 +27,7 @@ export class CameraController {
   private pointer: { x: number; y: number } | null = null;
   private hovered = false;
   private destroyed = false;
-  private readonly viewportAdapter: Viewport;
+  private readonly viewportAdapter: CameraView;
   private readonly onPointerEnter = (event: PointerEvent): void => {
     this.hovered = true;
     this.pointer = { x: event.clientX, y: event.clientY };
@@ -38,13 +41,19 @@ export class CameraController {
   };
 
   constructor(
-    private readonly viewport: Viewport,
+    private readonly viewport: CameraView,
     private readonly canvas: HTMLCanvasElement,
     private readonly hasFocus: FocusCheck = () => typeof document === 'undefined' || document.hasFocus(),
   ) {
     this.viewportAdapter = new Proxy(viewport, {
       get: (target, property) => {
         if (property === 'toWorld') return (x: number, y: number) => this.toWorld(x, y);
+        if (property === 'pickEntity' && target.pickEntity) {
+          return (x: number, y: number, tolerance?: number, accept?: (eid: number) => boolean) => {
+            const at = this.toViewportPoint(x, y);
+            return target.pickEntity!(at.x, at.y, tolerance, accept);
+          };
+        }
         const value = Reflect.get(target, property, target) as unknown;
         return typeof value === 'function' ? value.bind(target) : value;
       },
@@ -52,9 +61,14 @@ export class CameraController {
     canvas.addEventListener('pointerenter', this.onPointerEnter);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
+    if (typeof document !== 'undefined') {
+      // Panels sit above the canvas; follow the pointer across them too
+      document.addEventListener('pointermove', this.onPointerEnter);
+      document.documentElement.addEventListener('pointerleave', this.onPointerLeave);
+    }
   }
 
-  get viewportForInput(): Viewport {
+  get viewportForInput(): CameraView {
     return this.viewportAdapter;
   }
 
@@ -64,8 +78,7 @@ export class CameraController {
     if (Number.isFinite(next.panSpeed)) this.settings.panSpeed = Math.max(0, next.panSpeed!);
     if (Number.isFinite(next.zoomSpeed)) this.settings.zoomSpeed = Math.max(0.01, Math.min(1, next.zoomSpeed!));
     if (Number.isFinite(next.hudScale)) this.settings.hudScale = Math.max(0.5, Math.min(2, next.hudScale!));
-    const wheel = this.viewport.plugins.get('wheel');
-    if (wheel) wheel.options.percent = this.settings.zoomSpeed;
+    this.viewport.zoomSpeed = this.settings.zoomSpeed;
   }
 
   toWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -97,11 +110,12 @@ export class CameraController {
     let edgeX = 0;
     let edgeY = 0;
 
-    if (this.hovered && this.pointer && !suspendPointerPan && !hudContains(this.pointer.x, this.pointer.y)) {
+    if (this.hovered && this.pointer && !suspendPointerPan) {
       const rect = this.canvas.getBoundingClientRect();
       const localX = this.pointer.x - rect.left;
       const localY = this.pointer.y - rect.top;
-      const edge = this.settings.edgeScrollZone;
+      const overHud = hudContains(this.pointer.x, this.pointer.y);
+      const edge = Math.min(this.settings.edgeScrollZone, overHud ? HUD_EDGE : Infinity);
       if (localX <= edge) edgeX -= 1;
       if (localX >= (rect.width || this.viewport.screenWidth) - edge) edgeX += 1;
       if (localY <= edge) edgeY -= 1;
@@ -130,6 +144,10 @@ export class CameraController {
     this.canvas.removeEventListener('pointerenter', this.onPointerEnter);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('pointermove', this.onPointerEnter);
+      document.documentElement.removeEventListener('pointerleave', this.onPointerLeave);
+    }
     this.pointer = null;
     this.hovered = false;
   }

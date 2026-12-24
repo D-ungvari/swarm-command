@@ -1,18 +1,28 @@
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  selected, faction, BUILDING, unitType, POSITION, SELECTABLE, RENDERABLE,
-  UNIT_TYPE, posX, posY, renderWidth, renderHeight,
+  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, posX, posY, resourceType, selected, unitType, WORKER,
 } from '../ecs/components';
+import type { PlayerResources } from '../types';
+import { commandCard, type CardButton, type CardPage } from './CommandCard';
+import { findEntityAt } from '../systems/SelectionSystem';
+import { getSelectionController } from './SelectionController';
+import { subgroupsOf } from './Subgroups';
 import { InputManager, type InputState } from './InputManager';
-import type { KeyInputEvent, OrderedInputEvent, PointerInputEvent } from './InputEvents';
+import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
-import { Faction, UnitType } from '../constants';
-import type { Viewport } from 'pixi-viewport';
+import {
+  BLINDING_CLOUD_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, KD8_COOLDOWN, LOCKON_COOLDOWN, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
+  SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST, UnitType,
+} from '../constants';
+import type { CameraView } from './CameraView';
 import { InteractionModeController, type CommandTarget } from './InteractionMode';
+
+const GROUP_DOUBLE_TAP_MS = 400;
 
 interface DoubleClickTarget {
   entity: EntityRef;
+  /** Unit type, or 1000 + building type. */
   unitType: number;
 }
 
@@ -33,7 +43,42 @@ const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   kd8Charge: CommandType.KD8Charge,
   neuralParasite: CommandType.NeuralParasite,
   tacticalJump: CommandType.TacticalJump,
+  move: CommandType.Move,
+  gather: CommandType.Move,
+  rally: CommandType.Move,
+  consume: CommandType.ViperConsume,
+  load: CommandType.LoadTransport,
+  inject: CommandType.InjectLarva,
 };
+
+/** Spells one unit casts per click, whoever is closest with enough energy. */
+const SMART_CAST: Partial<Record<CommandTarget, { unit: UnitType; energy: number }>> = {
+  snipe: { unit: UnitType.Ghost, energy: SNIPE_ENERGY_COST },
+  emp: { unit: UnitType.Ghost, energy: EMP_ENERGY_COST },
+  yamato: { unit: UnitType.Battlecruiser, energy: 0 },
+  tacticalJump: { unit: UnitType.Battlecruiser, energy: 0 },
+  lockOn: { unit: UnitType.Cyclone, energy: 0 },
+  kd8Charge: { unit: UnitType.Reaper, energy: 0 },
+  corrosiveBile: { unit: UnitType.Ravager, energy: 0 },
+  transfuse: { unit: UnitType.Queen, energy: TRANSFUSE_ENERGY_COST },
+  inject: { unit: UnitType.Queen, energy: INJECT_LARVA_COST },
+  fungal: { unit: UnitType.Infestor, energy: 100 },
+  neuralParasite: { unit: UnitType.Infestor, energy: NEURAL_PARASITE_COST },
+  abduct: { unit: UnitType.Viper, energy: 75 },
+  blindingCloud: { unit: UnitType.Viper, energy: BLINDING_CLOUD_COST },
+  parasiticBomb: { unit: UnitType.Viper, energy: PARASITIC_BOMB_COST },
+  consume: { unit: UnitType.Viper, energy: 0 },
+};
+const COOLDOWN: Partial<Record<CommandTarget, number>> = { yamato: 71, lockOn: LOCKON_COOLDOWN, kd8Charge: KD8_COOLDOWN, corrosiveBile: 5 };
+
+export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | 'invalid-location';
+
+export interface CardSettings {
+  resources?: PlayerResources;
+  allowBuilding?: boolean;
+  allowProduction?: boolean;
+  gameTime?: number;
+}
 
 export class InputProcessor {
   private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; target: DoubleClickTarget | null }>();
@@ -50,13 +95,12 @@ export class InputProcessor {
     private input: InputManager,
     public readonly selectionQueue: GameCommandQueue,
     public readonly simulationQueue: GameCommandQueue,
-    private viewport: Viewport,
+    private viewport: CameraView,
     private world: World,
     private playerFaction: Faction = Faction.Terran,
     private readonly applySelectionCommands: () => void = () => {},
     private readonly handleOrderedKeyEvent: (event: KeyInputEvent) => void = () => {},
     private readonly handleOrderedPointerEvent: (event: PointerInputEvent) => boolean = () => false,
-    private readonly isOrderedKeyClaimed: (event: KeyInputEvent) => boolean = () => false,
     private readonly getCommandableSelection?: () => readonly number[],
     interactionMode?: InteractionModeController,
     private readonly onSimulationAdmission?: (admission: CommandAdmission | undefined, command: GameCommand) => void,
@@ -64,113 +108,17 @@ export class InputProcessor {
     this.mode = interactionMode ?? new InteractionModeController();
   }
 
-  private get attackMovePending(): boolean { return this.mode.isTargeting('attackMove'); }
-  private set attackMovePending(value: boolean) { this.mode.setTargeting('attackMove', value); }
-  private get patrolPending(): boolean { return this.mode.isTargeting('patrol'); }
-  private set patrolPending(value: boolean) { this.mode.setTargeting('patrol', value); }
-  private get corrosiveBilePending(): boolean { return this.mode.isTargeting('corrosiveBile'); }
-  private set corrosiveBilePending(value: boolean) { this.mode.setTargeting('corrosiveBile', value); }
-  private get fungalPending(): boolean { return this.mode.isTargeting('fungal'); }
-  private set fungalPending(value: boolean) { this.mode.setTargeting('fungal', value); }
-  private get snipePending(): boolean { return this.mode.isTargeting('snipe'); }
-  private set snipePending(value: boolean) { this.mode.setTargeting('snipe', value); }
-  private get yamatoPending(): boolean { return this.mode.isTargeting('yamato'); }
-  private set yamatoPending(value: boolean) { this.mode.setTargeting('yamato', value); }
-  private get abductPending(): boolean { return this.mode.isTargeting('abduct'); }
-  private set abductPending(value: boolean) { this.mode.setTargeting('abduct', value); }
-  private get transfusePending(): boolean { return this.mode.isTargeting('transfuse'); }
-  private set transfusePending(value: boolean) { this.mode.setTargeting('transfuse', value); }
-  private get lockOnPending(): boolean { return this.mode.isTargeting('lockOn'); }
-  private set lockOnPending(value: boolean) { this.mode.setTargeting('lockOn', value); }
-  private get causticSprayPending(): boolean { return this.mode.isTargeting('causticSpray'); }
-  private set causticSprayPending(value: boolean) { this.mode.setTargeting('causticSpray', value); }
-  private get blindingCloudPending(): boolean { return this.mode.isTargeting('blindingCloud'); }
-  private set blindingCloudPending(value: boolean) { this.mode.setTargeting('blindingCloud', value); }
-  private get parasiticBombPending(): boolean { return this.mode.isTargeting('parasiticBomb'); }
-  private set parasiticBombPending(value: boolean) { this.mode.setTargeting('parasiticBomb', value); }
-  private get empPending(): boolean { return this.mode.isTargeting('emp'); }
-  private set empPending(value: boolean) { this.mode.setTargeting('emp', value); }
-  private get kd8ChargePending(): boolean { return this.mode.isTargeting('kd8Charge'); }
-  private set kd8ChargePending(value: boolean) { this.mode.setTargeting('kd8Charge', value); }
-  private get neuralParasitePending(): boolean { return this.mode.isTargeting('neuralParasite'); }
-  private set neuralParasitePending(value: boolean) { this.mode.setTargeting('neuralParasite', value); }
-  private get tacticalJumpPending(): boolean { return this.mode.isTargeting('tacticalJump'); }
-  private set tacticalJumpPending(value: boolean) { this.mode.setTargeting('tacticalJump', value); }
 
   get interactionMode(): InteractionModeController { return this.mode; }
 
   setPlayerFaction(f: Faction): void { this.playerFaction = f; }
 
-  get isAttackMovePending(): boolean {
-    return this.attackMovePending;
-  }
-
-  get isPatrolPending(): boolean {
-    return this.patrolPending;
-  }
-
-  get isCorrosiveBilePending(): boolean {
-    return this.corrosiveBilePending;
-  }
-
-  get isFungalPending(): boolean {
-    return this.fungalPending;
-  }
-
-  get isSnipePending(): boolean { return this.snipePending; }
-  get isYamatoPending(): boolean { return this.yamatoPending; }
-  get isAbductPending(): boolean { return this.abductPending; }
-  get isTransfusePending(): boolean { return this.transfusePending; }
-  get isLockOnPending(): boolean { return this.lockOnPending; }
-  get isCausticSprayPending(): boolean { return this.causticSprayPending; }
-  get isBlindingCloudPending(): boolean { return this.blindingCloudPending; }
-  get isParasiticBombPending(): boolean { return this.parasiticBombPending; }
-  get isEmpPending(): boolean { return this.empPending; }
-  get isKD8ChargePending(): boolean { return this.kd8ChargePending; }
-  get isNeuralParasitePending(): boolean { return this.neuralParasitePending; }
-  get isTacticalJumpPending(): boolean { return this.tacticalJumpPending; }
-
-  /** True if any ability targeting mode is active */
-  get isAnyAbilityPending(): boolean {
-    return this.corrosiveBilePending || this.fungalPending ||
-      this.snipePending || this.yamatoPending || this.abductPending || this.transfusePending ||
-      this.lockOnPending || this.causticSprayPending ||
-      this.blindingCloudPending || this.parasiticBombPending || this.empPending ||
-      this.kd8ChargePending || this.neuralParasitePending || this.tacticalJumpPending;
-  }
-
-  /** Allow external UI (TouchCommandBar) to set attack-move mode */
-  setAttackMovePending(v: boolean): void {
-    this.attackMovePending = v;
-  }
-
-  /** Allow external UI (TouchCommandBar) to set patrol mode */
-  setPatrolPending(v: boolean): void {
-    this.patrolPending = v;
-  }
-
-  /** Allow external UI (TouchCommandBar) to set corrosive bile mode */
-  setCorrosiveBilePending(v: boolean): void {
-    this.corrosiveBilePending = v;
-  }
-
-  /** Allow external UI (TouchCommandBar) to set fungal growth mode */
-  setFungalPending(v: boolean): void {
-    this.fungalPending = v;
-  }
-
-  setSnipePending(v: boolean): void { this.cancelAllPending(); this.snipePending = v; }
-  setYamatoPending(v: boolean): void { this.cancelAllPending(); this.yamatoPending = v; }
-  setAbductPending(v: boolean): void { this.cancelAllPending(); this.abductPending = v; }
-  setTransfusePending(v: boolean): void { this.cancelAllPending(); this.transfusePending = v; }
-  setLockOnPending(v: boolean): void { this.cancelAllPending(); this.lockOnPending = v; }
-  setCausticSprayPending(v: boolean): void { this.cancelAllPending(); this.causticSprayPending = v; }
-  setBlindingCloudPending(v: boolean): void { this.cancelAllPending(); this.blindingCloudPending = v; }
-  setParasiticBombPending(v: boolean): void { this.cancelAllPending(); this.parasiticBombPending = v; }
-  setEmpPending(v: boolean): void { this.cancelAllPending(); this.empPending = v; }
-  setKD8ChargePending(v: boolean): void { this.cancelAllPending(); this.kd8ChargePending = v; }
-  setNeuralParasitePending(v: boolean): void { this.cancelAllPending(); this.neuralParasitePending = v; }
-  setTacticalJumpPending(v: boolean): void { this.cancelAllPending(); this.tacticalJumpPending = v; }
+  /** What the player may do right now; supplies costs and scenario limits to the command card. */
+  cardSettings: () => CardSettings = () => ({});
+  /** An order that could not even be started, with the reason and any detail for the player. */
+  onRefused?: (reason: Refusal, detail?: string) => void;
+  /** Whether a structure fits at a world point. A bad spot is refused without leaving placement. */
+  canPlaceAt: (type: number, wx: number, wy: number) => boolean = () => true;
 
   /** Cancel all pending ability modes */
   cancelAllPending(): void {
@@ -216,14 +164,13 @@ export class InputProcessor {
   /** Issue the same canonical right-click or active targeting order from the minimap. */
   pushMinimapCommand(wx: number, wy: number, shiftHeld = false): CommandAdmission | undefined {
     const active = this.mode.current;
-    if (active.kind === 'modal' || active.kind === 'build-menu' || active.kind === 'build-placement') return undefined;
-    const type = active.kind === 'command-targeting' ? TARGET_COMMANDS[active.command] : CommandType.Move;
-    const admission = this.pushSimulation({
-      type, wx, wy, units: this.snapshotSelection(),
-      ...(shiftHeld ? { shiftHeld: true } : {}),
-    });
-    if (active.kind === 'command-targeting') this.cancelAllPending();
-    return admission;
+    if (active.kind === 'modal' || active.kind === 'build-placement') return undefined;
+    if (active.kind === 'command-targeting') {
+      const admission = this.orderAt(active.command, { x: wx, y: wy }, 0, shiftHeld);
+      if (!shiftHeld) this.cancelAllPending();
+      return admission;
+    }
+    return this.pushSimulation({ type: CommandType.Move, wx, wy, units: this.snapshotSelection(), ...(shiftHeld ? { shiftHeld: true } : {}) });
   }
 
   setSimulationCommandsEnabled(enabled: boolean): void { this.acceptSimulationCommands = enabled; }
@@ -244,13 +191,8 @@ export class InputProcessor {
         keysJustPressed: event.kind === 'key' ? new Set([event.code]) : new Set(),
       };
       if (event.kind === 'key') {
-        if (!event.repeat) {
-          const mode = this.mode.current.kind;
-          const normalMode = mode === 'normal';
-          const targetingCancel = mode === 'command-targeting' && event.code === 'Escape';
-          if (!this.isOrderedKeyClaimed(event) && (normalMode || targetingCancel)) this.processKeys(state, event.time);
-          this.handleOrderedKeyEvent(event);
-        }
+        if (this.mode.current.kind !== 'modal') this.processKeys(state, event.time, event.repeat);
+        if (!event.repeat) this.handleOrderedKeyEvent(event);
       } else {
         const routed = this.handleOrderedPointerEvent(event);
         if (routed) {
@@ -272,208 +214,173 @@ export class InputProcessor {
     this.input.clearPendingEvents();
   }
 
-  /** Check if any selected entity is a building */
-  private isSelectedBuilding(): boolean {
-    if (this.getCommandableSelection) {
-      return this.getCommandableSelection().some((eid) => hasComponents(this.world, eid, BUILDING));
-    }
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (selected[eid] === 1 && hasComponents(this.world, eid, BUILDING)) return true;
-    }
-    return false;
+  /** Subgroups of the current selection with the focused one first. */
+  private focusedSubgroups(): ReturnType<typeof subgroupsOf> {
+    const groups = subgroupsOf(this.world, this.snapshotSelection());
+    if (groups.length < 2) return groups;
+    const focus = getSelectionController(this.world).getActiveSubgroupIndex() % groups.length;
+    return [groups[focus], ...groups.slice(0, focus), ...groups.slice(focus + 1)];
   }
 
-  /** Check if any selected unit matches a specific UnitType */
-  private hasSelectedUnitOfType(ut: UnitType): boolean {
-    if (this.getCommandableSelection) {
-      return this.getCommandableSelection().some((eid) => unitType[eid] === ut);
-    }
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (selected[eid] === 1 && faction[eid] === this.playerFaction && unitType[eid] === ut) return true;
-    }
-    return false;
+  private get page(): CardPage {
+    const mode = this.mode.current;
+    if (mode.kind === 'build-menu') return mode.page;
+    if (mode.kind === 'larva') return 'larva';
+    return mode.kind === 'command-targeting' || mode.kind === 'build-placement' ? 'targeting' : 'main';
   }
 
-  private processKeys(state: InputState, eventTime = performance.now()): void {
+  /** The command card for the current selection and mode. Hotkeys and on-screen buttons share it. */
+  card(page: CardPage = this.page): CardButton[] {
+    const settings = this.cardSettings();
+    return commandCard({ world: this.world, owner: this.playerFaction, page, groups: this.focusedSubgroups(), ...settings });
+  }
+
+  /** Run a card button, from its hotkey or from a click. */
+  press(button: CardButton, shiftHeld = false): void {
+    if (button.locked) { this.onRefused?.('missing-prerequisite', button.locked); return; }
+    const { resources } = this.cardSettings();
+    if (resources && resources.minerals < (button.minerals ?? 0)) { this.onRefused?.('insufficient-minerals'); return; }
+    if (resources && resources.gas < (button.gas ?? 0)) { this.onRefused?.('insufficient-gas'); return; }
+    const { action } = button;
+    switch (action.kind) {
+      case 'cancel': this.mode.reset(); break;
+      case 'page':
+        if (action.page === 'larva') this.mode.enterLarva(); else this.mode.enterBuildMenu(action.page);
+        break;
+      case 'place': this.mode.enterBuildPlacement(action.building); break;
+      case 'target': this.mode.setTargeting(action.target, true); break;
+      case 'command':
+        // Hatching stays on the larva card so eggs can be laid in bulk
+        if (this.mode.current.kind !== 'larva') this.mode.reset();
+        this.pushSimulation({
+          type: action.command, units: [...action.actors], ...(action.data !== undefined ? { data: action.data } : {}), ...(shiftHeld ? { shiftHeld: true } : {}),
+        });
+    }
+  }
+
+  private processKeys(state: InputState, eventTime = performance.now(), repeat = false): void {
     const keys = state.keysJustPressed;
+    if (repeat) {
+      const held = state.ctrlHeld || state.altHeld ? undefined : this.card().find((button) => button.repeat && keys.has(button.key));
+      if (held) this.press(held, state.shiftHeld);
+      return;
+    }
 
-    // Control groups: Ctrl+0–9 assign, Alt+0–9 steal, Shift+0–9 add, 0–9 recall, double-tap centers camera
-    const now = eventTime;
+    // Control groups: Ctrl sets, Shift adds, Alt moves units out of their old groups, double tap centres
     for (let i = 0; i <= 9; i++) {
-      const key = `Digit${i}`;
-      if (keys.has(key)) {
-        if (state.ctrlHeld) {
-          this.selectionQueue.push({ type: CommandType.ControlGroupAssign, data: i });
-        } else if (state.altHeld) {
-          this.selectionQueue.push({ type: CommandType.ControlGroupSteal, data: i });
-        } else if (state.shiftHeld) {
-          this.selectionQueue.push({ type: CommandType.ControlGroupAdd, data: i });
-        } else {
-          // Double-tap detection: same group within 400ms → center camera
-          if (this.lastRecalledGroup === i && now - this.lastRecalledTime < 400) {
-            this.selectionQueue.push({ type: CommandType.ControlGroupRecallCenter, data: i });
-            this.lastRecalledGroup = -1; // reset to avoid triple-tap
-          } else {
-            this.selectionQueue.push({ type: CommandType.ControlGroupRecall, data: i });
-            this.lastRecalledGroup = i;
-            this.lastRecalledTime = now;
-          }
-        }
+      if (!keys.has(`Digit${i}`)) continue;
+      if (state.altHeld) {
+        this.selectionQueue.push({ type: CommandType.ControlGroupSteal, data: i, ...(state.shiftHeld ? { shiftHeld: true } : {}) });
+      } else if (state.ctrlHeld) {
+        this.selectionQueue.push({ type: CommandType.ControlGroupAssign, data: i });
+      } else if (state.shiftHeld) {
+        this.selectionQueue.push({ type: CommandType.ControlGroupAdd, data: i });
+      } else {
+        const doubleTap = this.lastRecalledGroup === i && eventTime - this.lastRecalledTime < GROUP_DOUBLE_TAP_MS;
+        this.selectionQueue.push({ type: doubleTap ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: i });
+        this.lastRecalledGroup = i;
+        this.lastRecalledTime = eventTime;
+        // The armed order belonged to the old selection
+        this.mode.reset();
       }
+      return;
     }
 
-    // Escape: cancel all pending targeting modes
-    if (keys.has('Escape')) {
-      this.cancelAllPending();
+    if (keys.has('Tab')) {
+      this.mode.reset();
+      this.selectionQueue.push({ type: CommandType.CycleSubgroup, data: state.shiftHeld ? -1 : 1 });
     }
+    if (keys.has('Delete')) this.pushSimulation({ type: CommandType.Cancel, units: this.snapshotSelection() });
 
-    // Tab / CycleSubgroup — works in both building and unit contexts
-    if (keys.has('Tab') || keys.has('ArrowRight')) {
-      this.selectionQueue.push({ type: CommandType.CycleSubgroup, data: 1 });
+    // Ctrl and Alt combinations belong to selection and camera, not to orders
+    if (state.ctrlHeld || state.altHeld) return;
+
+    // With an order armed the other commands still answer, so a mistyped key costs nothing
+    const button = this.card().find((candidate) => keys.has(candidate.key))
+      ?? (this.mode.current.kind === 'command-targeting' ? this.card('main').find((candidate) => keys.has(candidate.key)) : undefined);
+    if (button) this.press(button, state.shiftHeld);
+    else if (keys.has('Escape')) this.mode.reset();
+  }
+
+  /**
+   * World point for an order. Snaps to the unit or object drawn under the cursor, because a tall
+   * model or a flyer covers ground well behind its feet.
+   */
+  private orderPoint(screenX: number, screenY: number, ownUnits = false): { x: number; y: number; eid: number } {
+    const eid = this.viewport.pickEntity?.(screenX, screenY, 4, (candidate) =>
+      ownUnits || faction[candidate] !== this.playerFaction || resourceType[candidate] > 0 || buildingType[candidate] > 0
+      || cargoCapacity[candidate] > 0 || isAir[candidate] === 1) ?? 0;
+    return eid > 0 ? { x: posX[eid], y: posY[eid], eid } : { ...this.viewport.toWorld(screenX, screenY), eid: 0 };
+  }
+
+  private issueTargetedOrder(evt: PointerInputEvent, shiftHeld: boolean): void {
+    const mode = this.mode.current;
+    if (mode.kind !== 'command-targeting') return;
+    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'load');
+    this.orderAt(mode.command, at, at.eid, shiftHeld);
+    // Shift keeps the cursor armed so orders can be chained
+    if (!shiftHeld) this.cancelAllPending();
+    this.lastCompletedClickTarget = null;
+  }
+
+  private orderAt(target: CommandTarget, at: { x: number; y: number }, eid: number, shiftHeld: boolean): CommandAdmission | undefined {
+    let units = this.snapshotSelection();
+    const queued = shiftHeld ? { shiftHeld: true } : {};
+    if (target === 'load') {
+      const transport = units.find((unit) => cargoCapacity[unit] > cargoCount[unit]);
+      if (transport === undefined || eid <= 0 || faction[eid] !== this.playerFaction || buildingType[eid] > 0 || isAir[eid] === 1) { this.onRefused?.('invalid-target'); return undefined; }
+      return this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: eid });
     }
-    if (keys.has('ArrowLeft')) {
-      this.selectionQueue.push({ type: CommandType.CycleSubgroup, data: -1 });
+    if (target === 'gather') units = units.filter((unit) => hasComponents(this.world, unit, WORKER));
+    if (target === 'rally') units = units.filter((unit) => hasComponents(this.world, unit, BUILDING));
+    const cast = SMART_CAST[target];
+    if (cast) {
+      const caster = this.pickCaster(units, target, cast, at);
+      if (caster === 0) return undefined;
+      units = [caster];
     }
+    return this.pushSimulation({ type: TARGET_COMMANDS[target], wx: at.x, wy: at.y, units, ...queued });
+  }
 
-    // Delete (Cancel) — works in both contexts
-    if (keys.has('Delete')) {
-      this.pushSimulation({ type: CommandType.Cancel, units: this.snapshotSelection() });
+  /** Nearest unit able to cast, so one click never spends the whole group's energy. */
+  private pickCaster(units: readonly number[], target: CommandTarget, cast: { unit: UnitType; energy: number }, at: { x: number; y: number }): number {
+    const now = this.cardSettings().gameTime;
+    const cooldown = COOLDOWN[target];
+    let best = 0;
+    let bestDistance = Infinity;
+    let refusal: Refusal | null = null;
+    for (const eid of units) {
+      if (unitType[eid] !== cast.unit) continue;
+      if (energy[eid] < cast.energy) { refusal = 'insufficient-energy'; continue; }
+      if (now !== undefined && cooldown !== undefined && atkLastTime[eid] > 0 && atkLastTime[eid] + cooldown > now) { refusal ??= 'on-cooldown'; continue; }
+      const distance = (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
+      if (distance < bestDistance) { bestDistance = distance; best = eid; }
     }
+    if (best === 0 && refusal) this.onRefused?.(refusal);
+    return best;
+  }
 
-    // Context-aware hotkeys: building vs unit selection
-    const selectionIsBuilding = this.isSelectedBuilding();
-
-    if (selectionIsBuilding) {
-      // Production hotkeys (mapped to produces[] slot index)
-      // Row 1: Q=0  W=1  E=2  R=3  T=4
-      // Row 2: A=5  S=6  D=7  F=8  G=9
-      // Row 3: Z=10 X=11 C=12 V=13
-      const prodKeys: [string, number][] = [
-        ['KeyQ', 0], ['KeyW', 1], ['KeyE', 2], ['KeyR', 3], ['KeyT', 4],
-        ['KeyA', 5], ['KeyS', 6], ['KeyD', 7], ['KeyF', 8], ['KeyG', 9],
-        ['KeyZ', 10], ['KeyX', 11], ['KeyC', 12], ['KeyV', 13],
-      ];
-      for (const [key, slot] of prodKeys) {
-        if (keys.has(key)) {
-          this.pushSimulation({ type: CommandType.Produce, data: slot, units: this.snapshotSelection() });
-        }
-      }
-      // L: toggle Supply Depot lowering
-      if (keys.has('KeyL')) {
-        this.pushSimulation({ type: CommandType.DepotLower, units: this.snapshotSelection() });
-      }
-    } else {
-      // Unit ability keybindings
-
-      // A: enter attack-move mode
-      if (keys.has('KeyA')) {
-        this.attackMovePending = true;
-      }
-
-      // Unit orders — snapshot selection at key time
-      if (keys.has('KeyS')) {
-        this.pushSimulation({ type: CommandType.Stop, units: this.snapshotSelection() });
-      }
-      if (keys.has('KeyH')) {
-        this.pushSimulation({ type: CommandType.HoldPosition, units: this.snapshotSelection() });
-      }
-      if (keys.has('KeyP')) {
-        // Context-aware: Viper → Parasitic Bomb (targeted), otherwise → Patrol
-        if (this.hasSelectedUnitOfType(UnitType.Viper)) {
-          this.cancelAllPending();
-          this.parasiticBombPending = true;
-        } else {
-          this.patrolPending = true;
-        }
-      }
-      if (keys.has('KeyT')) {
-        this.pushSimulation({ type: CommandType.Stim, units: this.snapshotSelection() });
-      }
-      if (keys.has('KeyE')) {
-        // Context-aware: Ghost → EMP (ground-targeted AoE), otherwise → SiegeToggle
-        if (this.hasSelectedUnitOfType(UnitType.Ghost)) {
-          this.cancelAllPending();
-          this.empPending = true;
-        } else {
-          this.pushSimulation({ type: CommandType.SiegeToggle, units: this.snapshotSelection() });
-        }
-      }
-      if (keys.has('KeyC')) {
-        // Context-aware: Corruptor → Caustic Spray (targeted), otherwise → Cloak (toggle)
-        if (this.hasSelectedUnitOfType(UnitType.Corruptor)) {
-          this.cancelAllPending();
-          this.causticSprayPending = true;
-        } else {
-          this.pushSimulation({ type: CommandType.Cloak, units: this.snapshotSelection() });
-        }
-      }
-      // V: Inject Larva (Queen only)
-      if (keys.has('KeyV') && this.hasSelectedUnitOfType(UnitType.Queen)) {
-        this.pushSimulation({ type: CommandType.InjectLarva, units: this.snapshotSelection() });
-      }
-      // Y: Yamato Cannon (Battlecruiser only)
-      if (keys.has('KeyY') && this.hasSelectedUnitOfType(UnitType.Battlecruiser)) {
-        this.cancelAllPending();
-        this.yamatoPending = true;
-      }
-      // R: context-aware — Roach → Burrow, Baneling → Burrow, Ravager → Corrosive Bile
-      if (keys.has('KeyR')) {
-        if (this.hasSelectedUnitOfType(UnitType.Roach)) {
-          this.pushSimulation({ type: CommandType.RoachBurrow, units: this.snapshotSelection() });
-        } else if (this.hasSelectedUnitOfType(UnitType.Baneling)) {
-          this.pushSimulation({ type: CommandType.BanelingBurrow, units: this.snapshotSelection() });
-        } else if (this.hasSelectedUnitOfType(UnitType.Ravager)) {
-          this.cancelAllPending();
-          this.corrosiveBilePending = true;
-        }
-      }
-      // F: Fungal Growth (Infestor only)
-      if (keys.has('KeyF') && this.hasSelectedUnitOfType(UnitType.Infestor)) {
-        this.cancelAllPending();
-        this.fungalPending = true;
-      }
-      // G: Abduct (Viper only)
-      if (keys.has('KeyG') && this.hasSelectedUnitOfType(UnitType.Viper)) {
-        this.cancelAllPending();
-        this.abductPending = true;
-      }
-      // D: context-aware — Reaper → KD8 Charge, Ghost → Snipe
-      if (keys.has('KeyD')) {
-        if (this.hasSelectedUnitOfType(UnitType.Reaper)) {
-          this.cancelAllPending();
-          this.kd8ChargePending = true;
-        } else if (this.hasSelectedUnitOfType(UnitType.Ghost)) {
-          this.cancelAllPending();
-          this.snipePending = true;
-        }
-      }
-      // X: Transfuse (Queen only)
-      if (keys.has('KeyX') && this.hasSelectedUnitOfType(UnitType.Queen)) {
-        this.cancelAllPending();
-        this.transfusePending = true;
-      }
-      // Q: Lock-On (Cyclone only)
-      if (keys.has('KeyQ') && this.hasSelectedUnitOfType(UnitType.Cyclone)) {
-        this.cancelAllPending();
-        this.lockOnPending = true;
-      }
-      // B: Blinding Cloud (Viper only) — does NOT fire for workers (B = build menu in Game.ts)
-      if (keys.has('KeyB') && this.hasSelectedUnitOfType(UnitType.Viper)) {
-        this.cancelAllPending();
-        this.blindingCloudPending = true;
-      }
-      // Neural Parasite (Infestor) — enter aim mode, click enemy to mind-control
-      if (keys.has('KeyN')) {
-        if (this.hasSelectedUnitOfType(UnitType.Infestor)) {
-          this.cancelAllPending();
-          this.neuralParasitePending = true;
-        }
-      }
-    }
+  /** Put down the structure on the cursor. Shift keeps it there for the next one. */
+  private placeStructure(evt: PointerInputEvent, shiftHeld: boolean): void {
+    const mode = this.mode.current;
+    if (mode.kind !== 'build-placement') return;
+    const at = this.viewport.toWorld(evt.x, evt.y);
+    const workers = this.snapshotSelection().filter((eid) => hasComponents(this.world, eid, WORKER));
+    // Prefer a worker with free hands, then the closest one
+    const score = (eid: number): number => (commandMode[eid] === CommandMode.Build ? 1e12 : 0) + (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
+    const worker = workers.reduce((best, eid) => (best === 0 || score(eid) < score(best) ? eid : best), 0);
+    if (worker === 0) { this.onRefused?.('no-worker'); this.mode.reset(); return; }
+    if (!this.canPlaceAt(mode.buildingType, at.x, at.y)) { this.onRefused?.('invalid-location'); return; }
+    this.pushSimulation({ type: CommandType.BuildPlace, data: mode.buildingType, wx: at.x, wy: at.y, units: [worker], ...(shiftHeld ? { shiftHeld: true } : {}) });
+    if (!shiftHeld) this.mode.reset();
+    this.lastCompletedClickTarget = null;
   }
 
   private processPointerEvent(evt: PointerInputEvent, state: InputState): void {
     if (evt.type === 'leftdown') {
+      // Orders go out on the press; waiting for the release feels late. A finger may still turn into a pan.
+      if (evt.source === 'mouse' && this.mode.current.kind === 'command-targeting') { this.issueTargetedOrder(evt, state.shiftHeld); return; }
+      if (evt.source === 'mouse' && this.mode.current.kind === 'build-placement') { this.placeStructure(evt, state.shiftHeld); return; }
       this.pointerGestures.set(evt.pointerId, {
         x: evt.x,
         y: evt.y,
@@ -499,6 +406,8 @@ export class InputProcessor {
         const dx = evt.x - dragStartX;
         const dy = evt.y - dragStartY;
         const isDrag = dx * dx + dy * dy > 100; // 10px threshold
+        // A click elsewhere closes an open build or larva page
+        if (this.mode.current.kind === 'build-menu' || this.mode.current.kind === 'larva') this.mode.reset();
 
         if (isDrag && gesture.source !== 'touch') {
           // Box select — coordinates stay in screen space; SelectionSystem converts
@@ -513,163 +422,10 @@ export class InputProcessor {
         } else if (isDrag && gesture.source === 'touch') {
           // Touch drag = pan (handled by viewport). No-op here.
           this.lastCompletedClickTarget = null;
-        } else if (this.attackMovePending) {
-          // Attack-move: convert to world space now
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.AttackMove,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.attackMovePending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.patrolPending) {
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.Patrol,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.patrolPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.corrosiveBilePending) {
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.CorrosiveBile,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.corrosiveBilePending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.fungalPending) {
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.FungalGrowth,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.fungalPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.snipePending) {
-          // Snipe: click on enemy to snipe
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.Snipe,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.snipePending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.yamatoPending) {
-          // Yamato Cannon: click on enemy to fire
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.Yamato,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.yamatoPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.abductPending) {
-          // Abduct: click on enemy to pull
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.Abduct,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.abductPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.transfusePending) {
-          // Transfuse: click on friendly to heal
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.Transfuse,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.transfusePending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.lockOnPending) {
-          // Lock-On: click on enemy to lock onto
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.LockOn,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.lockOnPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.causticSprayPending) {
-          // Caustic Spray: click on enemy building to channel
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.CausticSpray,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.causticSprayPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.empPending) {
-          // EMP Round: ground-targeted AoE
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.EMP,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.empPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.kd8ChargePending) {
-          // KD8 Charge: ground-targeted AoE
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.KD8Charge,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.kd8ChargePending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.blindingCloudPending) {
-          // Blinding Cloud: ground-targeted AoE
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.BlindingCloud,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.blindingCloudPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.parasiticBombPending) {
-          // Parasitic Bomb: click on enemy air unit
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.ParasiticBomb,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.parasiticBombPending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.neuralParasitePending) {
-          // Neural Parasite: click on enemy to mind-control (stun)
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.NeuralParasite,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.neuralParasitePending = false;
-          this.lastCompletedClickTarget = null;
-        } else if (this.tacticalJumpPending) {
-          // BC Tactical Jump: click on ground to teleport
-          const worldPos = this.viewport.toWorld(evt.x, evt.y);
-          this.pushSimulation({
-            type: CommandType.TacticalJump,
-            wx: worldPos.x, wy: worldPos.y,
-            units: this.snapshotSelection(),
-          });
-          this.tacticalJumpPending = false;
-          this.lastCompletedClickTarget = null;
+        } else if (this.mode.current.kind === 'command-targeting') {
+          this.issueTargetedOrder(evt, state.shiftHeld);
+        } else if (this.mode.current.kind === 'build-placement') {
+          this.placeStructure(evt, state.shiftHeld);
         } else {
           // Single click — select (isDouble is on leftdown, not leftup)
           const type: CommandType = isDouble
@@ -692,53 +448,43 @@ export class InputProcessor {
       }
       this.cancelAllPending();
     } else if (evt.type === 'rightdown') {
-        if (this.mode.current.kind === 'command-targeting') {
-          this.cancelAllPending();
+        if (this.mode.current.kind === 'command-targeting' || this.mode.current.kind === 'build-placement') {
+          this.mode.reset();
           this.lastCompletedClickTarget = null;
           return;
         }
         // Right-click: issue move/attack/gather command
         // CommandSystem reclassifies based on what's at wx/wy
-        const worldPos = this.viewport.toWorld(evt.x, evt.y);
+        const worldPos = this.orderPoint(evt.x, evt.y);
+        const passengers = cargoCapacity[worldPos.eid] > 0 && faction[worldPos.eid] === this.playerFaction
+          ? this.snapshotSelection().filter((eid) => !hasComponents(this.world, eid, BUILDING) && isAir[eid] === 0) : [];
+        if (passengers.length > 0) {
+          for (const eid of passengers) this.pushSimulation({ type: CommandType.LoadTransport, units: [worldPos.eid], data: eid });
+          return;
+        }
         this.pushSimulation({
           type: CommandType.Move,
           wx: worldPos.x, wy: worldPos.y,
           units: this.snapshotSelection(),
           shiftHeld: state.shiftHeld,
         });
-        this.cancelAllPending();
+        if (this.mode.current.kind === 'build-menu') this.mode.reset();
         this.lastCompletedClickTarget = null;
       }
   }
 
   private findDoubleClickTarget(screenX: number, screenY: number): DoubleClickTarget | null {
-    const worldPos = this.viewport.toWorld(screenX, screenY);
-    const bits = POSITION | SELECTABLE | RENDERABLE | UNIT_TYPE;
-    let closestEid = 0;
-    let closestDist = Infinity;
-    const tolerance = 12;
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (!hasComponents(this.world, eid, bits) || faction[eid] !== this.playerFaction) continue;
-      if (hasComponents(this.world, eid, BUILDING)) continue;
-      const dx = posX[eid] - worldPos.x;
-      const dy = posY[eid] - worldPos.y;
-      const halfWidth = renderWidth[eid] / 2 + tolerance;
-      const halfHeight = renderHeight[eid] / 2 + tolerance;
-      if (Math.abs(dx) > halfWidth || Math.abs(dy) > halfHeight) continue;
-      const distance = dx * dx + dy * dy;
-      if (distance < closestDist) {
-        closestDist = distance;
-        closestEid = eid;
-      }
-    }
-    const entity = closestEid > 0 ? entityRef(this.world, closestEid) : null;
-    return entity ? { entity, unitType: unitType[closestEid] } : null;
+    const eid = findEntityAt(this.world, this.viewport, screenX, screenY, 0, this.playerFaction);
+    const entity = eid > 0 && faction[eid] === this.playerFaction ? entityRef(this.world, eid) : null;
+    return entity ? { entity, unitType: this.typeKey(eid) } : null;
   }
+
+  private typeKey(eid: number): number { return hasComponents(this.world, eid, BUILDING) ? 1000 + buildingType[eid] : unitType[eid]; }
 
   private sameTarget(a: DoubleClickTarget | null, b: DoubleClickTarget | null): boolean {
     return a !== null && b !== null && a.entity.id === b.entity.id && a.entity.generation === b.entity.generation &&
       a.unitType === b.unitType && resolveEntityRef(this.world, a.entity) !== null &&
-      resolveEntityRef(this.world, b.entity) !== null && unitType[a.entity.id] === a.unitType;
+      resolveEntityRef(this.world, b.entity) !== null && this.typeKey(a.entity.id) === a.unitType;
   }
 
   private clearDoubleClickSequence(pointerId?: string): void {

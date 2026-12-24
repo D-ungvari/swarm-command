@@ -71,7 +71,7 @@ describe('selectionSystem', () => {
     const simulationQueue = new GameCommandQueue();
     const processor = new InputProcessor(
       input, new GameCommandQueue(), simulationQueue, viewport, world, Faction.Terran,
-      undefined, undefined, undefined, undefined, () => [controllerSelected],
+      undefined, undefined, undefined, () => [controllerSelected],
     );
 
     processor.processFrame();
@@ -79,7 +79,7 @@ describe('selectionSystem', () => {
     expect(simulationQueue.flush()).toEqual([
       expect.objectContaining({ type: CommandType.Stop, units: [controllerSelected] }),
     ]);
-    expect(processor.isFungalPending).toBe(false);
+    expect(processor.interactionMode.isTargeting('fungal')).toBe(false);
   });
 
   it('inspects visible enemies without adding them to a command snapshot', () => {
@@ -105,13 +105,11 @@ describe('selectionSystem', () => {
     const simulationQueue = new GameCommandQueue();
     new InputProcessor(
       input, new GameCommandQueue(), simulationQueue, viewport, world, Faction.Terran,
-      undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined,
       () => controller.getCommandableEntityIds(Faction.Terran),
     ).processFrame();
 
-    expect(simulationQueue.flush()).toEqual([
-      expect.objectContaining({ type: CommandType.Stop, units: [] }),
-    ]);
+    expect(simulationQueue.flush()).toEqual([]);
     expect(selected[enemy]).toBe(1);
   });
 
@@ -135,12 +133,12 @@ describe('selectionSystem', () => {
     expect(selected[b]).toBe(1);
   });
 
-  it('Select on empty space clears selection', () => {
+  it('Select on empty ground keeps the selection', () => {
     const eid = spawn({ x: 100, y: 100, factionId: Faction.Terran });
     selected[eid] = 1;
 
     selectionSystem(world, [{ type: CommandType.Select, sx: 900, sy: 900 }], viewport);
-    expect(selected[eid]).toBe(0);
+    expect(selected[eid]).toBe(1);
   });
 
   it('allows enemy inspection without making the unit commandable', () => {

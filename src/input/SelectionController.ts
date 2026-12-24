@@ -5,8 +5,9 @@ import {
   entityRef, hasComponents, resolveEntityRef, type EntityRef, type World,
 } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
-import { Faction } from '../constants';
-import type { Viewport } from 'pixi-viewport';
+import { Faction, TILE_SIZE } from '../constants';
+import { subgroupsOf, type Subgroup } from './Subgroups';
+import type { CameraView } from './CameraView';
 
 export interface ControlGroupSlot {
   count: number;
@@ -104,10 +105,10 @@ export class SelectionController {
 
   assignControlGroup(index: number, playerFaction: Faction): void {
     const group = this.getGroup(index);
-    if (!group) return;
-    group.splice(0, group.length, ...this.captureRefs(
-      this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction),
-    ));
+    const own = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction);
+    // An accidental press with nothing selected must not wipe the group
+    if (!group || own.length === 0) return;
+    group.splice(0, group.length, ...this.captureRefs(own));
   }
 
   addSelectionToControlGroup(index: number, playerFaction: Faction): void {
@@ -120,17 +121,19 @@ export class SelectionController {
     group.splice(0, group.length, ...refs.values());
   }
 
-  stealSelectionToControlGroup(index: number, playerFaction: Faction): void {
+  /** Move the selection out of every other group. `add` keeps what the target group already holds. */
+  stealSelectionToControlGroup(index: number, playerFaction: Faction, add = false): void {
     const group = this.getGroup(index);
     if (!group) return;
     const refs = this.captureRefs(this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction));
+    if (refs.length === 0) return;
     const selectedKeys = new Set(refs.map((ref) => `${ref.id}:${ref.generation}`));
     for (const other of this.groups) {
       for (let i = other.length - 1; i >= 0; i--) {
         if (selectedKeys.has(`${other[i].id}:${other[i].generation}`)) other.splice(i, 1);
       }
     }
-    const combined = new Map(group.map((ref) => [`${ref.id}:${ref.generation}`, ref]));
+    const combined = new Map((add ? group : []).map((ref) => [`${ref.id}:${ref.generation}`, ref]));
     for (const ref of refs) combined.set(`${ref.id}:${ref.generation}`, ref);
     group.splice(0, group.length, ...combined.values());
   }
@@ -188,23 +191,21 @@ export class SelectionController {
     return this.activeSubgroupIndex;
   }
 
+  /** Subgroups of the owned selection, in Tab order. */
+  getSubgroups(playerFaction: Faction): Subgroup[] {
+    return subgroupsOf(this.world, this.getCommandableEntityIds(playerFaction));
+  }
+
+  /** Type of the focused unit subgroup, or -1 when the selection has only one. */
   getActiveSubgroupType(playerFaction: Faction): number {
-    const ids = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction && unitType[eid] > 0);
-    const types = [...new Set(ids.map((eid) => unitType[eid]))].sort((a, b) => a - b);
-    if (types.length <= 1) return -1;
-    return types[this.activeSubgroupIndex % types.length];
+    const groups = this.getSubgroups(playerFaction);
+    if (groups.length <= 1) return -1;
+    return groups[this.activeSubgroupIndex % groups.length].type;
   }
 
   cycleSubgroup(playerFaction: Faction, direction: 1 | -1): void {
-    const ids = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction);
-    const allBuildings = ids.length > 0 && ids.every((eid) => (this.world.mask[eid] & BUILDING) !== 0);
-    const types = [...new Set(ids.map((eid) => allBuildings ? buildingType[eid] : unitType[eid]))]
-      .filter((type) => type > 0).sort((a, b) => a - b);
-    if (types.length <= 1) {
-      this.activeSubgroupIndex = 0;
-      return;
-    }
-    this.activeSubgroupIndex = (this.activeSubgroupIndex + direction + types.length) % types.length;
+    const count = this.getSubgroups(playerFaction).length;
+    this.activeSubgroupIndex = count <= 1 ? 0 : (this.activeSubgroupIndex + direction + count) % count;
   }
 
   getCameraCenterRequest(): CameraCenterRequest {
@@ -212,7 +213,7 @@ export class SelectionController {
   }
 
   /** Explicit building focus is separate from Tab subgroup cycling and selection. */
-  focusActiveBuildingSubgroup(viewport: Viewport, playerFaction: Faction): boolean {
+  focusActiveBuildingSubgroup(viewport: CameraView, playerFaction: Faction): boolean {
     const ids = this.getSelectedEntityIds().filter((eid) => faction[eid] === playerFaction && (this.world.mask[eid] & BUILDING) !== 0);
     const types = [...new Set(ids.map((eid) => buildingType[eid]))].sort((a, b) => a - b);
     if (types.length === 0) return false;
@@ -235,8 +236,16 @@ export class SelectionController {
 
   private centerOn(ids: readonly number[]): void {
     if (ids.length === 0) return;
-    const x = ids.reduce((sum, eid) => sum + posX[eid], 0) / ids.length;
-    const y = ids.reduce((sum, eid) => sum + posY[eid], 0) / ids.length;
+    // Centre on the biggest cluster: the average of two separate squads is empty ground
+    const reach = (9 * TILE_SIZE) ** 2;
+    let best: number[] = [];
+    for (const eid of ids) {
+      const near = ids.filter((other) => (posX[other] - posX[eid]) ** 2 + (posY[other] - posY[eid]) ** 2 <= reach);
+      if (near.length > best.length) best = near;
+      if (best.length === ids.length) break;
+    }
+    const x = best.reduce((sum, eid) => sum + posX[eid], 0) / best.length;
+    const y = best.reduce((sum, eid) => sum + posY[eid], 0) / best.length;
     this.cameraCenter = { x, y, revision: this.cameraCenter.revision + 1 };
   }
 

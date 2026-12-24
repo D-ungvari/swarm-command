@@ -1,12 +1,14 @@
 export type CommandTarget =
   | 'attackMove' | 'patrol' | 'corrosiveBile' | 'fungal' | 'snipe' | 'yamato'
   | 'abduct' | 'transfuse' | 'lockOn' | 'causticSpray' | 'blindingCloud'
-  | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump';
+  | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump'
+  | 'move' | 'gather' | 'rally' | 'consume' | 'load' | 'inject';
 
 export type InteractionMode =
   | { kind: 'normal' }
   | { kind: 'command-targeting'; command: CommandTarget }
-  | { kind: 'build-menu' }
+  | { kind: 'build-menu'; page: 'build' | 'advanced' }
+  | { kind: 'larva' }
   | { kind: 'build-placement'; buildingType: number }
   | { kind: 'modal'; modal: string };
 
@@ -34,8 +36,18 @@ export class InteractionModeController {
     if (this.mode.kind === 'command-targeting') this.mode = { kind: 'normal' };
   }
 
-  enterBuildMenu(): void {
-    this.mode = { kind: 'build-menu' };
+  enterBuildMenu(page: 'build' | 'advanced' = 'build'): void {
+    this.mode = { kind: 'build-menu', page };
+  }
+
+  /** The hatchery's larva card: unit keys now hatch eggs. */
+  enterLarva(): void {
+    this.mode = { kind: 'larva' };
+  }
+
+  /** Drop any armed order, build page or larva card. Dialogs stay. */
+  reset(): void {
+    if (this.mode.kind !== 'modal') this.mode = { kind: 'normal' };
   }
 
   enterBuildPlacement(buildingType: number): void {
@@ -43,7 +55,7 @@ export class InteractionModeController {
   }
 
   returnToBuildMenu(): void {
-    if (this.mode.kind === 'build-placement') this.mode = { kind: 'build-menu' };
+    if (this.mode.kind === 'build-placement') this.mode = { kind: 'build-menu', page: 'build' };
   }
 
   exitBuildMode(): void {

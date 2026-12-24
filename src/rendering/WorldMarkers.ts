@@ -1,0 +1,168 @@
+import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
+import { BUILDING_DEFS } from '../data/buildings';
+import {
+  atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
+  fungalLandTime, fungalLandX, fungalLandY, hpCurrent, isAir, isDetector, kd8LandTime, kd8LandX, kd8LandY, lockOnEndTime, lockOnTarget, movePathIndex,
+  MOVEMENT, neuralEndTime, neuralTarget, parasiticBombEndTime, pathLengths, paths, POSITION, rallyX, rallyY, selected,
+  slowEndTime, targetEntity, unitType,
+} from '../ecs/components';
+import { hasComponents, type World } from '../ecs/world';
+import { propModel } from '../render3d/entityModels';
+import { Decal } from '../render3d/fx/GroundDecals';
+import { Sprite } from '../render3d/fx/Particles';
+import type { WorldView } from '../render3d/WorldView';
+
+export interface RangePreview { range: number; unitType: number; color: number }
+export interface AreaPreview { x: number; y: number; radius: number; color: number }
+export interface PlacementPreview { type: number; x: number; y: number; valid: boolean; faction: Faction }
+
+export interface MarkerInput {
+  time: number;
+  dt: number;
+  playerFaction: Faction;
+  hovered: number;
+  showOrders: boolean;
+  range: RangePreview | null;
+  area: AreaPreview | null;
+  placement: PlacementPreview | null;
+  /** Units that would be picked up by the box being dragged. */
+  boxed: ReadonlySet<number>;
+}
+
+const OWN = 0x35ff4a;
+const ENEMY = 0xff3a2a;
+const NEUTRAL = 0xffe14a;
+const MOVE = 0x4dff6a;
+const ATTACK = 0xff4a3a;
+
+const relation = (eid: number, player: Faction): number => faction[eid] === player ? OWN : faction[eid] === Faction.None ? NEUTRAL : ENEMY;
+
+/** Selection rings, order lines, ability areas and the building ghost, laid on the 3D terrain. */
+export class WorldMarkers {
+  constructor(private readonly view: WorldView) {}
+
+  render(world: World, input: MarkerInput): void {
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (!hasComponents(world, eid, POSITION) || hpCurrent[eid] <= 0) continue;
+      const isSelected = selected[eid] === 1;
+      if (this.view.entities.drawn[eid] === 1) {
+        if (isSelected || input.boxed.has(eid)) this.ring(eid, Decal.Selection, relation(eid, input.playerFaction), isSelected ? 0.95 : 0.55);
+        else if (eid === input.hovered) this.ring(eid, Decal.Hover, relation(eid, input.playerFaction), 0.9);
+        if (isSelected) this.selectedExtras(world, eid, input);
+      }
+      if (buildingType[eid] === 0) this.effects(eid, input);
+    }
+    if (input.area) this.view.decals.add(Decal.Area, input.area.x / TILE_SIZE, input.area.y / TILE_SIZE, input.area.radius / TILE_SIZE, input.area.color, 1);
+    if (input.placement) this.placement(input.placement);
+  }
+
+  private ring(eid: number, kind: Decal, color: number, alpha: number): void {
+    const { entities, decals, terrain } = this.view;
+    const structure = buildingType[eid] > 0;
+    const def = structure ? BUILDING_DEFS[buildingType[eid]] : undefined;
+    const radius = def ? Math.max(def.tileWidth, def.tileHeight) * 0.66 : entities.radius[eid] * 1.12 + 0.08;
+    const x = entities.x[eid];
+    const z = entities.z[eid];
+    decals.add(kind, x, z, radius, color, alpha);
+    // A thin stem ties a flyer to its ring on the ground
+    if (isAir[eid] === 1 && kind === Decal.Selection) {
+      const ground = terrain.field.heightAt(x, z);
+      this.view.particles.spawn(Sprite.Beam, { x, y: ground, z, toX: x, toY: entities.y[eid], toZ: z, life: 0.02, size: 0.02, color, gain: 0.6, alpha: 0.5 });
+    }
+  }
+
+  private selectedExtras(world: World, eid: number, input: MarkerInput): void {
+    if (faction[eid] !== input.playerFaction) return;
+    const { entities, lines, decals } = this.view;
+    const x = entities.x[eid];
+    const z = entities.z[eid];
+    if (buildingType[eid] > 0) {
+      const produces = (BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0) > 0;
+      if (produces && buildState[eid] === BuildState.Complete && rallyX[eid] >= 0) {
+        const rx = rallyX[eid] / TILE_SIZE;
+        const rz = rallyY[eid] / TILE_SIZE;
+        lines.line(x, z, rx, rz, MOVE, 0.75, 0.09, 0.9);
+        const flag = propModel('rallyFlag');
+        if (flag) this.view.drawProp(flag, rx, rz, input.playerFaction, input.time); else decals.add(Decal.Area, rx, rz, 0.4, MOVE, 0.9);
+      }
+      if (atkRange[eid] > 0) lines.circle(x, z, atkRange[eid] / TILE_SIZE, ATTACK, 0.35, 0.05, 0.7);
+      if (isDetector[eid] === 1 && detectionRange[eid] > 0) lines.circle(x, z, detectionRange[eid] / TILE_SIZE, 0x6fd8ff, 0.3, 0.05, 0.7);
+      return;
+    }
+    if (input.range && unitType[eid] === input.range.unitType) lines.circle(x, z, input.range.range / TILE_SIZE, input.range.color, 0.65, 0.07, 0.6);
+    if (unitType[eid] === UnitType.SiegeTank && atkRange[eid] > 9 * TILE_SIZE) lines.circle(x, z, atkRange[eid] / TILE_SIZE, ATTACK, 0.35, 0.05, 0.8);
+    if (!input.showOrders || !hasComponents(world, eid, MOVEMENT)) return;
+    const path = paths[eid];
+    const last = pathLengths[eid];
+    const attacking = commandMode[eid] === CommandMode.AttackMove || commandMode[eid] === CommandMode.AttackTarget;
+    const color = attacking ? ATTACK : MOVE;
+    if (path && last > 0 && movePathIndex[eid] >= 0) {
+      let px = x;
+      let pz = z;
+      for (let i = Math.min(movePathIndex[eid], last - 1); i < last; i++) {
+        const nx = path[i * 2] / TILE_SIZE;
+        const nz = path[i * 2 + 1] / TILE_SIZE;
+        lines.line(px, pz, nx, nz, color, 0.55, 0.06, 0.6);
+        px = nx;
+        pz = nz;
+      }
+      decals.add(Decal.Area, px, pz, 0.28, color, 0.8);
+    } else if (attacking && targetEntity[eid] > 0) {
+      lines.line(x, z, entities.x[targetEntity[eid]], entities.z[targetEntity[eid]], color, 0.5, 0.06, 0.6);
+    }
+  }
+
+  /** Ability effects whose state lives on the unit that cast or suffers them. */
+  private effects(eid: number, input: MarkerInput): void {
+    const { time, dt } = input;
+    const { particles, decals, entities, effects } = this.view;
+    const incoming = (x: number, y: number, lands: number, radius: number, color: number, warning: number): void => {
+      if (lands <= time || lands - time > warning) return;
+      const tx = x / TILE_SIZE;
+      const tz = y / TILE_SIZE;
+      decals.add(Decal.Area, tx, tz, radius, color, 0.6 + 0.4 * (1 - (lands - time) / warning));
+      const ground = this.view.terrain.field.heightAt(tx, tz);
+      const height = ((lands - time) / warning) * 9;
+      particles.spawn(Sprite.Glow, { x: tx, y: ground + height, z: tz, life: 0.09, size: 0.9, color, gain: 2 });
+      if (lands - time <= dt * 1.5) effects.explosion({ x: tx, y: ground + 0.3, z: tz }, radius, true, color);
+    };
+    incoming(bileLandX[eid], bileLandY[eid], bileLandTime[eid], 0.75, 0xff7a30, 2.5);
+    incoming(fungalLandX[eid], fungalLandY[eid], fungalLandTime[eid], 2.25, 0x6dff5a, 2.5);
+    incoming(kd8LandX[eid], kd8LandY[eid], kd8LandTime[eid], 1.6, 0xff9a40, 2.5);
+    if (entities.drawn[eid] !== 1) return;
+    const x = entities.x[eid];
+    const y = entities.y[eid];
+    const z = entities.z[eid];
+    const beam = (target: number, color: number, size: number): void => {
+      if (target <= 0 || entities.drawn[target] !== 1) return;
+      particles.spawn(Sprite.Beam, { x, y: y + 0.5, z, toX: entities.x[target], toY: entities.y[target] + 0.4, toZ: entities.z[target], life: 0.025, size, color, gain: 1.6 });
+    };
+    if (lockOnEndTime[eid] > time) beam(lockOnTarget[eid], 0xff5040, 0.05);
+    if (neuralEndTime[eid] > time) beam(neuralTarget[eid], 0xc060ff, 0.12);
+    if (causticTarget[eid] > 0) beam(causticTarget[eid], 0x9be82a, 0.14);
+    const drip = (color: number, rate: number, alpha: number): void => {
+      if (Math.random() > dt * rate) return;
+      const r = entities.radius[eid];
+      particles.spawn(Sprite.Smoke, { x: x + (Math.random() - 0.5) * r * 2, y: y + 0.2, z: z + (Math.random() - 0.5) * r * 2, vy: 0.5, life: 0.8, size: 0.25, endSize: 0.7, color, alpha, additive: 0.2 });
+    };
+    if (blindingCloudEndTime[eid] > time) drip(0x5a3a8a, 14, 0.45);
+    if (parasiticBombEndTime[eid] > time) drip(0xd04a9a, 14, 0.5);
+    if (slowEndTime[eid] > time) drip(0x4aa84a, 6, 0.35);
+  }
+
+  private placement(p: PlacementPreview): void {
+    const def = BUILDING_DEFS[p.type];
+    if (!def) return;
+    const x = p.x / TILE_SIZE;
+    const z = p.y / TILE_SIZE;
+    const color = p.valid ? 0x3dff5a : 0xff3a2a;
+    for (let r = 0; r < def.tileHeight; r++) {
+      for (let c = 0; c < def.tileWidth; c++) {
+        this.view.decals.add(Decal.Tile, x - def.tileWidth / 2 + c + 0.5, z - def.tileHeight / 2 + r + 0.5, 0.48, color, 0.9);
+      }
+    }
+    this.view.entities.drawPlacement(p.type, x, z, p.valid, p.faction);
+    const reach = p.type === BuildingType.MissileTurret || p.type === BuildingType.SporeCrawler || p.type === BuildingType.SpineCrawler ? 7 : 0;
+    if (reach > 0) this.view.lines.circle(x, z, reach, color, 0.5, 0.06, 0.7);
+  }
+}

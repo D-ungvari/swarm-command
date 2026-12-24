@@ -19,7 +19,8 @@ import { BuildState, BuildingType, CommandMode, WorkerState, Faction, TILE_SIZE,
 import type { PlayerResources } from '../types';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import { findNearestMineral } from '../ecs/queries';
-import { besideStructure, inBuildRange, walkToStructure, startConstruction, type CreateBuilding } from './Construction';
+import { besideStructure, inBuildRange, isGasBuilding, walkToStructure, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { assignDropOff } from './DropOff';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { sendTo } from '../map/Routes';
 import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
@@ -139,6 +140,13 @@ export function buildSystem(
         }
       }
       setOrderRelationship(world, 'builder', eid, -1);
+
+      // Whoever built a Refinery starts collecting from it, unless there is more to build
+      if (!isZerg && builder > 0 && hpCurrent[builder] > 0 && isGasBuilding(bt) && !workerTasks(world).get(builder)?.length && assignDropOff(world, builder)) {
+        setOrderRelationship(world, 'worker', builder, eid);
+        workerState[builder] = WorkerState.MovingToResource;
+        commandMode[builder] = CommandMode.Gather;
+      }
 
       // Auto-gather: when a base building completes, assign nearby idle workers to mine
       if (map && (bt === BuildingType.CommandCenter || isHatchType(bt))) {

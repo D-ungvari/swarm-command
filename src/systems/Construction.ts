@@ -20,7 +20,7 @@ export type CreateBuilding = (type: BuildingType, owner: Faction, col: number, r
 
 const REACH_TILES = 1.6;
 
-const isGasBuilding = (type: number): boolean => type === BuildingType.Refinery || type === BuildingType.Extractor;
+export const isGasBuilding = (type: number): boolean => type === BuildingType.Refinery || type === BuildingType.Extractor;
 
 /** Close enough to the footprint to start building. */
 export function inBuildRange(worker: number, type: number, col: number, row: number): boolean {

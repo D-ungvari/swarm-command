@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../../src/constants';
+import { AddonType, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { ADDON_DEFS } from '../../src/data/techTree';
 import {
-  addonPending, addonType, buildingType, buildState, commandMode, hpCurrent, posX, posY, prodQueueLen, prodUnitType, resetComponents, workerTargetEid,
+  addonPending, addonType, buildingType, buildState, commandMode, hpCurrent, posX, posY, prodQueueLen, prodUnitType, resetComponents, resourceRemaining, workerCarrying,
+  workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import { markBuildingTiles, type MapData } from '../../src/map/MapData';
+import { recordWorkerCargoKind, setOrderRelationship } from '../../src/simulation/OrderTransitions';
 import { Simulation } from '../../src/simulation/Simulation';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
 import type { PlayerResources } from '../../src/types';
@@ -204,5 +206,64 @@ describe('worker jobs and add-ons', () => {
     step([{ type: CommandType.Move, wx: posX[depot], wy: posY[depot], units: [second] }]);
     for (let i = 0; i < 900 && buildState[depot] !== BuildState.Complete; i++) step();
     expect(buildState[depot]).toBe(BuildState.Complete);
+  });
+
+  describe('gas', () => {
+    let refinery: number;
+    let builder: number;
+    beforeEach(() => {
+      spawnBuilding(world, { buildingTypeId: BuildingType.CommandCenter, buildStateId: BuildState.Complete, x: at(10), y: at(10) });
+      markBuildingTiles(map, 10, 10, 3, 3);
+      refinery = spawnBuilding(world, { buildingTypeId: BuildingType.Refinery, x: at(18), y: at(10), buildTime: 6 });
+      resourceRemaining[refinery] = 2250;
+      markBuildingTiles(map, 18, 10, 2, 2);
+      builder = spawnWorker(world, { x: at(16), y: at(10) });
+      setOrderRelationship(world, 'builder', refinery, builder);
+      setOrderRelationship(world, 'worker', builder, refinery);
+      commandMode[builder] = CommandMode.Build;
+      resources[Faction.Terran].gas = 0;
+    });
+    const send = (worker: number): GameCommand => ({ type: CommandType.Move, wx: posX[refinery], wy: posY[refinery], units: [worker], targetEid: refinery });
+    const wait = (seconds: number): void => { for (let i = 0; i < seconds * 60; i++) step(); };
+
+    it('is collected by the SCV that built the Refinery', () => {
+      wait(20);
+      expect(buildState[refinery]).toBe(BuildState.Complete);
+      expect(resources[Faction.Terran].gas).toBeGreaterThan(0);
+      expect(workerTargetEid[builder]).toBe(refinery);
+    });
+
+    it('is collected by an SCV that was sent before the Refinery was done', () => {
+      const early = spawnWorker(world, { x: at(14), y: at(14) });
+      step([send(early), send(builder)]);
+      wait(4);
+      expect(buildState[refinery]).toBe(BuildState.UnderConstruction);
+      expect(workerState[early]).toBe(WorkerState.MovingToResource);
+      wait(16);
+      expect(resources[Faction.Terran].gas).toBeGreaterThan(8);
+      expect(workerTargetEid[early]).toBe(refinery);
+    });
+
+    it('is collected by an SCV that still had minerals to bring home', () => {
+      wait(8);
+      spawnResource(world, { x: at(10), y: at(16), remaining: 1500 });
+      const loaded = spawnWorker(world, { x: at(14), y: at(14) });
+      workerCarrying[loaded] = 5;
+      recordWorkerCargoKind(world, loaded, false);
+      step([send(loaded)]);
+      wait(20);
+      expect(resources[Faction.Terran].minerals).toBe(1005);
+      expect(workerTargetEid[loaded]).toBe(refinery);
+    });
+
+    it('needs a new builder when the first one died', () => {
+      hpCurrent[builder] = 0;
+      wait(1);
+      const second = spawnWorker(world, { x: at(14), y: at(14) });
+      step([send(second)]);
+      wait(20);
+      expect(buildState[refinery]).toBe(BuildState.Complete);
+      expect(resources[Faction.Terran].gas).toBeGreaterThan(0);
+    });
   });
 });

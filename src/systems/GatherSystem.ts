@@ -12,10 +12,11 @@ import {
 } from '../ecs/components';
 import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } from '../ecs/queries';
 import {
-  WorkerState, BuildingType, BuildState, TILE_SIZE,
+  WorkerState, BuildState, TILE_SIZE,
   WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, GATHER_LEG_SECONDS, WORKER_MINE_RANGE,
   REPAIR_RATE, REPAIR_COST_RATIO, MULE_CARRY, MULE_MINE_MULT, UnitType,
 } from '../constants';
+import { isGasBuilding } from './Construction';
 import { findPath } from '../map/Pathfinder';
 import { sendTo } from '../map/Routes';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
@@ -84,8 +85,7 @@ export function gatherSystem(
 /** Determine if a target entity is a gas source (Refinery/Extractor building that is complete with gas remaining) */
 function isGasTarget(world: World, target: number): boolean {
   if (hasComponents(world, target, BUILDING)) {
-    const bt = buildingType[target];
-    return (bt === BuildingType.Refinery || bt === BuildingType.Extractor) &&
+    return isGasBuilding(buildingType[target]) &&
            buildState[target] === BuildState.Complete &&
            resourceRemaining[target] > 0;
   }
@@ -119,6 +119,11 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
 
   // For Refinery buildings, check build state and resource remaining
   if (hasComponents(world, target, BUILDING)) {
+    // Sent there early: wait beside it until it opens
+    if (isGasBuilding(buildingType[target]) && buildState[target] === BuildState.UnderConstruction) {
+      if (movePathIndex[eid] < 0 && !isAtResourceTile(eid, target, map)) pathToResource(eid, target, map);
+      return;
+    }
     if (!isGasTarget(world, target)) {
       workerState[eid] = WorkerState.Idle;
       setOrderRelationship(world, 'worker', eid, -1);
@@ -333,13 +338,14 @@ function tickReturningToBase(
   // Go back for more — pick the least-saturated nearby mineral patch
   if (target >= 1 && entityExists(world, target) && resourceRemaining[target] > 0) {
     // For Refinery (gas), stick with the same one
-    if (hasComponents(world, target, BUILDING) && !isGasTarget(world, target)) {
+    const gasWorks = hasComponents(world, target, BUILDING) && isGasBuilding(buildingType[target]);
+    if (hasComponents(world, target, BUILDING) && !gasWorks) {
       workerState[eid] = WorkerState.Idle;
       setOrderRelationship(world, 'worker', eid, -1);
       return;
     }
-    if (isGas) {
-      // Gas: always return to same refinery
+    if (gasWorks) {
+      // Gas: always return to same refinery, whatever the last load was
       workerState[eid] = WorkerState.MovingToResource;
       pathToResource(eid, target, map);
     } else {

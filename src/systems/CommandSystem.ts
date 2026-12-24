@@ -17,7 +17,7 @@ import {
   morphTimeTotal, cargoCount, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
-import { canPlace, inBuildRange, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { canPlace, inBuildRange, isGasBuilding, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -811,10 +811,13 @@ export function commandSystem(
         // Check gas building (Refinery or Extractor)
         let refinery = cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | BUILDING, (eid) =>
-            (buildingType[eid] === BuildingType.Refinery || buildingType[eid] === BuildingType.Extractor) && resourceRemaining[eid] > 0)
+            isGasBuilding(buildingType[eid]) && faction[eid] === playerFaction && resourceRemaining[eid] > 0)
           : findBuildingAt(world, wx, wy, BuildingType.Refinery);
         if (refinery <= 0 && cmd.targetEid === undefined) refinery = findBuildingAt(world, wx, wy, BuildingType.Extractor);
-        if (refinery > 0 && resourceRemaining[refinery] > 0) {
+        // One that its builder left half done needs a builder first, see below
+        const abandoned = refinery > 0 && playerFaction === Faction.Terran && buildState[refinery] === BuildState.UnderConstruction
+          && !(hpCurrent[resolveOrderRelationship(world, 'builder', refinery) ?? 0] > 0);
+        if (refinery > 0 && !abandoned && faction[refinery] === playerFaction && resourceRemaining[refinery] > 0) {
           const workers: number[] = [];
           const nonWorkers: number[] = [];
           for (const eid of units) {
@@ -822,6 +825,8 @@ export function commandSystem(
             (ut === UnitType.SCV || ut === UnitType.Drone ? workers : nonWorkers).push(eid);
           }
           for (const eid of workers) {
+            // Its own builder goes in by itself when it is done
+            if (buildState[refinery] === BuildState.UnderConstruction && resolveOrderRelationship(world, 'builder', refinery) === eid) continue;
             if (!cmd.shiftHeld || !queueWorkerTask(world, eid, { kind: 'gather', target: entityRef(world, refinery)! })) gatherFrom(world, eid, refinery, map);
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);

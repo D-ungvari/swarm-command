@@ -1,95 +1,10 @@
 import { blendAll, carve, ellipsoid, ModelBuilder, noise3, S, sculpt, sphere, TAU, type Model, type Vec3 } from '../../../kit';
 import {
-  addRoots, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, muscle, polar, pool, relief, revolve, sac, scale, shell, spikePaint,
+  addRoots, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, muscle, pool, relief, sac, shell, spikePaint,
   squarish, step, tusk, Z,
 } from './shared';
 
-/** Open basin of boiling spawn fluid, gripped by tall ribs that lean in over the liquid. */
-export function spawningPool(): Model {
-  const b = new ModelBuilder();
-  const fluid = glowPair(0x1d6a10, 0x9cf534, 0.95);
-  b.part('root').part('lip', [0, 0.3, 0], 'root').part('fluid', [0, 0.3, 0], 'root').part('plates', [0, 0.1, 0], 'root');
-  for (let i = 0; i < 6; i++) b.part(`bubble${i}`, polar(i * 2.4, 0.14 + i * 0.1, 0.3), 'fluid');
-  const RIBS = 8;
-  for (let i = 0; i < RIBS; i++) b.part(`rib${i}`, polar(ribAngle(i), 1.12, 0.1), 'root');
-
-  const basin = revolve([[0, 0.14], [0.7, 0.16], [0.86, 0.34], [0.94, 0.52], [1.08, 0.54], [1.2, 0.36], [1.32, 0.1], [1.35, -0.12], [0, -0.12]],
-    (a, y) => squarish(a, 0.3 * step(0.6, 0.1, y)) * (1 + Math.sin(a * 3 + 1) * 0.03));
-  const spout = ellipsoid(0, 0.56, 1.08, 0.24, 0.2, 0.36);
-  b.addSculpt('root', sculpt(relief(carve(0.12, basin, spout), 0.2, (x, y, z) => {
-    const r = Math.hypot(x, z);
-    return (muscle(Math.atan2(x, z) + r * 0.3, 14) - 0.5) * 0.1 * step(0.85, 1.05, r) + noise3(x * 4, y * 4, z * 4) * 0.025;
-  }), {
-    min: [-1.52, -0.05, -1.52], max: [1.52, 0.68, 1.52], cell: 0.056,
-    paint: (x, y, z, _nx, ny) => {
-      const r = Math.hypot(x, z);
-      const n = noise3(x * 5, y * 5, z * 5);
-      if (r < 0.9 && y < 0.5) return mix(Z.gut, fluid.deep, step(0.5, 0.3, y + n * 0.08));
-      const m = muscle(Math.atan2(x, z) + r * 0.3, 14);
-      return mix(mix(Z.gutDark, mix(S.flesh, S.fleshPale, step(0.75, 1, ny) * 0.5), step(0.15, 0.7, m + n * 0.15)), S.fleshDark, step(0.22, 0, y));
-    },
-  }), {}, { skin: { part: 'lip', weight: (x, y, z) => step(0.2, 0.5, y) * step(0.7, 0.95, Math.hypot(x, z)) } });
-  addRoots(b, 'root', 13, 1.15, 1.42, 0.07, 4, 0.35);
-
-  b.addSculpt('fluid', pool([0, 0.34, 0], 0.88, fluid, 9, 30, 0.02, 5.5));
-  for (let i = 0; i < 6; i++) {
-    b.addSculpt(`bubble${i}`, sac(polar(i * 2.4, 0.14 + i * 0.1, 0.36), 0.1 + (i % 3) * 0.035, glowPair(0x54c81c, 0xd8ff7a, 1.2), i, 0.8, 9, 0.4));
-  }
-  // Slime spilling over the front lip
-  b.addSculpt('root', tusk([[0, 0.38, 0.72], [0.02, 0.42, 1.04], [-0.02, 0.26, 1.27], [0.02, 0.02, 1.4]], [0.17, 0.13, 0.1, 0.13], {
-    flat: 0.35, segments: 8, steps: 12, paint: (u, x, _y, z) => mix(fluid.hot, fluid.deep, 0.2 + u * 0.5 + noise3(x * 9, 1, z * 9) * 0.4),
-  }));
-
-  for (let i = 0; i < RIBS; i++) {
-    const a = ribAngle(i);
-    const tall = 0.86 + 0.36 * Math.abs(Math.sin(a / 2)) + noise3(i * 7.7, 1, 2) * 0.1;
-    const foot = 1.2 * squarish(a, 0.32);
-    const placed = { rot: [0, a, 0] as Vec3 };
-    const part = `rib${i}`;
-    b.addSculpt(part, tusk([[0, 0.02, foot], [0.02, tall * 0.5, foot + 0.09], [0.07, tall * 0.9, foot - 0.14], [0.14, tall * 0.98, foot * 0.55]],
-      [0.12, 0.105, 0.075, 0.003], { segments: 8, steps: 13, up: [0, 0, 1], rings: 8, ringDepth: 0.16, paint: limbPaint(0.12, 0.6) }), placed);
-    b.addSculpt(part, shell([[0, 0.06, foot + 0.05], [0.01, tall * 0.36, foot + 0.17], [0.04, tall * 0.72, foot + 0.09], [0.08, tall * 1.02, foot - 0.2]],
-      [0.14, 0.21, 0.17, 0.008], { arch: 1.2, up: [0, 0, 1], steps: 9, across: 6, rings: 3, keel: 0.04, team: 1 }), placed);
-    if (i < RIBS - 1) {
-      const between = a + (Math.PI * 2 - 2 * FIRST) / (RIBS - 1) / 2;
-      const k = squarish(between, 0.3);
-      b.addSculpt('plates', shell([[0, 0.5, 0.98], [0, 0.42, 1.2 * k], [0, 0.12, 1.36 * k]], [0.09, 0.2, 0.17, 0.02],
-        { arch: 0.95, steps: 7, across: 6, rings: 3, keel: 0.03, team: i % 2 ? 0.25 : 1 }), { rot: [0, between, 0] });
-    }
-  }
-  return b.build({ height: 1.25, radius: 1.5 }, (p, s) => {
-    growBody(p.root, s);
-    const air = breath(s);
-    const pulse = beat(s);
-    p.lip.sx = p.lip.sz = 1 + air * 0.02;
-    p.lip.sy = 1 + pulse * 0.08;
-    p.fluid.y = air * 0.015 + s.busy * 0.05 - 0.2 * (1 - grown(s.build, 0.1, 0.7));
-    p.fluid.ry = s.time * 0.12;
-    p.plates.sy = grown(s.build, 0.3, 0.8);
-    for (let i = 0; i < 6; i++) {
-      // Bubbles swell, then burst
-      const t = s.time * (0.45 + s.busy * 0.6) * (1 + i * 0.13) + i * 0.37 + s.seed;
-      const f = t - Math.floor(t);
-      const size = f < 0.88 ? 0.2 + 0.9 * Math.sqrt(f) : Math.max(0.001, 1.25 - (f - 0.88) * 10.4);
-      const bubble = p[`bubble${i}`];
-      scale(bubble, Math.max(0.001, size * (1 + s.busy * 0.25)));
-      bubble.y = f * 0.05;
-    }
-    for (let i = 0; i < RIBS; i++) {
-      const rib = p[`rib${i}`];
-      const a = ribAngle(i);
-      const g = grown(s.build, 0.1 + (i % 4) * 0.08, 0.72 + (i % 4) * 0.08);
-      scale(rib, g);
-      const flex = Math.sin(s.time * (1.1 + s.busy * 1.6) + i * 0.8) * 0.035 - (1 - g) * 0.4;
-      rib.rx = flex * Math.cos(a);
-      rib.rz = -flex * Math.sin(a);
-    }
-    collapse(p.root, s);
-  });
-}
-const FIRST = 0.42;
-/** Ribs ring the basin but leave the front spill open. */
-const ribAngle = (i: number): number => FIRST + (i / 7) * (TAU - FIRST * 2);
+export { spawningPool } from './spawningPool';
 
 /** Cluster of acid-filled spheres bulging out of a split shell. */
 export function banelingNest(): Model {

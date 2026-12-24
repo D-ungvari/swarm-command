@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "observe": "vitest run tests/observer/match.test.ts",
+    "observe": "vite build --ssr tools/observe.ts --outDir node_modules/.cache/observe --logLevel error && node node_modules/.cache/observe/observe.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.tests.json",

@@ -108,19 +108,22 @@ export function getLastTerranHit(): { x: number; y: number; time: number } {
   return { x: lastTerranHitX, y: lastTerranHitY, time: lastTerranHitTime };
 }
 
+/** Units on the shared vehicle and ship upgrades. */
+const VEHICLES = new Set<number>([
+  UnitType.SiegeTank, UnitType.Hellion, UnitType.WidowMine, UnitType.Cyclone, UnitType.Thor, UnitType.Battlecruiser, UnitType.Viking,
+  UnitType.Banshee, UnitType.Liberator, UnitType.Medivac, UnitType.Raven,
+]);
+
 /** Returns the weapon upgrade bonus for an attacker based on faction and unit type. */
 function getWeaponBonus(resources: Record<number, PlayerResources>, attackerFaction: number, uType: UnitType): number {
   const upgrades = resources[attackerFaction]?.upgrades;
   if (!upgrades) return 0;
   if (attackerFaction === Faction.Terran) {
-    if (uType === UnitType.SiegeTank || uType === UnitType.Hellion ||
-        uType === UnitType.WidowMine || uType === UnitType.Cyclone ||
-        uType === UnitType.Thor || uType === UnitType.Battlecruiser ||
-        uType === UnitType.Viking) return upgrades[UpgradeType.VehicleWeapons];
+    if (VEHICLES.has(uType)) return upgrades[UpgradeType.VehicleWeapons];
     return upgrades[UpgradeType.InfantryWeapons]; // Marine, Marauder, Ghost, Reaper, SCV
   }
   // Zerg
-  if (uType === UnitType.Zergling || uType === UnitType.Baneling) return upgrades[UpgradeType.ZergMelee];
+  if (uType === UnitType.Zergling || uType === UnitType.Baneling || uType === UnitType.Ultralisk || uType === UnitType.Broodling) return upgrades[UpgradeType.ZergMelee];
   return upgrades[UpgradeType.ZergRanged]; // Hydralisk, Roach, Drone
 }
 
@@ -129,10 +132,7 @@ function getArmorBonus(resources: Record<number, PlayerResources>, defenderFacti
   const upgrades = resources[defenderFaction]?.upgrades;
   if (!upgrades) return 0;
   if (defenderFaction === Faction.Terran) {
-    if (uType === UnitType.SiegeTank || uType === UnitType.Hellion ||
-        uType === UnitType.WidowMine || uType === UnitType.Cyclone ||
-        uType === UnitType.Thor || uType === UnitType.Battlecruiser ||
-        uType === UnitType.Viking) return upgrades[UpgradeType.VehicleArmor];
+    if (uType !== undefined && VEHICLES.has(uType)) return upgrades[UpgradeType.VehicleArmor];
     return upgrades[UpgradeType.InfantryArmor];
   }
   return upgrades[UpgradeType.ZergCarapace]; // all Zerg units

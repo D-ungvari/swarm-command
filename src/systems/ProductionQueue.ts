@@ -30,8 +30,11 @@ export function hasQueueRoom(eid: number, type: number): boolean {
   if (queuedCount(eid) >= PROD_QUEUE_MAX) return false;
   if (needsLarva(eid, type)) return true;
   if (isHatchType(buildingType[eid])) return countOf(eid, UnitType.Queen) < TRAINING_QUEUE;
-  return queuedCount(eid) < (addonType[eid] === AddonType.Reactor ? REACTOR_QUEUE : TRAINING_QUEUE);
+  return queuedCount(eid) < queueSlots(eid);
 }
+
+/** How many orders fit here at once. */
+export const queueSlots = (eid: number): number => (addonType[eid] === AddonType.Reactor ? REACTOR_QUEUE : TRAINING_QUEUE);
 
 export const hasLarvaFor = (eid: number, type: number): boolean => !needsLarva(eid, type) || larvaCount[eid] > 0;
 

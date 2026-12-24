@@ -7,7 +7,7 @@ import { CommandType } from '../../src/input/CommandQueue';
 import type { CommandEffectResult } from '../../src/simulation/Commands';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
 import { commandSystem } from '../../src/systems/CommandSystem';
-import { queuedCount, supplyInProduction } from '../../src/systems/ProductionQueue';
+import { queuedCount, queueSlots, supplyInProduction } from '../../src/systems/ProductionQueue';
 import { productionSystem } from '../../src/systems/ProductionSystem';
 import type { PlayerResources } from '../../src/types';
 import { createTestMap, spawnBuilding } from '../helpers';
@@ -28,6 +28,13 @@ describe('production queues', () => {
     time = 0;
   });
   afterEach(() => { for (let eid = 1; eid < world.nextEid; eid++) resetComponents(eid); });
+
+  it('shows more slots with a reactor', () => {
+    const barracks = spawnBuilding(world, { buildingTypeId: BuildingType.Barracks, factionId: Faction.Terran, buildStateId: BuildState.Complete });
+    expect(queueSlots(barracks)).toBe(5);
+    addonType[barracks] = AddonType.Reactor;
+    expect(queueSlots(barracks)).toBe(8);
+  });
 
   const structure = (type: BuildingType, owner: Faction): number =>
     spawnBuilding(world, { buildingTypeId: type, factionId: owner, buildStateId: BuildState.Complete });

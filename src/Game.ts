@@ -1,3 +1,4 @@
+import { ArmorClass } from './constants';
 import { ANTI_ARMOR, DEFENDER_ZONE, INTERFERENCE } from './constants';
 import { structureCargo } from './data/cargo';
 import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT, isTownHall, SCAN_RADIUS } from './constants';
@@ -1491,6 +1492,8 @@ export class Game {
     hpMax[eid] = def.hp;
 
     buildingType[eid] = type;
+    armorClass[eid] = ArmorClass.Armored;
+    baseArmor[eid] = type === BuildingType.CreepTumor ? 0 : type === BuildingType.SpineCrawler ? 2 : 1;
     buildState[eid] = BuildState.UnderConstruction;
     buildProgress[eid] = 0;
     buildTimeTotal[eid] = def.buildTime;
@@ -1555,7 +1558,7 @@ export class Game {
     if (type === UnitType.Reaper) atkHitCount[eid] = 2;
     else if (type === UnitType.Queen) atkHitCount[eid] = 2;
     else if (type === UnitType.Thor) atkHitCount[eid] = 4;
-    else if (type === UnitType.Banshee || type === UnitType.BroodLord || type === UnitType.Viking) atkHitCount[eid] = 2;
+    else if (type === UnitType.Banshee || type === UnitType.BroodLord || type === UnitType.Viking || type === UnitType.Liberator) atkHitCount[eid] = 2;
     else atkHitCount[eid] = 1;
     bonusDmg[eid] = def.bonusDamage;
     bonusVsTag[eid] = def.bonusVsTag;

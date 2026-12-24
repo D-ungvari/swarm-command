@@ -196,9 +196,12 @@ export const enum SiegeMode {
   Unpacking = 3,
 }
 
+/** Tags that bonus damage looks for, as bits: a Thor is Armored and Massive, a Queen has none of them. */
 export const enum ArmorClass {
-  Light = 0,
-  Armored = 1,
+  None = 0,
+  Light = 1,
+  Armored = 2,
+  Massive = 4,
 }
 
 // ── Upgrade types ──
@@ -353,6 +356,7 @@ export const RAVEN_ENERGY_MAX = 200;
 export const RAVEN_ENERGY_REGEN = 0.7875;
 export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.14, [UnitType.Lurker]: 1.43 };
 export const LURKER_SPINE_WIDTH = 0.5;
+export const HELLION_FLAME_WIDTH = 0.3;
 export const CREEP_TUMOR_COST = 25;
 /** Tiles: how far a tumor can plant the next one. */
 export const CREEP_TUMOR_RANGE = 10;

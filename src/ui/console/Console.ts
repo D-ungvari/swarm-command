@@ -67,6 +67,9 @@ const num = (value: number): string => String(Math.round(value * 100) / 100);
 interface QueueEntry { subject: Subject | null; glyph?: string; label: string; fraction: number }
 
 /** Bottom bar: control groups, selection, live portrait and command card. The minimap sits on its left plate. */
+/** Armour tags as a list that starts with a comma. */
+const tagNames = (tags: number): string => (tags <= 0 ? '' : `${tags & ArmorClass.Light ? ', light' : ''}${tags & ArmorClass.Armored ? ', armored' : ''}${tags & ArmorClass.Massive ? ', massive' : ''}`);
+
 export class Console {
   readonly element = document.createElement('div');
   readonly studio = new PortraitStudio();
@@ -334,11 +337,11 @@ export class Console {
       this.live.push(() => { const text = read(); if (value.textContent !== text) value.textContent = text; });
     };
     this.live.push(() => {
-      const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}, ${def?.armorClass === ArmorClass.Armored ? 'armored' : 'light'}`;
+      const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}${tagNames(def?.armorClass ?? 0)}`;
       sub.textContent = burrowed[eid] === 1 ? `${kind}, burrowed` : siegeMode[eid] === 1 ? `${kind}, sieged` : kind;
     });
     if (atkDamage[eid] > 0) {
-      line('Damage', () => num(atkDamage[eid]) + (def && bonusDmg[eid] > 0 ? ` (+${bonusDmg[eid]} vs ${bonusVsTag[eid] === ArmorClass.Armored ? 'armored' : 'light'})` : ''));
+      line('Damage', () => num(atkDamage[eid]) + (def && bonusDmg[eid] > 0 ? ` (+${bonusDmg[eid]} vs ${tagNames(bonusVsTag[eid]).slice(2)})` : ''));
       line('Weapon cooldown', () => `${num(atkCooldown[eid] / 1000)} s`);
       line('Range', () => num(atkRange[eid] / TILE_SIZE));
     }

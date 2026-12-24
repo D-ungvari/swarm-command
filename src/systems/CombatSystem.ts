@@ -1,6 +1,7 @@
+import { ArmorClass } from '../constants';
 import { armorLost, flingBroodlings, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
-import { DEFENDER_ZONE, LURKER_SPINE_WIDTH } from '../constants';
-import { cloaked, moveSpeed, revealed, zoneState } from '../ecs/components';
+import { HELLION_FLAME_WIDTH, DEFENDER_ZONE, LURKER_SPINE_WIDTH } from '../constants';
+import { cloaked, hellbatMode, moveSpeed, revealed, zoneState } from '../ecs/components';
 import { garrisonReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
@@ -158,21 +159,20 @@ function fireIntoZone(world: World, eid: number, gameTime: number, resources: Re
   strike(world, eid, target, DEFENDER_ZONE.damage + 5 * getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType), gameTime, resources, events);
 }
 
-/** Lurker spines run the full length of their reach and hit everything on the way but the target itself. */
-function impale(world: World, eid: number, target: number, range: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+/** Lurker spines and Hellion flames run the full length of their reach and hit everything on the way; the target itself has been hit already. */
+function impale(world: World, eid: number, target: number, range: number, width: number, weapon: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
   const length = range + bodyRadius[eid];
   const angle = Math.atan2(posY[target] - posY[eid], posX[target] - posX[eid]);
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
-  const bonus = getWeaponBonus(resources, faction[eid], UnitType.Lurker) * 2;
   for (let other = 1; other < world.nextEid; other++) {
     if (other === target || faction[other] === faction[eid] || faction[other] === 0 || isAir[other] === 1 || hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
     if (!hasComponents(world, other, POSITION | HEALTH)) continue;
     const dx = posX[other] - posX[eid];
     const dy = posY[other] - posY[eid];
     const along = dx * ux + dy * uy;
-    if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > (LURKER_SPINE_WIDTH / 2) * TILE_SIZE + bodyRadius[other]) continue;
-    strike(world, eid, other, atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + bonus, gameTime, resources, events);
+    if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > (width / 2) * TILE_SIZE + bodyRadius[other]) continue;
+    strike(world, eid, other, atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + weapon, gameTime, resources, events);
   }
 }
 
@@ -340,8 +340,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     atkFlashTimer[eid] = FLASH_DURATION;
     events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
 
-    // Camera shake for splash-damage units (Siege Tank, Baneling)
-    if (atkSplash[eid] > 0) {
+    if (sm === SiegeMode.Sieged || unitType[eid] === UnitType.Baneling) {
       events?.emit({ type: 'camera-shake', amount: atkSplash[eid] * 1.5 });
     }
 
@@ -383,6 +382,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         thorSplashActive = true;
       }
     }
+    if (unitType[eid] === UnitType.Battlecruiser && isAir[tgt] === 1) baseDmg = 5;
     // Thor ground attack is two shells of 30
     if (unitType[eid] === UnitType.Thor && isAir[tgt] === 0) {
       hits = 2;
@@ -528,8 +528,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     lastCombatTime[eid] = gameTime;
     lastCombatTime[tgt] = gameTime;
 
-    // Marauder: Concussive Shells — slow the target (requires research; Ultralisk immune: Frenzied)
-    if (unitType[eid] === UnitType.Marauder && unitType[tgt] !== UnitType.Ultralisk) {
+    // Marauder: Concussive Shells — slow the target (requires research; massive units shrug it off)
+    if (unitType[eid] === UnitType.Marauder && (armorClass[tgt] & ArmorClass.Massive) === 0) {
       const fac = faction[eid];
       if (resources[fac]?.upgrades[UpgradeType.ConcussiveShells]) {
         slowEndTime[tgt] = gameTime + SLOW_DURATION;
@@ -539,7 +539,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // Splash damage — SC2 uses 3 zones: inner 100%, middle 50%, outer 25%
     if (unitType[eid] === UnitType.BroodLord) flingBroodlings(world, eid, tgt, gameTime);
-    if (unitType[eid] === UnitType.Lurker) impale(world, eid, tgt, range, gameTime, resources, events);
+    const line = unitType[eid] === UnitType.Lurker ? LURKER_SPINE_WIDTH : unitType[eid] === UnitType.Hellion && hellbatMode[eid] === 0 ? HELLION_FLAME_WIDTH : 0;
+    if (line > 0) impale(world, eid, tgt, range, line, perHitWeapon, gameTime, resources, events);
     else if (atkSplash[eid] > 0) {
       const splashRange = atkSplash[eid] * TILE_SIZE;
       const splashRangeSq = splashRange * splashRange;

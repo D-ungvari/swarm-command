@@ -483,3 +483,28 @@ describe('findBestTarget priority', () => {
     expect(result).toBe(0);
   });
 });
+
+describe('armour tags', () => {
+  it('gives a unit that is Armored and Massive both kinds of bonus damage', () => {
+    const tags = ArmorClass.Armored | ArmorClass.Massive;
+    expect(getBonusDamage(6, ArmorClass.Massive, tags)).toBe(6);
+    expect(getBonusDamage(10, ArmorClass.Armored, tags)).toBe(10);
+    expect(getBonusDamage(6, ArmorClass.Light, tags)).toBe(0);
+  });
+
+  it('gives no bonus against a unit without tags', () => {
+    expect(getBonusDamage(10, ArmorClass.Armored, ArmorClass.None)).toBe(0);
+    expect(getBonusDamage(6, ArmorClass.Light, ArmorClass.None)).toBe(0);
+  });
+
+  it('burns every Zergling in the line of a Hellion, not those beside it', () => {
+    unit({ x: 320, y: 320, factionId: Faction.Terran, unitTypeId: UnitType.Hellion, hp: 90, damage: 8, range: 160, bonusDamage: 6, bonusVsTag: ArmorClass.Light });
+    const [near, far, beside] = [[400, 320], [470, 322], [400, 390]].map(([x, y]) =>
+      unit({ x, y, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 35, damage: 0 }));
+    combatSystem(world, 0.016, 10, map);
+    combatSystem(world, 0.016, 10.2, map);
+    expect(hpCurrent[near]).toBe(21);
+    expect(hpCurrent[far]).toBe(21);
+    expect(hpCurrent[beside]).toBe(35);
+  });
+});

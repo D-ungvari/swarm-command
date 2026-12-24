@@ -1354,7 +1354,7 @@ function hellionTransform(units: number[]): void {
       atkRange[eid] = 5 * TILE_SIZE;
       atkCooldown[eid] = 1790;
       moveSpeed[eid] = 5.95 * TILE_SIZE;
-      atkSplash[eid] = 1.5;
+      atkSplash[eid] = 0;
       bonusDmg[eid] = 6;
       renderWidth[eid] = 16;
       renderHeight[eid] = 12;

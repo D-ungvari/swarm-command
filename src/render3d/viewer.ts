@@ -6,6 +6,7 @@
  *   lineup  unit:2,unit:3,...: side by side at true relative size, close up and as in the game
  *   strip   film strip of one cycle of a pose; attacks have one frame exactly at contact and a dummy where the target's body begins
  *   duel    unit:11,unit:2: two units fight by the real rules with the real effects; see viewer/duel.ts
+ *   clip    unit:2*8,unit:11*16: two armies attack each other; tools/film-clip.mjs makes a video of it, see viewer/clip.ts
  *   frames  number of pictures in a strip or duel (default 10)
  *   poses   comma list of idle, walk, turn, first (attack that opens a fight), attack (one that follows another), contact, alt,
  *           altwalk, altattack, altcontact, work, cargo, death, build, busy (default idle). Timing and speed are the unit's own.
@@ -23,7 +24,9 @@
  * The lower row is the game camera; the small copy (in its corner, or below it in a strip) is the size on a 1080p screen.
  */
 async function open(): Promise<void> {
-  if (new URLSearchParams(location.search).has('duel')) await import('./viewer/duel');
+  const params = new URLSearchParams(location.search);
+  if (params.has('duel')) await import('./viewer/duel');
+  else if (params.has('clip')) await import('./viewer/clip');
   else await import('./viewer/models');
 }
 

@@ -8,7 +8,7 @@ type Point = readonly [number, number];
 
 /** Moves every vertex and recomputes flat normals; the worn-edge marks survive. */
 export function warp(geometry: BufferGeometry, move: (x: number, y: number, z: number) => Vec3): BufferGeometry {
-  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry.clone();
   const position = flat.getAttribute('position');
   for (let i = 0; i < position.count; i++) position.setXYZ(i, ...move(position.getX(i), position.getY(i), position.getZ(i)));
   flat.computeVertexNormals();
@@ -101,7 +101,7 @@ export class Slope {
     const y = this.at[1] + up * this.c - down * this.s;
     const z = this.at[2] + up * this.s + down * this.c;
     if (mirror) this.rig.add(spin ? geometry.clone().rotateY(-spin) : geometry, surface, [this.at[0] - x, y, z], [this.pitch, 0, 0]);
-    this.rig.add(spin ? geometry.rotateY(spin) : geometry, surface, [this.at[0] + x, y, z], [this.pitch, 0, 0]);
+    this.rig.add(spin ? geometry.clone().rotateY(spin) : geometry, surface, [this.at[0] + x, y, z], [this.pitch, 0, 0]);
     return this;
   }
 

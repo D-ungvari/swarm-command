@@ -66,6 +66,8 @@ export function cycleOf(pose: string, facts: Facts, strideLength: number): numbe
     case 'death': return DEATH_SECONDS;
     case 'work': return 1.2;
     case 'busy': return 3;
+    case 'open': return 1.8;
+    case 'scan': return 2.4;
     case 'build': case 'alt': return 1;
     default: return 4;
   }
@@ -92,6 +94,8 @@ export function stateAt(pose: string, t: number, facts: Facts, moving = false): 
     case 'death': s.death = Math.max(0, Math.min(1, t / DEATH_SECONDS)); break;
     case 'build': s.build = Math.max(0, Math.min(1, t)); break;
     case 'busy': s.busy = 1; break;
+    case 'open': s.busy = 1; s.open = t < 0.17 ? Math.max(0, t / 0.17) : t < 1.1 ? 1 : Math.max(0, 1 - (t - 1.1) / 0.55); break;
+    case 'scan': s.sinceScan = t; break;
   }
   return s;
 }
@@ -101,7 +105,7 @@ function attack(s: AnimState, t: number): void {
   s.sinceAttack = ((t % s.attackPeriod) + s.attackPeriod) % s.attackPeriod;
 }
 
-const NAMES = ['idle', 'walk', 'first', 'attack', 'altattack', 'altwalk', 'alt', 'work', 'cargo', 'death', 'build', 'busy', 'turn', 'contact', 'altcontact'];
+const NAMES = ['idle', 'walk', 'first', 'attack', 'altattack', 'altwalk', 'alt', 'work', 'cargo', 'death', 'build', 'busy', 'open', 'scan', 'turn', 'contact', 'altcontact'];
 /** Attacks that peak are more telling than the moment they begin. */
 const FALLBACK = 0.35;
 

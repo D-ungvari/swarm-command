@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { S, tint, type ModelBuilder, type Placement, type Sculpt, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import { mix, spikePaint, step, tusk, Z } from './shared';
 
 /** Shapes shared by the Spire and the Ultralisk Cavern. */
@@ -141,6 +142,7 @@ export function strand(points: ReadonlyArray<Vec3>, o: StrandOptions, cuts: Read
 export function patch(
   nu: number, nv: number, at: (u: number, v: number) => Vec3, paint: (u: number, v: number, p: Vec3) => Surface, both = 0,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const across = nu + 1;
   const positions: number[] = [];
   const surfaces: Surface[] = [];
@@ -177,6 +179,7 @@ export function patch(
 
 /** Turn a shape inside out: only its far wall is seen, as through clear skin. */
 export function insideOut(shape: Sculpt): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const { geometry } = shape;
   const index = geometry.getIndex()!;
   for (let i = 0; i < index.count; i += 3) {

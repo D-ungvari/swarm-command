@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { S, smooth, type PartPose, type Sculpt, type Sdf, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { mix } from './anatomy';
 
 /** Armour, blades and leg motion of the Ultralisk. */
@@ -7,6 +8,7 @@ import { mix } from './anatomy';
 const v3 = (p: Vec3): Vector3 => new Vector3(p[0], p[1], p[2]);
 
 function finish(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -60,6 +62,7 @@ export interface SlabOptions {
 
 /** Curved armour plate of real thickness: outer face, rounded rim and the underside near the rim. */
 export function slab(o: SlabOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid;
   const row = nu + 1;
   const top: Vector3[] = [];
@@ -199,6 +202,7 @@ const SECTION = [[-0.5, 0], [-0.46, 0.34], [-0.3, 0.5], [-0.12, 0.4], [-0.02, 0.
 
 /** Curved reaping blade: blunt back, blood groove, ground bevel and a keen, nicked edge. */
 export function scythe(o: ScytheOptions, paint: (t: number, across: number) => Surface): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const steps = o.steps ?? 28;
   const curve = new CatmullRomCurve3(o.points.map(v3), false, 'centripetal');
   const up = v3(o.up).normalize();

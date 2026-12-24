@@ -4,6 +4,7 @@ import {
   type AnimState, type Model, type Placement, type PartPose, type Poses, type Surface, type Vec3,
 } from '../../kit';
 import { Detail, Pattern } from '../../kit/surfaces';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { beam, box, DARK, fuse, HALF_PI, hull, MECH, piston, rod, turned } from './parts';
 
 /** Worn grey shell that covers most of the frame. */
@@ -27,6 +28,7 @@ type Ring = readonly [z: number, w: number, h: number, cut: number, y?: number, 
 
 /** Eight-sided castings along +Z. Two rings at the same z make a step, so collars and breeches cost one call. */
 function loft(rings: readonly Ring[], bevel = 0.014): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const shrink = ([z, w, h, cut, y, top, x]: Ring, dz: number): Ring => [z + dz, w - bevel * 2, h - bevel * 2, Math.max(0.002, cut - bevel * 0.5), y, top, x];
   const all = [shrink(rings[0], 0), shrink(rings[0], bevel), ...rings.slice(1, -1), shrink(rings[rings.length - 1], -bevel), shrink(rings[rings.length - 1], 0)] as Ring[];
   const [z0, w0, h0, ...rest0] = all[1];

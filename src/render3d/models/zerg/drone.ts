@@ -2,6 +2,7 @@ import {
   ball, blendAll, blow, carve, chain, clamp01, coil, Detail, displace, ellipsoid, footAhead, footLift, gem, limb, mirrorX, ModelBuilder,
   noise3, S, sculpt, smooth, stepLeg, tint, type AnimState, type Model, type PartPose, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { SphereGeometry } from 'three';
 import { BONE, burrow, lay, mound } from './anatomy';
 import { barb, finish, painted, plate, sweep, tone } from './broodKit';
@@ -334,6 +335,7 @@ function head(b: ModelBuilder): void {
 
 /** Glossy eye looking down +Z, with a round pupil that makes it look awake. */
 function eye(r: number): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const rings = r > 0.015 ? 10 : 7;
   const geometry = new SphereGeometry(r, rings + 4, rings).rotateX(Math.PI / 2);
   const at = geometry.getAttribute('position');

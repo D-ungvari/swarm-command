@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { Detail, ModelBuilder, noise3, S, smooth, TAU, tint, type AnimState, type Model, type PartPose, type Poses, type Sculpt, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import {
   addRoots, along, glowPair, growBody, grown, loft, mix, muscle, polar, sac, scale, shell, shellAlong, spikePaint,
   squarish, step, tusk, Z,
@@ -41,6 +42,7 @@ function grid(
   nu: number, nv: number, closed: boolean, at: (u: number, v: number) => Point,
   paint: (u: number, v: number, p: Point) => Surface, open: (u: number, v: number) => number = () => 1,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [];
   const surfaces: Surface[] = [];
   const occlusion: number[] = [];

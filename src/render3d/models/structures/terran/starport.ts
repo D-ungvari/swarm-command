@@ -3,6 +3,7 @@ import {
   block, clamp01, cylinder, lathe, lerp, ModelBuilder, Pattern, plate, S, smooth, TAU, tint,
   type AnimState, type Model, type PartPose, type Poses, type Surface, type Vec3,
 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 import { antenna, blink, chip, digits, dish, fanBlades, fanWell, hazard, loft, radial, railing, Rig, rod, slab, T, vent } from './parts';
 
 const DECK = 0.8;
@@ -39,6 +40,7 @@ const CLOTH = tint(S.hull, 0xd9d8d0, { metal: 0, rough: 0.85, wear: 0, pattern: 
 
 /** Flat curved tile between two radii, centred on local +Z. Lay it down with a pitch of FLAT. */
 function sector(r0: number, r1: number, halfAngle: number, h: number, bevel = 0.01, steps = 4): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const outline: [number, number][] = [];
   for (let i = 0; i <= steps; i++) {
     const a = lerp(-halfAngle, halfAngle, i / steps);
@@ -61,6 +63,7 @@ function band(r0: number, r1: number, y0: number, y1: number, segments = 48): Bu
 
 /** Cut-corner slab with a round hole, lying flat: the walkway round the circle. */
 function apronPlate(w: number, corner: number, holeRadius: number, holeZ: number, h: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const e = w / 2;
   const c = e - corner;
   const shape = new Shape();
@@ -355,6 +358,7 @@ function legs(r: Rig): void {
 
 /** `loft` without its lids. */
 function shell(layers: Parameters<typeof loft>[0]): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const solid = loft(layers);
   const normals = solid.getAttribute('normal');
   const index = solid.getIndex();

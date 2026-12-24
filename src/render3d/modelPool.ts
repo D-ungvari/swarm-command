@@ -2,7 +2,7 @@ import type { Model } from './kit';
 import { applyLods, simplifierReady } from './kit/lod';
 import type { LodResult } from './kit/lodCore';
 import { shapeOf, type ModelShape } from './kit/model';
-import { skeleton } from './kit/skeleton';
+import { runSkeleton } from './kit/skeleton';
 import { ALL_MODELS } from './modelList';
 import { getModel } from './models';
 import type { ModelAnswer, ModelRequest } from './modelWorker';
@@ -35,8 +35,11 @@ export class ModelPool {
   private readonly hollow = new Map<number, Model>();
   /** Models that have the shape a worker made. */
   private readonly joined = new Set<number>();
-  /** Called whenever a shape has arrived or the workers have failed. */
-  private wake: () => void = () => undefined;
+  /** Milliseconds a worker needed for the skeleton of a finished model that has none here yet. */
+  private readonly bones = new Map<number, number>();
+  private waiters: Array<() => void> = [];
+  /** Told of every model whose shape has arrived. */
+  onShape: (model: Model) => void = () => undefined;
 
   constructor(ids: readonly number[] = ALL_MODELS.map((_, id) => id)) { this.waiting = [...ids]; }
 
@@ -54,31 +57,56 @@ export class ModelPool {
 
   /** Run the skeleton of a model; its shape is filled in as soon as a worker has made it. */
   request(id: number): Model {
-    skeleton.on = true;
-    let model: Model;
-    try {
-      model = getModel(ALL_MODELS[id]);
-    } finally {
-      skeleton.on = false;
-    }
+    const model = runSkeleton(() => getModel(ALL_MODELS[id]));
+    this.bones.delete(id);
     if (!this.isHollow(model)) return model;
     this.hollow.set(id, model);
     this.join(id);
     return model;
   }
 
-  /** Resolves when the next shape is there. */
-  next(): Promise<void> { return new Promise((resolve) => { this.wake = resolve; }); }
+  /** Is one of the first `count` models without a shape? */
+  lacks(count: number): boolean {
+    for (const id of this.hollow.keys()) if (id < count) return true;
+    return false;
+  }
 
-  /** Build a model here and now, with all levels if possible. */
-  buildHere(id: number): void {
-    const hollow = this.hollow.get(id);
-    if (!hollow) return;
+  /** A finished model whose skeleton is quick to run, or -1. */
+  quickest(limit: number): number {
+    let best = -1;
+    let least = limit;
+    for (const [id, ms] of this.bones) if (ms <= least) { best = id; least = ms; }
+    return best;
+  }
+
+  /** Resolves when a worker has finished something or failed. */
+  next(): Promise<void> { return new Promise((resolve) => { this.waiters.push(resolve); }); }
+
+  private wake(): void {
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
+  /** This model is about to be drawn: do not wait for its shape any longer. */
+  finish(model: Model): void {
+    for (const [id, hollow] of this.hollow) if (hollow === model) { this.buildHere(id, this.active); return; }
+  }
+
+  /** Build a shape here and now. The lighter levels still come from a worker if `awaited`. */
+  private buildHere(id: number, awaited: boolean): void {
+    const hollow = this.hollow.get(id)!;
     this.hollow.delete(id);
     const model = ALL_MODELS[id]();
-    const { lods } = model;
-    hollow.adopt(shapeOf(model));
-    hollow.setLevels(lods);
+    if (awaited) {
+      hollow.adopt(shapeOf(model));
+      this.joined.add(id);
+    } else {
+      const { lods } = model;
+      hollow.adopt(shapeOf(model));
+      hollow.setLevels(lods);
+    }
+    this.onShape(hollow);
     this.wake();
   }
 
@@ -103,14 +131,20 @@ export class ModelPool {
     hand.worker.postMessage({ task, id } satisfies ModelRequest);
   }
 
-  private receive(hand: Hand, { id, shape, levels, error }: ModelAnswer): void {
+  private receive(hand: Hand, { id, bones, shape, levels, error }: ModelAnswer): void {
     if (!this.hands.includes(hand)) return;
     hand.busy = -1;
     if (error !== undefined) { this.fail(error); return; }
-    if (shape) { this.shapes.set(id, shape); hand.held.push(id); }
+    if (shape) {
+      hand.held.push(id);
+      // Unless the page could not wait
+      if (!this.joined.has(id)) this.shapes.set(id, shape);
+      if (!this.hollow.has(id) && !this.joined.has(id)) this.bones.set(id, bones ?? Infinity);
+    }
     if (levels) this.levels.set(id, levels);
     this.employ(hand);
     this.join(id);
+    this.wake();
   }
 
   /** Bring skeleton, shape and levels of a model together, as far as they are there. */
@@ -121,13 +155,13 @@ export class ModelPool {
       this.shapes.delete(id);
       if (shape.frame !== hollow.frame) {
         console.warn(`Model ${id} does not match its skeleton and is built on the page`);
-        this.buildHere(id);
+        this.buildHere(id, false);
         return;
       }
       this.hollow.delete(id);
       hollow.adopt(shape);
       this.joined.add(id);
-      this.wake();
+      this.onShape(hollow);
     }
     const levels = this.levels.get(id);
     if (!levels || !this.joined.has(id)) return;
@@ -153,6 +187,7 @@ export class ModelPool {
     this.active = false;
     this.waiting.length = 0;
     this.shapes.clear();
+    this.bones.clear();
     this.levels.clear();
     this.stop();
     this.wake();
@@ -163,7 +198,7 @@ export class ModelPool {
     await simplifierReady;
     const next = this.hollow.keys().next();
     if (next.done) return false;
-    this.buildHere(next.value);
+    this.buildHere(next.value, false);
     return true;
   }
 }

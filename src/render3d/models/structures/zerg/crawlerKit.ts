@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import {
   footAhead, footLift, ModelBuilder, noise3, S, smooth, TAU, tint, type AnimState, type PartPose, type Poses, type Sculpt, type Surface, type Vec3,
 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import { loft as limbLoft, plateOf, polished } from '../../zerg/carapace';
 import { carry, plant, plantedLeg, type PlantedLeg } from '../../zerg/plantedLeg';
 import { loft, mix, polar, step, tusk } from './shared';
@@ -67,6 +68,7 @@ export interface Ring { at: (a: number) => readonly [number, number]; paint: (a:
 
 /** Shape turned around the upright axis whose rings may bulge, dip and fold back. Rings run up the outside and down the inside. */
 export function turned(angles: ReadonlyArray<number>, rings: ReadonlyArray<Ring>): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [];
   const surfaces: Surface[] = [];
   const occlusion: number[] = [];

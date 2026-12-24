@@ -3,6 +3,7 @@ import {
   clamp01, Detail, footAhead, footLift, noise3, S, smooth, tint,
   type AnimState, type ModelBuilder, type PartPose, type Poses, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { mix } from './anatomy';
 
 /**
@@ -22,6 +23,7 @@ export function saw(v: number): number { return v - Math.floor(v); }
 
 /** Give triangles whose corners disagree on micro-detail their own vertices; the shader reads it as an index. */
 function finish(positions: number[], indices: number[], surfaces: Surface[], occlusion: number[], edge?: number[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const raw = new BufferGeometry();
   raw.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   raw.setIndex(indices);
@@ -72,6 +74,7 @@ export interface LoftOptions {
 
 /** Sweep a cross-section along a smooth path. */
 export function loft(path: ReadonlyArray<Vec3>, o: LoftOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const curve = new CatmullRomCurve3(path.map((p) => new Vector3(...p)), false, 'centripetal');
   const up = new Vector3(...(o.up ?? [0, 1, 0]));
   const { segments, steps } = o;
@@ -172,6 +175,7 @@ export interface PlateOptions {
 
 /** Shell plate with real thickness: a chamfer falls away from a hard upper edge. */
 export function plating(o: PlateOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid;
   const row = nu + 1;
   const positions: number[] = [];

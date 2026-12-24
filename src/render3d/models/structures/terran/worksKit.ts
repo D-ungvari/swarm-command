@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { block, cylinder, horn, smooth, S, TAU, type ModelBuilder, type PartPose, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 import { chip, radial, Rig, rod, T } from './parts';
 
 /** Extra construction helpers for the industrial buildings (Refinery, Engineering Bay). */
@@ -96,6 +97,7 @@ export function offsetOutline(points: Outline, by: number): [number, number][] {
  * `lean` tips the front face back with height.
  */
 export function rim(outer: Outline, inner: Outline, depth: number, bevel = 0.012, lean = 0): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const soup = new Soup();
   const h = depth / 2;
   const outIn = offsetOutline(outer, bevel);
@@ -132,6 +134,7 @@ export function band(r0: number, r1: number, y0: number, y1: number, b = 0.015):
 
 /** Convex section (counter-clockwise in [radius, y]) swept over part of a turn, with flat ends. Smooth around, crisp across. */
 export function arc(section: Outline, a0: number, a1: number, steps: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const pos: number[] = [];
   const nor: number[] = [];
   const edge: number[] = [];

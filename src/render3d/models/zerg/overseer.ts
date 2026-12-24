@@ -2,6 +2,7 @@ import {
   blendAll, clamp01, ellipsoid, Detail, horn, limb, mirrorX, noise3, ring, S, smooth, sphere, tint,
   type Model, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { barb, sleeve, sleeveStations, sweep, tone } from './broodKit';
 import {
   bank, castOut, FlyerBuilder, husk, membrane, mixPoint, painted, platePaint, rooted, scute, segment, spell, vein, webPaint,
@@ -56,6 +57,7 @@ const PUPIL = tint(IRIS, 0x080304, { rough: 0.05, glow: 0 });
 
 /** Eyeball looking down +Z, coloured in rings around its pole; the pupil is a shape of its own, so it stays sharp. */
 function lens(r: number, segments: number): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = sphere(r, segments).rotateX(Math.PI / 2);
   const at = geometry.getAttribute('position');
   const surfaces: Surface[] = [];

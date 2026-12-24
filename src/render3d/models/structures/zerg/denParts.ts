@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { noise3, S, tint, type Sculpt, type Sdf, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import { along, loft, mix, step, tusk, Z, type Glow } from './shared';
 
 /** Organs shared by the hydralisk den and the lurker den, which grows out of it. */
@@ -58,6 +59,7 @@ export function above(sdf: Sdf, x: number, z: number): Spot {
 export const beside = (sdf: Sdf, a: number, y: number, r = 1.8): Spot => hit(sdf, [Math.sin(a) * r, y, Math.cos(a) * r], [-Math.sin(a), 0, -Math.cos(a)]);
 
 function finish(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -66,6 +68,7 @@ function finish(positions: number[], indices: number[], surfaces: Surface[]): Sc
 }
 
 export function merge(...parts: Sculpt[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [];
   const normals: number[] = [];
   const indices: number[] = [];
@@ -93,6 +96,7 @@ export function turned(
   spot: Spot, profile: ReadonlyArray<readonly [number, number]>, segments: number,
   paint: (ring: number, a: number, x: number, y: number, z: number) => Surface, lump = 0, seed = 0,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const { at, n } = spot;
   const u = unit(cross(Math.abs(n[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0], n));
   const v = cross(n, u);
@@ -128,6 +132,7 @@ export function collar(spot: Spot, r: number, h: number, seed = 0, segments = 10
 
 /** Glowing sac bulging through a torn eyelid of skin, held down by strands. */
 export function blister(spot: Spot, r: number, glow: Glow, seed = 0, segments = 14): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const rows = 6;
   const dome: Array<readonly [number, number]> = [];
   for (let i = 0; i <= rows; i++) {
@@ -174,6 +179,7 @@ export function wart(spot: Spot, r: number, seed = 0, top: Surface = D.hideWorn)
 
 /** Cord lying on the skin through points given on the map. */
 export function cord(sdf: Sdf, path: ReadonlyArray<readonly [number, number]>, r: number, a: Surface = D.hideWorn, b: Surface = D.foot): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const points = path.map(([x, z]): Vec3 => {
     const s = above(sdf, x, z);
     return push(s.at, s.n, r * 0.25);

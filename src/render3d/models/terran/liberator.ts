@@ -1,5 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { block, cylinder, horn, lathe, ModelBuilder, Pattern, plate, S, sphere, tint, type Model, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { AFT, hull, louvres, merge, row } from './airkit';
 import { form, formPlate, formSkin, seat, type FormPlateOptions } from './formplate';
 import { animateLiberator } from './liberatorMotion';
@@ -36,6 +37,7 @@ function slab(outline: ReadonlyArray<readonly [number, number]>, height: number,
 
 /** Segment of a rim around the X axis; angles run from the top toward the nose. */
 function sector(r0: number, r1: number, width: number, from: number, to: number, bevel = 0.008): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const steps = Math.max(2, Math.ceil((to - from) / 0.3));
   const outline: Array<[number, number]> = [];
   for (let i = 0; i <= steps; i++) { const t = from + ((to - from) * i) / steps; outline.push([-Math.sin(t) * r1, Math.cos(t) * r1]); }

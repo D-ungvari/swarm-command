@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Euler, Matrix4, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three';
 import type { Placement, Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 
 /**
  * Armour cut to fit a rounded hull. A `Form` is the hull's surface, addressed by an angle around the
@@ -93,6 +94,7 @@ export interface FormPlateOptions {
 
 /** Plate from an outline of [angle, z] corners, in either winding. */
 export function formPlate(f: Form, outline: ReadonlyArray<readonly [number, number]>, options: FormPlateOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { lift = 0.022, foot = -0.012, bevel = 0.009, steps = 3, radius = 0.32 } = options;
   let points = outline.map(([a, z]) => new Vector2(a * radius, z));
   if (ShapeUtils.area(points) < 0) points = points.reverse();
@@ -140,6 +142,7 @@ export function formPlate(f: Form, outline: ReadonlyArray<readonly [number, numb
 
 /** The bare hull between two angles and two sections, closed at both ends (and along the cut when not a full turn). */
 export function formSkin(f: Form, a0: number, a1: number, z0: number, z1: number, lift: number, across = 20, along = 8): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const soup = new Soup();
   const grid: Vector3[][] = [];
   const normals: Vector3[][] = [];

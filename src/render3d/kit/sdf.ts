@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { skeleton, stubShape } from './skeleton';
-import { S, type Surface } from './surfaces';
+import { skeleton, stubSculpt } from './skeleton';
+import type { Surface } from './surfaces';
 import type { Vec3 } from './geometry';
 
 /**
@@ -153,7 +153,7 @@ export interface Sculpt {
 
 /** Mesh a distance field with surface nets (smooth, evenly sized quads). */
 export function sculpt(sdf: Sdf, options: SculptOptions): Sculpt {
-  if (skeleton.on) return { geometry: stubShape(true), surfaces: [S.chitin, S.chitin, S.chitin], occlusion: new Float32Array(3).fill(1) };
+  if (skeleton.on) return stubSculpt();
   const { min, max, cell } = options;
   const nx = Math.ceil((max[0] - min[0]) / cell) + 2;
   const ny = Math.ceil((max[1] - min[1]) / cell) + 2;

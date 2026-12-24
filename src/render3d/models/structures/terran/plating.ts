@@ -1,5 +1,6 @@
 import { BoxGeometry, CylinderGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Matrix4, Vector3 } from 'three';
 import { block, cylinder, type BlockOptions, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 
 /** Hull plating for the Barracks family: solids from arbitrary outlines, and panels laid onto their slanted faces. */
 
@@ -63,6 +64,7 @@ class Mesher {
  * right, then round the right side to the back. Short steps count as chamfers.
  */
 export function skin(rings: ReadonlyArray<ReadonlyArray<Vec3>>): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const mesh = new Mesher();
   const n = rings[0].length;
   for (let k = 0; k < rings.length - 1; k++) {
@@ -246,6 +248,7 @@ export function beam(a: Vec3, b: Vec3, w: number, d: number, options: BlockOptio
 
 /** Ribbed hose through points. */
 export function hose(points: ReadonlyArray<Vec3>, r: number, ribs: number, segments = 9, groove = 0.78): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   const PROFILE = [[0, 1], [0.55, 1], [0.7, groove], [0.88, groove]] as const;
   const stations: (readonly [number, number])[] = [];

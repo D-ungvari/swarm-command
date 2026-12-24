@@ -1,9 +1,11 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import type { Sculpt, Surface, Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 
 /** Shapes that only the queen needs. */
 
 function finish(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -13,6 +15,7 @@ function finish(positions: number[], indices: number[], surfaces: Surface[]): Sc
 
 /** Swollen half bubble that faces `out`; `paint` receives 0 at the rim to 1 at the crown. */
 export function bubble(at: Vec3, out: Vec3, along: Vec3, radius: readonly [number, number, number], paint: (t: number) => Surface, segments = 12, rings = 5): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const n = new Vector3(...out).normalize();
   const u = new Vector3(...along).addScaledVector(n, -n.dot(new Vector3(...along))).normalize();
   const v = new Vector3().crossVectors(n, u);
@@ -46,6 +49,7 @@ export function bubble(at: Vec3, out: Vec3, along: Vec3, radius: readonly [numbe
  * free edge is drawn in. `paint` receives the position across (0 at `a`) and outward.
  */
 export function web(a: ReadonlyArray<Vec3>, b: ReadonlyArray<Vec3>, sag: number, scallop: number, paint: (u: number, v: number) => Surface, grid: readonly [number, number] = [12, 6]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = grid;
   const curveA = new CatmullRomCurve3(a.map((p) => new Vector3(...p)), false, 'centripetal');
   const curveB = new CatmullRomCurve3(b.map((p) => new Vector3(...p)), false, 'centripetal');

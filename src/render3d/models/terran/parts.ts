@@ -2,6 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Matrix3
 import {
   block, cylinder, lathe, placementMatrix, plate, S, tint, type BlockOptions, type Placement, type Poses, type Vec3,
 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 
 /** Shared hard-surface vocabulary for the Terran ground army. */
 
@@ -17,6 +18,7 @@ type Piece = readonly [BufferGeometry, Placement?];
 
 /** Bake several placed shapes into one, so repeated detail costs one `add`. */
 export function fuse(pieces: readonly Piece[]): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const position: number[] = [];
   const normal: number[] = [];
   const edge: number[] = [];
@@ -55,6 +57,7 @@ export interface HullOptions {
 
 /** Side profile [z, y] extruded across X with sloped flanks: chassis, turrets, boots, fenders. */
 export function hull(outline: ReadonlyArray<readonly [number, number]>, width: number, options: HullOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { bevel = 0.02, top = 1, front = 1 } = options;
   const geometry = plate(outline, width, bevel).rotateY(-HALF_PI);
   let y0 = Infinity;
@@ -93,6 +96,7 @@ export function barrel(r: number, length: number, segments = 12, muzzle = 1.35):
 
 /** Armour dome opening downward, apex at y = h, with a rolled lip at y = 0. */
 export function dome(r: number, h: number, segments = 16, lip = r * 0.09): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const arc: Array<[number, number]> = [];
   for (let i = 0; i <= 5; i++) {
     const a = (i / 5) * HALF_PI;
@@ -112,6 +116,7 @@ export function box(w: number, h: number, d: number): BufferGeometry {
 
 /** Row or cluster of bolt heads facing +Y. */
 export function bolts(points: readonly Vec3[], r = 0.01, h = r): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const head = cylinder(r * 0.8, r, h, 6, 0);
   return fuse(points.map((at) => [head, { at }] as const));
 }
@@ -156,6 +161,7 @@ export function piston(a: Vec3, b: Vec3, r: number, split = 0.55): [BufferGeomet
 
 /** Off-road tyre around the X axis with staggered lugs. */
 export function tyre(r: number, w: number, lugs = 14): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const body = lathe([
     [r * 0.55, -w * 0.42], [r * 0.82, -w / 2], [r * 0.95, -w * 0.4], [r * 0.95, w * 0.4], [r * 0.82, w / 2], [r * 0.55, w * 0.42],
   ], 18, true).rotateZ(HALF_PI);
@@ -170,6 +176,7 @@ export function tyre(r: number, w: number, lugs = 14): BufferGeometry {
 
 /** Dished wheel hub around the X axis, bolted face toward +X. */
 export function hub(r: number, w: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const nut = cylinder(r * 0.09, r * 0.09, w * 0.12, 6, 0).rotateZ(-HALF_PI);
   const spoke = block(w * 0.12, r * 0.62, r * 0.22, { bevel: r * 0.04 });
   const pieces: Piece[] = [
@@ -349,6 +356,7 @@ export interface ShellOptions {
 
 /** Armour plate with real thickness and bevelled rims, cut from a surface. `bevel: 0` suits thin markings. */
 export function shell(patch: Patch, options: ShellOptions): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const { u, v, grid = [6, 5], t = 0.014, raise = 0, round = 0, warp, relief, back = false, front = true } = options;
   const bevel = Math.min(options.bevel ?? t * 0.45, t * 0.95);
   const [nu, nv] = grid;
@@ -470,6 +478,7 @@ export function shell(patch: Patch, options: ShellOptions): BufferGeometry {
 
 /** Closed solid between two positions of a `wrap` surface, with chamfered ends: limbs, torsos, gun bodies. */
 export function solid(patch: Patch, from: number, to: number, segments = 16, steps = 5, bevel = 0.01): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const position: number[] = [];
   const normal: number[] = [];
   const edge: number[] = [];
@@ -555,12 +564,14 @@ export function onSurface(patch: Patch, u: number, v: number, raise = 0): { at: 
 
 /** Bolt heads sitting on a surface. */
 export function rivets(patch: Patch, points: ReadonlyArray<readonly [number, number]>, r: number, raise = 0): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const head = lathe([[r, -r * 0.2], [r * 0.78, r * 0.8], [0, r]], 5, true);
   return fuse(points.map(([u, v]) => [head, onSurface(patch, u, v, raise)] as const));
 }
 
 /** Corrugated hose through points. */
 export function hose(points: readonly Vec3[], r: number, ribs = 10, segments = 7): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   const steps = ribs * 2;
   const frames = curve.computeFrenetFrames(steps, false);

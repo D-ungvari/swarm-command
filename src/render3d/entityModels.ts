@@ -1,7 +1,7 @@
 import { BuildingType, UnitType } from '../constants';
 import { dropSpareRooms, type Model } from './kit';
 import { simplifierReady } from './kit/lod';
-import { ALL_MODELS } from './modelList';
+import { ALL_MODELS, EARLY_MODELS, SCENERY_MODELS } from './modelList';
 import { modelPool } from './modelPool';
 import { occlusionAtlas } from './OcclusionAtlas';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from './models';
@@ -36,71 +36,107 @@ export function isZergStructure(type: number): boolean { return ZERG_STRUCTURES.
 
 export function unitModel(type: number): Model | null {
   const factory = UNIT_MODELS[type];
-  return factory ? getModel(factory) : null;
+  return factory ? whole(getModel(factory)) : null;
 }
 
 export function structureModel(type: number): Model | null {
   const prop = type === BuildingType.Rock ? 'rocks' : type === BuildingType.TechLab ? 'techLab' : type === BuildingType.Reactor ? 'reactor' : null;
   const factory = prop ? PROP_MODELS[prop] : STRUCTURE_MODELS[type];
-  return factory ? lit(getModel(factory), STRUCTURE_RIM) : null;
+  return factory ? lit(whole(getModel(factory)), STRUCTURE_RIM) : null;
 }
 
 export function propModel(name: string): Model | null {
   const factory = PROP_MODELS[name];
-  return factory ? lit(getModel(factory), PROP_RIM) : null;
+  return factory ? lit(whole(getModel(factory)), PROP_RIM) : null;
+}
+
+/** Its shape may still be on the way. Then it is built at once: nothing may appear late. */
+function whole(model: Model): Model {
+  if (modelPool.missing > 0 && modelPool.isHollow(model)) modelPool.finish(model);
+  return model;
 }
 
 // ── Building all models ahead ──
-let started = 0;
-let idle: number | undefined;
+/** Milliseconds a model may hold up the menu. */
+const MENU_SLICE = 8;
+const begun = new Set<number>();
 let rushing = false;
 
-/** Start the next model: its skeleton here and its shape in a worker, or all of it here if there are no workers. */
-function startNext(): boolean {
-  if (started >= ALL_MODELS.length) return false;
-  if (modelPool.active) modelPool.request(started);
+/** Start a model: its skeleton here and its shape in a worker, or all of it here if there are no workers. */
+function begin(id: number): void {
+  if (begun.has(id)) return;
+  begun.add(id);
+  if (modelPool.active) modelPool.request(id);
   // Asking for the levels makes them
-  else void getModel(ALL_MODELS[started]).lods;
-  if (++started === ALL_MODELS.length) dropSpareRooms();
-  return true;
+  else void getModel(ALL_MODELS[id]).lods;
 }
 
 // Safari has no idle callbacks; a pause between two models does there
-const whenIdle = (work: () => void): number => (typeof requestIdleCallback === 'function' ? requestIdleCallback(work) : window.setTimeout(work, 60));
-const cancelIdle = (id: number): void => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); };
+const idle = (): Promise<unknown> => new Promise((resolve) => { if (typeof requestIdleCallback === 'function') requestIdleCallback(resolve); else setTimeout(resolve, 60); });
 
-/** Build models while the player is in the menu: one at a time, whenever the page has nothing else to do. */
+/**
+ * Build models while the player is in the menu. Workers do the shapes; of the skeletons, which only the page can run, just the quick
+ * ones are done here, one whenever the page has nothing else to do. The others wait for the loading screen.
+ */
 export async function prebuildModels(): Promise<void> {
-  if (!modelPool.active) await simplifierReady;
-  if (rushing || idle !== undefined) return;
-  // The other half of the processor is for the menu
+  if (rushing || !modelPool.active) return;
+  // The rest of the processor is for the menu
   modelPool.open(0.5);
-  const step = (): void => {
-    idle = undefined;
-    if (!rushing && startNext()) idle = whenIdle(step);
-  };
-  idle = whenIdle(step);
+  while (!rushing && modelPool.active && begun.size < ALL_MODELS.length) {
+    const id = modelPool.quickest(MENU_SLICE);
+    if (id < 0) await modelPool.next();
+    else { await idle(); if (!rushing) begin(id); }
+  }
 }
 
-/** Build whatever is still missing before the match, yielding so the loading screen can move. */
-export async function preloadModels(progress: (done: number, total: number) => void): Promise<void> {
-  rushing = true;
-  if (idle !== undefined) cancelIdle(idle);
-  idle = undefined;
+/** Wait for the models up to number `count`, yielding so the loading screen can move. */
+async function complete(count: number, progress: () => void): Promise<void> {
   if (!modelPool.active) await simplifierReady;
-  modelPool.open(1);
   let last = performance.now();
   const report = async (): Promise<void> => {
-    progress(started - modelPool.missing, ALL_MODELS.length);
+    if (performance.now() - last < 60) return;
+    progress();
     await new Promise((resolve) => setTimeout(resolve, 0));
     last = performance.now();
   };
-  while (startNext()) if (performance.now() - last > 60) await report();
-  while (modelPool.missing > 0) {
+  for (let id = 0; id < count; id++) { begin(id); await report(); }
+  while (modelPool.lacks(count)) {
     if (modelPool.active) await modelPool.next();
     else await modelPool.rescueNext();
-    if (performance.now() - last > 60) await report();
+    await report();
   }
-  for (const factory of ALL_MODELS) occlusionAtlas.place(getModel(factory));
+}
+
+/** The map objects, which the world is laid out with. */
+export async function preloadScenery(): Promise<void> {
+  rushing = true;
+  modelPool.onShape = (model) => { occlusionAtlas.store(model); };
+  modelPool.open(1);
+  await complete(SCENERY_MODELS, () => undefined);
+}
+
+/**
+ * Everything a match can show in its first minutes, and the skeletons of all others: those would hold up the match later. The
+ * other shapes arrive from the workers while the match runs.
+ */
+export async function preloadModels(progress: (done: number, total: number) => void): Promise<void> {
+  const total = ALL_MODELS.length + EARLY_MODELS;
+  const report = (): void => { progress(begun.size + EARLY_MODELS - Math.min(EARLY_MODELS, modelPool.missing), total); };
+  const early = complete(EARLY_MODELS, report);
+  await early;
+  for (let id = EARLY_MODELS, last = performance.now(); id < ALL_MODELS.length; id++) {
+    begin(id);
+    if (performance.now() - last > 60) { report(); await new Promise((resolve) => setTimeout(resolve, 0)); last = performance.now(); }
+  }
+  dropSpareRooms();
   progress(1, 1);
+  void finishLater();
+}
+
+/** If the workers fail during the match, the page builds the rest in quiet moments. */
+async function finishLater(): Promise<void> {
+  while (modelPool.missing > 0) {
+    if (modelPool.active) await modelPool.next();
+    else { await idle(); await modelPool.rescueNext(); }
+  }
 }

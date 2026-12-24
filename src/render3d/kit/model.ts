@@ -1,4 +1,5 @@
-import { BufferAttribute, BufferGeometry, Float16BufferAttribute, Matrix3, Matrix4, Vector3, type TypedArray } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3, type TypedArray } from 'three';
+import { BoneAttribute, indexArray, modelAttribute } from './attributes';
 import { readForm } from './hardSurface';
 import { buildLods, type LodRange } from './lod';
 import { canSimplify } from './lodCore';
@@ -134,7 +135,7 @@ export class Model {
   /** Fill in the shape of a model that so far was only a skeleton. */
   adopt(shape: ModelShape): void {
     for (const name of Object.keys(this.geometry.attributes)) this.geometry.deleteAttribute(name);
-    for (const { name, array, itemSize, normalized } of shape.attributes) this.geometry.setAttribute(name, new BufferAttribute(array, itemSize, normalized));
+    for (const { name, array, itemSize, normalized } of shape.attributes) this.geometry.setAttribute(name, modelAttribute(name, array, itemSize, normalized));
     this.geometry.setIndex(new BufferAttribute(shape.index, 1));
     this.volume = shape.volume;
     this.setLevels([{ start: 0, count: shape.index.length }]);
@@ -242,7 +243,7 @@ export class Model {
 /** Everything of a model that can travel between threads. */
 export interface ModelShape {
   attributes: Array<{ name: string; array: TypedArray; itemSize: number; normalized: boolean }>;
-  index: Uint32Array;
+  index: Uint16Array | Uint32Array;
   volume: OcclusionVolume;
   frame: string;
 }
@@ -250,7 +251,7 @@ export interface ModelShape {
 export function shapeOf(model: Model): ModelShape {
   return {
     attributes: Object.entries(model.geometry.attributes).map(([name, { array, itemSize, normalized }]) => ({ name, array, itemSize, normalized })),
-    index: model.geometry.index!.array as Uint32Array,
+    index: model.geometry.index!.array as Uint16Array | Uint32Array,
     volume: model.volume,
     frame: model.frame,
   };
@@ -464,25 +465,32 @@ export class ModelBuilder {
       }
       return out;
     };
-    const normals = new Int16Array(total * 4);
+    const normals = new Int8Array(total * 4);
     for (let i = 0; i < total; i++) {
       const from = (keep ? keep[i] : i) * 3;
-      for (let k = 0; k < 3; k++) normals[i * 4 + k] = Math.round(n[from + k] * 32767);
+      for (let k = 0; k < 3; k++) normals[i * 4 + k] = Math.round(n[from + k] * 127);
     }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(pick(p, 3, new Float32Array(total * 3)), 3));
     geometry.setAttribute('normal', new BufferAttribute(normals, 4, true));
     geometry.setAttribute('aColor', new BufferAttribute(pick(room.color, 4, new Uint8Array(total * 4)), 4, true));
-    geometry.setAttribute('aMat', new BufferAttribute(pick(room.material, 4, new Uint8Array(total * 4)), 4));
-    const bone = new Float16BufferAttribute(total * 4, 4);
+    const material = pick(room.material, 4, new Uint8Array(total * 4));
+    const bone = new Uint8Array(total * 4);
     for (let i = 0; i < total; i++) {
       const from = (keep ? keep[i] : i) * 4;
-      bone.setXYZW(i, room.bone[from], room.bone[from + 1], room.bone[from + 2], room.bone[from + 3]);
+      const style = room.bone[from + 3];
+      bone[i * 4] = room.bone[from];
+      bone[i * 4 + 1] = room.bone[from + 1];
+      bone[i * 4 + 2] = Math.round(room.bone[from + 2] * 255);
+      bone[i * 4 + 3] = style % 256;
+      // The pattern shares a byte with the kind of material
+      material[i * 4 + 3] += Math.floor(style / 256) * 16;
     }
-    geometry.setAttribute('aBone', bone);
+    geometry.setAttribute('aMat', new BufferAttribute(material, 4));
+    geometry.setAttribute('aBone', new BoneAttribute(bone));
     geometry.setAttribute('aShape', new BufferAttribute(pick(room.shape, 4, new Uint8Array(total * 4)), 4, true));
     geometry.setAttribute('aFace', new BufferAttribute(pick(room.face, 4, new Int16Array(total * 4), 32767), 4, true));
-    geometry.setIndex(new BufferAttribute(index.slice(), 1));
+    geometry.setIndex(new BufferAttribute(indexArray(total, index), 1));
     // The next builder takes over the arrays; this one is finished
     spareRooms.push(room);
     return new Model(geometry, this.parts, meta, animate, volume);

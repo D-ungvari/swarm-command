@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { block, cylinder, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { merge } from './airkit';
 
 /** Curved and ring-shaped plating shared by the Banshee's fans and the Raven's pods. */
@@ -11,6 +12,7 @@ const DEG = Math.PI / 180;
  * swept around Y from `from` to `to` degrees, where 0 is +Z and 90 is +X. Ends are pulled in for a visible chamfer.
  */
 export function arc(outline: ReadonlyArray<readonly [number, number]>, from: number, to: number, segments: number, inset = 0.008): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const position: number[] = [];
   const normal: number[] = [];
   const edge: number[] = [];

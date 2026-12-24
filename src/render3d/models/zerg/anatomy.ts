@@ -3,6 +3,7 @@ import {
   clamp01, Detail, noise3, S, sculpt, sheet, smooth, stepCycle, tint,
   type ModelBuilder, type PartPose, type Placement, type Poses, type Sculpt, type SculptOptions, type Sdf, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 
 /**
  * Shared anatomy for the swarm: overlapping shell plates, muscled limbs with painted gradients, jointed
@@ -35,6 +36,7 @@ export function mix(a: Surface, b: Surface, t: number): Surface {
 }
 
 function wrap(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -70,6 +72,7 @@ export interface ShellOptions {
 
 /** Arched armour plate with a rolled rim, centred on x = 0, front edge at z = 0 and running toward -Z. */
 export function shell(o: ShellOptions, base: Surface, rim: Surface, spine: Surface = base): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid ?? [10, 6];
   const theta = o.wrap ?? 1.25;
   const thickness = o.thickness ?? 0.018;
@@ -157,6 +160,7 @@ export interface TubeOptions {
 export function tube(
   points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, paint: Surface | ((t: number, angle: number) => Surface), options: TubeOptions = {},
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const segments = options.segments ?? 7;
   const steps = options.steps ?? Math.max(4, (points.length - 1) * 3);
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');

@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ShapeUtils, Vector2 } from 'three';
 import { block, cylinder, horn, lathe, S, TAU, tint, type BlockOptions, type ModelBuilder, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 
 /** Shared construction kit for the Terran base: lofted hulls, fans, doors, vents, decals and pipework. */
 
@@ -76,6 +77,7 @@ export type Layer = readonly [number, number, number, number, number?, number?];
 
 /** Stack of cut-corner rectangles joined by flat faces. Short steps count as chamfers and get worn edges. */
 export function loft(layers: ReadonlyArray<Layer>): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const rings = layers.map(([y, w, d, c, ox = 0, oz = 0]) => {
     const x = w / 2;
     const z = d / 2;
@@ -121,6 +123,7 @@ export function loft(layers: ReadonlyArray<Layer>): BufferGeometry {
  */
 const shapes = new Map<string, BufferGeometry>();
 function shared(key: string, make: () => BufferGeometry): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   let shape = shapes.get(key);
   if (!shape) {
     // Enough for one structure; the next one starts afresh
@@ -183,6 +186,7 @@ export interface ArcOptions {
  * The way to build curved armour, dome petals and split rims with real thickness. A span of TAU has no ends.
  */
 export function arc(outline: ReadonlyArray<readonly [number, number]>, span: number, segments: number, options: ArcOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const { bevel = 0.02, smooth = false, chamfer = 0.045 } = options;
   const n = outline.length;
   let area = 0;
@@ -273,6 +277,7 @@ export function arc(outline: ReadonlyArray<readonly [number, number]>, span: num
 
 /** Row of slanted painted stripes lying flat, facing up. Two triangles each. */
 export function stripes(w: number, d: number, count: number, slant = 0.7): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const pitch = w / count;
   const lean = d * slant;
   const out: number[] = [];

@@ -3,6 +3,7 @@ import {
   clamp01, Detail, horn, ModelBuilder, S, smooth, tint,
   type Animator, type Model, type ModelMeta, type Placement, type Sculpt, type Sdf, type SkinBlend, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubSculpt, stubShape } from '../../kit/skeleton';
 
 /** Helpers for creatures whose skin bends over a whole chain of joints: wings, tails, tentacles. */
 
@@ -212,6 +213,7 @@ export function tube(points: ReadonlyArray<Vec3>, options: TubeOptions): Tube {
 }
 
 function finish(positions: Float32Array, indices: number[]): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setIndex(indices);
@@ -224,6 +226,7 @@ export function membrane(
   point: (s: number, v: number) => Vec3, along: number, across: number,
   paint: (s: number, v: number) => Surface, thickness = 0.01,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const row = across + 1;
   const half = (along + 1) * row;
   const top = new Float32Array(half * 3);
@@ -338,6 +341,7 @@ export function vessels(
 
 /** Eyeball looking down +Z: wet dark white, burning iris, slit pupil. */
 export function eyeball(r: number, iris: number, rings = 10, around = 14): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new SphereGeometry(r, around, rings).rotateX(Math.PI / 2);
   const p = geometry.getAttribute('position');
   const outer: Surface = { color: 0x3a0f12, metal: 0, rough: 0.08 };
@@ -421,6 +425,7 @@ export interface ScuteOptions {
 
 /** Shell plate that follows a distance field and stands off it, so rows of them overlap like roof tiles. */
 export function scute(sdf: Sdf, o: ScuteOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid ?? [12, 5];
   const middle = (o.angle[0] + o.angle[1]) / 2;
   const half = (o.angle[1] - o.angle[0]) / 2;
@@ -480,6 +485,7 @@ export function scute(sdf: Sdf, o: ScuteOptions): Sculpt {
 
 /** Raised vein that hugs the skin through [angle, z] stops around the axis `centre`; angles as in `scute`. */
 export function vein(sdf: Sdf, centre: readonly [number, number], stops: ReadonlyArray<readonly [number, number]>, r0: number, r1: number, steps = 10): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const points = stops.map(([a, z]) => castOut(sdf, [centre[0], centre[1], z], [Math.sin(a), Math.cos(a), 0], r0 * 0.15));
   return horn(points, r0, r1, 4, steps);
 }
@@ -507,6 +513,7 @@ export interface HuskOptions {
 
 /** Skin of a distance field laid out in rings along Z. A fraction of the triangles and time of `sculpt`, for bodies seen from their axis. */
 export function husk(sdf: Sdf, o: HuskOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const { rows, cap, around } = o;
   const [cx, cy] = o.centre;
   const positions: number[] = [];

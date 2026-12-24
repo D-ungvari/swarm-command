@@ -31,6 +31,11 @@ match their density of detail and finish.
   small constant tuples.
 - `meta.muzzles` marks where shots leave, `meta.exhausts` where engines glow.
 
+- Workers build the shapes; the page runs each factory once more for its joints and animation alone. A helper that computes vertices
+  itself begins with `if (skeleton.on) return stubShape(false)` (or `stubSculpt()`, see `kit/skeleton.ts`), before it reads any store of
+  its own. Joints, `meta` and the animation must not be measured from a finished shape: `ModelPool.test.ts` compares all models.
+- `modelList.ts` holds the order of building. A model that can be seen within the first minutes belongs in `early`.
+
 ## Budgets
 - Massed small units: up to 9k triangles. Medium: 14k. Huge units and structures: 26k. Props: 3k.
 - Parts: 20 or fewer for massed units, 30 for the rest. Build time under 150 ms each (raise the `cell` if slower).

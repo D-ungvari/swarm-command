@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { block, clamp01, cylinder, lathe, ModelBuilder, Pattern, plate, S, smooth, tint, type AnimState, type Model, type PartPose, type Poses, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 import { blink, chip, digits, dish, loft, radial, Rig, rod, slab, stripes, T, vent } from './parts';
 
 const ORANGE = tint(S.hazard, 0xdd7d1c, { metal: 0.15, rough: 0.5 });
@@ -37,6 +38,7 @@ const JACKED = 0.15;
 
 /** Cut-corner picture frame lying flat, with a chamfered top rim. Bottom at y = 0. */
 function rim(w: number, d: number, corner: number, thick: number, h: number, bevel = 0.025): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const ring = (inset: number, y: number): number[][] => {
     const x = w / 2 - inset;
     const z = d / 2 - inset;

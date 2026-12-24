@@ -2,6 +2,7 @@ import {
   block, clamp01, cylinder, Detail, footAhead, footLift, gem, horn, lathe, ModelBuilder, plate, recoil, ring, S, smooth, sphere, tint,
   type AnimState, type Model, type Placement, type Poses, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import type { BufferGeometry } from 'three';
 import { mound } from '../zerg/anatomy';
 import { swing } from './radial';
@@ -51,6 +52,7 @@ const STORE = [0.1, 0.37] as const;
 
 /** Octagonal turned shape with flat faces, one of them toward +Z. */
 function oct(profile: ReadonlyArray<readonly [number, number]>): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const geometry = lathe(profile, 8, true).rotateY(Math.PI / 8);
   geometry.computeVertexNormals();
   return geometry;

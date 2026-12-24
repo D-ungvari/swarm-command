@@ -1,10 +1,12 @@
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { footAhead, footLift, noise3, smooth, type AnimState, type PartPose, type Sculpt, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { mix, tube } from './anatomy';
 
 /** Meshes for the small swarm: thick shell plates over any curved grid, swollen sacs and raised lips. */
 
 function finish(positions: number[], indices: number[], surfaces: Surface[], occlusion?: number[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -30,6 +32,7 @@ export interface PlateOptions {
  * tucks under. The outer side is where du x dv points for a grid that runs left to right and front to back.
  */
 export function plateOver(point: (u: number, v: number) => Vec3, o: PlateOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid;
   const row = nu + 1;
   const positions: number[] = [];
@@ -101,6 +104,7 @@ export interface BlobOptions {
 
 /** Swollen sac or eye: an ellipsoid with relief, painted by direction, without a seam. */
 export function blob(o: BlobOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [around, rings] = o.grid;
   const positions: number[] = [];
   const surfaces: Surface[] = [];
@@ -134,6 +138,7 @@ export function blob(o: BlobOptions): Sculpt {
 
 /** Raised lip around an opening: a closed cord laid on a surface. `at` maps 0..1 to a point on it. */
 export function lip(at: (t: number) => Vec3, steps: number, radius: number, paint: Surface | ((t: number) => Surface), segments = 6): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const centre = new Vector3();
   const path: Vector3[] = [];
   for (let i = 0; i < steps; i++) { path.push(new Vector3(...at(i / steps))); centre.add(path[i]); }

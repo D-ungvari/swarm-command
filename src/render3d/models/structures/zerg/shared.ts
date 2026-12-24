@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, SphereGeometr
 import {
   Detail, ModelBuilder, noise3, S, smooth, tint, type AnimState, type PartPose, type Sculpt, type Sdf, type Surface, type Vec3,
 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 
 /** Shape and growth vocabulary shared by the Zerg structures. */
 
@@ -73,6 +74,7 @@ export const cord = (x: number, y: number, z: number, sharp = 3): number => Math
 
 /** Shade the hollows of a mesh made of rows of `width` vertices; `closed` rows wrap around. */
 function shadeHollows(shape: Sculpt, rows: number, width: number, closed: boolean, gain: number): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const p = shape.geometry.getAttribute('position').array;
   const n = shape.geometry.getAttribute('normal').array;
   for (let i = 0; i < rows; i++) {
@@ -118,6 +120,7 @@ export interface DrumOptions {
  * Far cheaper than a sculpt for the same detail: folds, veins and glands come from `relief`.
  */
 export function drum(outline: ReadonlyArray<readonly [number, number]>, o: DrumOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const curve = new CatmullRomCurve3(outline.map(([r, y]) => new Vector3(r, y, 0)), false, 'centripetal');
   curve.arcLengthDivisions = 80;
   const { around, rows } = o;
@@ -169,6 +172,7 @@ const BAND_ROWS = [0, 0.3, 0.66, 0.92, 1] as const;
 
 /** Overlapping rings along a curve, each with a crisp lip over the next: gorgets, armoured hoses, layered tusks. */
 export function sheathed(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, o: SheathOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const segments = o.segments ?? 12;
   const arc = o.arc ?? Math.PI;
   const flat = o.flat ?? 1;
@@ -262,6 +266,7 @@ interface LoftOptions {
 
 /** Sweep a closed cross-section along a smooth curve with a twist-free frame. */
 export function loft(points: ReadonlyArray<Vec3>, o: LoftOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   curve.arcLengthDivisions = 60;
   const positions: number[] = [];
@@ -322,6 +327,7 @@ export function loft(points: ReadonlyArray<Vec3>, o: LoftOptions): Sculpt {
 
 /** Rings `first`..`last` of a swept shape, with the matching end cap. */
 function section(whole: Sculpt, segments: number, first: number, last: number, steps: number): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const keep: number[] = [];
   for (let i = first * segments; i < (last + 1) * segments; i++) keep.push(i);
   if (first === 0) keep.push((steps + 1) * segments);
@@ -347,6 +353,7 @@ function section(whole: Sculpt, segments: number, first: number, last: number, s
 }
 
 function toSculpt(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -463,6 +470,7 @@ export function shell(points: ReadonlyArray<Vec3>, widths: ReadonlyArray<number>
 export function shellAlong(
   points: ReadonlyArray<Vec3>, from: number, to: number, offset: ReadonlyArray<number>, widths: ReadonlyArray<number>, o: ShellOptions = {},
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   const n = new Vector3(...(o.up ?? [0, 1, 0]));
   const t = new Vector3();
@@ -484,6 +492,7 @@ export function shellAlong(
 
 /** Lumpy glowing sac with dark veins. Local space: pass through `addSculpt` with a placement or give `at`. */
 export function sac(at: Vec3, r: number, glow: Glow, seed = 0, squash = 1, segments = 14, veins = 1): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const source = new SphereGeometry(1, segments, Math.round(segments * 0.75));
   const position = source.getAttribute('position');
   const hot = { ...glow.hot, rough: 0.5 };
@@ -514,6 +523,7 @@ export function sac(at: Vec3, r: number, glow: Glow, seed = 0, squash = 1, segme
  * The rim is a thick roll. Turn it about X by `rim` to shut it. `paint` gets 1 at the rim and -1..1 across.
  */
 export function eyelid(r: number, thick: number, rim: number, back: number, paint: (rim: number, across: number) => Surface): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const ACROSS = 10;
   const way = Math.sign(back - rim);
   // [angle, distance, how much it belongs to the rim]
@@ -541,6 +551,7 @@ export function eyelid(r: number, thick: number, rim: number, back: number, pain
 
 /** Rippling disc of liquid (or a lit gullet floor) with bright cells. */
 export function pool(at: Vec3, r: number, glow: Glow, rings = 7, segments = 26, dish = 0, scale = 4): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [at[0], at[1] - dish, at[2]];
   const { hot, deep } = liquid(glow);
   const surfaces: Surface[] = [hot];

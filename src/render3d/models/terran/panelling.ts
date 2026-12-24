@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Euler, Matrix4, Vector3 } from 'three';
 import type { Placement } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 
 /**
  * Curved hulls dressed in separate armour plates. A `Surf` describes the shape once; `shellOf` meshes it
@@ -137,6 +138,7 @@ class Mesh {
 
 /** Smooth mesh of a stretch of the surface; the default covers all of it. */
 export function shellOf(surf: Surf, nu: number, nv: number, u0 = 0, u1 = 1, v0 = 0, v1 = 1): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const mesh = new Mesh();
   const grid: Vector3[][] = [];
   const normals: Vector3[][] = [];
@@ -168,6 +170,7 @@ type Span = number | readonly [number, number];
 
 /** Plate over u0..u1 by v0..v1. A v bound may differ between the u0 and the u1 end, for slanted seams. */
 export function panel(surf: Surf, u0: number, u1: number, v0: Span, v1: Span, options: PanelOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { lift = 0.014, bevel = 0.006, nu = 4, nv = 4, sink = 0.006 } = options;
   const at = (span: Span, t: number): number => (typeof span === 'number' ? span : span[0] + (span[1] - span[0]) * t);
   const n = new Vector3();
@@ -240,6 +243,7 @@ export function on(surf: Surf, u: number, v: number, ahead: 'u' | '-v', lift = 0
 
 /** Small box standing on y = 0 with a narrowed top and no underside: slats, bolts and trim at a quarter of a block's cost. */
 export function chip(w: number, h: number, d: number, taper = 0.8): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const mesh = new Mesh();
   const corner = (sx: number, sz: number, top: boolean): Vector3 => {
     const k = top ? taper : 1;

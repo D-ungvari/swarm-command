@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { Detail, noise3, S, TAU, tint, type PartPose, type Sculpt, type Sdf, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import { along, loft, mix, step } from './shared';
 
 /** Organs shared by the Baneling Nest and the Roach Warren: egg pods, acid bladders, spray, webbing, big claws, barbs, height-field beds. */
@@ -15,6 +16,7 @@ const v = (p: Vec3): Vector3 => new Vector3(p[0], p[1], p[2]);
 const point = (p: Vector3): Vec3 => [p.x, p.y, p.z];
 
 function finish(positions: number[], normals: number[] | null, indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -45,6 +47,7 @@ export interface PodPaint { rim: Surface; body: Surface; core: Surface; embryo?:
 
 /** Taut glossy egg seated in a socket: dark at the rim, lit from within, with something curled up inside. */
 export function pod(at: Vec3, normal: Vec3, r: number, paint: PodPaint, o: { dome?: number; seed?: number; rings?: number; segments?: number; stretch?: number; along?: Vec3 } = {}): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const rings = o.rings ?? 7;
   const segments = o.segments ?? 16;
   const dome = o.dome ?? 0.75;
@@ -201,6 +204,7 @@ export function hornyLimb(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<numb
  * `ragged` is the chance that a cell is missing altogether, so the sheet frays.
  */
 export function web(surface: (u: number, v: number) => Vec3, columns: number, rows: number, o: { thickness?: number; hole?: number; ragged?: number; seed?: number; strand: Surface; skin: Surface }): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const thickness = o.thickness ?? 0.016;
   const seed = o.seed ?? 0;
   const positions: number[] = [];
@@ -277,6 +281,7 @@ export function bed(
   height: (x: number, z: number) => number, reach: (angle: number) => number, rings: number, segments: number,
   paint: (x: number, y: number, z: number, slope: number) => Surface,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [0, height(0, 0), 0];
   const surfaces: Surface[] = [];
   const indices: number[] = [];
@@ -304,6 +309,7 @@ export interface BladderPaint { liquid: Surface; hot: Surface; film: Surface; ve
 
 /** Heavy bag of acid growing from `at` along `dir`: a pinched neck, a belly that hangs, a waterline and veins over the skin. */
 export function bladder(at: Vec3, dir: Vec3, r: number, paint: BladderPaint, o: { seed?: number; segments?: number; rows?: number; long?: number } = {}): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const segments = o.segments ?? 18;
   const rows = o.rows ?? 12;
   const seed = o.seed ?? 0;
@@ -372,6 +378,7 @@ export function spray(at: Vec3, throwTo: Vec3, spread: number, count: number, r:
 
 /** Skin pushed up from below by something with knuckles; meant to slide out along `normal`. `peaks` are x, y, height, width in units of `r`. */
 export function bulge(at: Vec3, normal: Vec3, r: number, peaks: ReadonlyArray<readonly [number, number, number, number]>, skin: Surface, taut: Surface): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const n = v(normal).normalize();
   const side = new Vector3(0, 1, 0).cross(n).normalize();
   const up = new Vector3().crossVectors(n, side);

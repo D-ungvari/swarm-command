@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { plate, TAU, type ModelBuilder, type Placement, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 import { chip, Rig, rod, T } from './parts';
 
 /** Extra solids for the supply depot and the bunker: leaning, faceted armour that boxes cannot give. */
@@ -8,6 +9,7 @@ type Point = readonly [number, number];
 
 /** Moves every vertex and recomputes flat normals; the worn-edge marks survive. */
 export function warp(geometry: BufferGeometry, move: (x: number, y: number, z: number) => Vec3): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const flat = geometry.index ? geometry.toNonIndexed() : geometry.clone();
   const position = flat.getAttribute('position');
   for (let i = 0; i < position.count; i++) position.setXYZ(i, ...move(position.getX(i), position.getY(i), position.getZ(i)));
@@ -17,6 +19,7 @@ export function warp(geometry: BufferGeometry, move: (x: number, y: number, z: n
 
 /** Closed skin over rings of equal point count, flat shaded. Quads narrower than `worn` count as chamfers. */
 export function skin(rings: ReadonlyArray<ReadonlyArray<Vec3>>, worn = 0.05): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const out: number[] = [];
   const edge: number[] = [];
   const triangle = (a: Vec3, b: Vec3, c: Vec3, e: number): void => {
@@ -69,6 +72,7 @@ export function skin(rings: ReadonlyArray<ReadonlyArray<Vec3>>, worn = 0.05): Bu
 
 /** Plate of any outline lying flat, centred on its height. `outline` is [x, z]. */
 export function tile(outline: ReadonlyArray<Point>, h: number, bevel = 0.012): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   return plate(outline.map(([x, z]) => [x, -z] as const), h, Math.min(bevel, h * 0.45)).rotateX(-Math.PI / 2);
 }
 

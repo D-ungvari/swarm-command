@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { Detail, noise3, S, smooth, type ModelBuilder, type Sculpt, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { mix } from './anatomy';
 
 /**
@@ -8,6 +9,7 @@ import { mix } from './anatomy';
  */
 
 function finish(positions: number[], indices: number[], surfaces: Surface[], occlusion: number[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -34,6 +36,7 @@ export interface PlateOptions {
 
 /** Curved armour plate with visible thickness. */
 export function plateOf(o: PlateOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid;
   const thickness = o.thickness ?? 0.016;
   const row = nu + 1;
@@ -128,6 +131,7 @@ export interface LoftOptions {
 
 /** Horn, blade, limb or tail through `points`, with a radius per point, a free cross-section and relief. */
 export function loft(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, paint: (t: number, a: number) => Surface, o: LoftOptions = {}): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const segments = o.segments ?? 8;
   const steps = o.steps ?? (points.length - 1) * 4;
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
@@ -184,6 +188,7 @@ export function loft(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, 
 
 /** Drop vertices no triangle uses. */
 function compact(source: Sculpt): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const index = source.geometry.getIndex()!;
   const position = source.geometry.getAttribute('position');
   const normal = source.geometry.getAttribute('normal');

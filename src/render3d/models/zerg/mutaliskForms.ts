@@ -1,9 +1,11 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import type { Sculpt, Surface, Vec3 } from '../../kit';
+import { skeleton, stubSculpt, stubShape } from '../../kit/skeleton';
 
 /** Shapes only the Mutalisk needs: tubes with real overlapping plates, and torn, wrinkled wing skin. */
 
 function finish(positions: Float32Array, indices: number[]): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setIndex(indices);
@@ -131,6 +133,7 @@ export interface WebOptions {
 
 /** Two-sided wing skin with folds and torn holes. */
 export function wingWeb(o: WebOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [n, m] = o.grid;
   const row = m + 1;
   const half = (n + 1) * row;

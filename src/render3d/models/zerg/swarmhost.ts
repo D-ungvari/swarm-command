@@ -2,6 +2,7 @@ import {
   clamp01, Detail, ModelBuilder, noise3, S, smooth, sphere, TAU, tint,
   type Model, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { burrow, mix, plant, tube, type LegRest } from './anatomy';
 import { blob } from './acidKit';
 import { brokenGround, loft } from './carapace';
@@ -102,6 +103,7 @@ function cellOutline(i: number): Array<[number, number]> {
 
 /** Brood cells of one lid: raised walls, sloping sides, glowing floors and a dark underside. */
 function honeycomb(lid: string): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const work = new Patchwork();
   CELLS.forEach((cell, i) => {
     if (cell[3] !== lid) return;
@@ -158,6 +160,7 @@ function honeycomb(lid: string): Sculpt {
 
 /** Ragged skirt of the cap, and the gills that gather under it into the stalk. */
 function skirt(): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const work = new Patchwork();
   const n = 64;
   const row = (radius: (k: number) => number, y: (k: number, r: number) => number, paint: (k: number) => Surface): number[] =>
@@ -197,6 +200,7 @@ function skirt(): Sculpt {
 
 /** Glassy egg with a curled larva showing through its wall. */
 function egg(radius: number, seed: number): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const work = new Patchwork();
   const around = 14;
   const rows = 9;

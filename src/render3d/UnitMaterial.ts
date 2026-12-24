@@ -76,14 +76,15 @@ mat4 boneMatrix(float bone) {
 }
 mat4 skinned() {
   mat4 m = boneMatrix(iBase + aBone.x);
-  if (aBone.z > 0.001) m = m * (1.0 - aBone.z) + boneMatrix(iBase + aBone.y) * aBone.z;
+  float second = aBone.z / 255.0;
+  if (second > 0.001) m = m * (1.0 - second) + boneMatrix(iBase + aBone.y) * second;
   return m;
 }
 `;
 
 const VERTEX_VARYINGS = /* glsl */`
 vPaint = vec4(mix(aColor.rgb / 12.92, pow((aColor.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, aColor.rgb)), aColor.a);
-float kind_ = aMat.w;
+float kind_ = mod(aMat.w, 16.0);
 // Organic kinds blend into each other: membrane -1, flesh 0, chitin 1, bone 2
 float organic_ = kind_ > 10.5 ? 2.0 : kind_ > 9.5 ? -1.0 : kind_ > 2.5 && kind_ < 3.5 ? 1.0 : 0.0;
 vMat = vec4(aMat.xy / 255.0, aMat.z * aMat.z * ${(GLOW_RANGE / 65025).toExponential()}, organic_);
@@ -95,7 +96,7 @@ vRestN = vec4(normal, 0.0);
 // The flash of a hit glows around the point where it landed
 if (iFx.z > 0.0) { vec3 fromHit_ = (transformed - iHit.xyz) / iHit.w; vRestN.w = iFx.z * exp(-dot(fromHit_, fromHit_) * 1.4); }
 vVolume = (position * abs(iVolume.w) + iVolume.xyz) * uVolumeTexel;
-vStyle = vec3(kind_, floor(aBone.w / 256.0), mod(aBone.w, 256.0) / 256.0);
+vStyle = vec3(kind_, floor(aMat.w / 16.0), aBone.w / 256.0);
 `;
 
 /** Clip for construction and burrowing, dither for cloak and death. Shared by colour and depth passes. */

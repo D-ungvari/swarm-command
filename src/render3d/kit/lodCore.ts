@@ -6,11 +6,12 @@ export interface LodRange { start: number; count: number }
 /**
  * As shares of the model's size: how far a soft surface may move (`error`), how far a plate may (`sink`; more would swallow the
  * plates lying on it) and which share of its thickness it may lose at most (keeps rods and thin plates whole), and the largest
- * separate piece that may be left out (`drop`).
+ * separate piece that may be left out (`drop`). A corner takes an existing vertex if its normal is off by no more than `fit` (cosine);
+ * otherwise it gets a new one, and those cost memory.
  */
 const LEVELS = [
-  { keep: 0.45, error: 0.02, sink: 0.006, share: 0.25, drop: 0.035 },
-  { keep: 0.16, error: 0.06, sink: 0.009, share: 0.3, drop: 0.1 },
+  { keep: 0.45, error: 0.02, sink: 0.006, share: 0.25, drop: 0.035, fit: 0.88 },
+  { keep: 0.16, error: 0.06, sink: 0.009, share: 0.3, drop: 0.1, fit: 0.7 },
 ] as const;
 /** Normal, colour, and the share of team colour: without the last one, plates lose the colour of their owner to their rims. */
 const TRAIT_WEIGHTS = [0.35, 0.35, 0.35, 0.25, 0.25, 0.25, 0.4];
@@ -23,10 +24,10 @@ export function canSimplify(): boolean { return ready; }
 
 /** What the reduction needs to know of a model: plain arrays, so that it can travel to a worker. */
 export interface LodInput {
-  index: Uint32Array;
+  index: Uint16Array | Uint32Array;
   position: Float32Array;
-  /** Four signed 16 bit values per vertex, the last one unused. */
-  normal: Int16Array;
+  /** Four signed bytes per vertex, the last one unused. */
+  normal: Int8Array;
   color: Uint8Array;
   shape: Uint8Array;
   /** Number of the moving part, per vertex. */
@@ -35,12 +36,12 @@ export interface LodInput {
 
 export interface LodResult {
   /** Triangles of all levels, one after the other. */
-  index: Uint32Array;
+  index: Uint16Array | Uint32Array;
   ranges: LodRange[];
   /** Vertices to append: the one that gives colour and wear, the one that gives the place, and the normal as in LodInput. */
   source: Uint32Array;
   place: Uint32Array;
-  normal: Int16Array;
+  normal: Int8Array;
 }
 
 /**
@@ -57,7 +58,7 @@ export function computeLods(input: LodInput): LodResult {
   for (let v = 0; v < vertices; v++) {
     chamfer[v] = shape[v * 4 + 2] > 127 ? 1 : 0;
     for (let k = 0; k < 3; k++) {
-      traits[v * TRAITS + k] = normal[v * 3 + k] = input.normal[v * 4 + k] / 32767;
+      traits[v * TRAITS + k] = normal[v * 3 + k] = input.normal[v * 4 + k] / 127;
       traits[v * TRAITS + 3 + k] = color[v * 4 + k] / 255;
     }
     traits[v * TRAITS + 6] = color[v * 4 + 3] / 255;
@@ -76,7 +77,7 @@ export function computeLods(input: LodInput): LodResult {
   const pieces = [...byPart.values()].map((list) => ({ indices: new Uint32Array(list), own: ownVertices(list, position, traits, scale) }));
 
   const ranges: LodRange[] = [{ start: 0, count: full.length }];
-  const chunks: Uint32Array[] = [full];
+  const chunks: Array<Uint16Array | Uint32Array> = [full];
   let length = full.length;
   for (const level of LEVELS) {
     const start = length;
@@ -87,7 +88,7 @@ export function computeLods(input: LodInput): LodResult {
         [reduced] = MeshoptSimplifier.simplifyWithAttributes(own.indices, own.position, 3, own.traits, TRAITS, own.weights, null, target, level.error * own.ratio);
         for (let i = 0; i < reduced.length; i++) reduced[i] = own.vertices[reduced[i]];
         // Bevelled plates have a separate vertex per face and barely shrink that way
-        if (reduced.length > target * 1.3) reduced = simplifyHardSurface(indices, position, normal, chamfer, welded, target, Math.min(MAX_SINK, level.sink * scale), level.share, level.drop * scale, extra);
+        if (reduced.length > target * 1.3) reduced = simplifyHardSurface(indices, position, normal, chamfer, welded, target, Math.min(MAX_SINK, level.sink * scale), level.share, level.drop * scale, level.fit, extra);
       }
       chunks.push(reduced);
       length += reduced.length;
@@ -95,12 +96,12 @@ export function computeLods(input: LodInput): LodResult {
     ranges.push({ start, count: length - start });
   }
 
-  const merged = new Uint32Array(length);
+  const added = extra.source.length;
+  const merged = new (vertices + added <= 65535 ? Uint16Array : Uint32Array)(length);
   let offset = 0;
   for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.length; }
-  const added = extra.source.length;
-  const normals = new Int16Array(added * 4);
-  for (let i = 0; i < added; i++) for (let k = 0; k < 3; k++) normals[i * 4 + k] = Math.round(extra.normal[i * 3 + k] * 32767);
+  const normals = new Int8Array(added * 4);
+  for (let i = 0; i < added; i++) for (let k = 0; k < 3; k++) normals[i * 4 + k] = Math.round(extra.normal[i * 3 + k] * 127);
   return { index: merged, ranges, source: Uint32Array.from(extra.source), place: Uint32Array.from(extra.place), normal: normals };
 }
 
@@ -207,8 +208,6 @@ function thicknessOf(shell: Shell, position: Float32Array): number {
 
 /** Never move a surface further than this, in tiles: plates are about as thin on large models as on small ones. */
 const MAX_SINK = 0.012;
-/** A normal that is off by more than this (cosine) does not suit a face. */
-const NORMAL_FIT = 0.88;
 
 /**
  * Reduce plates and machine parts piece by piece. The bare shape needs a vertex list of its own: the simplifier holds every corner
@@ -217,7 +216,7 @@ const NORMAL_FIT = 0.88;
  */
 function simplifyHardSurface(
   indices: Uint32Array, position: Float32Array, normal: Float32Array, chamfer: Uint8Array, welded: Uint32Array,
-  target: number, sink: number, share: number, drop: number, extra: ExtraVertices,
+  target: number, sink: number, share: number, drop: number, fit: number, extra: ExtraVertices,
 ): Uint32Array {
   const twins = new Map<number, number[]>();
   for (const v of indices) {
@@ -277,7 +276,7 @@ function simplifyHardSurface(
         const score = fitOf(twin) - chamfer[twin] * 0.05;
         if (score > bestScore) { bestScore = score; result[out + k] = twin; }
       }
-      fits &&= fitOf(result[out + k]) >= NORMAL_FIT;
+      fits &&= fitOf(result[out + k]) >= fit;
     }
     if (!fits) {
       const sample = likeness(shell, fitOf);

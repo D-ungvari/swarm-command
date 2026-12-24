@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { cylinder, horn, lathe, S, tint, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { between, fuse, HALF_PI, type Patch } from './parts';
 
 /** Pieces shared by the two mining machines. */
@@ -14,6 +15,7 @@ export const CRYSTAL_PALE = tint(S.lightBlue, 0x8fd4ff, { glow: 0.65, rough: 0.1
 
 /** Strip between two rings of equal length; smooth around, hard against its neighbour. */
 function strip(a: readonly Vec3[], b: readonly Vec3[], edgeA: number, edgeB: number): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const n = a.length;
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array([...a, ...b].flat()), 3));
@@ -27,6 +29,7 @@ function strip(a: readonly Vec3[], b: readonly Vec3[], edgeA: number, edgeB: num
 
 /** Conical mining bit along +Z: one screw thread with an undercut step, base at z = 0. */
 export function drillBit(r: number, length: number, turns = 5, segments = 16): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const pitch = length / turns;
   const crest: Vec3[] = [];
   const root: Vec3[] = [];
@@ -83,12 +86,14 @@ export function grille(w: number, h: number, n: number, depth = 0.014): BufferGe
 
 /** Rivet heads facing +Y. */
 export function rivets(points: readonly Vec3[], r = 0.007): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const head = lathe([[r, 0], [r * 0.65, r * 0.8], [0, r * 0.8]], 6, true);
   return fuse(points.map((at) => [head, { at }] as const));
 }
 
 /** Inner face of a surface, one-sided: from outside the near half vanishes and the far half shows, like glass. */
 export function inward(patch: Patch, u: readonly [number, number], v: readonly [number, number], nu: number, nv: number): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const position: number[] = [];
   const index: number[] = [];
   for (let j = 0; j <= nv; j++) {
@@ -112,6 +117,7 @@ export const CHIPS = tint(S.lightWarm, 0xffd890, { glow: 4 });
 
 /** Glowing chips that fly off a cutting tool: a ragged star around the origin. */
 export function chips(r: number, length: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const chip = cylinder(0, 0.006, length, 3, 0);
   return fuse([0, 1, 2, 3, 4, 5, 6].map((i) => {
     const a = i * 0.8976;

@@ -1,4 +1,5 @@
 import { BufferAttribute, type BufferGeometry } from 'three';
+import { modelAttribute } from './attributes';
 import { computeLods, type LodInput, type LodRange, type LodResult } from './lodCore';
 
 export { simplifierReady, type LodRange } from './lodCore';
@@ -20,9 +21,9 @@ export function readLodInput(geometry: BufferGeometry): LodInput {
   const part = new Uint8Array(bone.count);
   for (let i = 0; i < part.length; i++) part[i] = bone.getX(i);
   return {
-    index: geometry.index!.array as Uint32Array,
+    index: geometry.index!.array as LodInput['index'],
     position: geometry.getAttribute('position').array as Float32Array,
-    normal: geometry.getAttribute('normal').array as Int16Array,
+    normal: geometry.getAttribute('normal').array as Int8Array,
     color: geometry.getAttribute('aColor').array as Uint8Array,
     shape: geometry.getAttribute('aShape').array as Uint8Array,
     part,
@@ -47,6 +48,6 @@ function appendVertices(geometry: BufferGeometry, extra: LodResult): void {
     // The new faces are no longer the plate their sample lay on: no borders, seams or worn edges
     if (name === 'aFace') grown.fill(0, first * size);
     if (name === 'aShape') for (let i = first; i < first + count; i++) grown[i * size + 2] = 0;
-    geometry.setAttribute(name, new BufferAttribute(grown, size, attribute.normalized));
+    geometry.setAttribute(name, modelAttribute(name, grown, size, attribute.normalized));
   }
 }

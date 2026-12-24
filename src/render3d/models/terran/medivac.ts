@@ -1,5 +1,6 @@
 import type { BufferGeometry } from 'three';
 import { block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, plate, ring, S, smooth, sphere, tint, type AnimState, type Model, type PartPose, type Poses, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { AFT, blink, hull, merge, wing } from './airkit';
 import { flight, heartbeat, hump, type Flight } from './dropshipMotion';
 import { chip, on, panel, repeat, shellOf, tube, wingOf } from './panelling';
@@ -29,6 +30,7 @@ function stroke(points: ReadonlyArray<readonly [number, number]>, width: number,
 
 /** Our medical sign: a heartbeat line whose one tall beat is a chevron pointing ahead. */
 function beat(k: number, width: number, h: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const line: ReadonlyArray<readonly [number, number]> = [[-0.092, -0.022], [-0.056, -0.022], [0, 0.046], [0.056, -0.022], [0.092, -0.022]];
   return merge(stroke(line.map(([x, z]) => [x * k, z * k] as const), width, h));
 }

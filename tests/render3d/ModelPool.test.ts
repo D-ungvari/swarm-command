@@ -1,12 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnimState, Model, ModelFactory } from '../../src/render3d/kit';
-import { block } from '../../src/render3d/kit/geometry';
 import { simplifierReady } from '../../src/render3d/kit/lod';
-import { skeleton } from '../../src/render3d/kit/skeleton';
-import { ALL_MODELS } from '../../src/render3d/modelList';
+import { runSkeleton } from '../../src/render3d/kit/skeleton';
+import { ALL_MODELS, EARLY_MODELS, SCENERY_MODELS } from '../../src/render3d/modelList';
 import { modelPool, ModelPool } from '../../src/render3d/modelPool';
 import { buffersOf, ModelWorkshop, type ModelRequest } from '../../src/render3d/modelWorker';
-import { STRUCTURE_MODELS, UNIT_MODELS } from '../../src/render3d/models';
+import { PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from '../../src/render3d/models';
 import { BuildingType, UnitType } from '../../src/constants';
 
 /** A worker as the page sees one: messages are cloned both ways and answered later. */
@@ -88,10 +87,41 @@ describe('models from workers', () => {
     warn.mockRestore();
   }, 30000);
 
-  it('do not leave stand-ins where model files keep shapes to use again', () => {
-    skeleton.on = true;
-    try { expect(block(1, 1, 1).getAttribute('position').count).toBeGreaterThan(3); } finally { skeleton.on = false; }
+  it('can be had at once when one is needed before its worker is done', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    const factory = UNIT_MODELS[UnitType.Reaper]!;
+    const pool = new ModelPool([idOf(factory)]);
+    const arrived: Model[] = [];
+    pool.onShape = (model) => { arrived.push(model); };
+    pool.open(1);
+    const model = pool.request(idOf(factory));
+    pool.finish(model);
+    expect(pool.isHollow(model)).toBe(false);
+    expect(pool.missing).toBe(0);
+    // The lighter levels still come from the worker, and the shape does not come twice
+    await vi.waitFor(() => expect(FakeWorker.ended).toBe(1), { timeout: 20000 });
+    expect(arrived.length === 1 && arrived[0] === model).toBe(true);
+    expectSame(model, factory());
+  }, 30000);
+
+  it('come in an order in which a match can start early', () => {
+    expect(new Set(ALL_MODELS).size).toBe(ALL_MODELS.length);
+    const all = [UNIT_MODELS, STRUCTURE_MODELS, PROP_MODELS].flatMap((set) => Object.values(set)).filter((factory) => factory !== undefined);
+    expect(all.filter((factory) => !ALL_MODELS.includes(factory))).toEqual([]);
+    for (const factory of [STRUCTURE_MODELS[BuildingType.CommandCenter], STRUCTURE_MODELS[BuildingType.Hatchery], UNIT_MODELS[UnitType.SCV], UNIT_MODELS[UnitType.Overlord], PROP_MODELS.larva]) {
+      expect(idOf(factory)).toBeLessThan(EARLY_MODELS);
+    }
+    for (const name of ['mineralA', 'geyser', 'treeA']) expect(idOf(PROP_MODELS[name])).toBeLessThan(SCENERY_MODELS);
   });
+
+  it('do not leave stand-ins where model files keep shapes to use again', () => {
+    const factory = STRUCTURE_MODELS[BuildingType.Barracks]!;
+    runSkeleton(factory);
+    const after = factory();
+    expect(after.stats.triangles).toBeGreaterThan(10000);
+    runSkeleton(factory);
+    expectSame(factory(), after);
+  }, 30000);
 
   it('are not used where there are none', () => { expect(modelPool.active).toBe(false); });
 
@@ -104,9 +134,7 @@ describe('models from workers', () => {
     const wrong: number[] = [];
     ALL_MODELS.forEach((factory, id) => {
       const real = factory();
-      skeleton.on = true;
-      let bones: Model;
-      try { bones = factory(); } finally { skeleton.on = false; }
+      const bones = runSkeleton(factory);
       const moves = (model: Model): string => { const out: number[] = []; model.animate(model.poses, state); for (const pose of Object.values(model.poses)) out.push(...Object.values(pose)); return out.join(); };
       if (bones.frame !== real.frame || moves(bones) !== moves(real)) wrong.push(id);
     });

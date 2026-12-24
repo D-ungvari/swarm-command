@@ -12,8 +12,11 @@ class OcclusionAtlas {
   readonly texture: { value: Data3DTexture };
   /** Size of one cell in texture coordinates. */
   readonly texel = { value: new Vector3() };
-  private data = new Uint8Array(WIDTH * HEIGHT * 32);
-  private depth = 32;
+  // Room for all models of today, so that it does not have to grow during a match
+  private depth = 128;
+  private data = new Uint8Array(WIDTH * HEIGHT * this.depth);
+  /** Holds models the graphics card has not seen. */
+  private stale = false;
   private readonly places = new Map<Model, readonly [number, number, number]>();
   private x = 0;
   private y = 0;
@@ -34,8 +37,16 @@ class OcclusionAtlas {
     return texture;
   }
 
-  /** Cell offset of the model's volume; adds it on first use. */
+  /** Cell offset of the model's volume, which is about to be drawn; adds it on first use. */
   place(model: Model): readonly [number, number, number] {
+    const at = this.store(model);
+    if (this.stale) this.texture.value.needsUpdate = true;
+    this.stale = false;
+    return at;
+  }
+
+  /** Add the model's volume without sending it to the graphics card yet: the whole texture goes at once. */
+  store(model: Model): readonly [number, number, number] {
     const known = this.places.get(model);
     if (known) return known;
     const { data, size: [nx, ny, nz] } = model.volume;
@@ -56,7 +67,7 @@ class OcclusionAtlas {
         this.data.set(data.subarray(from, from + nx), ((this.z + k) * HEIGHT + this.y + j) * WIDTH + this.x);
       }
     }
-    this.texture.value.needsUpdate = true;
+    this.stale = true;
     this.x += nx;
     this.row = Math.max(this.row, ny);
     this.layer = Math.max(this.layer, nz);

@@ -2,6 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import {
   block, clamp01, cylinder, footAhead, footLift, lathe, lerp, S, smooth, TAU, tint, type PartPose, type Placement, type Poses, type Vec3,
 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { fuse, HALF_PI, turned, type LegSolver } from './parts';
 
 /** Shapes for the slim suits of the Reaper and the Ghost: curved plates, ribbed joints, hands, lenses. */
@@ -24,6 +25,7 @@ export interface ShellOptions {
 
 /** Curved armour plate wrapped around the Y axis, with a chamfered rim of visible thickness. */
 export function shell(rings: readonly ShellRing[], options: ShellOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { turn = 0, thickness = 0.012, bevel = Math.min(0.005, thickness * 0.45), across = 6, round = 1, inner = false } = options;
   const soften = (v: number): number => (round === 1 ? v : Math.sign(v) * Math.abs(v) ** round);
   const position: number[] = [];
@@ -113,6 +115,7 @@ export type TubeRing = readonly [y: number, rx: number, rz: number, dz?: number,
 
 /** Closed smooth loft along Y for suited limbs. `relief` scales the radius by angle (0 = +Z) and row for muscle. */
 export function tube(rings: readonly TubeRing[], segments = 12, relief?: (angle: number, row: number) => number): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const rows = rings.length;
   const position = new Float32Array(rows * segments * 3);
   rings.forEach(([y, rx, rz, dz = 0, dx = 0], i) => {
@@ -152,6 +155,7 @@ export function onLimb(low: Vec3, high: Vec3, t: number): Placement {
 
 /** Ribbed rubber joint along Y. */
 export function bellows(r: number, h: number, ribs: number, segments = 12, r1 = r): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const profile: Array<[number, number]> = [];
   for (let i = 0; i <= ribs * 2; i++) {
     const t = i / (ribs * 2);
@@ -162,6 +166,7 @@ export function bellows(r: number, h: number, ribs: number, segments = 12, r1 = 
 
 /** Gloved fist closed around a grip that runs along Y, knuckles toward +Z. Made for the left hand (+X). */
 export function fist(size = 1): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const s = size;
   const finger = chip(0.04 * s, 0.0118 * s, 0.024 * s);
   return fuse([

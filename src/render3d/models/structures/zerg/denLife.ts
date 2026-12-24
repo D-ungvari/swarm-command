@@ -1,4 +1,5 @@
 import { Detail, noise3, TAU, type Sculpt, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import { carapace, D, hornOf, merge, turned, type Spot } from './denParts';
 import { mix, polar, step, tusk } from './shared';
 
@@ -15,6 +16,7 @@ export function brew(deep: number, hot: number, strength: number): Brew {
 
 /** Surface of a brood pool: bright currents wound into a spiral that sink into dark scum at the rim. */
 export function brood(at: Vec3, r: number, b: Brew, seed = 0, segments = 24, rings = 8): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const profile: Array<readonly [number, number]> = [];
   for (let i = 0; i <= rings; i++) profile.push([Math.max(0.001, r * (1 - i / rings)), 0.012 * Math.sin(i * 2.1) * (i > 1 ? 1 : 0)]);
   return turned({ at, n: [0, 1, 0] }, profile, segments, (i, _a, x, _y, z) => {
@@ -34,6 +36,7 @@ export function bubble(at: Vec3, r: number, b: Brew): Sculpt {
 
 /** Seething crown that breaks through the pool while the den works. */
 export function froth(at: Vec3, r: number, b: Brew, seed = 0): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const spot: Spot = { at, n: [0, 1, 0] };
   const parts = [turned(spot, [[r, -0.03], [r * 0.9, 0.004], [r * 0.68, 0.03], [r * 0.4, 0.045], [0.001, 0.05]], 20,
     (i, _a, x, _y, z) => mix(b.deep, b.hot, i / 4 + 0.25 + noise3(x * 9, seed, z * 9) * 0.9), 0.3, seed)];
@@ -49,6 +52,7 @@ export function froth(at: Vec3, r: number, b: Brew, seed = 0): Sculpt {
  * its own middle, it slides past like the back of something much longer.
  */
 export function tailRing(at: Vec3, r: number, thick: number, skin: Surface, shell: Surface, rim: Surface): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const REACH = TAU * 0.8;
   const lay = (u: number, d: number): Vec3 => {
     const p = polar(u * REACH, d, at[1]);

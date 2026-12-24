@@ -1,6 +1,6 @@
 import { MAP_COLS } from '../constants';
 import type { MapData } from '../map/MapData';
-import { preloadModels } from './entityModels';
+import { preloadModels, preloadScenery } from './entityModels';
 import { EntityRenderer, type FrameContext } from './EntityRenderer';
 import { CombatEffects } from './fx/CombatEffects';
 import { GroundDecals } from './fx/GroundDecals';
@@ -61,8 +61,9 @@ export class WorldView {
   }
 
   static async create(map: MapData, progress: (done: number, total: number) => void, quality?: QualitySetting): Promise<WorldView> {
-    await preloadModels(progress);
+    await preloadScenery();
     const view = new WorldView(map, quality);
+    await preloadModels(progress);
     view.terrain.settleCreep();
     return view;
   }

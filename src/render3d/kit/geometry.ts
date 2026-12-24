@@ -43,7 +43,7 @@ export interface BlockOptions {
 
 /** Chamfered box: the workhorse of hard-surface modelling. Flat shaded. */
 export function block(w: number, h: number, d: number, options: BlockOptions = {}): BufferGeometry {
-  // Real even for a skeleton: it is cheap, and model files keep blocks to use them again
+  if (skeleton.on) return stubShape(false);
   const { taper = [1, 1], shear = [0, 0] } = options;
   const bevel = Math.min(options.bevel ?? Math.min(w, h, d) * 0.12, w * 0.49, h * 0.49, d * 0.49);
   const half: Vec3 = [w / 2, h / 2, d / 2];

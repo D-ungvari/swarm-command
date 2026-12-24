@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, SphereGeometry } from 'three';
 import { clamp01, Detail, noise3, S, smooth, tint, type Placement, type Sculpt, type Sdf, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { along, mixSurface } from './flyerKit';
 
 /** Shared body parts of the corruptor family and the viper: hooked blades, horns, shell plates and glowing sacs. */
@@ -79,6 +80,7 @@ function cross(a: Vec3, b: Vec3): Vec3 { return unit(a[1] * b[2] - a[2] * b[1], 
 
 /** Curved horn: swollen root with growth rings, a faint keel along the back and a needle point. The root stays open. */
 export function spike(points: ReadonlyArray<Vec3>, r: number, o: SpikeOptions = {}): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const { rings = 0, steps = 9, around = 7, wide = 1, paint = hornPaint } = o;
   const line = new Line(points, 10);
   const positions: number[] = [];
@@ -127,6 +129,7 @@ const SECTION: ReadonlyArray<readonly [number, number]> = [[-1, 0], [-0.72, 0.72
 
 /** Scythe or beak with a crisp edge: two bulging sides that meet at the back and at the cutting edge. */
 export function blade(o: BladeOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const steps = o.steps ?? 14;
   const line = new Line(o.spine);
   const paint = o.paint ?? ((t: number, k: number): Surface => mixSurface(hornPaint(t * 0.9), HIDE.hornTip, Math.max((k - 0.5) * 1.5, (-0.8 - k) * 3)));
@@ -177,6 +180,7 @@ export interface PatchOptions {
 
 /** Shell plate over any parametric surface, with a visible cut edge all the way round. */
 export function patch(o: PatchOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid;
   const row = nv + 1;
   const outer: number[] = [];
@@ -231,6 +235,7 @@ export function patch(o: PatchOptions): Sculpt {
 
 /** Taut glowing sac: bright on the crown, dark where it sinks into the flesh. `place` puts +Y outward. */
 export function sac(r: Vec3, seed = 0, detail = 12): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new SphereGeometry(1, detail, Math.max(6, Math.round(detail * 0.7)));
   const p = geometry.getAttribute('position');
   const surfaces: Surface[] = [];
@@ -278,6 +283,7 @@ export function step(a: number, b: number, v: number): number {
 export function bump(v: number, at: number, width: number): number { return Math.exp(-(((v - at) / width) ** 2)); }
 
 function finish(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);

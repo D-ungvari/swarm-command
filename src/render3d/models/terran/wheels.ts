@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, ExtrudeGeometry, Path, Shape, Vector2 } from 'three';
 import { cylinder, lathe, type Placement, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { between, distance, fuse, HALF_PI } from './parts';
 
 /** Running gear and drilled or lofted panels shared by the Hellion and the Cyclone. */
@@ -8,6 +9,7 @@ type Piece = readonly [BufferGeometry, Placement?];
 type Outline = ReadonlyArray<readonly [number, number]>;
 
 function flat(positions: number[], edge?: number[]): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setAttribute('edge', new BufferAttribute(edge ? new Float32Array(edge) : new Float32Array(positions.length / 3), 1));
@@ -17,6 +19,7 @@ function flat(positions: number[], edge?: number[]): BufferGeometry {
 
 /** Small block standing on y = 0 without a base: tread lugs, ribs, slats. `top` narrows the outer face. */
 export function lug(w: number, h: number, d: number, top = 0.72): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const x = w / 2;
   const z = d / 2;
   const a: Vec3[] = [[-x, 0, -z], [x, 0, -z], [x, 0, z], [-x, 0, z]];
@@ -31,6 +34,7 @@ export function lug(w: number, h: number, d: number, top = 0.72): BufferGeometry
 
 /** Fat off-road tyre around the X axis: rounded carcass, V tread and shoulder blocks on both sides. */
 export function mudTyre(r: number, w: number, rows = 12): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const h = w / 2;
   const c = r * 0.9;
   const pieces: Piece[] = [[lathe([
@@ -73,6 +77,7 @@ export function rim(r: number, w: number, spokes = 6): [BufferGeometry, BufferGe
 
 /** Coil spring from a to b. */
 export function coilSpring(a: Vec3, b: Vec3, r: number, wire: number, turns = 4): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   const SIDES = 7;
   const TUBE = 3;
@@ -100,6 +105,7 @@ export function coilSpring(a: Vec3, b: Vec3, r: number, wire: number, turns = 4)
 
 /** Skin over cross-sections with equal point counts, back to front, each going counter-clockwise seen from the front. */
 export function loft(rings: ReadonlyArray<ReadonlyArray<Vec3>>, caps = true): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const n = rings[0].length;
   const out: number[] = [];
   for (let i = 0; i < rings.length - 1; i++) {
@@ -137,6 +143,7 @@ function strut(a: Vec3, b: Vec3, r: number): Piece {
 
 /** Struts along chosen ridges (`along`) and hoops (`across`) of lofted rings: canopy frames. */
 export function framework(rings: ReadonlyArray<ReadonlyArray<Vec3>>, along: readonly number[], across: readonly number[], r: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const pieces: Piece[] = [];
   for (const k of along) for (let i = 0; i < rings.length - 1; i++) pieces.push(strut(rings[i][k], rings[i + 1][k], r));
   for (const i of across) for (let k = 0; k < rings[i].length - 1; k++) pieces.push(strut(rings[i][k], rings[i][k + 1], r));
@@ -145,6 +152,7 @@ export function framework(rings: ReadonlyArray<ReadonlyArray<Vec3>>, along: read
 
 /** Plate facing +Z with six-sided holes right through it. */
 export function drilled(outline: Outline, holes: Outline, holeRadius: number, depth: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
   for (const [x, y] of holes) {
     const path = new Path();
@@ -162,6 +170,7 @@ export function drilled(outline: Outline, holes: Outline, holeRadius: number, de
 
 /** Curved band around the X axis from angle a0 to a1 (0 = up, positive toward +Z): mudguards. */
 export function guard(r0: number, r1: number, a0: number, a1: number, w: number, steps = 5): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const out: number[] = [];
   const edge: number[] = [];
   const h = w / 2;
@@ -189,6 +198,7 @@ export function guard(r0: number, r1: number, a0: number, a1: number, w: number,
 
 /** Raised frame facing +Z: `outer` with a matching opening `inner`, chamfered in front and behind. */
 export function bezel(outer: Outline, inner: Outline, depth: number, bevel: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const n = outer.length;
   const out: number[] = [];
   const edge: number[] = [];

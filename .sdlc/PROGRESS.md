@@ -132,3 +132,6 @@ The computer Zerg counts Queens for at most half of the army it owes, does not s
 
 ## Overlords at their posts
 The computer Zerg no longer piles its Overlords over the Hatchery: each has a post, first a look-out over every next base on the enemy's side, then rings round the bases (not on Easy). Ten matches of 14 minutes: mean Zerg share of supply after 5:00 0.53 before and 0.58 after, which is within the noise; wins 0:1 before, 1:0 after.
+
+## Loading time
+Workers (`render3d/modelPool.ts`, `modelWorker.ts`) build the models, first every full shape in the order of the tech tree (`modelList.ts`), then the lighter levels. The page runs only the skeleton of each factory (`kit/skeleton.ts`): 0.8 s of processor time for all 102, down from 4.7 s before shape helpers got their early return. A match starts once map objects and early models are there; a model needed sooner than its shape arrives is built on the spot. Without workers the page builds everything itself. Vertices take 40 bytes (was 48, and 56 where Float16Array is missing) and the index 2 bytes per corner below 65,536 vertices: 106 MB in Node, down from 160 MB.

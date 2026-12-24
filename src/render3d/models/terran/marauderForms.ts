@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import type { Sculpt, Surface, Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 
 /** Heavy-armour shapes for the Marauder: lofted hulls, curved plates with real thickness, ribbed hoses. */
 
@@ -7,6 +8,7 @@ interface Face { p: readonly Vec3[]; edge: number }
 
 /** Closed solid from faces: orients them outward and smooths normals across edges flatter than `crease` radians. */
 function solid(faces: readonly Face[], crease: number, plates = true): BufferGeometry {
+  if (skeleton.on) return stubShape(true);
   const normals: Vector3[] = [];
   let volume = 0;
   for (const { p } of faces) {
@@ -96,6 +98,7 @@ export interface LoftOptions {
 
 /** Rounded-box sections joined along an axis: torsos, gauntlets, shins, boots. */
 export function loft(axis: 'y' | 'z', sections: readonly Section[], options: LoftOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { round = 1, bevel = 0.01, crease = 0.45 } = options;
   const list: Array<Section & { rim?: boolean }> = sections.map((s) => ({ ...s }));
   if (bevel > 0) {
@@ -153,6 +156,7 @@ export interface ShellOptions {
 
 /** Armour plate that follows a guiding surface f(u, v), with thickness and a worn rim. */
 export function shell(f: (u: number, v: number) => Vec3, options: ShellOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { thick = 0.03, bevel = 0.009, lift = 0, u: [u0, u1] = [0, 1], v: [v0, v1] = [0, 1], steps: [nu, nv] = [6, 6], crease = 0.4 } = options;
   const at = (u: number, v: number, height: number): Vec3 => {
     const e = 0.004;
@@ -196,6 +200,7 @@ export function shell(f: (u: number, v: number) => Vec3, options: ShellOptions =
 
 /** Ribbed armoured hose through points. */
 export function hose(points: readonly Vec3[], r: number, ribs: number, segments = 10): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   const steps = ribs * 3;
   const frames = curve.computeFrenetFrames(steps, false);

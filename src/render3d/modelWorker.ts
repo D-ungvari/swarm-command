@@ -1,11 +1,13 @@
 import { readLodInput } from './kit/lod';
 import { computeLods, simplifierReady, type LodInput, type LodResult } from './kit/lodCore';
 import { shapeOf, type ModelShape } from './kit/model';
+import { runSkeleton } from './kit/skeleton';
 import { ALL_MODELS } from './modelList';
 
 /** `shape` builds a model, `levels` makes the lighter versions of one this worker has built before. */
 export interface ModelRequest { task: 'shape' | 'levels'; id: number }
-export interface ModelAnswer { id: number; shape?: ModelShape; levels?: LodResult; error?: string }
+/** `bones`: milliseconds the bare skeleton took here. */
+export interface ModelAnswer { id: number; bones?: number; shape?: ModelShape; levels?: LodResult; error?: string }
 
 /** The worker's side, apart from the messages. */
 export class ModelWorkshop {
@@ -14,6 +16,9 @@ export class ModelWorkshop {
   async answer({ task, id }: ModelRequest): Promise<ModelAnswer> {
     try {
       if (task === 'shape') {
+        const start = performance.now();
+        runSkeleton(ALL_MODELS[id]);
+        const bones = performance.now() - start;
         const model = ALL_MODELS[id]();
         const shape = shapeOf(model);
         // The shape's arrays move to the page, so keep copies of what the levels need
@@ -22,7 +27,7 @@ export class ModelWorkshop {
           index: input.index.slice(), position: input.position.slice(), normal: input.normal.slice(),
           color: input.color.slice(), shape: input.shape.slice(), part: input.part,
         });
-        return { id, shape };
+        return { id, bones, shape };
       }
       await simplifierReady;
       const input = this.inputs.get(id);

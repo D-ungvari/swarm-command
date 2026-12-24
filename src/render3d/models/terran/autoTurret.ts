@@ -3,6 +3,7 @@ import {
   block, clamp01, coil, cylinder, horn, lathe, ModelBuilder, Pattern, plate, S, smooth, tint,
   type AnimState, type Model, type PartPose, type Placement, type Poses, type Surface, type Vec3,
 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { swing } from './radial';
 import { beam, bolts, box, DARK, fuse, HALF_PI, hull, louvres, MECH, PALE, piston, rod, stage, turned } from './parts';
 
@@ -22,6 +23,7 @@ const SIXTH = Math.PI / 3;
 
 /** Turned shape with flat faces, one of them toward +Z. */
 function faceted(profile: ReadonlyArray<readonly [number, number]>, sides: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const geometry = lathe(profile, sides, true).rotateY(Math.PI / sides);
   geometry.computeVertexNormals();
   return geometry;

@@ -1,5 +1,6 @@
 import { type BufferGeometry } from 'three';
 import { block, clamp01, cylinder, Detail, horn, lathe, lerp, ModelBuilder, plate, recoil, S, smooth, sphere, TAU, tint, type Model, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubShape } from '../../../kit/skeleton';
 import { around, CORNERS, cut, SIDES, skin, Slope, tile } from './depotShapes';
 import { blink, bolts, chip, hazard, loft, radial, Rig, rod, T } from './parts';
 
@@ -95,6 +96,7 @@ const RIFLES = ['rifles0', 'rifles1', 'rifles2', 'rifles3'] as const;
 
 /** Filled canvas sack: a pillow with flat sides that sags at the ends. */
 function sack(w: number, h: number, d: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const geometry = sphere(1, 9);
   const at = geometry.getAttribute('position');
   const puff = (v: number, power: number): number => Math.sign(v) * Math.abs(v) ** power;

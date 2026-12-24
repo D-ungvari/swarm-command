@@ -1,5 +1,6 @@
 import { BoxGeometry, type BufferGeometry } from 'three';
 import { block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, plate, S, smooth, tint, type Model, type Placement, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 import { beam, DARK, fuse, HALF_PI, hull, MECH, PALE, piston, rod, stage, turned } from './parts';
 import { bump, drive, rock, scan, sinceShot, slide } from './tankMotion';
 import { buildTrack, declareTrack, runTrack, trackLayout, type TrackSpec } from './tracks';
@@ -29,6 +30,7 @@ const chip = (w: number, h: number, d: number): BufferGeometry => new BoxGeometr
 
 /** Bolt heads facing +Y without the hidden underside. */
 function bolts(points: readonly Vec3[], r: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const head = lathe([[r, -r * 0.5], [r * 0.8, r * 0.5], [0, r * 0.5]], 6, true);
   return fuse(points.map((at) => [head, { at }] as const));
 }
@@ -42,6 +44,7 @@ function louvres(w: number, d: number, n: number, h: number): BufferGeometry {
 
 /** Outline seen from above, [x, z], extruded along Y and centred on it. */
 function plan(outline: ReadonlyArray<Point>, height: number, bevel = 0.015): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   return plate(outline.map(([x, z]) => [x, -z] as const), height, bevel).rotateX(-HALF_PI);
 }
 

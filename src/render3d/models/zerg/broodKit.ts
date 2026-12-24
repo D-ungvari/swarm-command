@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { clamp01, noise3, type Sculpt, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 
 /** Shapes shared by the drone, larva, eggs and cocoons: free-form sweeps and thick, ridged shell plates. */
 
@@ -23,6 +24,7 @@ export function tone(a: Surface, b: Surface, t: number): Surface {
 }
 
 export function finish(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -46,6 +48,7 @@ export interface SweepOptions {
 
 /** Sweep a free cross-section along a curve: limbs, blades, ribs. */
 export function sweep(points: ReadonlyArray<Vec3>, o: SweepOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
   curve.arcLengthDivisions = 60;
   const reference = new Vector3(...(o.up ?? [0, 1, 0]));
@@ -159,6 +162,7 @@ export interface PlateOptions {
  * running toward -Z, rim at y = 0. `paint` gets u (-1..1 across), v (0..1 front to back) and the rim weight.
  */
 export function plate(o: PlateOptions, paint: (u: number, v: number, rim: number) => Surface): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid ?? [12, 6];
   const wrap = o.wrap ?? 1.35;
   const thick = o.thickness ?? 0.014;

@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { clamp01, footAhead, footLift, noise3, smooth, type AnimState, type PartPose, type Sculpt, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubSculpt } from '../../kit/skeleton';
 
 /** Shapes and motion shared by the infestor and the swarm host. */
 
@@ -49,6 +50,7 @@ export interface SlabOptions {
  * away from the viewer's top) and v in 0..1 to a point; the inner face is pushed back along the normal.
  */
 export function slab(at: (u: number, v: number) => Vec3, o: SlabOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const [nu, nv] = o.grid;
   const work = new Patchwork();
   const outer: Vector3[][] = [];
@@ -139,6 +141,7 @@ export interface FluteOptions {
 
 /** Horn, claw or blade with grooves along its length. `paint` gets the length 0..1 and how deep in a groove it is. */
 export function fluted(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, paint: (t: number, groove: number) => Surface, o: FluteOptions = {}): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const segments = (o.flutes ?? 5) * 2;
   const depth = o.depth ?? 0.16;
   const steps = o.steps ?? (points.length - 1) * 3;

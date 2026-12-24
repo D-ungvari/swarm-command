@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { Detail, noise3, S, TAU, tint, type Placement, type ModelBuilder, type Sculpt, type SkinBlend, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt } from '../../../kit/skeleton';
 import { along, mix, step, type Glow } from './shared';
 
 /** Details shared by the Extractor, Evolution Chamber and Infestation Pit. Every shape is meshed directly, which keeps them quick to build. */
@@ -34,6 +35,7 @@ export function put(b: ModelBuilder, part: string, pieces: ReadonlyArray<Sculpt>
 }
 
 export function meshOf(positions: number[], indices: number[], surfaces: Surface[], occlusion?: number[]): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
@@ -46,6 +48,7 @@ export function grid(
   nu: number, nv: number, closed: boolean, at: (u: number, v: number) => Vec3,
   paint: (u: number, v: number, p: Vec3) => Surface, open?: (u: number, v: number) => number,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [];
   const surfaces: Surface[] = [];
   const occlusion: number[] = [];
@@ -97,6 +100,7 @@ export interface TurnedOptions {
 
 /** Lathe-like shape standing on a surface point and pointing along `normal`. */
 export function turned({ at, normal }: Spot, o: TurnedOptions): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const d = new Vector3(...normal).normalize();
   const u = new Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0);
   u.addScaledVector(d, -u.dot(d)).normalize();
@@ -194,6 +198,7 @@ export function sleeve(
   at: Track, segments: number, rows: ReadonlyArray<readonly [number, number, Surface]>,
   shape?: (row: number, a: number, j: number) => readonly [number, number], flat = 1, paint?: (row: number, a: number, s: Surface, p: Vec3) => Surface,
 ): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const positions: number[] = [];
   const surfaces: Surface[] = [];
   const indices: number[] = [];

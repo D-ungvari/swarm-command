@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
 import { block, cylinder, lathe, ModelBuilder, placementMatrix, plate, S, type AnimState, type PartPose, type Placement, type Surface, type Vec3 } from '../../kit';
+import { skeleton, stubShape } from '../../kit/skeleton';
 
 /** Hull-building helpers shared by the Terran aircraft. */
 
@@ -10,6 +11,7 @@ type Pt = readonly [number, number, number];
  * chamfer strip that the shader treats as worn metal, so big hulls keep crisp highlights.
  */
 export function skin(rings: ReadonlyArray<ReadonlyArray<Pt>>, bevel = 0.012): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const out: number[] = [];
   const edge: number[] = [];
   const cut = rings.map((ring) => {
@@ -83,6 +85,7 @@ function section({ z, w, top, bot, ct = [w * 0.4, (top - bot) * 0.3], cb = ct, x
 
 /** Fuselage: chamfered octagonal sections along Z. */
 export function hull(stations: ReadonlyArray<Station>, bevel?: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   return skin(stations.map(section), bevel);
 }
 
@@ -116,6 +119,7 @@ export interface PlateOptions {
  * break up a big hull surface: give neighbouring plates different surfaces, or leave some out.
  */
 export function plates(quad: Quad, nu: number, nv: number, options: PlateOptions = {}): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const { t = 0.012, gap = 0.008, bevel = t * 0.6, stagger = 0, keep, from } = options;
   const [a, b, c, d] = quad;
   const at = (u: number, v: number): Pt => [0, 1, 2].map((k) => (a[k] * (1 - u) + b[k] * u) * (1 - v) + (d[k] * (1 - u) + c[k] * u) * v) as unknown as Pt;
@@ -201,6 +205,7 @@ export interface Rib {
 
 /** Wing or fin panel: faceted aerofoil sections along X. */
 export function wing(ribs: ReadonlyArray<Rib>, bevel = 0.008): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   return skin(ribs.map(({ x, y, front, back, t }) => {
     const c = front - back;
     return [
@@ -212,6 +217,7 @@ export function wing(ribs: ReadonlyArray<Rib>, bevel = 0.008): BufferGeometry {
 
 /** Several placed copies of flat-shaded shapes as one shape. */
 export function merge(items: ReadonlyArray<readonly [BufferGeometry, Placement]>): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const position: number[] = [];
   const normal: number[] = [];
   const edges: number[] = [];
@@ -347,6 +353,7 @@ export function blink(p: PartPose, time: number, period: number, on: number, off
 
 /** Deck clutter: low boxes of varied size scattered over a w x d rectangle, sitting on y = 0. */
 export function clutter(w: number, d: number, count: number, h: number, seed: number): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   let state = seed;
   const next = (): number => { state = (state * 16807 + 11) % 2147483647; return state / 2147483647; };
   for (let i = 0; i < 5; i++) next();

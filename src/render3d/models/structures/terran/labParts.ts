@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Quaternion, Vector3 } from 'three';
 import { clamp01, cylinder, lathe, S, smooth, tint, type Sculpt, type Surface, type Vec3 } from '../../../kit';
+import { skeleton, stubSculpt, stubShape } from '../../../kit/skeleton';
 import { arc, box, chip, radial, rod, T, type Rig } from './parts';
 
 /** Shapes shared by the three research structures: armory, ghost academy and fusion core. */
@@ -20,6 +21,7 @@ export const L = {
 
 /** Colour a shape point by point. `paint` gets the vertex in the shape's own space. */
 export function painted(geometry: BufferGeometry, paint: (x: number, y: number, z: number) => Surface): Sculpt {
+  if (skeleton.on) return stubSculpt();
   const p = geometry.getAttribute('position');
   const surfaces: Surface[] = [];
   for (let i = 0; i < p.count; i++) surfaces.push(paint(p.getX(i), p.getY(i), p.getZ(i)));
@@ -101,6 +103,7 @@ export function jointedPipe(rig: Rig, points: ReadonlyArray<Vec3>, r: number, co
 
 /** Slanted warning marks wrapped round a cylinder of radius `r`; half paint, half gap. `slant` is the lean in mark widths. */
 export function slantBand(r: number, y0: number, y1: number, count: number, slant = 0.8): BufferGeometry {
+  if (skeleton.on) return stubShape(false);
   const out: number[] = [];
   const normals: number[] = [];
   const pitch = (Math.PI * 2) / count;

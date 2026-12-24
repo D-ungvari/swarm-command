@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BuildingType, UnitType } from '../../src/constants';
 import { damagePointOf } from '../../src/data/damagePoints';
 import { unitModel } from '../../src/render3d/entityModels';
-import { chainedAttack, contactTime, flightTime, lungeFor, lungeLimit, squareEdge, usualReach } from '../../src/render3d/fx/attackTiming';
+import { chainedAttack, contactTime, flightTime, lungeFor, lungeLimit, squareEdge, travelTime, usualReach, volleyGap } from '../../src/render3d/fx/attackTiming';
 import { HitFlash, hitStrength, Tint } from '../../src/render3d/fx/HitFlash';
 import { isMelee, weaponLook } from '../../src/render3d/fx/weapons';
 
@@ -27,6 +27,26 @@ describe('flight', () => {
       expect(flightTime(distance, weaponLook(UnitType.Roach, 0, false).speed, false)).toBeLessThanOrEqual(0.15);
       expect(flightTime(distance, 20, true)).toBeGreaterThanOrEqual(0.03);
     }
+  });
+});
+
+describe('a shot and its damage', () => {
+  const lands = (type: number, distance: number): number => {
+    const look = weaponLook(type, 0, false);
+    return Math.max(0, travelTime(look.delivery, distance, look.speed, 6) - damagePointOf(type, 0, false));
+  };
+
+  it('arrive together where the wind-up is long enough for the flight', () => {
+    for (const type of [UnitType.Roach, UnitType.Hydralisk, UnitType.Queen, UnitType.SiegeTank, UnitType.Thor, UnitType.Hellion, UnitType.Banshee, UnitType.Battlecruiser]) {
+      expect(lands(type, 5), `unit ${type}`).toBeLessThanOrEqual(0.034);
+    }
+  });
+
+  it('keeps a volley close together', () => {
+    expect(volleyGap(0.16, 2)).toBeLessThanOrEqual(0.1);
+    expect(volleyGap(0.1, 4) * 3).toBeLessThanOrEqual(0.1001);
+    expect(volleyGap(0.05, 2)).toBe(0.05);
+    expect(volleyGap(0.05, 1)).toBe(0);
   });
 });
 

@@ -35,6 +35,10 @@ export interface WeaponLook {
   cases?: boolean;
   /** Matter instead of light: bone needles. */
   solid?: boolean;
+  /** Edge of the light of a streak, where it differs from its core. */
+  rim?: number;
+  /** A glob that leaves a ribbon of plasma behind instead of drops. */
+  ribbon?: boolean;
   /** Leaves a thread of vapour in the air. */
   vapour?: boolean;
   /** Share of streaks that go wide and kick up dirt. */
@@ -54,7 +58,7 @@ export interface WeaponLook {
 }
 
 const RIFLE: WeaponLook = {
-  delivery: 'streak', color: 0xffc560, size: 0.06, length: 1.05, speed: 31, burst: 3, gap: 0.055, muzzle: 'star', flash: 0.34, cases: true, stray: 0.12, blast: 0, weight: 0.22, tint: Tint.Plain,
+  delivery: 'streak', color: 0xffb850, rim: 0xff7a24, size: 0.04, length: 0.7, speed: 31, burst: 3, gap: 0.055, muzzle: 'star', flash: 0.34, cases: true, stray: 0.12, blast: 0, weight: 0.22, tint: Tint.Plain,
 };
 
 const UNITS: Partial<Record<number, WeaponLook>> = {
@@ -106,7 +110,7 @@ const STRUCTURES: Partial<Record<number, WeaponLook>> = {
   [BuildingType.PlanetaryFortress]: {
     delivery: 'streak', color: 0xffb450, size: 0.22, length: 1.3, speed: 30, burst: 2, gap: 0.09, muzzle: 'cannon', flash: 1.15, blast: 0.75, splash: 1.25, weight: 0.9, tint: Tint.Hot, mark: 'crater',
   },
-  [BuildingType.SpineCrawler]: { delivery: 'tendril', color: 0xffa890, size: 0.26, speed: 0, muzzle: 'none', flash: 0, blast: 0, weight: 0.85, tint: Tint.Plain },
+  [BuildingType.SpineCrawler]: { delivery: 'tendril', color: 0xffa890, size: 0.17, speed: 0, muzzle: 'none', flash: 0, blast: 0, weight: 0.85, tint: Tint.Plain },
   [BuildingType.SporeCrawler]: { delivery: 'glob', color: 0xc6f060, size: 0.2, speed: 20, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0.6, tint: Tint.Acid, arc: 0.03, mark: 'spore' },
 };
 
@@ -147,7 +151,7 @@ export function weaponLook(unitType: number, structureType: number, alternate: b
 }
 
 /** Abilities that throw something without being an attack. */
-const YAMATO: WeaponLook = { delivery: 'glob', color: 0xff6a2a, size: 0.75, speed: 0, muzzle: 'cannon', flash: 1.5, blast: 1.7, weight: 1, tint: Tint.Hot, mark: 'crater' };
+const YAMATO: WeaponLook = { delivery: 'glob', ribbon: true, color: 0xff6a2a, size: 0.75, speed: 0, muzzle: 'cannon', flash: 1.5, blast: 1.7, weight: 1, tint: Tint.Hot, mark: 'crater' };
 const SNIPE: WeaponLook = { ...UNITS[UnitType.Ghost]!, color: 0x50e0ff, size: 0.09, length: 4, flash: 0.45, weight: 1 };
 const BILE: WeaponLook = { ...UNITS[UnitType.Ravager]!, size: 0.34, blast: 0.5, weight: 1 };
 

@@ -1,3 +1,5 @@
+import type { Delivery } from './weapons';
+
 /** Pure rules of when and where a blow is seen to land. */
 
 /** An attack counts as following the last one when it starts within this many periods of it. */
@@ -24,6 +26,29 @@ const LONGEST_LOB = 0.125;
 export function flightTime(distance: number, speed: number, streak: boolean): number {
   return Math.max(0.03, Math.min(streak ? LONGEST_STREAK : LONGEST_LOB, speed > 0 ? distance / speed : 0));
 }
+
+/** Seconds in which flames and spines run the length of their reach. */
+const SWEEP_TIME = 0.085;
+/** A beam crosses any distance in this time. */
+export const BEAM_TIME = 0.05;
+/** The later rounds of a volley follow the first one within this time, for the rules count them all at once. */
+const VOLLEY_SPREAD = 0.1;
+
+/** Tiles per second of fire and spines on their way along the ground. */
+export function frontSpeed(speed: number, reach: number): number { return Math.max(speed, reach / SWEEP_TIME); }
+
+/** Seconds from the muzzle to a target this far away; so much earlier than its damage a shot leaves, if its windup is long enough. */
+export function travelTime(delivery: Delivery, distance: number, speed: number, reach: number): number {
+  switch (delivery) {
+    case 'melee': case 'burst': case 'tendril': return 0;
+    case 'flame': case 'spines': return distance / frontSpeed(speed, reach);
+    case 'laser': return BEAM_TIME;
+    default: return flightTime(distance, speed, delivery === 'streak');
+  }
+}
+
+/** Seconds between the rounds of a volley. */
+export function volleyGap(gap: number, shots: number): number { return shots > 1 ? Math.min(gap, VOLLEY_SPREAD / (shots - 1)) : 0; }
 
 /** How far a melee attacker of this size may be drawn away from where it stands. */
 export function lungeLimit(radius: number): number {

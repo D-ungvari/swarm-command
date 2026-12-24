@@ -22,7 +22,7 @@ import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
 import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
 import { isZergStructure, LANDS_WHEN_ALTERNATE, propModel, SLOW_TURN, structureModel, TURRETED, unitModel } from './entityModels';
-import { chainedAttack, contactTime, HALF_TICK, lungeFor, squareEdge, STALE, usualReach } from './fx/attackTiming';
+import { chainedAttack, contactTime, HALF_TICK, lungeFor, squareEdge, STALE, travelTime, usualReach } from './fx/attackTiming';
 import type { AttackShot, Bodies, CombatEffects } from './fx/CombatEffects';
 import { Decal, type GroundDecals } from './fx/GroundDecals';
 import { HitFlash, hitStrength, Tint } from './fx/HitFlash';
@@ -120,7 +120,7 @@ const MULE_TIRES = 8;
 /** The crew of a Bunker stays at the slits this long after a shot. */
 const AT_THE_SLITS = 1.4;
 /** Their tracers are finer than in the open. */
-const BUNKER_SLENDER = 0.6;
+const BUNKER_SLENDER = 0.8;
 const MOST_MUZZLES = 24;
 /** Their spells work at once, so the movement that goes with one is quick. */
 const SPELLCASTERS = new Set<number>([UnitType.Viper, UnitType.Raven, UnitType.Infestor]);
@@ -128,6 +128,10 @@ const SPELLCASTERS = new Set<number>([UnitType.Viper, UnitType.Raven, UnitType.I
 const WARM_ENGINES = new Set<number>([UnitType.Battlecruiser, UnitType.Liberator, UnitType.SiegeTank, UnitType.Hellion, UnitType.Cyclone, UnitType.Thor]);
 /** Walkers heavy enough to raise dust with every step. */
 const HEAVY = new Set<number>([UnitType.Thor, UnitType.Ultralisk]);
+
+/** Joints of a Spine Crawler's arm, from the body to the spear. */
+const ARM = ['arm0', 'arm1', 'arm2', 'arm3', 'arm4', 'arm5'];
+const ARM_JOINTS = ARM.length;
 
 const enum Attack { None, Started, Swinging }
 
@@ -150,6 +154,9 @@ export interface FrameContext {
 function approach(current: number, target: number, step: number): number {
   return current < target ? Math.min(target, current + step) : Math.max(target, current - step);
 }
+
+/** Tells units of one kind apart in their movements. */
+const seedOf = (eid: number): number => ((eid * 73) % 97) / 97;
 
 /** Done part of a job of which `left` seconds remain. */
 const share = (left: number, total: number): number => (total > 0 ? Math.max(0, Math.min(1, 1 - left / total)) : 0);
@@ -241,12 +248,14 @@ export class EntityRenderer implements Bodies {
   private readonly calledOff = new Float32Array(MAX_ENTITIES);
   private readonly windup = new Float32Array(MAX_ENTITIES);
   private readonly chained = new Uint8Array(MAX_ENTITIES);
+  /** Seconds by which the last shot left before its damage. */
+  private readonly lead = new Float32Array(MAX_ENTITIES);
   private readonly attacks = new Uint16Array(MAX_ENTITIES);
   /** Shift towards the target when a blow lands. */
   private readonly lungeX = new Float32Array(MAX_ENTITIES);
   private readonly lungeZ = new Float32Array(MAX_ENTITIES);
   private readonly shot: AttackShot = {
-    look: weaponLook(0, 0, false), attacker: 0, target: 0, muzzles: new Float32Array(MOST_MUZZLES * 3), muzzleCount: 0, count: 0, veiled: false, damage: 0, range: 0, x: 0, y: 0, z: 0, radius: 0, slender: 1,
+    look: weaponLook(0, 0, false), attacker: 0, target: 0, muzzles: new Float32Array(MOST_MUZZLES * 3), muzzleCount: 0, count: 0, veiled: false, due: 0, damage: 0, range: 0, x: 0, y: 0, z: 0, radius: 0, slender: 1,
   };
   private world!: World;
   private time = 0;
@@ -327,7 +336,7 @@ export class EntityRenderer implements Bodies {
 
   private resetState(time: number, eid: number): AnimState {
     const s = this.state;
-    s.seed = ((eid * 73) % 97) / 97;
+    s.seed = seedOf(eid);
     s.time = time + s.seed * 7;
     s.move = 0; s.stride = 0; s.turn = 0; s.sinceAttack = 99; s.attackPeriod = 1; s.contactAt = 0.119; s.chained = 1; s.combat = 0; s.aim = 0; s.aloft = 0; s.lock = 0; s.alt = 0; s.work = 0; s.cargo = 0;
     s.death = 0; s.build = 1; s.busy = 0; s.open = 0; s.sinceOpen = 99; s.progress = 0; s.research = 0; s.sinceScan = 99; s.health = 1;
@@ -530,12 +539,12 @@ export class EntityRenderer implements Bodies {
   private releaseUnseen(eid: number): void {
     this.noteAttack(eid);
     if (this.phase[eid] === Attack.None) return;
-    const contact = contactTime(this.damagePoint(eid), Math.max(0.15, weaponCooldown(eid, false) / 1000));
+    const contact = this.firesAt(eid);
     const since = this.time - atkLastTime[eid];
     if (since < contact - HALF_TICK) return;
     this.phase[eid] = Attack.None;
     const target = this.victim[eid];
-    if (since > contact + STALE || target <= 0 || this.height[target] === 0 || unitType[eid] === UnitType.WidowMine) return;
+    if (since > contact + STALE || target <= 0 || this.height[target] === 0) return;
     const inFog = !this.sees(eid);
     if (inFog && !this.sees(target)) return;
     const { shot } = this;
@@ -669,6 +678,7 @@ export class EntityRenderer implements Bodies {
     if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
     const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : form && !form.air ? this.crawl(eid, s, up, ctx.dt) : 0;
     const offset = this.models.add(model, s, x, y, z, yaw, look);
+    if (type === BuildingType.SpineCrawler) this.reachOut(eid, model, offset);
     this.release(s, eid, model, offset, x, z);
     if (!building) this.smokeOf(eid, model, offset, ctx.dt);
 
@@ -761,7 +771,7 @@ export class EntityRenderer implements Bodies {
     s.aim = this.aim[bunker];
     if (eid === 0) return;
     s.sinceAttack = since;
-    s.contactAt = this.damagePoint(eid);
+    s.contactAt = this.firesAt(eid);
     // A blow that was called off runs backwards to where it began
     const undone = (ctx.time - this.calledOff[eid]) / TAKEN_BACK;
     if (undone < 1 && this.phase[eid] === Attack.None) s.sinceAttack = this.windup[eid] * (1 - undone);
@@ -956,6 +966,14 @@ export class EntityRenderer implements Bodies {
   /** Seconds from the start of its attack until the damage, by the same rule as the simulation. */
   private damagePoint(eid: number): number { return damagePoint(eid, this.victim[eid] > 0 && isAir[this.victim[eid]] === 1); }
 
+  /** Seconds after the start of an attack at which the weapon goes off: early enough for the shot to arrive with its damage. */
+  private firesAt(eid: number): number { return Math.max(0.001, this.landsAt(eid) - this.lead[eid]); }
+
+  private landsAt(eid: number): number {
+    const target = this.victim[eid];
+    return contactTime(this.damagePoint(eid), Math.max(0.15, weaponCooldown(eid, target > 0 && isAir[target] === 1) / 1000));
+  }
+
   private drawUnit(ctx: FrameContext, eid: number, onScreen: boolean): void {
     const type = unitType[eid];
     const model = unitModel(type);
@@ -1062,7 +1080,7 @@ export class EntityRenderer implements Bodies {
     s.cargo = workerCarrying[eid] > 0 ? (workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas ? 2 : 1) : 0;
     this.applyAttack(ctx, eid, s, this.aim[eid]);
     const channel = type === UnitType.Infestor && neuralEndTime[eid] > ctx.time && neuralTarget[eid] > 0;
-    if (SPELLCASTERS.has(type) && (casting || channel)) s.contactAt = SPELL_CONTACT;
+    if (casting || channel) s.contactAt = SPELLCASTERS.has(type) ? SPELL_CONTACT : this.damagePoint(eid);
     if (type === UnitType.Battlecruiser && cast < YAMATO_GLOW) s.sinceAttack = cast;
     else if (casting && type !== UnitType.Reaper && cast < s.sinceAttack) {
       // The model throws bile and fungal with the movement of its attack
@@ -1198,7 +1216,7 @@ export class EntityRenderer implements Bodies {
     const target = targetEntity[eid];
     s.attackPeriod = Math.max(0.15, weaponCooldown(eid, target > 0 && isAir[target] === 1) / 1000);
     s.sinceAttack = atkLastTime[eid] > 0 ? Math.max(0, ctx.time - atkLastTime[eid]) : 99;
-    s.contactAt = this.damagePoint(eid);
+    s.contactAt = this.firesAt(eid);
     const watched = this.lockedOn(eid) || target;
     this.aloft[eid] = approach(this.aloft[eid], watched > 0 && hpCurrent[watched] > 0 && isAir[watched] === 1 ? 1 : 0, ctx.dt * 5);
     s.aloft = this.aloft[eid];
@@ -1246,7 +1264,10 @@ export class EntityRenderer implements Bodies {
     this.lastAttack[eid] = start;
     // A start that is taken back means that the attack was broken off
     if (start < before || start <= 0 || atkDamage[eid] <= 0) {
-      if (this.phase[eid] !== Attack.None) {
+      const flown = this.time - before < this.damagePoint(eid);
+      // The shot may have left already: it comes to nothing
+      if (flown) this.effects.recall(eid);
+      if (flown || this.phase[eid] !== Attack.None) {
         this.calledOff[eid] = this.time;
         this.windup[eid] = Math.max(0, Math.min(this.time - before, this.damagePoint(eid)));
       }
@@ -1261,7 +1282,14 @@ export class EntityRenderer implements Bodies {
     if (target > 0) this.victim[eid] = target;
     if (this.victim[eid] > 0) this.expected[this.victim[eid]] = Math.max(this.expected[this.victim[eid]], start + this.damagePoint(eid) + FLIGHT_ALLOWANCE);
     // Those in the blast lose health with the rules, but light up when the round arrives
-    const splash = target > 0 && this.height[target] > 0 ? weaponLook(unitType[eid], buildingType[eid], this.alternate(eid) === 1 || thorMode[eid] === 1, isAir[target] === 1).splash ?? 0 : 0;
+    this.lead[eid] = 0;
+    if (target <= 0 || this.height[target] === 0) return;
+    const versusAir = isAir[target] === 1;
+    const look = weaponLook(unitType[eid], buildingType[eid], this.alternate(eid) === 1 || thorMode[eid] === 1, versusAir);
+    const away = Math.hypot(this.x[target] - this.x[eid], this.y[target] - this.y[eid], this.z[target] - this.z[eid]);
+    const way = Math.max(0.2, away - this.radius[target] * 0.68 - this.radius[eid] * 0.8);
+    this.lead[eid] = travelTime(look.delivery, way, look.speed, weaponRange(eid, versusAir) / TILE_SIZE + this.radius[eid]);
+    const splash = look.splash ?? 0;
     if (splash > 0) {
       const until = start + this.damagePoint(eid) + FLIGHT_ALLOWANCE;
       for (let i = this.near(this.x[target], this.z[target], splash, eid, target) - 1; i >= 0; i--) this.expected[this.found[i]] = Math.max(this.expected[this.found[i]], until);
@@ -1293,11 +1321,11 @@ export class EntityRenderer implements Bodies {
     const target = this.victim[eid];
     // By the clock of the weapon: the pose may show a cast at this moment
     const since = this.time - atkLastTime[eid];
-    const contact = contactTime(s.contactAt, Math.max(0.15, weaponCooldown(eid, target > 0 && isAir[target] === 1) / 1000));
+    const contact = this.firesAt(eid);
     if (since < contact - SWING_LEAD) return;
     const late = since > contact + STALE;
-    // Without a target there is nothing to aim at; mines are drawn from the event of their missile
-    if (late || target <= 0 || this.height[target] === 0 || unitType[eid] === UnitType.WidowMine) { this.phase[eid] = Attack.None; return; }
+    // Without a target there is nothing to aim at
+    if (late || target <= 0 || this.height[target] === 0) { this.phase[eid] = Attack.None; return; }
     const { shot } = this;
     this.aimShot(eid, target);
     shot.x = x; shot.y = this.y[eid]; shot.z = z;
@@ -1327,6 +1355,35 @@ export class EntityRenderer implements Bodies {
     }
   }
 
+  /** The arm of a Spine Crawler stretches until its spear is in the prey, and shrinks back. All its joints share the way, so that it stays in one piece. */
+  private reachOut(eid: number, model: Model, offset: number): void {
+    const target = this.victim[eid];
+    const contact = this.landsAt(eid);
+    const since = this.time - atkLastTime[eid];
+    if (atkLastTime[eid] <= 0 || since > contact + 0.32 || target <= 0 || this.height[target] === 0 || (this.phase[eid] === Attack.None && since < contact - HALF_TICK)) return;
+    const back = Math.max(0, (since - contact - 0.08) / 0.24);
+    const out = since < contact ? Math.max(0, (since / contact - 0.4) / 0.6) ** 1.6 : 1 - back * back * (3 - 2 * back);
+    const spear = model.partIndex.get('spear');
+    const muzzle = model.meta.muzzles?.[0];
+    if (out <= 0 || spear === undefined || !muzzle) return;
+    const { matrices } = this.models;
+    const tip = transformPoint(matrices, offset + spear * 12, muzzle.at, this.point);
+    const dx = this.x[target] - tip.x;
+    const dz = this.z[target] - tip.z;
+    const away = Math.max(0.01, Math.hypot(dx, dz));
+    const share = Math.max(0, 1 - this.radius[target] * 0.45 / away) * out;
+    const dy = (this.y[target] + this.height[target] * 0.5 - tip.y) * out;
+    for (let i = 0; i <= ARM_JOINTS; i++) {
+      const part = i === ARM_JOINTS ? spear : model.partIndex.get(ARM[i]);
+      if (part === undefined) continue;
+      const o = offset + part * 12;
+      const u = i / ARM_JOINTS;
+      matrices[o + 3] += dx * share * u;
+      matrices[o + 7] += dy * u;
+      matrices[o + 11] += dz * share * u;
+    }
+  }
+
   private aimShot(eid: number, target: number): void {
     const { shot } = this;
     const versusAir = isAir[target] === 1;
@@ -1335,6 +1392,10 @@ export class EntityRenderer implements Bodies {
     shot.target = target;
     shot.veiled = false;
     shot.count = this.attacks[eid];
+    // The gun that is seen to recoil is the one that fires; same reckoning as in battlecruiserMotion.ts
+    if (unitType[eid] === UnitType.Battlecruiser) shot.count = Math.round((atkLastTime[eid] + seedOf(eid) * 7) * 6) >>> 0;
+    const lands = this.landsAt(eid);
+    shot.due = lands > 0.02 ? Math.max(0.03, lands - this.time + atkLastTime[eid]) : 0;
     shot.damage = atkDamage[eid];
     shot.range = weaponRange(eid, versusAir) / TILE_SIZE;
   }
@@ -1349,7 +1410,7 @@ export class EntityRenderer implements Bodies {
   private fireFromBunker(ctx: FrameContext, eid: number, bunker: number): void {
     this.noteAttack(eid);
     const target = this.victim[eid];
-    if (this.phase[eid] === Attack.None || ctx.time - atkLastTime[eid] < contactTime(this.damagePoint(eid), Math.max(0.15, weaponCooldown(eid, false) / 1000)) - HALF_TICK) return;
+    if (this.phase[eid] === Attack.None || ctx.time - atkLastTime[eid] < this.firesAt(eid) - HALF_TICK) return;
     this.phase[eid] = Attack.None;
     const slits = structureModel(buildingType[bunker])?.meta.muzzles;
     if (target <= 0 || this.height[target] === 0 || !slits) return;
@@ -1449,9 +1510,11 @@ export class EntityRenderer implements Bodies {
 
   private drawCorpses(ctx: FrameContext): void {
     let kept = 0;
+    // Nothing is left of a Baneling but what flies about
+    const burst = unitModel(UnitType.Baneling);
     for (const c of this.corpses) {
       const age = ctx.time - c.start;
-      if (age > CORPSE_SECONDS + CORPSE_SINK_SECONDS || age < 0) continue;
+      if (age > CORPSE_SECONDS + CORPSE_SINK_SECONDS || age < 0 || (age > SKIN_TEARS * 2 && c.model === burst)) continue;
       this.corpses[kept++] = c;
       const s = this.resetState(ctx.time, 1);
       s.seed = c.seed;
@@ -1469,7 +1532,13 @@ export class EntityRenderer implements Bodies {
       if (c.air && age >= 0.8 && age - ctx.dt < 0.8) {
         this.effects.explosion({ x: c.x, y: this.field.heightAt(c.x, c.z) + 0.4, z: c.z }, c.model.meta.radius, c.faction === Faction.Zerg);
       }
-      this.models.add(c.model, s, c.x, y, c.z, c.yaw, look);
+      const offset = this.models.add(c.model, s, c.x, y, c.z, c.yaw, look);
+      const torn = c.air && age < 0.8 && c.faction === Faction.Terran ? c.model.meta.exhausts : undefined;
+      if (torn && offset >= 0) {
+        const { part, at } = torn[kept % torn.length];
+        transformPoint(this.models.matrices, offset + (c.model.partIndex.get(part) ?? 0) * 12, at, this.point);
+        this.effects.falling(this.point, c.model.meta.radius, ctx.dt);
+      }
     }
     this.corpses.length = kept;
     this.ruins.render(ctx.time, ctx.dt, this.models, this.effects, this.poseOf, this.lookOf);

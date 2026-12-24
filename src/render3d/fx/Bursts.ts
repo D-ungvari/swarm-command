@@ -15,6 +15,9 @@ export const spread = (amount: number): number => (random() - 0.5) * 2 * amount;
 /** Small splashes under a fight; bigger marks have a limit of their own. */
 const MAX_DROPS = 72;
 const MAX_MARKS = 160;
+/** Patches around the middle one, and how far in tiles the ground may stray from a flat mark. */
+const PATCHES = 6;
+const UNEVEN = 0.12;
 /** A splash this close to an older one feeds it instead. */
 const DROP_MERGE = 0.2;
 
@@ -82,28 +85,49 @@ export class Bursts {
     }
   }
 
-  /** `wet`: a blister bursts and splashes in shades of its own colour, instead of burning. */
-  explosion(at: Point3, scale: number, wet = false, color = wet ? 0x9dff3a : 0xffa040): void {
+  /**
+   * The white is over after two or three frames and no wider than the target; from then on fire, ring and debris run outwards and leave the
+   * middle open, so that one sees what was hit. (dx, dz) is the direction of the shot, if it is known: most of the fire goes on that way.
+   * `wet`: a blister bursts and splashes in shades of its own colour, instead of burning.
+   */
+  explosion(at: Point3, scale: number, wet = false, color = wet ? 0x9dff3a : 0xffa040, dx = 0, dz = 0): void {
     const p = this.particles;
     const { x, y, z } = at;
     const floor = this.groundAt(x, z);
+    const low = y - floor < 1.9;
     // Towards the camera, so that the ground does not cut the flash in half
-    const lift = y - floor < 1.9 ? scale * 0.7 : 0;
-    p.spawn(Sprite.Glow, { x, y: y + lift, z: z + lift * 0.6, life: 0.16, size: 0.4 + scale * 1.7, endSize: 0.2 + scale, color: wet ? blend(color, 0xffffff, 0.35) : 0xffe0a8, gain: wet ? 1 : 1.3 });
-    p.spawn(Sprite.Star, { x, y: y + lift, z: z + lift * 0.6, life: 0.09, size: 0.35 + scale * 1.9, endSize: 0.4 + scale * 2.4, color: wet ? color : 0xffd890, gain: wet ? 1 : 1.6 });
-    if (y - floor < 1.9) {
-      if (scale > 0.3) p.spawn(Sprite.Ring, { x, y: Math.max(floor + 0.05, y - 0.1), z, life: 0.26, size: scale * 0.8, endSize: 0.6 + scale * 2.4, color, gain: 0.8, alpha: 0.32 });
-      p.spawn(Sprite.Pool, { x, y: floor + 0.06, z, life: 0.22, size: 1 + scale * 2.6, color, gain: 0.22 });
+    const lift = low ? scale * 0.5 : 0;
+    const core = Math.min(0.95, 0.34 + scale * 0.6);
+    p.spawn(Sprite.Glow, { x, y: y + lift, z: z + lift * 0.6, life: 0.05, size: core, endSize: core * 0.7, color: wet ? blend(color, 0xffffff, 0.35) : 0xffe0a8, gain: wet ? 1 : 1.15 });
+    p.spawn(Sprite.Star, { x, y: y + lift, z: z + lift * 0.6, life: 0.065, size: core * 1.1, endSize: core * 1.5, color: wet ? color : 0xffa850, gain: wet ? 0.9 : 0.8 });
+    if (scale > 0.3) p.spawn(Sprite.Ring, { x, y: low ? Math.max(floor + 0.05, y - 0.1) : y, z, life: 0.28, size: scale * 0.7, endSize: 0.6 + scale * 2.4, color, gain: 0.8, alpha: 0.34 });
+    if (low) {
+      p.spawn(Sprite.Pool, { x, y: floor + 0.06, z, life: 0.2, size: Math.min(3.8, 1 + scale * 2), color, gain: 0.2 });
       if (!wet && scale > 0.5) this.dirt(x, z, 6 + scale * 8, 2.5 + scale * 2.2);
+    }
+    const heading = Math.atan2(dx, dz);
+    const directed = dx !== 0 || dz !== 0;
+    const away = (): number => (directed && random() < 0.65 ? heading + spread(0.8) : random() * Math.PI * 2);
+    const rim = scale * 0.32;
+    if (!wet && scale > 0.3) {
+      for (let i = Math.max(2, this.some(2 + scale * 3)); i > 0; i--) {
+        const a = away();
+        const reach = rim * 1.4 + scale * (0.25 + random() * 0.6);
+        const up = random() * 0.45 * scale;
+        p.spawn(Sprite.Tongue, {
+          x: x + Math.sin(a) * rim * 1.4, y: y + up * 0.3, z: z + Math.cos(a) * rim * 1.4, toX: x + Math.sin(a) * reach, toY: y + up, toZ: z + Math.cos(a) * reach,
+          life: 0.07 + random() * 0.09, size: scale * 0.2, endSize: scale * 0.3, color: 0xff7422, gain: 0.62, alpha: 0.8,
+        });
+      }
     }
     const dark = blend(color, 0, 0.66);
     const puffs = this.some(4 + scale * 6);
     for (let i = 0; i < puffs; i++) {
-      const a = random() * Math.PI * 2;
-      const s = scale * (0.6 + random() * 1.6);
+      const a = away();
+      const s = scale * (1.4 + random() * 2);
       p.spawn(wet ? Sprite.Smoke : Sprite.Flame, {
-        x, y, z, vx: Math.cos(a) * s, vy: random() * scale * 1.8, vz: Math.sin(a) * s, life: 0.26 + random() * 0.36, size: scale * 0.5, endSize: scale * (1 + random() * 0.7),
-        color: wet ? color : 0xffc860, endColor: wet ? dark : 0xa02404, gain: wet ? 0.9 : 1.6, additive: wet ? 0.3 : 0.6, alpha: 0.9, drag: 2.5, spin: spread(2),
+        x: x + Math.sin(a) * rim, y, z: z + Math.cos(a) * rim, vx: Math.sin(a) * s, vy: (0.3 + random() * 1.6) * scale, vz: Math.cos(a) * s, life: 0.22 + random() * 0.28, size: scale * 0.26, endSize: scale * (0.45 + random() * 0.35),
+        color: wet ? color : 0xff9438, endColor: wet ? dark : 0x7a1804, gain: wet ? 0.85 : 0.95, additive: wet ? 0.3 : 0.4, alpha: 0.66, drag: 3, spin: spread(2),
       });
     }
     if (!wet) {
@@ -111,8 +135,9 @@ export class Bursts {
       for (let i = this.some(puffs * 0.6); i > 0; i--) {
         const a = random() * Math.PI * 2;
         const s = scale * (1.4 + random());
-        p.spawn(Sprite.Smoke, { x, y, z, vx: Math.cos(a) * s, vy: 0.4 + random() * scale * 0.7, vz: Math.sin(a) * s, life: 0.45 + random() * 0.3 + scale * 0.15, delay: 0.1, size: scale * 0.4, endSize: scale * 1.2, color: 0x6a645c, gain: 0.6, alpha: 0.2, additive: 0, drag: 1.6, spin: spread(0.8) });
+        p.spawn(Sprite.Smoke, { x: x + Math.sin(a) * rim, y, z: z + Math.cos(a) * rim, vx: Math.sin(a) * s, vy: 0.4 + random() * scale * 0.7, vz: Math.cos(a) * s, life: 0.45 + random() * 0.3 + scale * 0.15, delay: 0.1, size: scale * 0.4, endSize: scale * 1.1, color: 0x6a645c, gain: 0.6, alpha: 0.18, additive: 0, drag: 1.6, spin: spread(0.8) });
       }
+      if (scale > 0.6) this.debris(at, 2 + scale * 4, 0.5, 0x3a3836, false);
     }
     this.sparks(at, 3 + scale * 8, color, 2.5 + scale * 3);
   }
@@ -199,8 +224,9 @@ export class Bursts {
     switch (look.mark) {
       case 'ring':
         if (low) {
-          p.spawn(Sprite.Ring, { x, y: floor + 0.07, z, life: 0.3, size: 0.25, endSize: 1.8, color: 0xffd8a0, gain: 1.1, alpha: 0.6 });
-          p.spawn(Sprite.Ring, { x, y: floor + 0.09, z, life: 0.42, delay: 0.05, size: 0.2, endSize: 2.2, color: 0x90b8d8, gain: 0.8, alpha: 0.4 });
+          // A slow, not an explosion: a small cold ripple, and frost that sinks around the feet
+          p.spawn(Sprite.Ring, { x, y: floor + 0.08, z, life: 0.34, size: 0.25, endSize: 1.05, color: 0x7fa8cc, gain: 0.55, alpha: 0.2 });
+          for (let i = this.some(3); i > 0; i--) p.spawn(Sprite.Smoke, { x: x + spread(0.25), y: floor + 0.3, z: z + spread(0.25), vx: spread(0.4), vy: -0.3, vz: spread(0.4), life: 0.4 + random() * 0.2, size: 0.18, endSize: 0.42, color: 0x9cc4e4, alpha: 0.2, additive: 0.15, drag: 2 });
         }
         break;
       case 'acid':
@@ -264,7 +290,36 @@ export class Bursts {
     this.marks.push({ kind: Decal.Splat, x, z, radius, color, start: this.now, life, seed: random(), wet: true });
   }
 
+  /** A mark is a flat sheet, which a slope or the foot of a cliff would cut off in a straight line: there a big one is laid in patches. */
   private mark(kind: Decal, x: number, z: number, radius: number, color: number, life: number): void {
+    if (radius < 0.5 || this.lies(x, z, radius)) { this.lay(kind, x, z, radius, color, life); return; }
+    const patch = Math.max(0.24, radius * 0.42);
+    const level = this.field.heightAt(x, z);
+    for (let i = 0; i <= PATCHES; i++) {
+      const r = i === 0 ? 0 : radius * 0.52;
+      const px = x + Math.cos(i * 1.05) * r;
+      const pz = z + Math.sin(i * 1.05) * r;
+      // Nothing runs up a wall
+      if (Math.abs(this.field.heightAt(px, pz) - level) < 0.4 && this.lies(px, pz, patch)) this.lay(kind, px, pz, patch, color, life);
+    }
+  }
+
+  /** Whether the ground under a sheet of this size is flat enough for it. */
+  private lies(x: number, z: number, radius: number): boolean {
+    const { field } = this;
+    const reach = Math.min(0.5, radius);
+    const h = field.heightAt(x, z);
+    const sx = (field.heightAt(x + reach, z) - field.heightAt(x - reach, z)) / (2 * reach);
+    const sz = (field.heightAt(x, z + reach) - field.heightAt(x, z - reach)) / (2 * reach);
+    for (let i = 0; i < 6; i++) {
+      const dx = Math.cos(i * 1.0472) * radius * 0.8;
+      const dz = Math.sin(i * 1.0472) * radius * 0.8;
+      if (Math.abs(field.heightAt(x + dx, z + dz) - h - sx * dx - sz * dz) > UNEVEN) return false;
+    }
+    return true;
+  }
+
+  private lay(kind: Decal, x: number, z: number, radius: number, color: number, life: number): void {
     if (this.marks.length - this.drops > MAX_MARKS) this.marks.splice(this.marks.findIndex((m) => !m.wet), 1);
     this.marks.push({ kind, x, z, radius, color, start: this.now, life, seed: random(), wet: false });
   }

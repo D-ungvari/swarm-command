@@ -1,6 +1,6 @@
 import { Faction, UnitType } from '../../constants';
 import type { TerrainField } from '../world/TerrainField';
-import { flightTime } from './attackTiming';
+import { BEAM_TIME, flightTime, frontSpeed, volleyGap } from './attackTiming';
 import { Bursts, spread, type Point3 } from './Bursts';
 import type { GroundDecals } from './GroundDecals';
 import { Tint } from './HitFlash';
@@ -46,6 +46,8 @@ export interface AttackShot {
   count: number;
   /** The attacker is out of sight: only what arrives is shown. */
   veiled: boolean;
+  /** Seconds until the damage falls; 0 when it fell with the start of the attack. */
+  due: number;
   /** Hit points of the whole attack. */
   damage: number;
   /** Weapon range in tiles, for weapons that run their full length. */
@@ -87,8 +89,6 @@ const TAU = Math.PI * 2;
 const BUSY = 45;
 /** Seconds a glaive takes to its first target when that flight cannot be found any more. */
 const BOUNCE_WAIT = 0.12;
-/** Seconds in which flames and spines run the length of their reach. */
-const SWEEP_TIME = 0.085;
 /** Taken for abilities, whose events do not say what they do: only sets how bright the hit shows. */
 const ABILITY_DAMAGE = 10;
 /** Baneling acid reaches this far, in tiles. */
@@ -127,9 +127,6 @@ export class CombatEffects {
       const y = shot.y + 0.42;
       p.spawn(Sprite.Sweep, { x: shot.x, y, z: shot.z, life: at + 0.26, size: reach, endSize: reach * 1.06, angle, spin: side, span: 1.15, color: look.color, gain: 0.95, alpha: 0.75 });
       p.spawn(Sprite.Sweep, { x: shot.x, y: y - 0.12, z: shot.z, life: at + 0.3, size: reach * 0.82, endSize: reach * 0.9, angle, spin: side, span: 0.95, color: 0xb88a6a, gain: 0.7, alpha: 0.5 });
-    } else if (look.delivery === 'tendril' && shot.muzzleCount > 0) {
-      const at3 = this.surface(target, shot.x, shot.z, 0.15, 0.5);
-      p.spawn(Sprite.Tendril, { x: shot.muzzles[0], y: shot.muzzles[1], z: shot.muzzles[2], toX: at3.x, toY: at3.y, toZ: at3.z, life: 0.36, size: look.size, color: 0xa04a48, additive: 0 });
     }
   }
 
@@ -164,17 +161,19 @@ export class CombatEffects {
     const burst = look.burst ?? 1;
     // In a big fight a burst shrinks to its first shots, but every attack is still seen
     const shots = Math.max(1, Math.round(burst * Math.min(1, 0.25 + this.bursts.density)));
+    const gap = volleyGap(look.gap ?? 0, shots);
     for (let i = 0; i < shots; i++) {
       const m = (first + ((look.alternate ? shot.count + i : i) % barrels)) * 3;
       const fx = muzzles[m];
       const fy = muzzles[m + 1];
       const fz = muzzles[m + 2];
-      const delay = i * (look.gap ?? 0);
+      const delay = i * gap;
       const at = this.surface(target, fx, fz, 0.5, 0.45);
       const stray = look.stray !== undefined && random() < look.stray;
       if (stray) this.goWide(target, fx, fz, at);
       const rough = Math.hypot(at.x - fx, at.y - fy, at.z - fz);
-      const flight = flightTime(rough, look.speed, look.delivery === 'streak' || look.delivery === 'laser');
+      // What hits at once has to be quicker still
+      const flight = look.delivery === 'laser' ? BEAM_TIME : shot.due > 0 ? Math.min(shot.due, flightTime(rough, look.speed, look.delivery === 'streak') * 1.2) : flightTime(rough, look.speed, look.delivery === 'streak') * 0.75;
       const lead = Math.min(0.4, flight + delay);
       const toX = at.x + bodies.velocityX[target] * lead;
       const toY = at.y;
@@ -189,9 +188,8 @@ export class CombatEffects {
       f.arc = (look.arc ?? 0) * distance * (look.delivery === 'missile' ? 0.6 + random() * 0.8 : 1);
       if (look.delivery === 'streak') this.streak(look, fx, fy, fz, toX, toY, toZ, flight, delay, shot.slender);
       else if (look.delivery === 'laser') {
-        p.spawn(Sprite.Tracer, { x: fx, y: fy, z: fz, toX, toY, toZ, life: 0.07, flight: 0.05, length: distance * 0.75, size: look.size * 2.6, color: look.color, gain: 1.4, alpha: 0.5 });
-        p.spawn(Sprite.Tracer, { x: fx, y: fy, z: fz, toX, toY, toZ, life: 0.07, flight: 0.05, length: distance * 0.7, size: look.size, color: 0xff8060, gain: 2.2 });
-        f.duration = 0.05;
+        p.spawn(Sprite.Tracer, { x: fx, y: fy, z: fz, toX, toY, toZ, life: 0.07, flight: BEAM_TIME, length: distance * 0.75, size: look.size * 2.6, color: look.color, gain: 1.4, alpha: 0.5 });
+        p.spawn(Sprite.Tracer, { x: fx, y: fy, z: fz, toX, toY, toZ, life: 0.07, flight: BEAM_TIME, length: distance * 0.7, size: look.size, color: 0xff8060, gain: 2.2 });
       }
       if (look.cases && !shot.veiled && i % 2 === 0) this.ejectCase(look, fx - ux * 0.35, fy, fz - uz * 0.35, ux, uz, delay);
     }
@@ -200,13 +198,13 @@ export class CombatEffects {
   private streak(look: WeaponLook, x: number, y: number, z: number, toX: number, toY: number, toZ: number, flight: number, delay: number, slender = 1): void {
     const p = this.particles;
     // The faster, the longer it is drawn: at such speeds the eye sees a stroke, not a dot
-    const length = Math.max(look.length ?? 1, Math.min(2.4, Math.hypot(toX - x, toY - y, toZ - z) * 0.32));
+    const length = Math.max(look.length ?? 1, Math.min(look.rim ? 1.5 : 2.4, Math.hypot(toX - x, toY - y, toZ - z) * (look.rim ? 0.21 : 0.32)));
     if (look.solid) {
       p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.9, delay, size: look.size * 1.9, color: look.color, gain: 0.9, alpha: 0.5 });
       p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size, color: look.color, gain: 0.95, additive: 0 });
     } else {
-      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.15, delay, size: look.size * 3.2 * slender, color: look.color, gain: slender, alpha: 0.42 });
-      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size * slender, color: look.color, gain: 3.2 * slender });
+      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.15, delay, size: look.size * 3.2 * slender, color: look.rim ?? look.color, gain: slender, alpha: 0.42 });
+      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size * slender, color: look.color, gain: (look.rim ? 2.1 : 3.2) * slender });
     }
     if (look.vapour) p.spawn(Sprite.Beam, { x, y, z, toX, toY, toZ, life: 0.34, delay: delay + flight * 0.6, size: look.size * 0.5, endSize: look.size * 2.4, color: look.color, gain: 0.35, alpha: 0.24, additive: 0.3 });
   }
@@ -221,11 +219,11 @@ export class CombatEffects {
         if (index === 0 && random() < 0.5 * this.bursts.density) this.wisp(x, y, z, ux, uy, uz, 0.12, delay + 0.05);
         break;
       case 'cannon': {
-        p.spawn(Sprite.Star, { x: x + ux * 0.1, y: y + uy * 0.1, z: z + uz * 0.1, life: 0.08, delay, size: size * 1.3, endSize: size * 1.7, color: look.color, gain: 1.3 });
+        p.spawn(Sprite.Star, { x: x + ux * 0.1, y: y + uy * 0.1, z: z + uz * 0.1, life: 0.07, delay, size: Math.min(1.25, size * 1.3), endSize: Math.min(1.5, size * 1.7), color: look.color, gain: size > 0.95 ? 0.95 : 1.3 });
         p.spawn(Sprite.Tongue, { x, y, z, toX: x + ux * size * 1.6, toY: y + uy * size * 1.6, toZ: z + uz * size * 1.6, life: 0.09, delay, size: size * 0.6, endSize: size * 0.85, color: look.color, gain: 1.15 });
         const floor = this.bursts.groundAt(x, z);
         if (y - floor < 1.8 && size > 0.6) {
-          p.spawn(Sprite.Pool, { x: x + ux * size * 0.5, y: floor + 0.06, z: z + uz * size * 0.5, life: 0.12, delay, size: size * 3.4, color: look.color, gain: 0.35 });
+          p.spawn(Sprite.Pool, { x: x + ux * size * 0.5, y: floor + 0.06, z: z + uz * size * 0.5, life: 0.12, delay, size: size * 2.8, color: look.color, gain: 0.26 });
           if (size > 0.95) {
             // The blast sweeps the ground on both sides of the barrel
             this.bursts.dust(x + ux * 0.5, floor, z + uz * 0.5, 7, 0.8, delay);
@@ -283,37 +281,41 @@ export class CombatEffects {
     const uz = dz / away;
     const reach = wide ? Math.max(2.1, Math.min(away + 0.4, shot.range + shot.radius + 0.5)) : shot.range + shot.radius;
     const barrels = Math.max(1, shot.muzzleCount);
-    const front = Math.max(look.speed, reach / SWEEP_TIME);
+    // The front reaches the target with the damage
+    const front = Math.max(frontSpeed(look.speed, reach), shot.due > 0 ? (away - bodies.radius[target] * 0.7) / shot.due : 0);
     for (let b = 0; b < Math.min(2, barrels); b++) {
       const x = shot.muzzles[b * 3];
       const y = shot.muzzles[b * 3 + 1];
       const z = shot.muzzles[b * 3 + 2];
       const drop = (this.bursts.groundAt(x, z) + 0.25 - y) / reach;
-      p.spawn(Sprite.Tongue, { x, y, z, toX: x + ux * reach * (wide ? 0.75 : 0.5), toY: y + drop * reach * 0.5, toZ: z + uz * reach * (wide ? 0.75 : 0.5), life: 0.2, size: look.size * (wide ? 0.9 : 0.6), endSize: look.size * 1.4, color: wide ? 0xff9028 : 0xffa848, gain: 0.9, alpha: 0.8 });
+      p.spawn(Sprite.Tongue, { x, y, z, toX: x + ux * reach * 0.8, toY: y + drop * reach * 0.8, toZ: z + uz * reach * 0.8, life: 0.2, size: look.size * (wide ? 0.9 : 0.6), endSize: look.size * 1.4, color: wide ? 0xff9028 : 0xffa848, gain: 0.9, alpha: 0.8 });
       if (!wide) p.spawn(Sprite.Tracer, { x, y, z, toX: x + ux * reach, toY: y + drop * reach, toZ: z + uz * reach, life: reach / front, flight: reach / front, length: reach * 0.7, size: 0.2, color: 0xff8a28, gain: 1.1 });
       const puffs = Math.max(3, this.bursts.some(wide ? 11 : 10));
       for (let k = 0; k < puffs; k++) {
         const fan = wide ? spread(0.55) : spread(0.035);
-        const s = Math.max(look.speed, front * 0.55) * (0.75 + random() * 0.35);
+        const s = front * (0.6 + random() * 0.4);
         const vx = (ux * Math.cos(fan) - uz * Math.sin(fan)) * s;
         const vz = (uz * Math.cos(fan) + ux * Math.sin(fan)) * s;
         p.spawn(Sprite.Flame, {
           x, y, z, vx, vy: drop * s + spread(0.3), vz, life: reach / s * (0.85 + random() * 0.3), delay: (k / puffs) * (wide ? 0.2 : 0.12),
-          size: wide ? 0.18 : 0.12, endSize: look.size * (wide ? 1.5 : 1.5) + random() * 0.2, color: 0xffa83c, endColor: 0xb82a06, gain: 1.1, alpha: 0.8, additive: 0.55, spin: spread(3), drag: wide ? 0.6 : 0,
+          size: 0.2, endSize: look.size * 1.6 + random() * 0.25, color: 0xffa83c, endColor: 0xb82a06, gain: 1.1, alpha: 0.8, additive: 0.55, spin: spread(3), drag: wide ? 0.6 : 0,
         });
       }
     }
-    // Small fires stay on the ground for a moment
+    // Small fires stay on the ground below the stream for a moment
+    const last = Math.min(2, barrels) - 1;
+    const fromX = (shot.muzzles[0] + shot.muzzles[last * 3]) / 2;
+    const fromZ = (shot.muzzles[2] + shot.muzzles[last * 3 + 2]) / 2;
     const steps = Math.ceil(reach / 0.55);
     for (let k = 1; k <= steps; k++) {
       if (random() > 0.35 + this.bursts.density * 0.65) continue;
-      const along = (k / steps) * reach;
-      const side = wide ? spread(along * 0.5) : spread(0.12);
-      const x = shot.x + ux * along - uz * side;
-      const z = shot.z + uz * along + ux * side;
+      const along = ((k - random() * 0.9) / steps) * reach;
+      const side = wide ? spread(along * 0.5) : spread(0.16);
+      const x = fromX + ux * along - uz * side;
+      const z = fromZ + uz * along + ux * side;
       const y = this.bursts.groundAt(x, z);
       const at = along / front;
-      p.spawn(Sprite.Flame, { x, y: y + 0.1, z, vy: 0.7, life: 0.45 + random() * 0.4, delay: at, size: 0.3, endSize: 0.12, color: 0xffa838, endColor: 0xa82006, gain: 1.5, additive: 0.7, spin: spread(1.5) });
+      p.spawn(Sprite.Flame, { x, y: y + 0.1, z, vy: 0.7, life: 0.45 + random() * 0.4, delay: at, size: 0.2 + random() * 0.2, endSize: 0.1, color: 0xffa838, endColor: 0xa82006, gain: 1.5, additive: 0.7, spin: spread(1.5) });
       if (k % 3 === 0) p.spawn(Sprite.Smoke, { x, y: y + 0.3, z, vy: 0.9, life: 0.8, delay: at + 0.15, size: 0.2, endSize: 0.7, color: 0x2a2624, alpha: 0.22, additive: 0, spin: spread(1) });
     }
     this.bursts.scorch(shot.x + ux * reach * 0.7, shot.z + uz * reach * 0.7, wide ? 0.8 : 0.5, 4);
@@ -331,7 +333,7 @@ export class CombatEffects {
     const ux = dx / away;
     const uz = dz / away;
     const reach = shot.range + shot.radius;
-    const front = Math.max(look.speed, reach / SWEEP_TIME);
+    const front = frontSpeed(look.speed, reach);
     const spacing = 0.42 / Math.max(0.6, Math.min(1, 0.5 + this.bursts.density * 0.5));
     for (let along = shot.radius * 0.9; along <= reach; along += spacing) {
       const at = along / front;
@@ -393,9 +395,9 @@ export class CombatEffects {
         p.spawn(Sprite.Cuts, { x, y: y + over, z: z + over * 0.6, life: 0.11, size: look.size, angle: heading + side * 0.6, strokes: 2, color: look.color, gain: 1.1, alpha: 0.8 });
         break;
       case 'weld':
-        p.spawn(Sprite.Star, { x, y, z, life: 0.1, size: 0.55, color: 0xbfe4ff, gain: 2.6 });
-        p.spawn(Sprite.Glow, { x, y, z, life: 0.16, size: 0.7, color: 0x7fc4ff, gain: 1.4 });
-        this.bursts.sparks(at, 7, 0xffc870, 2.6);
+        p.spawn(Sprite.Star, { x, y, z, life: 0.08, size: 0.28, color: 0xbfe4ff, gain: 1.1 });
+        p.spawn(Sprite.Glow, { x, y, z, life: 0.12, size: 0.34, color: 0x7fc4ff, gain: 0.55 });
+        this.bursts.sparks(at, 5, 0xffc870, 2.2);
         break;
       case 'sweep': {
         this.bursts.dust(x, this.bursts.groundAt(x, z), z, 3, 0.5);
@@ -521,6 +523,43 @@ export class CombatEffects {
     if (look.muzzle !== 'none') this.muzzle(look, x, y, z, 0, 1, 0, 0, 0);
   }
 
+  /**
+   * A big gun gathers itself for a shot: light is drawn in from all sides, faster and denser towards the end, and a ball grows in the muzzle.
+   * Call every frame; `amount` runs from 0 at the order to 1 at the shot.
+   */
+  gather(at: Point3, amount: number, dt: number, color = 0xff6a2a): void {
+    if (amount <= 0) return;
+    const p = this.particles;
+    const swell = amount * amount;
+    const hum = 1 + Math.sin(this.now * (24 + amount * 60)) * 0.12 * amount;
+    p.spawn(Sprite.Glow, { x: at.x, y: at.y, z: at.z, life: 0.025, size: (0.3 + swell * 1.1) * hum, color, gain: 0.5 + swell * 0.6 });
+    p.spawn(Sprite.Glow, { x: at.x, y: at.y, z: at.z, life: 0.025, size: (0.08 + swell * 0.36) * hum, color: 0xffd0a0, gain: 0.8 + swell * 0.7 });
+    const thick = 0.4 + this.bursts.density * 0.6;
+    for (let i = Math.floor(dt * (24 + swell * 150) * thick + random()); i > 0; i--) {
+      const a = random() * TAU;
+      const up = spread(0.8);
+      const r = (0.7 + random() * 0.7) * (0.8 + amount * 0.5);
+      const flat = Math.sqrt(1 - up * up) * r;
+      const life = 0.45 - amount * 0.22;
+      const ox = Math.cos(a) * flat;
+      const oy = up * r;
+      const oz = Math.sin(a) * flat;
+      p.spawn(Sprite.Spark, { x: at.x + ox, y: at.y + oy, z: at.z + oz, vx: -ox / life, vy: -oy / life, vz: -oz / life, life, size: 0.07 + random() * 0.06, endSize: 0.04, color: random() < 0.3 ? 0xffc890 : color, gain: 1.7 });
+    }
+    if (random() < dt * 14 * swell) {
+      const a = random() * TAU;
+      p.spawn(Sprite.Lightning, { x: at.x + Math.cos(a) * 0.7, y: at.y + spread(0.4), z: at.z + Math.sin(a) * 0.7, toX: at.x, toY: at.y, toZ: at.z, life: 0.07, size: 0.09, color: 0xffa060, gain: 1.3 });
+    }
+  }
+
+  /** An aircraft on its way down drags fire and black smoke behind it. */
+  falling(at: Point3, size: number, dt: number): void {
+    if (random() > dt * 46 * (0.35 + this.bursts.density * 0.65)) return;
+    const p = this.particles;
+    p.spawn(Sprite.Smoke, { x: at.x + spread(0.12), y: at.y, z: at.z + spread(0.12), vx: spread(0.3), vy: 0.5 + random() * 0.4, vz: spread(0.3), life: 0.8 + random() * 0.5, size: 0.2 + size * 0.12, endSize: 0.5 + size * 0.5, color: 0x2e2a28, alpha: 0.42, additive: 0, drag: 1, spin: spread(1.2) });
+    if (random() < 0.5) p.spawn(Sprite.Flame, { x: at.x, y: at.y, z: at.z, vx: spread(0.3), vy: 0.4, vz: spread(0.3), life: 0.2 + random() * 0.15, size: 0.18 + size * 0.14, endSize: 0.08, color: 0xffa040, endColor: 0x9a2004, gain: 1.2, additive: 0.6 });
+  }
+
   /** A living cord, such as the tongue of a Viper: wet flesh with a light edge, out to share `out` of the way. */
   tongue(from: Point3, x: number, y: number, z: number, out: number, flesh = 0x4a1226, edge = 0xa8525e): void {
     const dx = (x - from.x) * out;
@@ -599,6 +638,17 @@ export class CombatEffects {
       p.spawn(Sprite.Spark, { x: x + cx, y: y + spread(0.5), z: z + cz, vx: cx * out, vz: cz * out, life: 0.24 + random() * 0.2, size: 0.09, color: 0xa8d4ff, gain: 2, drag: 1.5 });
     }
     this.bursts.dust(x, this.field.heightAt(x, z), z, 6, 0.9);
+  }
+
+  /** The attack was called off after its shot had left: whatever is still under way does no harm. */
+  recall(attacker: number): void {
+    const { flights } = this;
+    let kept = 0;
+    for (const f of flights) {
+      if (f.attacker === attacker && f.start + f.duration > this.now) this.spare.push(f);
+      else flights[kept++] = f;
+    }
+    flights.length = kept;
   }
 
   /** Whether something is still on its way to this body. */
@@ -693,7 +743,7 @@ export class CombatEffects {
         // Wobbles as it flies
         const wobble = 1 + Math.sin(this.now * 40 + f.seed * 20) * 0.12;
         p.respawn(f.body, Sprite.Drop, { x, y, z, vx: ux * speed, vy: uy * speed, vz: uz * speed, life: 0.05, size: size * 1.35 * wobble, color, gain: 0.95, additive: 0.1 });
-        p.respawn(f.glow, Sprite.Glow, { x, y, z, life: 0.2, size: size * 4, color, gain: 0.75 });
+        p.respawn(f.glow, Sprite.Glow, { x, y, z, life: 0.2, size: size * (look.ribbon ? 2.2 : 4), color, gain: 0.75 });
       }
     }
     this.trail(f, beforeX, beforeY, beforeZ, ux, uy, uz, moved);
@@ -715,6 +765,14 @@ export class CombatEffects {
       f.trailed = 0;
       p.spawn(Sprite.Beam, { x: f.px, y: f.py, z: f.pz, toX: f.x, toY: f.y, toZ: f.z, life: missile ? 0.5 : 0.28, size: look.size * 0.6, endSize: look.size * (missile ? 2.4 : 1.6), color: 0xa8a298, gain: 0.45, alpha: missile ? 0.34 : 0.24, additive: 0 });
       f.px = f.x; f.py = f.y; f.pz = f.z;
+      return;
+    }
+    if (look.ribbon) {
+      // Joined pieces that narrow with age: together they taper from the ball back to nothing
+      if (step <= 0 || step > 4) return;
+      const seg = { x, y, z, toX: f.x, toY: f.y, toZ: f.z, endSize: 0.01 };
+      p.spawn(Sprite.Beam, { ...seg, life: 0.26, size: look.size * 0.9, color: look.color, endColor: 0x8a1404, gain: 0.7, alpha: 0.5, additive: 0.6 });
+      p.spawn(Sprite.Beam, { ...seg, life: 0.17, size: look.size * 0.34, color: 0xffb070, endColor: look.color, gain: 1.1, alpha: 0.8 });
       return;
     }
     // A thrown body is to be seen itself; it only loses a few drops of slime
@@ -761,7 +819,7 @@ export class CombatEffects {
     const at = this.aim;
     at.x = x; at.y = y; at.z = z;
     const organic = look.tint === Tint.Acid;
-    if (look.blast > 0) bursts.explosion(at, look.blast, organic || look.tint === Tint.Cold || look.mark === 'plasma' || look.mark === 'spore', look.color);
+    if (look.blast > 0) bursts.explosion(at, look.blast, organic || look.tint === Tint.Cold || look.mark === 'plasma' || look.mark === 'spore', look.color, ux, uz);
     else if (look.delivery === 'streak' && !look.solid) {
       p.spawn(Sprite.Star, { x: x - ux * 0.05, y, z: z - uz * 0.05, life: 0.07, size: 0.24 + look.weight * 0.55, color: look.color, gain: 1.9 });
     } else if (look.delivery === 'laser') {
@@ -820,10 +878,10 @@ export class CombatEffects {
     const speed = 26;
     for (let i = 0; i < 3; i++) {
       this.particles.spawn(i === 0 ? Sprite.Glow : Sprite.Flame, {
-        x, y: y + speed * delay + i * 0.5, z, vy: -speed, life: delay, size: 0.9 - i * 0.2, endSize: 0.7 - i * 0.2, color: i === 0 ? 0xfff0c8 : 0xffa040, gain: 2.4,
+        x, y: y + speed * delay + i * 0.5, z, vy: -speed, life: delay, size: 0.6 - i * 0.12, endSize: 0.45 - i * 0.12, color: i === 0 ? 0xffe0a8 : 0xff8c34, gain: 0.95,
       });
     }
-    this.particles.spawn(Sprite.Ring, { x, y: y + 0.1, z, life: 0.4, delay, size: 0.4, endSize: 3, color: 0xffc070, gain: 1.4, alpha: 0.7 });
+    this.particles.spawn(Sprite.Ring, { x, y: y + 0.1, z, life: 0.4, delay, size: 0.4, endSize: 2, color: 0xffc070, gain: 0.7, alpha: 0.35 });
     this.bursts.sparks({ x, y: y + 0.2, z }, 12, 0xffb050, 3.5, delay);
     this.dust(x, y, z, 10, 1.3, delay);
     this.scorch(x, z, 0.8, 8);
@@ -939,7 +997,7 @@ export class CombatEffects {
   /** A welder at work inside a structure. */
   weld(at: Point3, busy: number, dt: number): void {
     if (random() > dt * busy * 5) return;
-    this.particles.spawn(Sprite.Glow, { x: at.x, y: at.y, z: at.z, life: 0.07, size: 0.26, endSize: 0.12, color: 0xbfe0ff, gain: 1.1 });
+    this.particles.spawn(Sprite.Glow, { x: at.x, y: at.y, z: at.z, life: 0.07, size: 0.17, endSize: 0.09, color: 0xbfe0ff, gain: 0.7 });
     this.bursts.sparks(at, 3, 0xffd090, 1.7);
   }
 
@@ -948,8 +1006,8 @@ export class CombatEffects {
     const p = this.particles;
     const at = { x, y: y + 0.3, z };
     const floor = this.bursts.groundAt(x, z);
-    p.spawn(Sprite.Glow, { x, y: at.y, z, life: 0.13, size: 1.7, endSize: 0.9, color: 0xb8f050, gain: 0.95 });
-    p.spawn(Sprite.Pool, { x, y: floor + 0.06, z, life: 0.3, size: 4.4, color: 0x8ae030, gain: 0.28 });
+    p.spawn(Sprite.Glow, { x, y: at.y, z, life: 0.06, size: 1.15, endSize: 0.9, color: 0xb8f050, gain: 0.95 });
+    p.spawn(Sprite.Pool, { x, y: floor + 0.06, z, life: 0.26, size: 3.6, color: 0x8ae030, gain: 0.22 });
     p.spawn(Sprite.Ring, { x, y: floor + 0.08, z, life: 0.34, size: 0.6, endSize: 4.6, color: 0x98e040, gain: 0.7, alpha: 0.4 });
     for (let i = Math.max(8, this.bursts.some(26)); i > 0; i--) {
       // A crown of ropes thrown outwards
@@ -959,7 +1017,7 @@ export class CombatEffects {
     }
     for (let i = Math.max(4, this.bursts.some(9)); i > 0; i--) {
       const a = random() * TAU;
-      p.spawn(Sprite.Smoke, { x, y: at.y, z, vx: Math.cos(a) * 2.6, vy: 0.3 + random() * 1.2, vz: Math.sin(a) * 2.6, life: 0.4 + random() * 0.3, size: 0.6, endSize: 1.5, color: 0x6a9c20, alpha: 0.42, additive: 0.1, drag: 3, spin: spread(2) });
+      p.spawn(Sprite.Smoke, { x: x + Math.cos(a) * 0.5, y: at.y, z: z + Math.sin(a) * 0.5, vx: Math.cos(a) * 3.4, vy: 0.3 + random() * 0.9, vz: Math.sin(a) * 3.4, life: 0.35 + random() * 0.25, size: 0.35, endSize: 1, color: 0x587f1e, gain: 0.75, alpha: 0.3, additive: 0.1, drag: 3, spin: spread(2) });
     }
     this.bursts.chips(0x5a6a24, x, at.y, z, 0, 0, 6, 0.09, floor);
     if (this.bodies) {

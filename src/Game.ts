@@ -1128,7 +1128,8 @@ export class Game {
 
   /** Ability projectiles; weapon attacks are drawn from the attacker's own muzzle. */
   private showProjectile(event: { fromX: number; fromY: number; toX: number; toY: number; unitType: number; speed: number; attacker?: number }): void {
-    if (event.attacker !== undefined) return;
+    // The mine's missile leaves the mine by itself, in time to arrive with its damage
+    if (event.attacker !== undefined || event.unitType === UnitType.WidowMine) return;
     const tiles = 1 / TILE_SIZE;
     if ((event.unitType === UnitType.Raven || event.unitType === UnitType.Battlecruiser)
       && this.view.entities.castBolt(event.unitType, event.fromX * tiles, event.fromY * tiles, event.toX * tiles, event.toY * tiles, event.speed * tiles)) return;

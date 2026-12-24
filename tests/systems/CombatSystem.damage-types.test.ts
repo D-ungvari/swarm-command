@@ -508,3 +508,15 @@ describe('armour tags', () => {
     expect(hpCurrent[beside]).toBe(35);
   });
 });
+
+describe('automatic targets', () => {
+  it('leaves an unarmed unit for a soldier that comes into reach', () => {
+    const marine = unit({ x: 320, y: 320, factionId: Faction.Terran, unitTypeId: UnitType.Marine, hp: 45, damage: 6, range: 160, cooldown: 610 });
+    const host = unit({ x: 400, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Infestor, hp: 400, damage: 0 });
+    combatSystem(world, 1 / 60, 1, map);
+    expect(targetEntity[marine]).toBe(host);
+    const zergling = unit({ x: 440, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 35, damage: 5, range: 3 });
+    for (let time = 1; time < 3; time += 0.1) combatSystem(world, 0.1, time, map);
+    expect(targetEntity[marine]).toBe(zergling);
+  });
+});

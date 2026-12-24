@@ -292,6 +292,17 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       }
     }
 
+    if (targetEntity[eid] >= 1 && commandMode[eid] !== CommandMode.AttackTarget && commandMode[eid] !== CommandMode.Move && gameTime >= nextAutoAcquireTime[eid]) {
+      nextAutoAcquireTime[eid] = gameTime + RETHINK_SECONDS;
+      const better = betterTarget(world, eid, targetEntity[eid], groundRange, airRange, fixed || commandMode[eid] === CommandMode.HoldPosition);
+      if (better > 0) {
+        pendingDamage[targetEntity[eid]] -= atkDamage[eid];
+        pendingDamage[better] += atkDamage[eid];
+        targetEntity[eid] = better;
+        movePathIndex[eid] = -1;
+      }
+    }
+
     const tgt = targetEntity[eid];
     if (tgt < 1) continue;
 
@@ -609,6 +620,24 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     }
   }
   burstDyingBanelings(world, gameTime, resources, events);
+}
+
+/** Pause between two looks around for something more worth shooting at. */
+const RETHINK_SECONDS = 0.25;
+
+const fightsBack = (world: World, eid: number): boolean => atkDamage[eid] > 0 && !hasComponents(world, eid, BUILDING | WORKER);
+
+/**
+ * A target that was picked automatically is only kept while nothing better turns up, as in SC2:
+ * soldiers come before unarmed units and structures, and one that can be hit now before one that has to be chased.
+ */
+function betterTarget(world: World, eid: number, target: number, groundRange: number, airRange: number, still: boolean): number {
+  const soldier = fightsBack(world, target);
+  const reach = bodyGap(eid, target) <= (isAir[target] === 1 ? airRange : groundRange);
+  if (soldier && reach) return 0;
+  const scan = (range: number): number => (soldier || still ? range : Math.max(range + TILE_SIZE, MIN_SCAN_RANGE));
+  const other = findBestTarget(world, eid, scan(groundRange), scan(airRange));
+  return other > 0 && other !== target && (fightsBack(world, other) || (!soldier && !reach && bodyGap(eid, other) <= (isAir[other] === 1 ? airRange : groundRange))) ? other : 0;
 }
 
 const MIN_SCAN_RANGE = 5 * TILE_SIZE;

@@ -5,7 +5,7 @@ Models are code (Three.js, strict TypeScript, no binary assets). Everything stay
 ## What the owner wants, in order
 1. **Movement that carries weight.** Above all the legs of the Zerg while they run.
 2. **Attacks you can see and feel.** Marine bullets that are visible on the way and visibly hit. Melee blows that connect with the target and do the damage at that moment.
-3. **More detail and better materials**, on the designs we have. They are distinct and recognisable already: keep each silhouette, proportions and character. Do not redesign towards StarCraft's models.
+3. **More detail and better materials**, on the designs we have. They are distinct and recognisable already: keep each silhouette, proportions and character. Do not redesign towards StarCraft's models. The Roach and the Ravager are the exceptions, see below.
 
 If 1 or 2 suffers from 3, leave 3 out.
 
@@ -15,6 +15,16 @@ If 1 or 2 suffers from 3, leave 3 out.
 - A Marine's bullet is a spark 0.09 tiles wide at 45 tiles per second: about 0.1 s on the screen at full range. Its muzzle flash lasts 0.07 s.
 - The target flashes white for 0.11 s when it loses health, before the bullet arrives. Flesh, shell and steel all answer alike.
 - Every leg cycle has a stride constant set by hand. Nothing measures whether feet stay planted, and legs stand still while a unit turns on the spot.
+
+## Roach and Ravager: new shape, first in line
+The owner could hardly recognise the Roach, and the Ravager looks as if a chimney grew out of its back.
+Begin with `roach-ravager--a60bfdf8a8f88ade2.patch`: it answers most of this already.
+- **Roach.** Today a long, low grub of even rings. Wanted: a squat, broad beast under one domed shell with dark spines, large scythe limbs raised at the shoulders, a low head with green bile glowing in the mouth. Must be told from Zergling, Ravager and Hydralisk at 60 px, seen from behind. In the patch: the shell is quilted all over like a cushion; use fewer, larger plates with real edges. A little over the triangle limit for its size.
+- **Ravager.** Today a pipe standing on the back. Wanted: the launcher grows out of the body, rooted in the shell, as wide as the animal and lower than now, visibly full of glowing bile; the whole body braces when it fires. In the patch: the crown of petals reads as a flower and hides the head from the game camera; make them shorter, thicker and leaning back. 23,000 triangles; bring it under 22,000.
+- Both: idle and attack look the same in a still. Spitting and lobbing need a clear windup and release.
+
+## Decided: damage lands on contact
+Attacks get StarCraft II's damage point: the attack starts, the damage follows at the point, and leaving too early cancels it. This is a change to the simulation, made in stage 1 by the lead, with timings from a cited source, pinned in `tests/data/Sc2Stats.test.ts`, and followed by `observe` runs for balance. The time between attacks stays the same. The computer's own stutter-stepping must respect it. Model agents take the contact time from the state they are given and never write one down themselves.
 
 ## Stage 1: shared work, by one agent, before any model
 Owns `kit/anim.ts`, `kit/model.ts` (AnimState), `EntityRenderer.ts`, `fx/`, the viewer and its tools.
@@ -28,7 +38,7 @@ Owns `kit/anim.ts`, `kit/model.ts` (AnimState), `EntityRenderer.ts`, `fx/`, the 
 - **Tools**: a `duel` mode in the viewer (attacker, target at true range, real effects) and a film strip of 8 to 12 frames around contact; a measurement of how far planted feet slide.
 
 ## Stage 2: pilots, approved by the owner before the rest starts
-Marine, Zergling, Roach, Ultralisk. Together they cover bullets, light melee, spit and heavy melee, and feet from quick to heavy. Delivered as short clips of a real fight, not only stills.
+Roach and Ravager first, then Marine, Zergling and Ultralisk. Together they cover spit, a lobbed shot, bullets, light and heavy melee, and feet from quick to heavy. Delivered as short clips of a real fight, not only stills.
 
 ## Stage 3: everything else, 8 to 10 agents at a time
 Order: units that fight in melee, then massed ranged units, then vehicles and flyers, workers and casters, structures last.
@@ -50,7 +60,7 @@ Six lines, written before touching code: weight and gait (which feet move togeth
 - Read CLAUDE.md, `src/render3d/models/README.md` and the kit first. Edit only your own files; shared helpers for your models go in a new file beside them. A fault in a shared file goes in your report.
 - The new materials are in (`unitShading.ts`); see the advice in README.md here.
 - Animators run for every visible unit in every frame: no allocation.
-- No unit stats, no game rules. No downloaded models, textures or logos.
+- Model agents change no unit stats and no game rules. No downloaded models, textures or logos.
 - Render with `shot.sh` from this folder, run from the root of your worktree. One command at a time. No test suites or builds.
 - LOOK at every image and film strip, name the three worst flaws, fix them, repeat: at least five rounds.
 - Commit only your files, one commit per model. Do not push. `npx tsc -p tsconfig.tests.json --noEmit` clean before you report.

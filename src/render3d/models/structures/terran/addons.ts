@@ -1,7 +1,8 @@
 import type { BufferGeometry } from 'three';
-import { block, cylinder, lathe, ModelBuilder, Pattern, plate, S, smooth, tint, lerp, TAU, type Model, type Surface, type Vec3 } from '../../../kit';
-import { blink, chip, radial, Rig, rod, slab, T } from './parts';
-import { beam, courses, Face, hose, inset, prism, skin, strut, type P2, type Put } from './plating';
+import { block, cylinder, lathe, ModelBuilder, Pattern, plate, S, smooth, tint, lerp, TAU, type Model, type Poses, type Surface, type Vec3 } from '../../../kit';
+import { blink, radial, Rig, slab, T } from './parts';
+import { beam, chip, courses, Face, hose, inset, prism, rod, skin, strut, type P2, type Put } from './plating';
+import { resize } from './worksKit';
 
 const SERUM = tint(S.lightGreen, 0x18e050, { glow: 1.1 });
 const SCREEN = tint(S.lightGreen, 0x22e060, { glow: 0.8 });
@@ -48,6 +49,63 @@ function umbilicals(put: Put, signal: Surface, roots: readonly [readonly Vec3[],
   });
 }
 
+/** Ballistic hop: rises to `up` and falls to `down` (negative) while u runs from 0 to 1. */
+const hop = (u: number, up: number, down: number): number => 4 * up * u * (1 - u) + down * u * u;
+const span = (v: number, from: number, to: number): number => Math.max(0, Math.min(1, (v - from) / (to - from)));
+
+/** Death of the Tech Lab: the tank swells and bursts, its cap flies off, and the head drops from its neck and rolls forward. */
+function burst(p: Poses, death: number): void {
+  const swell = span(death, 0, 0.16);
+  const spent = smooth(span(death, 0.16, 0.36));
+  resize(p.swell, (1 + 0.28 * swell) * (1 - spent));
+  resize(p.serum, 1 - spent);
+  const flight = span(death, 0.14, 0.75);
+  p.cap.y = hop(flight, 0.42, -0.86);
+  p.cap.x = -0.16 * flight;
+  p.cap.z = -0.3 * flight;
+  p.cap.rx = -2.3 * flight;
+  p.cap.rz = 0.5 * flight;
+  const slump = smooth(span(death, 0.2, 0.7));
+  p.cage.rx = -0.42 * slump;
+  p.cage.y = -0.16 * slump;
+  p.mast.rx = -0.85 * smooth(span(death, 0.3, 0.85));
+  p.mast.rz = -0.2 * slump;
+  const fall = span(death, 0.1, 0.5);
+  const roll = smooth(span(death, 0.42, 1));
+  const bounce = Math.abs(Math.sin(span(death, 0.5, 0.8) * Math.PI)) * 0.05;
+  p.head.y = -0.3 * fall * fall + bounce;
+  p.head.z = 0.2 * fall + 0.16 * roll;
+  p.head.x = -0.08 * fall - 0.08 * roll;
+  p.head.rx = 0.45 * fall * fall + 0.3 * roll;
+  p.head.rz = 0.75 * roll;
+  p.radar.rz = -0.7 * slump;
+  p.radar.y = -0.22 * slump;
+  resize(p.arcA, 0); resize(p.arcC, 0);
+  resize(p.arcB, death > 0.03 && death < 0.12 ? 1 : 0);
+}
+
+/** Death of the Reactor: the armour is blown off the dome, the columns buckle, and the dome falls into the core. */
+function cave(p: Poses, death: number): void {
+  const fall = span(death, 0.18, 0.62) ** 2;
+  const rock = death > 0.62 ? Math.sin((death - 0.62) * 24) * Math.exp(-(death - 0.62) * 9) * 0.05 : 0;
+  p.dome.y = 0.05 * smooth(span(death, 0, 0.14)) - 0.6 * fall;
+  p.dome.rz = -0.24 * fall + rock;
+  p.dome.rx = 0.16 * fall + rock;
+  p.pistons.sy = 1 - 0.85 * fall;
+  p.core.sy = p.rotor.sy = 1 - 0.8 * fall;
+  p.core.y = p.rotor.y = -0.2 * fall;
+  p.ringA.y = p.ringB.y = -0.3 * fall;
+  for (let i = 0; i < 4; i++) {
+    const petal = p[PETALS[i]];
+    const u = span(death, 0.04 + i * 0.05, 0.6 + i * 0.05);
+    petal.x = (i === 0 || i === 1 ? 0.3 : -0.3) * u;
+    petal.z = (i === 0 || i === 3 ? 0.3 : -0.3) * u;
+    petal.y = hop(u, 0.28, -0.2);
+    petal.rx = (i === 0 || i === 3 ? 0.5 : -0.5) * u;
+    petal.rz = (i === 0 || i === 1 ? -0.5 : 0.5) * u;
+  }
+}
+
 /** Direction the head looks in, for its eyelids. */
 const EYE_Y = 0.52;
 const EYE_Z = 0.85;
@@ -58,8 +116,9 @@ export function techLab(): Model {
   const YAW = -0.42;
   const NECK: Vec3 = [0.1, 0.62, 0.02];
   const RADAR: Vec3 = [0.74, 0.86, -0.34];
-  b.part('body').part('head', NECK).part('lens', NECK, 'head').part('serum', NECK).part('screens').part('lamps')
-    .part('swell', NECK).part('radar', RADAR).part('lids', NECK, 'head').part('arcA').part('arcB').part('arcC');
+  b.part('body').part('head', NECK).part('lens', NECK, 'head').part('serum', NECK).part('screens').part('mast', [0.14, 0.78, -0.08]).part('lamps', [0, 0, 0], 'mast')
+    .part('swell', NECK).part('radar', RADAR).part('lids', NECK, 'head').part('arcA').part('arcB').part('arcC')
+    .part('cage', NECK).part('cap', [-0.02, 1.02, -0.57]);
   const put: Put = (g, s) => { b.add('body', g, s); };
   // Shapes are built around +Y, then leaned toward the front (head) or the back right (tank)
   const lean = (part: string, pitch: number, yaw: number, lift = 0): Put => (g, s) => {
@@ -76,34 +135,42 @@ export function techLab(): Model {
 
   return b.build({ height: 1.32, radius: 1.05 }, (p, s) => {
     const t = s.time;
+    // The parent's production only stirs the instruments; its own research takes over the whole lab
     const busy = s.busy;
+    const study = s.research;
     const live = smooth((s.build - 0.93) / 0.07);
-    // The head looks about in slow, separate glances; at work it stares and trembles over the sample
+    // The head looks about in slow, separate glances; in research it stares and trembles over the sample
     const glance = 0.26 * Math.sin(t * 0.31 + s.seed * 6) + 0.12 * smooth(Math.sin(t * 0.9) * 3 + 0.5);
-    p.head.ry = lerp(glance, 0.03 * Math.sin(t * 9), busy) * live;
-    p.head.rx = lerp(Math.sin(t * 0.8) * 0.035, 0.1 + 0.02 * Math.sin(t * 13), busy);
-    // Eyelids: two shutters that close for a moment now and then, wide open at work
+    p.head.ry = lerp(glance, 0.03 * Math.sin(t * 9), study) * live;
+    p.head.rx = lerp(Math.sin(t * 0.8) * 0.035 + 0.07 * s.open, 0.1 + 0.02 * Math.sin(t * 13), study);
+
+    // Eyelids: two shutters that close for a moment now and then
     const blinkAt = (t * 0.19 + s.seed) % 1;
     const shut = live * smooth(1 - Math.abs(blinkAt - 0.5) / 0.03);
     p.lids.sx = p.lids.sy = p.lids.sz = 1;
     p.lids.y = -0.05 * (1 - shut) * EYE_Y;
     p.lids.z = -0.05 * (1 - shut) * EYE_Z;
-    const stare = 1 + busy * (0.07 + 0.05 * Math.sin(t * 6));
+    const stare = 1 + study * (0.07 + 0.05 * Math.sin(t * 6));
     p.lens.sx = stare;
     p.lens.sy = p.lens.sz = 1;
-    // Tank: a lazy bubble column; at work the light swells out past the cage
-    p.serum.sx = p.serum.sy = p.serum.sz = 0.985 + 0.015 * Math.sin(t * lerp(1.4, 6, busy > 0.5 ? 1 : 0));
-    const swell = 0.8 + busy * (0.255 + 0.02 * Math.sin(t * 6.5));
+    // Tank: a lazy bubble column; it bubbles faster during production, and in research the light swells out past the cage
+    p.serum.sx = p.serum.sy = p.serum.sz = 0.985 + 0.015 * lerp(Math.sin(t * 1.4), Math.sin(t * 7), busy);
+    // Training: the pumps work and the column jumps in its glass
+    const pump = busy * (1 - study) * 0.045 * Math.sin(t * 9) * (0.6 + 0.4 * Math.sin(t * 2.3));
+    p.serum.y = pump * 0.56;
+    p.serum.z = pump * -0.83;
+    const swell = 0.8 + study * (0.255 + 0.02 * Math.sin(t * 6.5));
     p.swell.sx = p.swell.sy = p.swell.sz = swell;
     p.radar.ry = -(t * 0.8 + busy * ((t * 2) % TAU));
-    p.screens.y = busy > 0.5 && blink(t, 0.5, 0.2, s.seed) ? -0.02 : 0;
-    p.lamps.y = blink(t, 1.3, 0.45, s.seed) ? 0 : -0.05;
+    p.screens.y = busy > 0.5 && blink(t, 0.45, 0.4, s.seed) ? -0.02 : 0;
+    p.lamps.y = blink(t, busy > 0.5 ? 0.5 : 1.3, 0.45, s.seed) ? 0 : -0.05;
     // Discharges jump from the mast to the tank: one of three bolts at a time, with pauses
     const beat = Math.floor(t * 17);
-    const flash = busy > 0.6 && (t * 0.9) % 1 < 0.55 ? (beat * 7 + ((beat / 3) | 0)) % 4 : 3;
+    const flash = study > 0.6 && (t * 0.9) % 1 < 0.55 ? (beat * 7 + ((beat / 3) | 0)) % 4 : 3;
     p.arcA.sx = p.arcA.sy = p.arcA.sz = flash === 0 ? 1 : 0;
     p.arcB.sx = p.arcB.sy = p.arcB.sz = flash === 1 ? 1 : 0;
     p.arcC.sx = p.arcC.sy = p.arcC.sz = flash === 2 ? 1 : 0;
+    if (s.death > 0) burst(p, s.death);
   });
 
   function radar(): void {
@@ -216,7 +283,8 @@ export function techLab(): Model {
     const add = lean('body', -0.98, yaw);
     add(cylinder(0.26, 0.29, 0.14, 14).translate(0, 0.19, 0), SLATE);
     add(cylinder(0.275, 0.275, 0.04, 14).translate(0, 0.285, 0), S.steel);
-    add(rod(0.19, 0.34, 14).translate(0, 0.46, 0), GREENHOUSE);
+    const cage = lean('cage', -0.98, yaw);
+    cage(rod(0.19, 0.34, 14).translate(0, 0.46, 0), GREENHOUSE);
     const swell = lean('swell', -0.98, yaw);
     swell(rod(0.222, 0.27, 14).translate(0, 0.46, 0), LIQUID);
     const serum = lean('serum', -0.98, yaw);
@@ -224,17 +292,18 @@ export function techLab(): Model {
     for (let i = 0; i < 6; i++) {
       const a = ((i + 0.5) * Math.PI) / 3;
       serum(chip(0.085, 0.27, 0.02).translate(0, 0.46, 0.2).rotateY(a), LIQUID);
-      add(block(0.055, 0.36, 0.05, { bevel: 0.012 }).translate(0, 0.46, 0.215).rotateY(a + Math.PI / 6), DECK);
+      cage(block(0.055, 0.36, 0.05, { bevel: 0.012 }).translate(0, 0.46, 0.215).rotateY(a + Math.PI / 6), DECK);
     }
-    for (const y of [0.4, 0.52]) add(lathe([[0.222, y - 0.012], [0.232, y], [0.222, y + 0.012]], 16, true), S.steel);
+    for (const y of [0.4, 0.52]) cage(lathe([[0.222, y - 0.012], [0.232, y], [0.222, y + 0.012]], 16, true), S.steel);
+    const lid = lean('cap', -0.98, yaw);
     const cap = [level(octagon(0.25, 0.11), 0.62), level(octagon(0.285, 0.12), 0.645), level(octagon(0.285, 0.12), 0.74), level(octagon(0.24, 0.1), 0.79)];
-    add(skin(cap), SLATE);
-    for (let i = 0; i < 8; i++) add(Face.between(cap[1], cap[2], i).plate(0.06, 0.05, 0.94, 0.95, { h: 0.012 }), i % 2 ? T.black : S.hazard);
-    add(prism(octagon(0.21, 0.09), [[0.78, 0], [0.81, 0], [0.83, 0.02]]), S.armor);
-    add(cylinder(0.085, 0.1, 0.04, 12).translate(0, 0.845, 0), S.gunmetal);
-    add(rod(0.055, 0.02, 12).translate(0, 0.865, 0), SERUM);
+    lid(skin(cap), SLATE);
+    for (let i = 0; i < 8; i++) lid(Face.between(cap[1], cap[2], i).plate(0.06, 0.05, 0.94, 0.95, { h: 0.012 }), i % 2 ? T.black : S.hazard);
+    lid(prism(octagon(0.21, 0.09), [[0.78, 0], [0.81, 0], [0.83, 0.02]]), S.armor);
+    lid(cylinder(0.085, 0.1, 0.04, 12).translate(0, 0.845, 0), S.gunmetal);
+    lid(rod(0.055, 0.02, 12).translate(0, 0.865, 0), SERUM);
     // Feed lines back to the neck
-    for (const x of [0.2, -0.2]) add(hose([[x * 0.8, 0.1, 0.18], [x, 0.24, 0.29], [x, 0.5, 0.29], [x * 0.9, 0.68, 0.24]], 0.026, 12, 7), S.rubber);
+    for (const x of [0.2, -0.2]) cage(hose([[x * 0.8, 0.1, 0.18], [x, 0.24, 0.29], [x, 0.5, 0.29], [x * 0.9, 0.68, 0.24]], 0.026, 12, 7), S.rubber);
     // Cradle holding up the far end
     put(beam([0.28, 0.2, -0.34], [0.24, 0.72, -0.5], 0.16, 0.09, { bevel: 0.02, taper: [0.7, 0.8] }), S.steel);
   }
@@ -260,13 +329,13 @@ export function techLab(): Model {
     const shoulder = (g: BufferGeometry): BufferGeometry => g.rotateY(YAW - 0.12).translate(NECK[0], NECK[1], NECK[2]);
     put(shoulder(block(0.27, 0.2, 0.26, { bevel: 0.035, taper: [0.8, 0.8] }).translate(0, 0.21, -0.08)), SLATE);
     put(shoulder(block(0.12, 0.04, 0.1, { bevel: 0.012 }).translate(0, 0.32, 0.0)), OCHRE);
-    blade([[-0.02, 0.24, 0.085, 0.09], [-0.12, 0.42, 0.08, 0.085], [-0.3, 0.57, 0.068, 0.065], [-0.54, 0.67, 0.054, 0.045], [-0.74, 0.7, 0.042, 0.026]], 0, 0, DECK);
-    blade([[0.045, 0.3, 0.045, 0.03], [-0.055, 0.475, 0.042, 0.03], [-0.255, 0.625, 0.036, 0.022], [-0.48, 0.715, 0.028, 0.02]], 0, 0, T.pale);
+    blade([[-0.02, 0.24, 0.085, 0.09], [-0.12, 0.42, 0.08, 0.085], [-0.3, 0.57, 0.068, 0.065], [-0.54, 0.67, 0.054, 0.045], [-0.74, 0.7, 0.042, 0.026]], 0, 0, DECK, 'mast');
+    blade([[0.045, 0.3, 0.045, 0.03], [-0.055, 0.475, 0.042, 0.03], [-0.255, 0.625, 0.036, 0.022], [-0.48, 0.715, 0.028, 0.02]], 0, 0, T.pale, 'mast');
     for (const s of [1, -1]) {
-      blade([[-0.04, 0.2, 0.028, 0.1], [-0.13, 0.36, 0.03, 0.09], [-0.28, 0.5, 0.024, 0.055], [-0.42, 0.57, 0.014, 0.02]], 0.115 * s, -0.12 * s, S.armor);
+      blade([[-0.04, 0.2, 0.028, 0.1], [-0.13, 0.36, 0.03, 0.09], [-0.28, 0.5, 0.024, 0.055], [-0.42, 0.57, 0.014, 0.02]], 0.115 * s, -0.12 * s, S.armor, 'mast');
     }
     b.add('lamps', shoulder(rod(0.022, 0.03, 8, 0.014).translate(0, 0.745, -0.68)), S.lightRed);
-    put(shoulder(cylinder(0.03, 0.034, 0.02, 8).translate(0, 0.727, -0.68)), S.gunmetal);
+    b.add('mast', shoulder(cylinder(0.03, 0.034, 0.02, 8).translate(0, 0.727, -0.68)), S.gunmetal);
 
     // Side panniers: armoured wings with a readout on the upper face
     for (const s of [1, -1]) {
@@ -295,7 +364,7 @@ export function reactor(): Model {
   const LIFT = 0.13;
   b.part('body').part('dome', [X, 1.13, 0]).part('iris', [X, 1.48, 0], 'dome').part('core', [X, 0.7, 0]).part('rotor', [X, 0.7, 0]).part('lamps', [X, 1.3, 0], 'dome');
   for (const name of PETALS) b.part(name, [X, 1.3, 0], 'dome');
-  b.part('ringA', [X, 0.7, 0]).part('ringB', [X, 0.7, 0]).part('charge', [X, 1.3, 0], 'dome');
+  b.part('ringA', [X, 0.7, 0]).part('ringB', [X, 0.7, 0]).part('charge', [X, 1.3, 0], 'dome').part('pistons', [X, 0.64, 0]);
   const on = (part: string): Put => (g, s) => { b.add(part, g.translate(X, 0, 0), s); };
   const put = on('body');
   base();
@@ -314,7 +383,7 @@ export function reactor(): Model {
     const throb = smooth(race / 0.12) * (1 - smooth((race - 0.12) / 0.7));
     const beat = lerp(calm * 0.35, 0.45 + 0.55 * throb, busy) * live;
     // The armour of the dome opens a crack with every beat and shows the fire beneath
-    const open = lerp(0.01 * calm, 0.032 + 0.028 * throb, busy) * live;
+    const open = (lerp(0.01 * calm, 0.032 + 0.028 * throb, busy) + 0.02 * s.open) * live;
     for (let i = 0; i < 4; i++) {
       const petal = p[PETALS[i]];
       petal.x = open * (i === 0 || i === 1 ? 0.62 : -0.62);
@@ -330,7 +399,8 @@ export function reactor(): Model {
     p.ringA.y = Math.sin(time * 0.9) * 0.12 + busy * 0.1 * Math.sin(time * 7);
     p.ringB.y = -p.ringA.y;
     p.rotor.ry = -(time * 0.5 + busy * ((time * 6.5) % (Math.PI / 3)));
-    p.lamps.y = blink(time, 1.5, 0.45, s.seed) ? 0 : -0.05;
+    p.lamps.y = blink(time, s.open > 0.2 ? 0.25 : 1.5, 0.45, s.seed) ? 0 : -0.05;
+    if (s.death > 0) cave(p, s.death);
   });
 
   function base(): void {
@@ -380,13 +450,13 @@ export function reactor(): Model {
     for (const [part, y] of [['ringA', 0.72], ['ringB', 0.86]] as const) on(part)(lathe([[0.275, y - 0.035], [0.315, y - 0.025], [0.315, y + 0.025], [0.275, y + 0.035]], 20, true), S.brass);
     const spin = on('rotor');
     for (let i = 0; i < 6; i++) spin(block(0.05, 0.53, 0.045, { bevel: 0.01 }).translate(0, 0.785, 0.325).rotateY((i * Math.PI) / 3), S.gunmetal);
-    put(lathe([[0.3, 1.05], [0.4, 1.08], [0.4, 1.12], [0.3, 1.13]], 20, true), S.steel);
+    on('pistons')(lathe([[0.3, 1.05], [0.4, 1.08], [0.4, 1.12], [0.3, 1.13]], 20, true), S.steel);
     // Coolant columns under the dome's four clamps, each with a hazard-framed service box
     for (let i = 0; i < 4; i++) {
       const add: Put = (g, s) => put(g.rotateY((i * Math.PI) / 2), s);
       add(cylinder(0.085, 0.095, 0.36, 10).translate(0, 0.6, 0.47), SLATE);
       add(lathe([[0.09, 0.5], [0.105, 0.51], [0.105, 0.54], [0.09, 0.55]], 10, true), S.steel);
-      add(rod(0.058, 0.4, 10).translate(0, 0.94, 0.47), S.steel);
+      on('pistons')(rod(0.058, 0.4, 10).translate(0, 0.94, 0.47).rotateY((i * Math.PI) / 2), S.steel);
       add(cylinder(0.08, 0.075, 0.06, 10).translate(0, 0.8, 0.47), S.brass);
       if (i === 0 || i === 1) {
         add(block(0.24, 0.24, 0.12, { bevel: 0.025 }).translate(0, 0.58, 0.585), OCHRE);
@@ -394,7 +464,7 @@ export function reactor(): Model {
         for (const s of [1, -1]) add(chip(0.03, 0.1, 0.012).translate(0.045 * s, 0.58, 0.662), T.black);
         add(chip(0.05, 0.025, 0.012).translate(0, 0.632, 0.662), PLASMA);
       }
-      add(strut([0.17, 0.44, 0.42], [0.13, 1.1, 0.4], 0.024, 7), S.brass);
+      on('pistons')(strut([0.17, 0.44, 0.42], [0.13, 1.1, 0.4], 0.024, 7).rotateY((i * Math.PI) / 2), S.brass);
     }
   }
 

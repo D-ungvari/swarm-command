@@ -1,7 +1,11 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Matrix4, Vector3 } from 'three';
+import { BoxGeometry, CylinderGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Matrix4, Vector3 } from 'three';
 import { block, cylinder, type BlockOptions, type Surface, type Vec3 } from '../../../kit';
 
 /** Hull plating for the Barracks family: solids from arbitrary outlines, and panels laid onto their slanted faces. */
+
+/** Plain box and rod that may be moved in place; those of `parts.ts` are shared and must not be. */
+export const chip = (w: number, h: number, d: number): BufferGeometry => new BoxGeometry(w, h, d);
+export const rod = (r: number, h: number, segments = 6, rTop = r): BufferGeometry => new CylinderGeometry(rTop, r, h, segments);
 
 export type P2 = readonly [number, number];
 export type Put = (geometry: BufferGeometry, surface: Surface) => void;

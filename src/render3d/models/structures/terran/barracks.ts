@@ -1,7 +1,7 @@
 import type { BufferGeometry } from 'three';
 import { block, cylinder, horn, lathe, ModelBuilder, Pattern, S, smooth, tint, TAU, lerp, type AnimState, type Model, type Poses, type Surface, type Vec3 } from '../../../kit';
-import { blink, chip, digits, fanBlades, fanWell, Rig, rod, T } from './parts';
-import { beam, courses, Face, hose, inset, prism, skin, strut, type P2 } from './plating';
+import { blink, digits, fanBlades, fanWell, Rig, T } from './parts';
+import { beam, chip, courses, Face, hose, inset, prism, rod, skin, strut, type P2 } from './plating';
 
 const OCHRE = tint(S.hazard, 0xb97e1e);
 const SLATE = tint(S.gunmetal, 0x4a515a, { metal: 0.6 });
@@ -32,13 +32,14 @@ export function barracks(): Model {
   const b = new ModelBuilder();
   b.part('body', [0, 0.6, 0]);
   const piece = (name: string, at: Vec3 = [0, 0, 0], parent = 'body'): void => { b.part(name, at, parent); };
-  piece('door', [0, 0.58, 1.2]); piece('squadA'); piece('squadB'); piece('ramp', [0, 0.1, 1.15]);
+  piece('door', [0, 0.58, 1.2]); piece('squad'); piece('ramp', [0, 0.1, 1.15]);
   piece('heat'); piece('hatchR'); piece('hatchL'); piece('hoist'); piece('load', [0, 0, 0], 'hoist');
   piece('scanR', [0.84, 1.3, 0.86]); piece('scanL', [-0.84, 1.3, 0.86]);
   piece('beaconR', [1.0, 1.4, -0.36]); piece('beaconL', [-1.0, 1.4, -0.36]);
   piece('fan', [0, 1.08, -1.02]); piece('lamps'); piece('gateLamps');
-  piece('chaseA'); piece('chaseB'); piece('chaseC'); piece('pumpA'); piece('pumpB');
-  piece('flagA', [0.5, 1.98, -1.24]); piece('flagB', [0.63, 1.98, -1.24], 'flagA'); piece('flagC', [0.76, 1.98, -1.24], 'flagB');
+  piece('chaseA'); piece('chaseB'); piece('chaseC');
+  piece('stackR', [1.26, 0.38, -0.92]); piece('stackL', [-1.26, 0.38, -0.92]); piece('pumpR', [0, 0, 0], 'stackR'); piece('pumpL', [0, 0, 0], 'stackL');
+  piece('flagA', [0.5, 1.98, -1.24]); piece('flagB', [0.69, 1.98, -1.24], 'flagA');
   piece('legFR', [0.9, 0.36, 0.8]); piece('legFL', [-0.9, 0.36, 0.8]); piece('legBR', [1.0, 0.42, -0.98]); piece('legBL', [-1.0, 0.42, -0.98]);
   piece('jets', [0, 0.35, 0]);
   const r = new Rig(b, 'body');
@@ -55,7 +56,11 @@ export function barracks(): Model {
   landingPad(1.06, -1.05, 0.5, 'legBR', 'legBL');
   legs();
 
-  return b.build({ height: 1.95, radius: 1.6 }, animate);
+  return b.build({
+    height: 1.95, radius: 1.6,
+    exhausts: [{ part: 'pumpR', at: [0.92, 1.97, -1.055] }, { part: 'pumpL', at: [-0.92, 1.97, -1.055] }],
+    welds: [{ part: 'load', at: [0.1, 1.31, 0] }],
+  }, animate);
 
   function wings(): void {
     both(prism(WING, [[0.24, 0.17], [0.32, 0.1], [0.4, 0.1]]), S.frame);
@@ -182,48 +187,48 @@ export function barracks(): Model {
 
   /** Engine stack at each back corner with a sloping louvred hood. */
   function stacks(): void {
-    for (const y of [0.75, 1.05]) both(at(cylinder(0.24, 0.24, 0.12, 10, 0), 0.92, y, -0.9), y > 1 ? S.brass : S.steel);
+    const tower = (g: BufferGeometry, surface: Surface, right = 'stackR', left = 'stackL'): void => both(g, surface, right, left);
+    for (const y of [0.75, 1.05]) tower(at(cylinder(0.24, 0.24, 0.12, 10, 0), 0.92, y, -0.9), y > 1 ? S.brass : S.steel);
     const body = courses(TOWER, [[0.34, 0.12], [0.44, 0.02], [0.46, 0.01], [1.26, 0.03]]);
-    both(skin(body), SLATE);
-    both(prism(TOWER, [[0.56, 0], [0.58, -0.02], [0.66, -0.02], [0.68, 0]]), S.steel);
-    both(prism(TOWER, [[1.24, 0.02], [1.27, -0.012], [1.36, -0.012], [1.4, 0.03]]), S.steel);
+    tower(skin(body), SLATE);
+    tower(prism(TOWER, [[0.56, 0], [0.58, -0.02], [0.66, -0.02], [0.68, 0]]), S.steel);
+    tower(prism(TOWER, [[1.24, 0.02], [1.27, -0.012], [1.36, -0.012], [1.4, 0.03]]), S.steel);
     const side = Face.between(body[2], body[3], 2);
-    both(side.plate(0.08, 0.32, 0.92, 0.98, { h: 0.03, cut: 0.05 }), PLATE);
-    side.louvre(both, 0.24, 0.45, 0.76, 0.85, 4, { frame: S.armorDark, slat: S.steel, back: T.black, depth: 0.05, bar: 0.025 });
+    tower(side.plate(0.08, 0.32, 0.92, 0.98, { h: 0.03, cut: 0.05 }), PLATE);
+    side.louvre(tower, 0.24, 0.45, 0.76, 0.85, 4, { frame: S.armorDark, slat: S.steel, back: T.black, depth: 0.05, bar: 0.025 });
     const back = Face.between(body[2], body[3], 4);
-    both(back.plate(0.06, 0.3, 0.48, 0.96, { h: 0.03, cut: 0.03 }), DECK);
-    both(back.plate(0.52, 0.3, 0.94, 0.96, { h: 0.03, cut: 0.03 }), DECK);
+    tower(back.plate(0.06, 0.3, 0.48, 0.96, { h: 0.03, cut: 0.03 }), DECK);
+    tower(back.plate(0.52, 0.3, 0.94, 0.96, { h: 0.03, cut: 0.03 }), DECK);
 
     const hood: P2[] = [[0.62, -0.58], [1.22, -0.58], [1.26, -0.62], [1.26, -1.2], [1.22, -1.24], [0.62, -1.24], [0.58, -1.2], [0.58, -0.62]];
     const ridge: P2[] = [[0.7, -0.92], [1.14, -0.92], [1.17, -0.95], [1.17, -1.16], [1.14, -1.19], [0.7, -1.19], [0.67, -1.16], [0.67, -0.95]];
     const ring = (outline: ReadonlyArray<P2>, y: number, by = 0): Vec3[] => inset(outline, by).map(([x, z]) => [x, y, z] as const);
     const crown = [ring(hood, 1.38), ring(hood, 1.47), ring(ridge, 1.83), ring(ridge, 1.86, 0.03)];
-    both(skin(crown), SLATE);
+    tower(skin(crown), SLATE);
     const front = Face.between(crown[1], crown[2], 0);
-    front.louvre(both, 0.07, 0.06, 0.93, 0.95, 4, { frame: S.steel, slat: DECK, back: T.black, depth: 0.05, bar: 0.045 });
+    front.louvre(tower, 0.07, 0.06, 0.93, 0.95, 4, { frame: S.steel, slat: DECK, back: T.black, depth: 0.05, bar: 0.045 });
     const glow = front.plate(0.17, 0.14, 0.83, 0.86, { h: 0.012, bevel: 0.001, margin: 0 });
     both(glow, HEAT, 'heat');
     for (const i of [2, 6]) {
       const cheek = Face.between(crown[1], crown[2], i);
-      both(cheek.plate(0.1, 0.1, 0.9, 0.9, { h: 0.022, cut: 0.03 }), i === 2 ? S.armor : DECK);
+      tower(cheek.plate(0.1, 0.1, 0.9, 0.9, { h: 0.022, cut: 0.03 }), i === 2 ? S.armor : DECK);
     }
-    both(at(block(0.34, 0.03, 0.14, { bevel: 0.01 }), 0.92, 1.87, -1.055), S.armor);
+    tower(at(block(0.34, 0.03, 0.14, { bevel: 0.01 }), 0.92, 1.87, -1.055), S.armor);
     for (const x of [0.8, 0.92, 1.04]) {
-      const part = x === 0.92 ? 'pumpA' : 'pumpB';
-      both(at(cylinder(0.05, 0.05, 0.03, 10), x, 1.89, -1.055), S.gunmetal);
-      both(at(rod(0.034, 0.14, 10), x, 1.87, -1.055), S.steel, part);
-      both(at(cylinder(0.044, 0.044, 0.035, 10), x, 1.93, -1.055), OCHRE, part);
-      both(at(rod(0.03, 0.01, 10), x, 1.949, -1.055), T.black, part);
+      tower(at(cylinder(0.05, 0.05, 0.03, 10), x, 1.89, -1.055), S.gunmetal);
+      tower(at(rod(0.034, 0.14, 10), x, 1.87, -1.055), S.steel, 'pumpR', 'pumpL');
+      tower(at(cylinder(0.044, 0.044, 0.035, 10), x, 1.93, -1.055), OCHRE, 'pumpR', 'pumpL');
+      tower(at(rod(0.03, 0.01, 10), x, 1.949, -1.055), T.black, 'pumpR', 'pumpL');
     }
     // Rim fittings: hold-down clamps in front, a coolant line round the outside
-    for (const x of [0.78, 0.92, 1.06]) both(at(block(0.06, 0.1, 0.05, { bevel: 0.012 }), x, 1.33, -0.485), S.gunmetal);
-    both(strut([1.335, 0.7, -0.62], [1.335, 1.24, -0.62], 0.022, 7), S.brass);
-    for (const y of [0.8, 1.12]) both(at(block(0.05, 0.03, 0.07, { bevel: 0.008 }), 1.33, y, -0.62), S.steel);
-    for (const x of [0.62, 1.22]) both(at(cylinder(0.02, 0.026, 0.03, 8), x, 1.41, -0.56), OCHRE);
+    for (const x of [0.78, 0.92, 1.06]) tower(at(block(0.06, 0.1, 0.05, { bevel: 0.012 }), x, 1.33, -0.485), S.gunmetal);
+    tower(strut([1.335, 0.7, -0.62], [1.335, 1.24, -0.62], 0.022, 7), S.brass);
+    for (const y of [0.8, 1.12]) tower(at(block(0.05, 0.03, 0.07, { bevel: 0.008 }), 1.33, y, -0.62), S.steel);
+    for (const x of [0.62, 1.22]) tower(at(cylinder(0.02, 0.026, 0.03, 8), x, 1.41, -0.56), OCHRE);
 
     // Coolant elbow from the stack down to the undercarriage
-    both(at(cylinder(0.1, 0.12, 0.06, 6), 1.34, 0.56, -0.92, 0, 0, -Math.PI / 2), S.steel);
-    both(hose([[1.33, 0.56, -0.92], [1.39, 0.5, -0.8], [1.38, 0.38, -0.55], [1.28, 0.32, -0.3], [1.12, 0.32, -0.16]], 0.058, 9, 7), S.steel);
+    tower(at(cylinder(0.1, 0.12, 0.06, 6), 1.34, 0.56, -0.92, 0, 0, -Math.PI / 2), S.steel);
+    tower(hose([[1.33, 0.56, -0.92], [1.39, 0.5, -0.8], [1.38, 0.38, -0.55], [1.28, 0.32, -0.3], [1.12, 0.32, -0.16]], 0.058, 9, 7), S.steel);
   }
 
   /** Grey centre hull with the bridge window and the troop door in its jaw. */
@@ -293,13 +298,12 @@ export function barracks(): Model {
     const gate = Face.between(jaw[1], jaw[2], 0);
     const hold = gate.plate(0.07, 0.04, 0.93, 0.92, { h: 0.012, bevel: 0.002, margin: 0 });
     one(hold, T.furnace);
-    for (const x of [-0.12, 0, 0.12]) one(gate.seat(chip(0.014, 0.4, 0.012), x, -0.01, 0.022), S.frame);
-    // Troopers cross behind the bars
-    for (const part of ['squadA', 'squadB']) {
-      one(gate.seat(chip(0.075, 0.13, 0.004), 0, 0.0, 0.014), T.black, part);
-      one(gate.seat(chip(0.04, 0.05, 0.004), 0.004, 0.085, 0.014), T.black, part);
-      for (const x of [-0.02, 0.02]) one(gate.seat(chip(0.026, 0.13, 0.004), x, -0.12, 0.014), T.black, part);
-      one(gate.seat(chip(0.12, 0.02, 0.004).rotateZ(0.3), 0.012, 0.015, 0.014), T.black, part);
+    // Two troopers march past in file
+    for (const o of [-0.06, 0.06]) {
+      one(gate.seat(chip(0.065, 0.13, 0.004), o, 0.0, 0.014), T.black, 'squad');
+      one(gate.seat(chip(0.04, 0.05, 0.004), o + 0.004, 0.085, 0.014), T.black, 'squad');
+      for (const x of [-0.02, 0.02]) one(gate.seat(chip(0.026, 0.13, 0.004), o + x, -0.12, 0.014), T.black, 'squad');
+      one(gate.seat(chip(0.1, 0.02, 0.004).rotateZ(0.3), o + 0.012, 0.015, 0.014), T.black, 'squad');
     }
     one(gate.seat(block(0.08, 0.5, 0.1, { bevel: 0.02 }), -0.245, 0, 0.03), DECK);
     one(gate.seat(block(0.08, 0.5, 0.1, { bevel: 0.02 }), 0.245, 0, 0.03), DECK);
@@ -384,9 +388,9 @@ export function barracks(): Model {
       if (x < 0) one(at(chip(0.09, 0.01, 0.01), x, 1.46 + h * 0.7, -1.24), S.steel);
     }
     // Company colours on the tall mast
-    for (const [part, x] of [['flagA', 0.57], ['flagB', 0.695], ['flagC', 0.82]] as const) {
-      one(at(chip(0.132, 0.19, 0.008), x, 1.98, -1.24), CLOTH, part);
-      one(at(chip(0.132, 0.045, 0.011), x, 1.98, -1.24), T.mark, part);
+    for (const [part, x] of [['flagA', 0.6], ['flagB', 0.785]] as const) {
+      one(at(chip(0.19, 0.19, 0.008), x, 1.98, -1.24), CLOTH, part);
+      one(at(chip(0.19, 0.045, 0.011), x, 1.98, -1.24), T.mark, part);
     }
     for (const x of [0.36, -0.36]) {
       one(at(cylinder(0.03, 0.036, 0.03, 8), x, 1.41, -0.7), S.gunmetal);
@@ -448,18 +452,17 @@ function animate(p: Poses, s: AnimState): void {
     leg.y = spring + folded * 0.24;
     leg.rx = (i < 2 ? 0.5 : -0.5) * folded;
   }
-  p.ramp.rx = -1.75 * smooth(s.alt * 5);
+  p.ramp.rx = -1.75 * smooth(s.alt * 5) - 0.3 * busy * (1 - s.open) * (1 - s.alt);
   p.jets.sy = 0.05 + (smooth(s.alt * 4) * (0.9 + 0.1 * Math.sin(t * 41))) / FOLD;
 
-  // Troop door: mostly up while working, dropping now and then; troopers pass behind the bars
+  // Troop door: works half open while a squad drills inside, and flies up when somebody comes out
   const cycle = (t * 0.22 + s.seed) % 1;
-  const open = busy * (1 - 0.75 * smooth((cycle - 0.82) / 0.05) * (1 - smooth((cycle - 0.94) / 0.05)));
-  p.door.sy = 1 - 0.86 * open;
-  p.squadA.x = ((t * 0.31) % 1) * 0.49 - 0.245;
-  p.squadB.x = 0.245 - ((t * 0.23 + 0.4) % 1) * 0.49;
-  p.squadA.y = Math.abs(Math.sin(t * 6)) * 0.01;
-  p.squadB.y = Math.abs(Math.sin(t * 5)) * 0.01;
-  p.gateLamps.z = busy > 0.5 && blink(t, 0.7, 0.5) ? 0 : -0.03;
+  const working = 0.5 * busy * (1 - 0.7 * smooth((cycle - 0.82) / 0.05) * (1 - smooth((cycle - 0.94) / 0.05)));
+  const open = s.open * (1 + 0.05 * Math.sin(Math.min(1, s.open) * Math.PI));
+  p.door.sy = 1 - lerp(working, 0.92, open);
+  p.squad.x = 0.13 * Math.sin(t * 1.1);
+  p.squad.y = Math.abs(Math.sin(t * 6)) * 0.01 - 0.4 * s.open;
+  p.gateLamps.z = s.open > 0.2 ? (blink(t, 0.24, 0.6) ? 0 : -0.03) : busy > 0.5 && blink(t, 0.7, 0.5) ? 0 : -0.03;
   // Glow plates sit just under their grilles and rise into view while the hall is working
   p.heat.y = -0.03 + 0.03 * busy;
 
@@ -478,8 +481,8 @@ function animate(p: Poses, s: AnimState): void {
   p.fan.ry = spin(t, 1.2, 13, busy, TAU / 7) * live;
 
   // Exhaust valves: a slow idle breath, hard alternating strokes at work
-  p.pumpA.y = lerp(0.012 * Math.sin(t * 1.1), 0.07 * Math.max(0, Math.sin(t * 7.5)), busy) - 0.02;
-  p.pumpB.y = lerp(-0.012 * Math.sin(t * 1.1), 0.07 * Math.max(0, -Math.sin(t * 7.5)), busy) - 0.02;
+  p.pumpR.y = lerp(0.012 * Math.sin(t * 1.1), 0.07 * Math.max(0, Math.sin(t * 7.5)), busy) - 0.02;
+  p.pumpL.y = lerp(-0.012 * Math.sin(t * 1.1), 0.07 * Math.max(0, -Math.sin(t * 7.5)), busy) - 0.02;
 
   // Lamp fins: one light climbs, faster at work
   const lit = Math.floor((busy > 0.5 ? t * 5 : t * 1.6) + s.seed * 3) % 3;
@@ -492,8 +495,55 @@ function animate(p: Poses, s: AnimState): void {
   p.lamps.y = live > 0.5 && blink(t, 1.8, 0.4, s.seed) ? 0 : -0.045;
 
   p.flagA.ry = -0.25 + 0.3 * Math.sin(t * 2.4);
-  p.flagB.ry = 0.45 * Math.sin(t * 2.4 - 1);
-  p.flagC.ry = 0.6 * Math.sin(t * 2.4 - 2);
+  p.flagB.ry = 0.6 * Math.sin(t * 2.4 - 1.3);
+
+  if (s.death > 0) collapse(p, s.death);
+}
+
+/** When each of LEGS gives way: front right, back left, front left, back right. */
+const GIVES = [0, 0.2, 0.3, 0.1] as const;
+
+/** Death: one leg after the other gives way and the hall lurches from corner to corner, then the stacks topple outwards. */
+function collapse(p: Poses, death: number): void {
+  let sum = 0;
+  let front = 0;
+  let right = 0;
+  for (let i = 0; i < 4; i++) {
+    const u = Math.max(0, Math.min(1, (death - GIVES[i]) / 0.2));
+    const gone = u * u;
+    sum += gone;
+    front += i < 2 ? gone : -gone;
+    right += i % 2 === 0 ? gone : -gone;
+    const leg = p[LEGS[i]];
+    leg.rx = (i < 2 ? 0.35 : -0.35) * gone;
+    leg.rz = (i % 2 === 0 ? 0.75 : -0.75) * gone;
+    leg.y = 0.08 * gone;
+  }
+  const settle = death > 0.5 ? Math.sin((death - 0.5) * 22) * Math.exp(-(death - 0.5) * 9) * 0.03 : 0;
+  p.body.y -= 0.07 * sum + settle;
+  p.body.rx += 0.075 * front + 0.05 * smooth((death - 0.5) * 2);
+  p.body.rz += -0.075 * right;
+  const topple = (from: number): number => { const u = Math.max(0, Math.min(1, (death - from) / 0.5)); return u * u; };
+  const a = topple(0.24);
+  const b = topple(0.42);
+  p.stackR.rz = -0.95 * a;
+  p.stackR.rx = -0.3 * a;
+  p.stackR.y = -0.2 * a;
+  p.stackL.rz = 0.8 * b;
+  p.stackL.rx = 0.35 * b;
+  p.stackL.y = -0.2 * b;
+  // Loose fittings
+  const loose = smooth(death * 2);
+  p.heat.sx = p.heat.sy = p.heat.sz = Math.max(0.001, 1 - loose);
+  p.scanR.rx = 0.9 * loose;
+  p.scanL.rx = 0.7 * loose;
+  p.hoist.z += 0.25 * loose;
+  p.hoist.rz = 0.14 * loose;
+  p.hatchR.x = 0.12 * loose;
+  p.hatchL.x = -0.05 * loose;
+  p.ramp.rx = 0.12 * loose;
+  p.door.rz = 0.12 * loose;
+  p.flagA.rz = -1.1 * smooth((death - 0.3) * 2);
 }
 
 const LEGS = ['legFR', 'legFL', 'legBR', 'legBL'] as const;

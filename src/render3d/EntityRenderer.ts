@@ -495,7 +495,7 @@ export class EntityRenderer implements Bodies {
 
     if (type === BuildingType.SupplyDepot && altBefore !== this.alt[eid]) this.depotDust(x, y, z, altBefore, this.alt[eid]);
     const own = ctx.playerFaction === Faction.None || ctx.playerFaction === faction[eid];
-    const working = !building && (tumor ? own && tumorReady(eid, ctx.time) : bunker || gas ? this.manned[eid] === 1 : prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0 || addonPending[eid] > 0);
+    const working = !building && (tumor ? own && tumorReady(eid, ctx.time) : bunker || gas ? this.manned[eid] === 1 : prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0);
     this.busy[eid] = approach(this.busy[eid], working ? 1 : 0, ctx.dt * 2);
     this.open[eid] = approach(this.open[eid], this.openUntil[eid] > ctx.time ? 1 : 0, ctx.dt * (this.openUntil[eid] > ctx.time ? 6 : 1.8));
     this.research[eid] = approach(this.research[eid], labResearch[eid] > 0 || prodUnitType[eid] >= UPGRADE_RESEARCH_OFFSET ? 1 : 0, ctx.dt * 2);
@@ -543,7 +543,7 @@ export class EntityRenderer implements Bodies {
     } else if (health < 0.67 && type !== BuildingType.Rock) {
       this.effects.burning(x, y + lift, z, size * 0.5, 1 - health, !zerg, ctx.dt);
     }
-    if (type !== BuildingType.Rock) this.decals.add(Decal.Contact, x, z, size * 0.72, 0, 0.75);
+    if (type !== BuildingType.Rock) this.decals.add(Decal.Contact, x, z, size * 0.72, 0, 0.75 * (form?.air ? 1 - this.alt[eid] : 1));
     const addonKind = addonType[eid] || addonPending[eid];
     if (addonKind > 0) {
       const addon = propModel(addonKind === 1 ? 'techLab' : 'reactor');
@@ -551,7 +551,7 @@ export class EntityRenderer implements Bodies {
         const progress = labResearch[eid] > 0 ? share(labProgress[eid], labTimeTotal[eid]) : this.progressOf(eid);
         const a = this.resetState(ctx.time, eid);
         a.progress = progress;
-        a.busy = Math.max(this.busy[eid], this.research[eid]);
+        a.busy = addonPending[eid] > 0 ? 1 : Math.max(this.busy[eid], this.research[eid]);
         a.open = this.open[eid];
         a.sinceOpen = this.sinceOpen(eid);
         a.research = this.research[eid];

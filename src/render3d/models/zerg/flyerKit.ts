@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, SphereGeometry, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Euler, Matrix4, SphereGeometry, Vector3 } from 'three';
 import {
   clamp01, Detail, horn, ModelBuilder, S, smooth, tint,
   type Animator, type Model, type ModelMeta, type Placement, type Sculpt, type Sdf, type SkinBlend, type Surface, type Vec3,
@@ -359,4 +359,190 @@ export function eyeball(r: number, iris: number, rings = 10, around = 14): Sculp
 function tintToward(color: number): number {
   const lift = (c: number): number => Math.round(c + (255 - c) * 0.35);
   return (lift((color >> 16) & 255) << 16) | (lift((color >> 8) & 255) << 8) | Math.round((color & 255) * 0.9);
+}
+
+/** Like `onSurface`, but exact and quicker: strides through the inside, then interpolates to the skin. */
+export function castOut(sdf: Sdf, from: Vec3, toward: Vec3, lift = 0): Vec3 {
+  const length = Math.hypot(toward[0], toward[1], toward[2]) || 1;
+  const [dx, dy, dz] = [toward[0] / length, toward[1] / length, toward[2] / length];
+  const at = (t: number): number => sdf(from[0] + dx * t, from[1] + dy * t, from[2] + dz * t);
+  let inner = 0;
+  let outer = 0;
+  let below = 0;
+  let above = 0;
+  for (let i = 0; i < 80; i++) {
+    above = at(outer);
+    if (above >= 0) break;
+    inner = outer;
+    below = above;
+    outer += Math.max(0.015, -above * 0.9);
+  }
+  const span = above - below;
+  const t = (span > 1e-6 ? inner + ((outer - inner) * -below) / span : outer) + lift;
+  return [from[0] + dx * t, from[1] + dy * t, from[2] + dz * t];
+}
+
+/** Placement for something that grows out of the skin at `at`: its +Y follows the surface, its +Z stays along the body. */
+export function rooted(sdf: Sdf, at: Vec3, sink = 0): { at: Vec3; rot: Vec3 } {
+  const e = 0.01;
+  const nx = sdf(at[0] + e, at[1], at[2]) - sdf(at[0] - e, at[1], at[2]);
+  const ny = sdf(at[0], at[1] + e, at[2]) - sdf(at[0], at[1] - e, at[2]);
+  const nz = sdf(at[0], at[1], at[2] + e) - sdf(at[0], at[1], at[2] - e);
+  const n = new Vector3(nx, ny, nz).normalize();
+  const side = new Vector3().crossVectors(n, new Vector3(0, 0, 1)).normalize();
+  const turn = new Euler().setFromRotationMatrix(new Matrix4().makeBasis(side, n, new Vector3().crossVectors(side, n)), 'YXZ');
+  return { at: [at[0] - n.x * sink, at[1] - n.y * sink, at[2] - n.z * sink], rot: [turn.x, turn.y, turn.z] };
+}
+
+export interface ScuteOptions {
+  /** Point [x, y] inside the body that the plate wraps around. */
+  centre: readonly [number, number];
+  /** Front and rear edge along Z. */
+  z: readonly [number, number];
+  /** Angles of the two side edges, 0 = straight up, positive toward +X. */
+  angle: readonly [number, number];
+  /** Height of the outer face above the skin at the front and at the rear edge. */
+  lift: readonly [number, number];
+  thickness: number;
+  /** How far the middle of the rear edge reaches back. */
+  point?: number;
+  /** Height of the ridge along the middle; a lower one runs down each flank. */
+  keel?: number;
+  /** Depth of the notches in the rear edge. */
+  notch?: number;
+  /** How much narrower the front edge is, 0..1. */
+  taper?: number;
+  grid?: readonly [number, number];
+  /** `u` runs -1..1 across, `v` 0..1 front to rear. Keep one `detail` kind for the whole plate. */
+  paint: (u: number, v: number) => Surface;
+  /** Colour of the cut edge and the underside. */
+  under: Surface;
+}
+
+/** Shell plate that follows a distance field and stands off it, so rows of them overlap like roof tiles. */
+export function scute(sdf: Sdf, o: ScuteOptions): Sculpt {
+  const [nu, nv] = o.grid ?? [12, 5];
+  const middle = (o.angle[0] + o.angle[1]) / 2;
+  const half = (o.angle[1] - o.angle[0]) / 2;
+  const place = (u: number, v: number): Vec3 => {
+    const a = middle + u * half * (1 - (o.taper ?? 0) * (1 - v) ** 2);
+    const reach = (o.point ?? 0) * (1 - Math.abs(u) ** 1.6) - (o.notch ?? 0) * Math.abs(Math.sin(u * Math.PI * 2.5));
+    const z = o.z[0] + (o.z[1] - o.z[0]) * v - reach * v * v;
+    const ridge = (o.keel ?? 0) * (Math.exp(-((u * 4) ** 2)) + 0.45 * Math.exp(-(((Math.abs(u) - 0.57) * 6) ** 2))) * (0.4 + 0.6 * v);
+    const lift = o.lift[0] + (o.lift[1] - o.lift[0]) * v ** 1.5 + ridge - 0.35 * o.lift[1] * Math.abs(u) ** 5;
+    return castOut(sdf, [o.centre[0], o.centre[1], z], [Math.sin(a), Math.cos(a), 0], lift);
+  };
+  const positions: number[] = [];
+  const surfaces: Surface[] = [];
+  const indices: number[] = [];
+  for (let j = 0; j <= nv; j++) {
+    for (let i = 0; i <= nu; i++) {
+      const u = (i / nu) * 2 - 1;
+      positions.push(...place(u, j / nv));
+      surfaces.push(o.paint(u, j / nv));
+    }
+  }
+  const row = nu + 1;
+  for (let j = 0; j < nv; j++) {
+    for (let i = 0; i < nu; i++) {
+      const a = j * row + i;
+      indices.push(a, a + 1, a + row, a + 1, a + row + 1, a + row);
+    }
+  }
+  // Cut edge and a strip of underside, all the way round
+  const loop: Array<readonly [number, number]> = [];
+  for (let i = nu; i > 0; i--) loop.push([i, 0]);
+  for (let j = 0; j < nv; j++) loop.push([0, j]);
+  for (let i = 0; i < nu; i++) loop.push([i, nv]);
+  for (let j = nv; j > 0; j--) loop.push([nu, j]);
+  const first = positions.length / 3;
+  for (const [i, j] of loop) {
+    const u = (i / nu) * 2 - 1;
+    const v = j / nv;
+    const k = (j * row + i) * 3;
+    const p: Vec3 = [positions[k], positions[k + 1], positions[k + 2]];
+    // Straight down from the rim, then tucked in under the plate
+    const deep = o.thickness / (Math.hypot(p[0] - o.centre[0], p[1] - o.centre[1]) || 1);
+    const low: Vec3 = [p[0] + (o.centre[0] - p[0]) * deep, p[1] + (o.centre[1] - p[1]) * deep, p[2]];
+    const n = ((j === 0 ? 1 : j === nv ? nv - 1 : j) * row + (i === 0 ? 1 : i === nu ? nu - 1 : i)) * 3;
+    const tuck = (axis: 0 | 1): number => positions[n + axis] + (o.centre[axis] - positions[n + axis]) * deep * 1.4;
+    positions.push(...p, ...low, tuck(0), tuck(1), positions[n + 2]);
+    surfaces.push(mixSurface(o.paint(u, v), o.under, 0.25), o.under, o.under);
+  }
+  for (let i = 0; i < loop.length; i++) {
+    const a = first + i * 3;
+    const c = first + ((i + 1) % loop.length) * 3;
+    for (let k = 0; k < 2; k++) indices.push(a + k, a + k + 1, c + k, c + k, a + k + 1, c + k + 1);
+  }
+  const geometry = finish(new Float32Array(positions), indices);
+  return { geometry, surfaces, occlusion: new Float32Array(surfaces.length).fill(1) };
+}
+
+/** Raised vein that hugs the skin through [angle, z] stops around the axis `centre`; angles as in `scute`. */
+export function vein(sdf: Sdf, centre: readonly [number, number], stops: ReadonlyArray<readonly [number, number]>, r0: number, r1: number, steps = 10): BufferGeometry {
+  const points = stops.map(([a, z]) => castOut(sdf, [centre[0], centre[1], z], [Math.sin(a), Math.cos(a), 0], r0 * 0.15));
+  return horn(points, r0, r1, 4, steps);
+}
+
+/** Colour of a shell plate: dark where it slides under its neighbour, growth bands, pale worn rim. */
+export function platePaint(main: Surface, rim: Surface, dark: Surface): (u: number, v: number) => Surface {
+  return (u, v) => {
+    const edge = Math.max(Math.abs(u) ** 2.2, v ** 1.3);
+    const band = 0.5 + 0.5 * Math.sin(v * 19 + Math.abs(u) * 3);
+    return mixSurface(mixSurface(mixSurface(main, dark, 0.75 - v * 2.4), dark, band * 0.22), rim, (edge - 0.8) * 4.5);
+  };
+}
+
+export interface HuskOptions {
+  /** Point [x, y] of the axis; every slice must be visible from it. */
+  centre: readonly [number, number];
+  /** Slices from front to rear. Beyond the first and last the skin closes in a dome. */
+  rows: ReadonlyArray<number>;
+  /** Rings of each dome. */
+  cap: number;
+  around: number;
+  /** Receives position and the upward part of the normal. Keep one `detail` kind. */
+  paint: (x: number, y: number, z: number, ny: number) => Surface;
+}
+
+/** Skin of a distance field laid out in rings along Z. A fraction of the triangles and time of `sculpt`, for bodies seen from their axis. */
+export function husk(sdf: Sdf, o: HuskOptions): Sculpt {
+  const { rows, cap, around } = o;
+  const [cx, cy] = o.centre;
+  const positions: number[] = [];
+  const ring = (z: number, slope: number): void => {
+    for (let s = 0; s < around; s++) {
+      const a = (s / around) * Math.PI * 2;
+      const flat = Math.cos(slope);
+      positions.push(...castOut(sdf, [cx, cy, z], [Math.sin(a) * flat, Math.cos(a) * flat, Math.sin(slope)]));
+    }
+  };
+  const quarter = Math.PI / 2;
+  positions.push(...castOut(sdf, [cx, cy, rows[0]], [0, 0, 1]));
+  for (let k = cap - 1; k > 0; k--) ring(rows[0], (k / cap) * quarter);
+  for (const z of rows) ring(z, 0);
+  for (let k = 1; k < cap; k++) ring(rows[rows.length - 1], (-k / cap) * quarter);
+  positions.push(...castOut(sdf, [cx, cy, rows[rows.length - 1]], [0, 0, -1]));
+  const last = positions.length / 3 - 1;
+  const rings = (last - 1) / around;
+  const indices: number[] = [];
+  for (let s = 0; s < around; s++) {
+    const n = (s + 1) % around;
+    indices.push(0, 1 + n, 1 + s);
+    for (let r = 0; r < rings - 1; r++) {
+      const a = 1 + r * around;
+      indices.push(a + s, a + n, a + around + s, a + n, a + around + n, a + around + s);
+    }
+    indices.push(last, last - around + s, last - around + n);
+  }
+  const geometry = finish(new Float32Array(positions), indices);
+  const normal = geometry.getAttribute('normal');
+  const surfaces: Surface[] = [];
+  for (let i = 0; i <= last; i++) surfaces.push(o.paint(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], normal.getY(i)));
+  return { geometry, surfaces, occlusion: new Float32Array(last + 1).fill(1) };
+}
+
+/** 0..1..0 over the window `from`..`to` of a cycle `f`, easing in and out within `edge`. Idle habits. */
+export function spell(f: number, from: number, to: number, edge: number): number {
+  return smooth((f - from) / edge) * smooth((to - f) / edge);
 }

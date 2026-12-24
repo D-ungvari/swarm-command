@@ -15,7 +15,7 @@ import {
 import { spatialHash } from '../ecs/SpatialHash';
 import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
 import type { MapData } from '../map/MapData';
-import { worldToTile, tileToWorld } from '../map/MapData';
+import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
 import { simplifyPath } from '../utils/pathUtils';
@@ -378,6 +378,7 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, bits) || hasComponents(world, eid, BUILDING)) continue;
     const gathering = isGathering(world, eid);
+    if (map && !gathering && isAir[eid] === 0 && movePathIndex[eid] < 0 && commandMode[eid] !== CommandMode.Build) leaveSolidGround(eid, map, dt);
     for (const other of spatialHash.queryRadius(posX[eid], posY[eid], bodyRadius[eid] + MAX_UNIT_RADIUS)) {
       if (other <= eid || bodyRadius[other] <= 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || isAir[eid] !== isAir[other]) continue;
       if (!hasComponents(world, other, bits) || hasComponents(world, other, BUILDING)) continue;
@@ -410,6 +411,20 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
       if (b > 0) nudge(other, px * b, py * b, map, gameTime);
     }
   }
+}
+
+/** Whoever comes to rest under a new structure, a rising depot or the corner of a cliff walks out to the nearest open tile. */
+function leaveSolidGround(eid: number, map: MapData, dt: number): void {
+  const { col, row } = worldToTile(posX[eid], posY[eid]);
+  if (map.walkable[row * map.cols + col] === 1 || rooted(eid) || burrowed[eid] === 1 || siegeMode[eid] !== SiegeMode.Mobile || moveSpeed[eid] === 0) return;
+  const open = findNearestWalkableTile(map, col, row, { col, row });
+  if (!open) return;
+  const goal = tileToWorld(open.col, open.row);
+  const dx = goal.x - posX[eid];
+  const dy = goal.y - posY[eid];
+  const step = Math.min(1, (moveSpeed[eid] * dt) / Math.max(1, Math.hypot(dx, dy)));
+  posX[eid] += dx * step;
+  posY[eid] += dy * step;
 }
 
 /** Flag a mover that has bumped into a friend resting at its own destination. */

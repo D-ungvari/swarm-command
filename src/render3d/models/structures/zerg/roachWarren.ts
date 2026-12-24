@@ -7,8 +7,8 @@ import { addRoots, along, collapse, growBody, grown, loft, mix, muscle, scale, s
 
 const thin = (color: number, glow = 0, rough = 0.16): Surface => ({ color, metal: 0, rough, glow, detail: Detail.Membrane });
 
-// The Roach's own colours: rust and ochre shell, purple flesh, green bile, amber eyes
-const BILE: PodPaint = { rim: thin(0x1d2c08, 0.08), body: thin(0x5a9410, 0.85), core: thin(0xb8e024, 1.7), embryo: thin(0x3a6a0c, 0.5) };
+// Rust and ochre shell, purple flesh and amber bile: green belongs to the Spawning Pool and the Baneling Nest
+const BILE: PodPaint = { rim: thin(0x2e1406, 0.08), body: thin(0xc46a08, 0.85), core: thin(0xffc02c, 1.6), embryo: thin(0x7a3206, 0.45) };
 const HIDE = {
   deep: tint(S.fleshDark, 0x281622, { rough: 0.5 }), low: tint(S.flesh, 0x50304a, { rough: 0.5 }),
   lit: tint(S.flesh, 0x7a4a5e, { rough: 0.42, team: 0.15 }), gullet: tint(S.fleshDark, 0x10060a, { rough: 0.35 }),
@@ -17,9 +17,9 @@ const SHELL = { base: tint(S.chitin, 0x4c2a24, { rough: 0.5 }), rim: tint(S.chit
 /** Mask over the face. */
 const MASK = { high: tint(S.chitin, 0xa0663a, { rough: 0.66 }), low: tint(S.chitin, 0x3c201c, { rough: 0.68 }), groove: tint(S.chitin, 0x2c181c, { rough: 0.6 }) };
 const HORN = { pale: tint(BONE.pale, 0xa8845a), groove: tint(BONE.groove, 0x54362a), base: tint(BONE.base, 0x2e1a1c), worn: tint(BONE.worn, 0xe0c493) };
-const SPIT: Surface = { color: 0x8fc814, metal: 0, rough: 0.3, glow: 1.3, detail: Detail.Light };
-const FLOOD = { deep: tint(S.acid, 0x7fae1a, { glow: 0.45 }), murk: tint(S.acid, 0x2c4c10, { glow: 0.1 }) };
-const EYE = tint(S.eye, 0xffb428, { glow: 2.4 });
+const SPIT: Surface = { color: 0xf09a1c, metal: 0, rough: 0.3, glow: 1.3, detail: Detail.Light };
+const FLOOD = { deep: tint(S.acid, 0xc67a16, { glow: 0.45 }), murk: tint(S.acid, 0x4e2a0c, { glow: 0.1 }) };
+const EYE = tint(S.eyeRed, 0xff5a20, { glow: 2.4 });
 
 const HEAD: Vec3 = [0, 0.5, -0.34];
 /** Direction from the middle of the head: `turn` from the front toward +X, `rise` above the horizon, in degrees. */

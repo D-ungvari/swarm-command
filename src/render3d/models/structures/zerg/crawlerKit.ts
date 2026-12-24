@@ -7,7 +7,7 @@ import { loft as limbLoft, plateOf, polished } from '../../zerg/carapace';
 import { carry, plant, plantedLeg, type PlantedLeg } from '../../zerg/plantedLeg';
 import { loft, mix, polar, step, tusk } from './shared';
 
-/** What the two crawlers have in common: a squat wet body under a thorny shell cap, carried on five clawed legs that dig in or walk. */
+/** What the two crawlers have in common: colours, shell plates, digging in and pulling out. Body and five clawed legs are the Spine Crawler's. */
 
 export const C = {
   /** Brown carapace, its deep seams and its worn edge. */
@@ -217,7 +217,7 @@ const OFFSETS: ReadonlyArray<number> = [0, 0.4, 0.8, 0.6, 0.2];
 /** Height the body is carried at when it walks. */
 const RAISED = 0.13;
 
-const FRAME: Vec3 = [0, 0.18, 0];
+export const FRAME: Vec3 = [0, 0.18, 0];
 const LEGS: ReadonlyArray<readonly [string, string, number, number, PlantedLeg]> = LEG_BEARINGS.map((a, i) => [
   `leg${i}`, `claw${i}`, Math.sin(a), Math.cos(a), plantedLeg(polar(a, HIP[0], HIP[1]), a, [KNEE[0] - HIP[0], KNEE[1]], [FOOT[0] - HIP[0], FOOT[1]]),
 ] as const);

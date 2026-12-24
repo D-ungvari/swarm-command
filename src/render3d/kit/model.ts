@@ -44,7 +44,7 @@ export interface AnimState {
   aloft: number;
   /** Cyclone: 0..1, Lock On holds a target; `aim` and `aloft` follow that target, also while driving. */
   lock: number;
-  /** Alternate form: siege mode, burrow, hellbat, landed viking, deployed liberator, boosting medivac, ... 0..1. MULE: tired, over its last seconds. Refinery, Extractor: the geyser is empty. */
+  /** Alternate form: siege mode, burrow, hellbat, landed viking, deployed liberator, boosting medivac, ... 0..1. MULE: tired, over its last seconds. Refinery, Extractor: the geyser is empty. Hatchery, Lair: how far its next age has grown. */
   alt: number;
   /** Workers: 0..1 harvesting, building or repairing right now. Medivac: taking in or letting out troops. Queen: laying eggs into a hatchery. Hatchery, Lair, Hive: 0..1 how far an injection has ripened. */
   work: number;

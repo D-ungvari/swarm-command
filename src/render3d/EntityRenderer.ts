@@ -666,6 +666,7 @@ export class EntityRenderer implements Bodies {
     s.progress = this.progressOf(eid);
     s.sinceScan = ctx.time - this.scannedAt[eid];
     if (isHatchType(type)) {
+      s.alt = upgradingTo[eid] > 0 ? s.progress : 0;
       s.work = injectTimer[eid] > 0 ? Math.max(0, Math.min(1, 1 - (injectTimer[eid] - ctx.time) / INJECT_LARVA_TIME)) : 0;
       s.cargo = this.larvaBurst[eid];
     }

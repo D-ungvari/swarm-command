@@ -156,3 +156,6 @@ The Queen reads as one line from a broad crown to her eggs, and her healing star
 
 ## Tech Lab and Widow Mine, round three
 The Tech Lab is a low hall under one long green glass tank with a scanner arch, and no longer looks like a gun; the Widow Mine is a round dome painted like a target with a red light in the middle, burrowed too, and takes 3.2 steps a second instead of 6.
+
+## Zerg structures, round three
+The Lair carries a large red bud behind its crown, out of which the spine of the Hive grows; the Lurker Den has a red hood of dark chevrons under a fan of pale horns; the Spore Crawler is a trumpet on four broad flippers; the Roach Warren glows amber, so green means Spawning Pool or Baneling Nest. The growth from one age to the next is drawn from `s.alt` and stays unseen until `EntityRenderer` sets it for hatcheries that upgrade.

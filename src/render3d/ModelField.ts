@@ -29,7 +29,7 @@ export interface InstanceLook {
   flashZ?: number;
   flashReach?: number;
   flashTint?: number;
-  /** Blue energy shimmer 0..1 (cloak, stim). 2 turns the model into a green building plan, 3 into a red one. */
+  /** Blue energy shimmer 0..1 (cloak, stim). 2 turns the model into a green building plan, 3 into a red one; below 0 it is charred and its lights go out. */
   shimmer?: number;
 }
 

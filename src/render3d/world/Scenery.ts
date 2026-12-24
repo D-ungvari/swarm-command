@@ -25,7 +25,7 @@ export class Scenery {
   private readonly cells: Item[][] = Array.from({ length: CELLS * CELLS }, () => []);
   private readonly state: AnimState = {
     time: 0, seed: 0, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0,
-    death: 0, build: 1, busy: 0, health: 1,
+    death: 0, build: 1, busy: 0, open: 0, research: 0, sinceScan: 99, health: 1,
   };
   private readonly look = { team: [0.4, 0.4, 0.4] as const };
 

@@ -7,6 +7,7 @@ import { Tint } from './HitFlash';
 import { Matter, type Substance } from './matter';
 import { Sprite, type Particles } from './Particles';
 import { abilityLook, type WeaponLook } from './weapons';
+import { Stuff } from './Ruins';
 
 /** What the effects need to know about the bodies that fight. */
 export interface Bodies {
@@ -739,21 +740,11 @@ export class CombatEffects {
     this.scorch(x, z, 0.8, 8);
   }
 
-  unitDeath(x: number, y: number, z: number, size: number, faction: number, unitType: number, isStructure: boolean, body: Substance | null = null): void {
+  unitDeath(x: number, y: number, z: number, size: number, faction: number, unitType: number, body: Substance | null = null): void {
     const at = { x, y: y + size * 0.5, z };
     const onGround = y - this.field.heightAt(x, z) < 1;
     const terran = faction === Faction.Terran;
     if (unitType === UnitType.Baneling) { this.acidBurst(x, y, z, onGround); return; }
-    if (isStructure) {
-      for (let i = 0; i < 5; i++) {
-        const o = { x: x + spread(size * 0.8), y: at.y + spread(0.4), z: z + spread(size * 0.8) };
-        this.explosion(o, size * 0.6, !terran, terran ? undefined : 0xd06a50);
-      }
-      this.debris(at, 34, size, terran ? 0x5a6068 : 0x6a2a2a, !terran);
-      this.scorch(x, z, size * 1.5, 40);
-      this.dust(x, y, z, 12, size);
-      return;
-    }
     if (terran) {
       const machine = body ? body.matter === Matter.Steel : size > 0.42 && unitType !== UnitType.Marauder;
       if (machine) {
@@ -775,6 +766,82 @@ export class CombatEffects {
       }
       if (onGround) this.splat(x, z, size * 1.35, wet, 11);
     }
+  }
+
+  /** The ground below a structure that is lost. */
+  ruinMark(x: number, z: number, size: number, stuff: Stuff): void {
+    if (stuff === Stuff.Steel) this.scorch(x, z, size * 1.45, 40);
+    else if (stuff === Stuff.Growth) this.splat(x, z, size * 1.2, 0x3a0c14, 26);
+  }
+
+  /** A wall gives way: fire and sparks, or a hide that tears. (dx, dz) points outwards. */
+  seamBreaks(at: Point3, size: number, stuff: Stuff, dx: number, dz: number): void {
+    const b = this.bursts;
+    const floor = b.groundAt(at.x, at.z);
+    const length = Math.hypot(dx, dz) || 1;
+    if (stuff === Stuff.Steel) {
+      this.explosion(at, 0.3 + size * 0.24);
+      b.sparks(at, 7, 0xffc070, 3.4);
+      b.chips(0x5a6068, at.x, at.y, at.z, -dx / length * 2, -dz / length * 2, 5, 0.1, floor);
+    } else if (stuff === Stuff.Growth) {
+      b.spray(0x7a1420, at.x, at.y, at.z, dx / length, 0.5, dz / length, Math.round(8 + size * 5), 0.17, floor, 1);
+      b.spray(0x9a3020, at.x, at.y, at.z, dx / length, 0.9, dz / length, 5, 0.12, floor, 1);
+      this.particles.spawn(Sprite.Smoke, { x: at.x, y: at.y, z: at.z, vx: dx / length, vy: 0.5, vz: dz / length, life: 0.45, size: 0.3 + size * 0.2, endSize: 0.8 + size * 0.6, color: 0x5a1a1c, alpha: 0.4, additive: 0, drag: 3, spin: spread(1) });
+    } else {
+      b.chips(0x6e675c, at.x, at.y, at.z, -dx / length * 2, -dz / length * 2, 8, 0.14, floor);
+      this.dust(at.x, at.y, at.z, 3, 0.7);
+    }
+  }
+
+  /** The weight of the wreck reaches the ground: the largest blast, then a skirt of dust that runs outwards. */
+  ruinFalls(at: Point3, size: number, stuff: Stuff, floor: number): void {
+    const b = this.bursts;
+    if (stuff === Stuff.Steel) {
+      this.explosion(at, 0.3 + size * 0.3);
+      this.debris(at, Math.round(8 + size * 7), 0.4 + size * 0.3, 0x5a6068, false);
+      this.debris(at, Math.round(3 + size * 4), 0.3 + size * 0.2, 0x2a2826, false);
+    } else if (stuff === Stuff.Growth) {
+      this.debris(at, Math.round(12 + size * 12), 0.3 + size * 0.3, 0x64101a, true);
+      this.debris(at, Math.round(4 + size * 5), 0.3 + size * 0.3, 0x4a2430, false);
+      for (let i = b.some(3 + size * 3); i > 0; i--) {
+        const a = random() * TAU;
+        this.particles.spawn(Sprite.Smoke, { x: at.x, y: at.y, z: at.z, vx: Math.cos(a) * size * 1.5, vy: 0.4 + random() * 1.4, vz: Math.sin(a) * size * 1.5, life: 0.5 + random() * 0.35, size: size * 0.5, endSize: size * 1.2, color: 0x40141a, alpha: 0.3, additive: 0, drag: 2.6, spin: spread(1.5) });
+      }
+    } else this.debris(at, Math.round(8 + size * 6), size, 0x6e675c, false);
+    const color = stuff === Stuff.Growth ? 0x4a3430 : 0x8a7d6a;
+    for (let i = b.some(6 + size * 7); i > 0; i--) {
+      const a = random() * TAU;
+      const s = size * (1.3 + random() * 0.9);
+      this.particles.spawn(Sprite.Smoke, {
+        x: at.x + Math.cos(a) * size * 0.6, y: floor + 0.15, z: at.z + Math.sin(a) * size * 0.6, vx: Math.cos(a) * s, vy: 0.25 + random() * 0.5, vz: Math.sin(a) * s,
+        life: 0.8 + random() * 0.6, delay: random() * 0.08, size: 0.3 + size * 0.25, endSize: 0.8 + size * 0.7, color, alpha: 0.34, additive: 0, drag: 2.4, spin: spread(1),
+      });
+    }
+  }
+
+  /** What burns on where a structure stood; `u` runs from 0 to 1 until it is out. */
+  smoulder(x: number, floor: number, z: number, size: number, stuff: Stuff, u: number, dt: number): void {
+    if (stuff === Stuff.Rock || random() > dt * (4 + size * 5) * (1 - u) * (1 - u) * (0.4 + this.bursts.density)) return;
+    const o = { x: x + spread(size * 0.6), y: floor + 0.1, z: z + spread(size * 0.6) };
+    if (stuff === Stuff.Growth) { this.bursts.fumes(0x7a5040, o.x, o.y, o.z, 1); return; }
+    if (random() < 0.6 - u) this.particles.spawn(Sprite.Flame, { ...o, vy: 0.9, life: 0.5, size: 0.4, endSize: 0.7, color: 0xffb040, endColor: 0xb02c08, gain: 1.6, additive: 0.7 });
+    this.particles.spawn(Sprite.Smoke, { ...o, y: o.y + 0.4, vx: 0.35, vy: 1.1, life: 1.7, size: 0.4 + size * 0.1, endSize: 1.1 + size * 0.3, color: 0x24211f, alpha: 0.32, additive: 0, spin: spread(0.7) });
+  }
+
+  /** Smoke from a chimney: a breath of it while the works rest, a thick column while they run. */
+  chimney(x: number, y: number, z: number, busy: number, dt: number): void {
+    if (random() > dt * (1.6 + busy * 9.5) * (0.35 + this.bursts.density * 0.65)) return;
+    this.particles.spawn(Sprite.Smoke, {
+      x, y, z, vx: 0.25 + spread(0.14), vy: 0.75 + busy * 0.45 + random() * 0.25, vz: spread(0.14), life: 1.2 + busy * 0.5 + random() * 0.4,
+      size: 0.17 + busy * 0.1, endSize: 0.55 + busy * 0.55, color: busy > 0.5 ? 0x6a645c : 0x9a948a, gain: 0.75, alpha: 0.2 + busy * 0.3, additive: 0, drag: 0.35, spin: spread(0.8),
+    });
+  }
+
+  /** A welder at work inside a structure. */
+  weld(at: Point3, busy: number, dt: number): void {
+    if (random() > dt * busy * 5) return;
+    this.particles.spawn(Sprite.Glow, { x: at.x, y: at.y, z: at.z, life: 0.07, size: 0.26, endSize: 0.12, color: 0xbfe0ff, gain: 1.1 });
+    this.bursts.sparks(at, 3, 0xffd090, 1.7);
   }
 
   /** A Baneling goes off: a wave of acid that climbs, falls and stays. */

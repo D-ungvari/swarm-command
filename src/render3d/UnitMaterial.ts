@@ -150,7 +150,7 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         vec3 vWorld = cameraPosition - vViewPosition * mat3(viewMatrix);
         ${FRAGMENT_CLIP}
         readSurface();
-        diffuseColor.rgb = vFx.w > 1.5 ? vec3(0.0) : surface.paint;`)
+        diffuseColor.rgb = vFx.w > 1.5 ? vec3(0.0) : surface.paint * (1.0 + min(vFx.w, 0.0));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(surface.rough, 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(surface.metal, 0.0, 1.0);')
       .replace('#include <normal_fragment_maps>', /* glsl */`
@@ -167,7 +167,7 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
       .replace('#include <emissivemap_fragment>', /* glsl */`
         float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
         float rim = pow(1.0 - facing, 3.0);
-        totalEmissiveRadiance = surfaceGlow(facing);
+        totalEmissiveRadiance = surfaceGlow(facing) * max(0.0, 1.0 + min(vFx.w, 0.0) * 1.25);
         totalEmissiveRadiance += vTeam.rgb * rim * 0.1 * surface.light;
         // Hit flash, coloured by the weapon: plain, hot, acid, cold
         if (vRestN.w > 0.003) {
@@ -177,7 +177,7 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
           totalEmissiveRadiance += (surface.paint * hitColor * 1.5 + hitColor * (rim * 0.75 + hit * hit * 0.3)) * hit * (0.35 + surface.light * 0.65);
         }
         // Stim and cloak shimmer
-        totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * (vFx.w > 1.5 ? 0.0 : vFx.w) * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));
+        totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * (vFx.w > 1.5 ? 0.0 : max(vFx.w, 0.0)) * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));
         // A structure that is only planned: one colour, bright along its contours
         if (vFx.w > 1.5) {
           float luma = dot(surface.paint, vec3(0.3, 0.59, 0.11));

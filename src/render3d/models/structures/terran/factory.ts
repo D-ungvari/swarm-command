@@ -417,6 +417,7 @@ export function factory(): Model {
   return b.build({
     height: 2.3, radius: 1.62,
     exhausts: [{ part: 'stacks', at: [STACK_A[0], STACK_A[1] + 0.05, STACK_A[2]] }, { part: 'stacks', at: [STACK_B[0], STACK_B[1] + 0.05, STACK_B[2]] }],
+    welds: [{ part: 'weld', at: [0, 0.56, 0.96] }],
   }, animate);
 }
 

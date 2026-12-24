@@ -2,30 +2,35 @@ import { digState, jammedUntil, zoneState } from '../ecs/components';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
-  BuildingType, BuildState, CommandMode, Faction, INJECT_LARVA_COST, isHatchType, KD8_DELAY, MAX_ENTITIES, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
+  BuildingType, BuildState, CommandMode, Faction, INJECT_LARVA_COST, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { bodyGap } from '../ecs/bodies';
 import { damagePoint, weaponCooldown, weaponRange } from '../systems/weapons';
 import {
   abilityReadyAt, addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, bileLandTime, blowTarget, boostEndTime, cargoCount, lockOnEndTime, lockOnTarget, bileLandX, bileLandY, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
-  depotLowered, energy, faction, fungalLandTime, fungalLandX, fungalLandY, HEALTH, hellbatMode, hpCurrent, hpMax, injectQueue, injectTimer, isAir, kd8LandTime, kd8LandX, kd8LandY, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
-  POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2UnitType, prodTimeTotal,
+  depotLowered, energy, faction, fungalLandTime, fungalLandX, fungalLandY, HEALTH, hellbatMode, hpCurrent, hpMax, injectQueue, injectTimer, isAir, kd8LandTime, kd8LandX, kd8LandY, labResearch, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
+  POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2UnitType, prodTimeTotal,
   prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, snipeEnd, stimEndTime, targetEntity, thorMode, unitType, UNIT_TYPE, upgradingTo,
   workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE,
 } from '../ecs/components';
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
+import { tumorReady } from '../systems/CreepTumorSystem';
 import { isTileVisible } from '../systems/FogSystem';
+import { activeScans } from '../systems/OrbitalSystem';
+import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
 import { isZergStructure, LANDS_WHEN_ALTERNATE, propModel, SLOW_TURN, structureModel, TURRETED, unitModel } from './entityModels';
 import { chainedAttack, contactTime, HALF_TICK, lungeFor, squareEdge, STALE, usualReach } from './fx/attackTiming';
 import type { AttackShot, Bodies, CombatEffects } from './fx/CombatEffects';
 import { Decal, type GroundDecals } from './fx/GroundDecals';
 import { HitFlash, hitStrength, Tint } from './fx/HitFlash';
 import { substanceOf, type Substance } from './fx/matter';
+import { Ruins, Stuff } from './fx/Ruins';
 import { isMelee, weaponLook } from './fx/weapons';
 import { type AnimState, blow, coil, type Model, transformPoint } from './kit';
 import type { InstanceLook, ModelField } from './ModelField';
 import { teamColor } from './TeamColors';
+import { ended } from './production';
 import type { WorldCamera } from './WorldCamera';
 import type { TerrainField } from './world/TerrainField';
 
@@ -78,6 +83,13 @@ const STACKS: Readonly<Record<number, { at: NonNullable<Model['meta']['exhausts'
   [UnitType.SiegeTank]: { at: [{ part: 'hull', at: [0.12, 0.57, -0.95] }, { part: 'hull', at: [-0.12, 0.57, -0.95] }], size: 0.2, delay: 0.03 },
   [UnitType.Marauder]: { at: [{ part: 'pack', at: [0.155, 1.13, -0.38] }, { part: 'pack', at: [-0.155, 1.13, -0.38] }], size: 0.17, delay: 0.05 },
 };
+/** Doors of a structure: seconds they stay open after a unit is done. Production that ends with less than this left was not called off. */
+const OPEN_FOR = 1.1;
+const ALMOST_DONE = 0.12;
+/** Seconds in which the maws of a hatchery close after injected larvae have come. */
+const BURST_FADE = 0.8;
+/** An Orbital Command spends at least this much energy at once. */
+const ORBITAL_CALL = 30;
 const MOST_MUZZLES = 24;
 /** Walkers heavy enough to raise dust with every step. */
 const HEAVY = new Set<number>([UnitType.Thor, UnitType.Ultralisk]);
@@ -103,6 +115,8 @@ export interface FrameContext {
 function approach(current: number, target: number, step: number): number {
   return current < target ? Math.min(target, current + step) : Math.max(target, current - step);
 }
+
+const fraction = (v: number): number => v - Math.floor(v);
 
 function wrapAngle(a: number): number {
   return a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
@@ -151,11 +165,20 @@ export class EntityRenderer implements Bodies {
   private fed = 0;
   /** Landing time of the last bile or charge that was seen to leave. */
   private readonly lastThrown = new Float32Array(MAX_ENTITIES);
+  /** Structures: time left on both production slots in the last frame, until when the doors are open and how far, research, larvae bursting out, last scan. */
+  private readonly lastProduction = new Float32Array(MAX_ENTITIES);
+  private readonly lastSecond = new Float32Array(MAX_ENTITIES);
+  private readonly openUntil = new Float32Array(MAX_ENTITIES);
+  private readonly open = new Float32Array(MAX_ENTITIES);
+  private readonly research = new Float32Array(MAX_ENTITIES);
+  private readonly larvaBurst = new Float32Array(MAX_ENTITIES);
+  private readonly scannedAt = new Float32Array(MAX_ENTITIES);
   /** Drawn speed in tiles per second. */
   readonly velocityX = new Float32Array(MAX_ENTITIES);
   readonly velocityZ = new Float32Array(MAX_ENTITIES);
   readonly found = new Int32Array(64);
   private readonly flash = new HitFlash();
+  private readonly ruins = new Ruins();
   /** Until when a blow or shot is on its way to this body. */
   private readonly expected = new Float32Array(MAX_ENTITIES);
   private readonly phase = new Uint8Array(MAX_ENTITIES);
@@ -191,7 +214,7 @@ export class EntityRenderer implements Bodies {
 
   private readonly state: AnimState = {
     time: 0, seed: 0, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0,
-    death: 0, build: 1, busy: 0, health: 1,
+    death: 0, build: 1, busy: 0, open: 0, research: 0, sinceScan: 99, health: 1,
   };
   private readonly look: { -readonly [K in keyof InstanceLook]: InstanceLook[K] } = { team: teamColor(0) };
   private readonly point = new Vector3();
@@ -229,6 +252,8 @@ export class EntityRenderer implements Bodies {
     this.lastCargo[eid] = cargoCount[eid];
     this.boneOffset[eid] = -1;
     this.aloft[eid] = this.lock[eid] = this.struckAt[eid] = this.dyingSince[eid] = this.doorsUntil[eid] = this.careUntil[eid] = this.care[eid] = this.careFor[eid] = this.lastThrown[eid] = 0;
+    this.lastProduction[eid] = this.lastSecond[eid] = this.openUntil[eid] = this.open[eid] = this.research[eid] = this.larvaBurst[eid] = 0;
+    this.scannedAt[eid] = -99;
     this.lastEnergy[eid] = energy[eid];
     this.lastInject[eid] = injectTimer[eid];
     this.lastInjectQueue[eid] = injectQueue[eid];
@@ -245,7 +270,7 @@ export class EntityRenderer implements Bodies {
     s.seed = ((eid * 73) % 97) / 97;
     s.time = time + s.seed * 7;
     s.move = 0; s.stride = 0; s.turn = 0; s.sinceAttack = 99; s.attackPeriod = 1; s.contactAt = 0.119; s.chained = 1; s.combat = 0; s.aim = 0; s.aloft = 0; s.lock = 0; s.alt = 0; s.work = 0; s.cargo = 0;
-    s.death = 0; s.build = 1; s.busy = 0; s.health = 1;
+    s.death = 0; s.build = 1; s.busy = 0; s.open = 0; s.research = 0; s.sinceScan = 99; s.health = 1;
     return s;
   }
 
@@ -279,6 +304,7 @@ export class EntityRenderer implements Bodies {
         this.tapped.add(Math.floor(posY[eid] / TILE_SIZE) * this.map.cols + Math.floor(posX[eid] / TILE_SIZE));
       }
       if (injectTimer[eid] > this.lastInject[eid] || injectQueue[eid] > this.lastInjectQueue[eid]) this.fed = eid;
+      if (this.lastInject[eid] > 0 && injectTimer[eid] !== this.lastInject[eid] && ctx.time >= this.lastInject[eid] - 0.1) this.larvaBurst[eid] = 1;
       this.lastInject[eid] = injectTimer[eid];
       this.lastInjectQueue[eid] = injectQueue[eid];
       if (buildState[eid] === BuildState.UnderConstruction && builderEid[eid] > 0 && hpCurrent[eid] > 0) this.constructing[builderEid[eid]] = 1;
@@ -432,14 +458,27 @@ export class EntityRenderer implements Bodies {
     const health = hpMax[eid] > 0 ? hpCurrent[eid] / hpMax[eid] : 1;
     this.noteDamage(eid, ctx.dt);
     this.remember(eid, model, y);
+    this.noteProduction(ctx, eid);
     if (!onScreen) { this.trackQuietly(eid); return; }
 
-    const working = !building && (prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0 || addonPending[eid] > 0);
+    const tumor = type === BuildingType.CreepTumor;
+    const own = ctx.playerFaction === Faction.None || ctx.playerFaction === faction[eid];
+    const working = !building && (tumor ? own && tumorReady(eid, ctx.time) : prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0 || addonPending[eid] > 0);
     this.busy[eid] = approach(this.busy[eid], working ? 1 : 0, ctx.dt * 2);
-    this.alt[eid] = approach(this.alt[eid], depotLowered[eid], ctx.dt * 2.2);
+    this.alt[eid] = approach(this.alt[eid], tumor ? burrowed[eid] : depotLowered[eid], ctx.dt * (tumor ? 0.9 : 2.2));
+    this.open[eid] = approach(this.open[eid], this.openUntil[eid] > ctx.time ? 1 : 0, ctx.dt * (this.openUntil[eid] > ctx.time ? 6 : 1.8));
+    this.research[eid] = approach(this.research[eid], labResearch[eid] > 0 || prodUnitType[eid] >= UPGRADE_RESEARCH_OFFSET ? 1 : 0, ctx.dt * 2);
+    this.larvaBurst[eid] = approach(this.larvaBurst[eid], 0, ctx.dt / BURST_FADE);
     const s = this.resetState(ctx.time, eid);
     s.busy = this.busy[eid];
     s.alt = this.alt[eid];
+    s.open = this.open[eid];
+    s.research = this.research[eid];
+    s.sinceScan = ctx.time - this.scannedAt[eid];
+    if (isHatchType(type)) {
+      s.work = injectTimer[eid] > 0 ? Math.max(0, Math.min(1, 1 - (injectTimer[eid] - ctx.time) / INJECT_LARVA_TIME)) : 0;
+      s.cargo = this.larvaBurst[eid];
+    }
     s.build = progress;
     s.health = health;
     this.applyAttack(ctx, eid, s, 0);
@@ -449,6 +488,7 @@ export class EntityRenderer implements Bodies {
     const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : 0;
     const offset = this.models.add(model, s, x, y, z, yaw, look);
     this.release(s, eid, model, offset, x, z);
+    if (!building) this.smokeOf(eid, model, offset, ctx.dt);
 
     const size = Math.max(def?.tileWidth ?? 1, def?.tileHeight ?? 1);
     if (building) {
@@ -475,7 +515,9 @@ export class EntityRenderer implements Bodies {
       const addon = propModel(addonKind === 1 ? 'techLab' : 'reactor');
       if (addon) {
         const a = this.resetState(ctx.time, eid);
-        a.busy = this.busy[eid];
+        a.busy = Math.max(this.busy[eid], this.research[eid]);
+        a.open = this.open[eid];
+        a.research = this.research[eid];
         const ax = x + size / 2 + 1;
         const az = z + size / 2 - 1;
         const ay = this.field.heightAt(ax, az);
@@ -488,6 +530,37 @@ export class EntityRenderer implements Bodies {
       }
     }
     if (isHatchType(type) && !building) this.drawBrood(ctx, eid, x, z);
+  }
+
+  /** Sees a unit finished: its time ran out, while a cancelled one still had some left. And sees an Orbital Command call a scan. */
+  private noteProduction(ctx: FrameContext, eid: number): void {
+    const almost = Math.max(ALMOST_DONE, ctx.dt * 2);
+    const first = prodUnitType[eid] > 0 && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET ? prodProgress[eid] : 0;
+    const second = prodSlot2UnitType[eid] > 0 ? prodSlot2Progress[eid] : 0;
+    if (ended(this.lastProduction[eid], first, almost) || ended(this.lastSecond[eid], second, almost)) this.openUntil[eid] = ctx.time + OPEN_FOR;
+    this.lastProduction[eid] = first;
+    this.lastSecond[eid] = second;
+    if (buildingType[eid] !== BuildingType.OrbitalCommand) return;
+    if (this.lastEnergy[eid] - energy[eid] > ORBITAL_CALL) {
+      for (const scan of activeScans(ctx.world)) if (scan.faction === faction[eid] && ctx.time - scan.start < 0.25) this.scannedAt[eid] = scan.start;
+    }
+    this.lastEnergy[eid] = energy[eid];
+  }
+
+  /** Chimneys and welders of a structure. */
+  private smokeOf(eid: number, model: Model, offset: number, dt: number): void {
+    const { exhausts, welds } = model.meta;
+    const busy = this.busy[eid];
+    const { matrices } = this.models;
+    if (exhausts) {
+      for (const e of exhausts) {
+        const p = transformPoint(matrices, offset + (model.partIndex.get(e.part) ?? 0) * 12, e.at, this.point);
+        this.effects.chimney(p.x, p.y, p.z, busy, dt);
+      }
+    }
+    if (welds && busy > 0.5) {
+      for (const w of welds) this.effects.weld(transformPoint(matrices, offset + (model.partIndex.get(w.part) ?? 0) * 12, w.at, this.point), busy, dt);
+    }
   }
 
   /** Larvae and eggs lie in front of their hatchery. */
@@ -1013,16 +1086,35 @@ export class EntityRenderer implements Bodies {
     const model = structure ? structureModel(type) : unitModel(type);
     if (!model) return;
     const y = this.y[eid] || this.field.heightAt(this.x[eid], this.z[eid]);
-    const size = structure ? Math.max(BUILDING_DEFS[type]?.tileWidth ?? 1, 1) * 0.5 : model.meta.radius;
-    // Killed on purpose (morph, cancel) entities never took damage: skip the gore for finished structures only
-    this.effects.unitDeath(this.x[eid], y, this.z[eid], size, faction[eid], structure ? 0 : type, structure, this.substance(eid));
-    if (!structure) {
-      if (this.corpses.length > 80) this.corpses.shift();
-      this.corpses.push({
-        model, x: this.x[eid], y, z: this.z[eid], yaw: this.yaw[eid], start: ctx.time - (type === UnitType.Baneling ? SKIN_TEARS : 0), faction: faction[eid], seed: this.state.seed,
-        air: isAir[eid] === 1, alt: this.alt[eid], stride: this.stride[eid],
-      });
-    }
+    if (structure) { this.collapse(ctx, eid, model, y); return; }
+    this.effects.unitDeath(this.x[eid], y, this.z[eid], model.meta.radius, faction[eid], type, this.substance(eid));
+    if (this.corpses.length > 80) this.corpses.shift();
+    this.corpses.push({
+      model, x: this.x[eid], y, z: this.z[eid], yaw: this.yaw[eid], start: ctx.time - (type === UnitType.Baneling ? SKIN_TEARS : 0), faction: faction[eid], seed: this.state.seed,
+      air: isAir[eid] === 1, alt: this.alt[eid], stride: this.stride[eid],
+    });
+  }
+
+  /** A structure breaks down, its add-on a moment after it. */
+  private collapse(ctx: FrameContext, eid: number, model: Model, y: number): void {
+    const type = buildingType[eid];
+    const x = this.x[eid];
+    const z = this.z[eid];
+    const width = BUILDING_DEFS[type]?.tileWidth ?? 1;
+    const size = Math.max(width, BUILDING_DEFS[type]?.tileHeight ?? 1);
+    const rock = type === BuildingType.Rock;
+    const stuff = rock ? Stuff.Rock : isZergStructure(type) ? Stuff.Growth : Stuff.Steel;
+    const seed = ((eid * 73) % 97) / 97;
+    const build = buildState[eid] === BuildState.UnderConstruction ? Math.max(0.03, Math.min(1, buildProgress[eid])) : 1;
+    const owner = rock ? Faction.None : faction[eid];
+    this.ruins.add(model, x, y, z, this.field.heightAt(x, z), rock ? ((eid * 13) % 4) * (Math.PI / 2) : 0, owner, stuff, width / 2, ctx.time, seed, this.alt[eid], build, isAir[eid] === 1);
+    const kind = addonType[eid] || addonPending[eid];
+    const addon = kind > 0 ? propModel(kind === 1 ? 'techLab' : 'reactor') : null;
+    if (!addon) return;
+    const ax = x + size / 2 + 1;
+    const az = z + size / 2 - 1;
+    const ay = this.field.heightAt(ax, az);
+    this.ruins.add(addon, ax, ay, az, ay, 0, owner, stuff, 1, ctx.time + 0.22, fraction(seed * 3 + 0.4), 0, addonPending[eid] > 0 ? Math.max(0.03, 1 - addonProgress[eid] / addonTimeTotal[eid]) : 1, false);
   }
 
   /** Killed by a shot that has not been seen to arrive: it falls when that hits, a few frames later. */
@@ -1069,7 +1161,16 @@ export class EntityRenderer implements Bodies {
       this.models.add(c.model, s, c.x, y, c.z, c.yaw, look);
     }
     this.corpses.length = kept;
+    this.ruins.render(ctx.time, ctx.dt, this.models, this.effects, this.poseOf, this.lookOf);
   }
+
+  private readonly poseOf = (seed: number): AnimState => {
+    const s = this.resetState(this.time, 1);
+    s.seed = seed;
+    return s;
+  };
+
+  private readonly lookOf = (owner: number): typeof this.look => this.resetLook(owner);
 
   private readonly projected = { x: 0, y: 0, scale: 1 };
 

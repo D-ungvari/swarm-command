@@ -43,16 +43,22 @@ export interface AnimState {
   lock: number;
   /** Alternate form: siege mode, burrow, hellbat, landed viking, deployed liberator, boosting medivac, ... 0..1. */
   alt: number;
-  /** Workers: 0..1 harvesting, building or repairing right now. Medivac: taking in or letting out troops. Queen: laying eggs into a hatchery. */
+  /** Workers: 0..1 harvesting, building or repairing right now. Medivac: taking in or letting out troops. Queen: laying eggs into a hatchery. Hatchery, Lair, Hive: 0..1 how far an injection has ripened. */
   work: number;
-  /** Worker only: 0 none, 1 minerals, 2 gas. */
+  /** Workers: 0 none, 1 minerals, 2 gas. Hatchery, Lair, Hive: 1 as injected larvae come, easing to 0. */
   cargo: number;
   /** 0 = alive, rises to 1 over the death animation. */
   death: number;
   /** Buildings: 0..1 construction progress. */
   build: number;
-  /** Buildings: 0..1 busy producing or researching. Queen: transfusion. */
+  /** Buildings: 0..1 busy producing or researching. Creep Tumor: can plant another one. Queen: transfusion. */
   busy: number;
+  /** Buildings: 0..1 a finished unit is coming out: rises quickly, holds for a second, closes again. For doors, ramps and lids. */
+  open: number;
+  /** Buildings: 0..1 researching, without training. A Tech Lab is `busy` for both and has this for its own research. */
+  research: number;
+  /** Orbital Command: seconds since its last scan; large otherwise. */
+  sinceScan: number;
   /** Remaining health 0..1. */
   health: number;
 }
@@ -70,8 +76,10 @@ export interface ModelMeta {
   muzzles?: ReadonlyArray<{ part: string; at: Vec3 }>;
   /** Melee: tiles from the model's origin to the tip of its weapon when `blow` is 1. The renderer lunges by what is missing to the target's body. */
   strikeReach?: number;
-  /** Engine glow points for exhaust effects. */
+  /** Units: engine glow points. Structures: chimneys, which smoke a little at rest and thickly while `busy`. */
   exhausts?: ReadonlyArray<{ part: string; at: Vec3 }>;
+  /** Structures: points where sparks fly while `busy`. */
+  welds?: ReadonlyArray<{ part: string; at: Vec3 }>;
 }
 
 export type Animator = (p: Poses, s: AnimState) => void;

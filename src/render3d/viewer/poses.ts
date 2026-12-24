@@ -51,7 +51,7 @@ export function factsOf(kind: string, id: string, form = false): Facts {
 
 export const restState = (time: number): AnimState => ({
   time, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0,
-  death: 0, build: 1, busy: 0, health: 1,
+  death: 0, build: 1, busy: 0, open: 0, research: 0, sinceScan: 99, health: 1,
 });
 
 /** Seconds a fallen unit takes to lie still, as in EntityRenderer. */

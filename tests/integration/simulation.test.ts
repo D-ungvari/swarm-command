@@ -118,12 +118,15 @@ describe('simulation session', () => {
     posX[unit] = 10;
     posY[unit] = 10;
     const events = new SimulationEventQueue();
-    const viewport = { toWorld: (x: number, y: number) => ({ x, y }) } as never;
+    const viewport = { toWorld: (x: number, y: number) => ({ x, y }), toScreen: (x: number, y: number) => ({ x, y }) } as never;
 
     selectionSystem(world, [{ type: CommandType.BoxSelect, sx: 0, sy: 0, sx2: 20, sy2: 20 }], viewport, Faction.Terran, 0, events);
 
     expect(selected[unit]).toBe(1);
-    expect(events.drain()).toEqual([{ type: 'sound', cue: 'select' }]);
+    expect(events.drain()).toEqual([
+      { type: 'sound', cue: 'select-unit', unitType: UnitType.Marine },
+      { type: 'sound', cue: 'voice-line', unitType: UnitType.Marine, action: 'select' },
+    ]);
   });
 
   it('logically kills a cancelled building before construction can advance', () => {

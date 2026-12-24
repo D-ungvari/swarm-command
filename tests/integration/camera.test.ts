@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CameraController, DEFAULT_CAMERA_SETTINGS } from '../../src/input/CameraController';
-import type { Viewport } from 'pixi-viewport';
+import type { CameraView } from '../../src/input/CameraView';
 import { Game } from '../../src/Game';
 
 function makeCamera(rect = { left: 0, top: 0, width: 800, height: 600 }, focused = () => true, dpr = 1) {
@@ -21,7 +21,6 @@ function makeCamera(rect = { left: 0, top: 0, width: 800, height: 600 }, focused
   const center = { x: 1000, y: 1000 };
   const scale = { x: 1, y: 1 };
   const moves: Array<{ x: number; y: number }> = [];
-  const wheel = { options: { percent: DEFAULT_CAMERA_SETTINGS.zoomSpeed } };
   const viewport = {
     screenWidth: 800,
     screenHeight: 600,
@@ -32,14 +31,18 @@ function makeCamera(rect = { left: 0, top: 0, width: 800, height: 600 }, focused
       y: center.y + (y - 300) / scale.y,
     }),
     moveCenter: (x: number, y: number) => { center.x = x; center.y = y; moves.push({ x, y }); },
-    plugins: { get: () => wheel },
-  } as unknown as Viewport;
+    toScreen: (x: number, y: number) => ({
+      x: 400 + (x - center.x) * scale.x,
+      y: 300 + (y - center.y) * scale.y,
+    }),
+    zoomSpeed: DEFAULT_CAMERA_SETTINGS.zoomSpeed,
+  } satisfies CameraView;
   const camera = new CameraController(viewport, canvas, focused);
   const pointer = (type: string, x: number, y: number) => {
     const event = { clientX: x, clientY: y } as PointerEvent;
     for (const listener of listeners.get(type) ?? []) listener(event);
   };
-  return { camera, viewport, center, scale, moves, pointer, listeners, canvas, wheel };
+  return { camera, viewport, center, scale, moves, pointer, listeners, canvas };
 }
 
 describe('CameraController', () => {
@@ -54,7 +57,7 @@ describe('CameraController', () => {
     const { camera, center, pointer } = makeCamera();
     pointer('pointerenter', 0, 300);
     for (let frame = 0; frame < hz; frame++) camera.update(1 / hz, new Set());
-    expect(center.x).toBeCloseTo(1000 - 720, 8);
+    expect(center.x).toBeCloseTo(1000 - DEFAULT_CAMERA_SETTINGS.edgeScrollSpeed, 8);
     expect(center.y).toBeCloseTo(1000, 8);
   });
 
@@ -75,17 +78,21 @@ describe('CameraController', () => {
     }
   });
 
-  it('re-reads canvas bounds after resize and excludes HUD pointer areas', () => {
+  it('re-reads canvas bounds after resize and scrolls over HUD panels only at the very edge', () => {
     const bounds = { left: 0, top: 0, width: 800, height: 600 };
     const { camera, center, pointer } = makeCamera(bounds);
     pointer('pointerenter', 5, 300);
     camera.update(0.1, new Set(), () => true);
     expect(center.x).toBe(1000);
+    pointer('pointermove', 2, 300);
+    camera.update(0.1, new Set(), () => true);
+    expect(center.x).toBeCloseTo(1000 - DEFAULT_CAMERA_SETTINGS.edgeScrollSpeed / 10, 8);
+    center.x = 1000;
 
     bounds.left = 50;
     pointer('pointermove', 55, 300);
     camera.update(0.1, new Set());
-    expect(center.x).toBeCloseTo(1000 - 72, 8);
+    expect(center.x).toBeCloseTo(1000 - DEFAULT_CAMERA_SETTINGS.edgeScrollSpeed / 10, 8);
     expect(camera.toWorld(450, 350)).toEqual({ x: center.x, y: center.y + 50 });
 
     bounds.width = 400;
@@ -119,17 +126,17 @@ describe('CameraController', () => {
 
     focused = true;
     camera.update(1, new Set(['ArrowRight']));
-    expect(center.x).toBeCloseTo(1720, 8);
+    expect(center.x).toBeCloseTo(1000 + DEFAULT_CAMERA_SETTINGS.edgeScrollSpeed, 8);
     camera.destroy();
     expect(listeners.get('pointerenter')?.size).toBe(0);
     camera.update(1, new Set(['ArrowRight']));
-    expect(center.x).toBeCloseTo(1720, 8);
+    expect(center.x).toBeCloseTo(1000 + DEFAULT_CAMERA_SETTINGS.edgeScrollSpeed, 8);
   });
 
   it('clamps exposed pan, zoom, and HUD scale settings', () => {
-    const { camera, wheel } = makeCamera();
+    const { camera, viewport } = makeCamera();
     camera.setSettings({ edgeScrollSpeed: 900, panSpeed: 1000, zoomSpeed: 2, hudScale: 5 });
-    expect(camera.settings).toEqual({ edgeScrollZone: 20, edgeScrollSpeed: 900, panSpeed: 1000, zoomSpeed: 1, hudScale: 2 });
-    expect(wheel.options.percent).toBe(1);
+    expect(camera.settings).toEqual({ edgeScrollZone: DEFAULT_CAMERA_SETTINGS.edgeScrollZone, edgeScrollSpeed: 900, panSpeed: 1000, zoomSpeed: 1, hudScale: 2 });
+    expect(viewport.zoomSpeed).toBe(1);
   });
 });

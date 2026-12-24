@@ -1,13 +1,11 @@
-import { Application, Container, Graphics } from 'pixi.js';
-import { Viewport } from 'pixi-viewport';
+import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT } from './constants';
 import {
-  MAP_WIDTH, MAP_HEIGHT, MAP_COLS, MAP_ROWS, TILE_SIZE,
-  MIN_ZOOM, MAX_ZOOM,
+  MAP_COLS, MAP_ROWS, TILE_SIZE,
   Faction, UnitType, ResourceType, BuildingType, BuildState,
-  MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, GAS_PER_GEYSER, MINERAL_COLOR, GAS_COLOR, BUILDING_COLOR,
-  STARTING_MINERALS, STARTING_GAS, STARTING_WORKERS, STARTING_LARVA, LARVA_ON_NEW_HATCHERY, SUPPLY_PER_UNIT,
+  MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, GAS_PER_GEYSER, MINERAL_COLOR, GAS_COLOR, 
+  STARTING_MINERALS, STARTING_GAS, STARTING_WORKERS, STARTING_LARVA, LARVA_ON_NEW_HATCHERY, 
   TileType, CommandMode, WorkerState,
-  Difficulty, UpgradeType, AddonType, isHatchType, getMorphDef,
+  Difficulty, UpgradeType, isHatchType, 
   GAME_SPEEDS, setActivePlayerFaction,
   SNIPE_RANGE, TRANSFUSE_RANGE, LOCKON_RANGE,
   EMP_RANGE, EMP_RADIUS,
@@ -32,57 +30,57 @@ import {
   resourceType, resourceRemaining,
   buildingType, buildState, buildProgress, buildTimeTotal, builderEid,
   rallyX, rallyY, prodUnitType, prodProgress, prodTimeTotal,
-  prodSlot2UnitType, prodQueueLen, addonType,
+  
   supplyProvided, supplyCost,
-  selected, setPath,
+  setPath,
   energy, cloaked, veterancyLevel, cargoCapacity, isDetector, detectionRange,
   isAir, canTargetGround, canTargetAir,
   larvaCount, larvaRegenTimer,
-  workerCountOnResource, RESOURCE,
-  upgradingTo, upgradeProgress, upgradeTimeTotal,
+  RESOURCE,
+  
+  vanished, addonPending,
 } from './ecs/components';
 import { UNIT_DEFS } from './data/units';
 import { BUILDING_DEFS } from './data/buildings';
 import {
   generateMap, spawnRockEntities, tileToWorld, worldToTile, getResourceTiles,
-  isBuildable, isGeyserTile, markBuildingTiles,
+  markBuildingTiles, snapToGeyser,
   findNearestWalkableTile,
   playerStart, enemyStart, type MapData, type MapType,
 } from './map/MapData';
 import type { TilePos } from './map/layouts';
-import { hasCompletedBuilding } from './ecs/queries';
+import { canPlace } from './systems/Construction';
+import { BUILD_ORDERS } from './training/buildOrders';
+import { MacroTracker } from './training/MacroTracker';
+import { CoachPanel, macroReportHtml } from './ui/CoachPanel';
+import { queuedCount, supplyInProduction } from './systems/ProductionQueue';
 import { findPath } from './map/Pathfinder';
 import { InputManager } from './input/InputManager';
-import { TilemapRenderer } from './rendering/TilemapRenderer';
-import { TextureGenerator } from './rendering/TextureGenerator';
-import { UnitRenderer, addCommandPing, setAbilityPendingRange, setAoePreview } from './rendering/UnitRenderer';
-import { SelectionRenderer } from './rendering/SelectionRenderer';
+import { BattlefieldOverlay } from './rendering/BattlefieldOverlay';
+import { CameraSlotsRenderer } from './rendering/CameraSlotsRenderer';
+import { WorldMarkers, type AreaPreview, type PlacementPreview, type RangePreview } from './rendering/WorldMarkers';
+import { WorldView } from './render3d/WorldView';
+import { CameraGestures, type WorldCamera } from './render3d/WorldCamera';
 import { HudRenderer } from './rendering/HudRenderer';
-import { BuildMenuRenderer } from './rendering/BuildMenuRenderer';
-import { InfoPanelRenderer } from './rendering/InfoPanelRenderer';
-import { ControlGroupRenderer } from './rendering/ControlGroupRenderer';
 import { ModeIndicatorRenderer } from './rendering/ModeIndicatorRenderer';
-import { HotkeyPanelRenderer } from './rendering/HotkeyPanelRenderer';
+import { Console, type TileAction } from './ui/console/Console';
+import { HotkeyHelp } from './ui/HotkeyHelp';
 import { MinimapRenderer } from './rendering/MinimapRenderer';
 import { GameOverRenderer } from './rendering/GameOverRenderer';
 import { AlertRenderer } from './rendering/AlertRenderer';
 import { DebugOverlay } from './rendering/DebugOverlay';
-import { selectionSystem, getControlGroupInfo, getLastActiveGroup, removeTypeFromControlGroup } from './systems/SelectionSystem';
+import { findEntitiesInBox, selectionSystem, } from './systems/SelectionSystem';
 import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue, type GameCommand } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
 import { CameraController, type CameraSettings } from './input/CameraController';
 import { getSelectionController, type SelectionController } from './input/SelectionController';
-import { InteractionModeController, type InteractionMode } from './input/InteractionMode';
+import { InteractionModeController, type CommandTarget, } from './input/InteractionMode';
 import type { KeyInputEvent } from './input/InputEvents';
 import type { PointerInputEvent } from './input/InputEvents';
 import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
 import { aiSystem, initAI, getAIState } from './systems/AISystem';
-import { resetCreepSystem } from './systems/CreepSystem';
 import { resetFogSystem } from './systems/FogSystem';
-import { FogRenderer } from './rendering/FogRenderer';
-import { WaypointRenderer } from './rendering/WaypointRenderer';
-import { ProjectileRenderer, emitProjectile } from './rendering/ProjectileRenderer';
 import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
 import type { PlayerResources } from './types';
 import { soundManager } from './audio/SoundManager';
@@ -91,7 +89,6 @@ import { consumeCameraShake, triggerCameraShake } from './rendering/CameraShake'
 import { seedRng } from './utils/SeededRng';
 import { CommandRecorder, type ReplayFrame } from './replay/CommandRecorder';
 import { isTouchDevice } from './utils/DeviceDetect';
-import { TouchCommandBar } from './rendering/TouchCommandBar';
 import { ScenarioManager } from './scenarios/ScenarioManager';
 import type { Scenario } from './scenarios/ScenarioTypes';
 import { ScenarioResultRenderer } from './rendering/ScenarioResultRenderer';
@@ -103,9 +100,52 @@ import { DEVELOPMENT_MAX_UNIT_ORDERS } from './simulation/Orders';
 import type { CommandAdmission } from './simulation/Commands';
 import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 
+/** A gas building jumps to a geyser this close to the cursor. */
+const GEYSER_SNAP_TILES = 3;
+const CAMERA_KEYS = ['F5', 'F6', 'F7', 'F8'];
+const TARGET_HINTS: Record<CommandTarget, string> = {
+  attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas',
+  rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
+  corrosiveBile: 'Corrosive Bile: choose an area', fungal: 'Fungal Growth: choose an area', snipe: 'Steady Targeting: choose an enemy', yamato: 'Yamato Cannon: choose an enemy',
+  abduct: 'Abduct: choose an enemy', transfuse: 'Transfusion: choose an ally', lockOn: 'Lock On: choose an enemy', causticSpray: 'Caustic Spray: choose a structure',
+  blindingCloud: 'Blinding Cloud: choose an area', parasiticBomb: 'Parasitic Bomb: choose an air unit', emp: 'EMP Round: choose an area', kd8Charge: 'KD8 Charge: choose an area',
+  neuralParasite: 'Neural Parasite: choose an enemy', tacticalJump: 'Tactical Jump: choose a place',
+};
+const FAILURE_TEXT: Record<string, string> = {
+  'insufficient-minerals': 'Not enough minerals', 'insufficient-gas': 'Not enough gas', 'insufficient-resources': 'Not enough resources',
+  'insufficient-supply': 'Not enough supply', 'insufficient-energy': 'Not enough energy', 'on-cooldown': 'Ability is on cooldown', 'queue-full': 'Queue is full',
+  'no-larva': 'No larvae left', 'no-worker': 'Select a worker to build', 'missing-prerequisite': 'Requires more tech', 'invalid-location': "Can't build there",
+  'invalid-target': 'Not a valid target', 'invalid-state': "Can't do that right now", 'incapable-actor': "Can't do that right now", 'unavailable': 'Not available',
+};
+const NO_UNITS: ReadonlySet<number> = new Set();
+
+const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
+  snipe: { range: SNIPE_RANGE * TILE_SIZE, unitType: UnitType.Ghost, color: 0x40d0ff },
+  emp: { range: EMP_RANGE * TILE_SIZE, unitType: UnitType.Ghost, color: 0x40d0ff },
+  yamato: { range: 10 * TILE_SIZE, unitType: UnitType.Battlecruiser, color: 0xff7a30 },
+  abduct: { range: 9 * TILE_SIZE, unitType: UnitType.Viper, color: 0xcc55ff },
+  transfuse: { range: TRANSFUSE_RANGE * TILE_SIZE, unitType: UnitType.Queen, color: 0x55ff66 },
+  lockOn: { range: LOCKON_RANGE * TILE_SIZE, unitType: UnitType.Cyclone, color: 0xff5544 },
+  corrosiveBile: { range: 9 * TILE_SIZE, unitType: UnitType.Ravager, color: 0xff7a30 },
+  fungal: { range: 10 * TILE_SIZE, unitType: UnitType.Infestor, color: 0x55ff88 },
+  blindingCloud: { range: BLINDING_CLOUD_RANGE * TILE_SIZE, unitType: UnitType.Viper, color: 0x9a55ff },
+  parasiticBomb: { range: PARASITIC_BOMB_RANGE * TILE_SIZE, unitType: UnitType.Viper, color: 0xff5599 },
+  kd8Charge: { range: KD8_RANGE * TILE_SIZE, unitType: UnitType.Reaper, color: 0xff7a30 },
+};
+
+const ABILITY_AREAS: Partial<Record<CommandTarget, { radius: number; color: number }>> = {
+  corrosiveBile: { radius: 1.5 * TILE_SIZE, color: 0xff6a30 },
+  fungal: { radius: 2.25 * TILE_SIZE, color: 0x55ff88 },
+  blindingCloud: { radius: BLINDING_CLOUD_RADIUS * TILE_SIZE, color: 0x9a55ff },
+  emp: { radius: EMP_RADIUS * TILE_SIZE, color: 0x40d0ff },
+  kd8Charge: { radius: KD8_RADIUS * TILE_SIZE, color: 0xff7a30 },
+};
+
 export class Game {
-  app!: Application;
-  viewport!: Viewport;
+  view!: WorldView;
+  viewport!: WorldCamera;
+  private gestures!: CameraGestures;
+  private animationFrame = 0;
   private cameraController?: CameraController;
   world: World;
   map: MapData;
@@ -131,32 +171,6 @@ export class Game {
   private selectionController: SelectionController;
   private containerEl?: HTMLElement;
   private readonly pendingEconomyCommands = new Map<string, CommandType>();
-
-  get placementMode(): boolean {
-    const kind = this.getInteractionModeController().current.kind;
-    return kind === 'build-menu' || kind === 'build-placement';
-  }
-
-  set placementMode(active: boolean) {
-    if (active) {
-      if (!this.placementMode) this.getInteractionModeController().enterBuildMenu();
-    } else {
-      this.getInteractionModeController().exitBuildMode();
-    }
-  }
-
-  get placementBuildingType(): number {
-    const mode = this.getInteractionModeController().current;
-    return mode.kind === 'build-placement'
-      ? mode.buildingType
-      : 0;
-  }
-
-  set placementBuildingType(buildingType: number) {
-    const mode = this.getInteractionModeController();
-    if (buildingType > 0) mode.enterBuildPlacement(buildingType);
-    else mode.returnToBuildMenu();
-  }
 
   private getInteractionModeController(): InteractionModeController {
     this.interactionMode ??= new InteractionModeController();
@@ -188,23 +202,19 @@ export class Game {
   }
 
   // Renderers
-  private tilemapRenderer!: TilemapRenderer;
-  private unitRenderer!: UnitRenderer;
-  private selectionRenderer!: SelectionRenderer;
+  private overlay!: BattlefieldOverlay;
+  private markers!: WorldMarkers;
   private hudRenderer!: HudRenderer;
-  private buildMenuRenderer!: BuildMenuRenderer;
-  private infoPanelRenderer!: InfoPanelRenderer;
-  private controlGroupRenderer!: ControlGroupRenderer;
+  private console!: Console;
   private modeIndicatorRenderer!: ModeIndicatorRenderer;
-  private hotkeyPanelRenderer!: HotkeyPanelRenderer;
+  private hotkeyHelp!: HotkeyHelp;
   private minimapRenderer!: MinimapRenderer;
-  private fogRenderer!: FogRenderer;
-  private waypointRenderer!: WaypointRenderer;
-  private projRenderer!: ProjectileRenderer;
   private gameOverRenderer!: GameOverRenderer;
+  private macro!: MacroTracker;
+  private coachPanel?: CoachPanel;
+  private coachEnabled = true;
   private alertRenderer!: AlertRenderer;
   private debugOverlay!: DebugOverlay;
-  private touchCommandBar?: TouchCommandBar;
   private difficulty: Difficulty = Difficulty.Normal;
   private mapType: MapType = 0 as MapType;
   private lastAIAttacking = false;
@@ -213,8 +223,6 @@ export class Game {
   private simulationQueue!: GameCommandQueue;
   private inputProcessor!: InputProcessor;
   private minimapPointerGestures = new Map<string, { x: number; y: number }>();
-  private buildPlacementPointerStarts = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; mode: InteractionMode }>();
-  private ghostGraphics!: Graphics;
 
   // Game speed
   private gameSpeedIndex = 1; // index into GAME_SPEEDS; 1 = 1.0x normal
@@ -231,6 +239,15 @@ export class Game {
   // Fixed timestep accumulator
   private simulationClock = new SimulationClock();
   private lastTime = 0;
+  /** Position between the last two ticks, for smooth drawing at any refresh rate. */
+  private interpolation = 1;
+  private lastRenderTime = 0;
+  private townHallCycle = -1;
+  private lastIdleWorker = 0;
+  private hoveredEid = 0;
+  private cameraSlots!: CameraSlotsRenderer;
+  /** Loading progress 0..1 while models are built. */
+  onLoadProgress?: (fraction: number) => void;
   private gameTime = 0;
   private paused = false;
   private backgroundSuspended = false;
@@ -245,6 +262,7 @@ export class Game {
   private mineralPrev = 0;
   private gasPrev = 0;
   private lastIncomeCheck = 0;
+  private readonly gathered = { minerals: 0, gas: 0 };
   private mineralIncomeRate = 0;
   private gasIncomeRate = 0;
 
@@ -288,6 +306,8 @@ export class Game {
     this.startingMinerals = n;
   }
 
+  setCoachEnabled(enabled: boolean): void { this.coachEnabled = enabled; }
+
   setFogEnabled(v: boolean): void {
     this.fogEnabled = v;
   }
@@ -312,36 +332,38 @@ export class Game {
   async init(container: HTMLElement): Promise<void> {
     this.simulationEvents = new SimulationEventQueue();
     this.containerEl = container;
-    this.app = new Application();
-    await this.app.init({
-      background: 0x0a0a0a,
-      resizeTo: window,
-      antialias: false,
-      resolution: window.devicePixelRatio || 1,
-      autoDensity: true,
-    });
-    container.appendChild(this.app.canvas as HTMLCanvasElement);
-
-    this.viewport = new Viewport({
-      screenWidth: window.innerWidth,
-      screenHeight: window.innerHeight,
-      worldWidth: MAP_WIDTH,
-      worldHeight: MAP_HEIGHT,
-      events: this.app.renderer.events,
-    });
-    this.app.stage.addChild(this.viewport);
-
-    this.viewport
-      .drag({ mouseButtons: 'middle' }) // middle-click pan; touch pan handled by pixi-viewport touch events
-      .pinch()
-      .wheel()
-      .clampZoom({ minScale: MIN_ZOOM, maxScale: MAX_ZOOM })
-      .clamp({ direction: 'all' });
+    // Generate map with selected layout (setMapType is called before init)
+    if (this.customTiles) {
+      // Custom map from editor — build MapData from raw tiles
+      const tiles = this.customTiles;
+      const walkable = new Uint8Array(tiles.length);
+      const destructibleHP = new Uint16Array(tiles.length);
+      const creepMap = new Uint8Array(tiles.length);
+      for (let i = 0; i < tiles.length; i++) {
+        const t = tiles[i];
+        walkable[i] = (t === TileType.Ground || t === TileType.Ramp) ? 1 : 0;
+        if (t === TileType.Destructible) destructibleHP[i] = 500;
+      }
+      const elevation = new Uint8Array(tiles.length);
+      this.map = { tiles, walkable, destructibleHP, creepMap, elevation, watchtowerPositions: [], cols: MAP_COLS, rows: MAP_ROWS };
+    } else {
+      this.map = generateMap(this.mapType);
+    }
+    this.view = await WorldView.create(this.map, (done, total) => this.onLoadProgress?.(done / total));
+    this.viewport = this.view.camera;
+    const canvas = this.view.stage.canvas;
+    canvas.style.cssText = 'position:absolute;inset:0;display:block;touch-action:none;';
+    container.appendChild(canvas);
+    this.view.stage.resize(window.innerWidth, window.innerHeight);
+    this.gestures = new CameraGestures(this.viewport, canvas);
+    this.overlay = new BattlefieldOverlay(container);
+    this.overlay.resize(window.innerWidth, window.innerHeight);
+    this.markers = new WorldMarkers(this.view);
 
     const hall = playerStart(this.map);
     const startPos = tileToWorld(hall.col, hall.row);
-    this.viewport.moveCenter(startPos.x, startPos.y);
-    this.cameraController = new CameraController(this.viewport, this.app.canvas as HTMLCanvasElement);
+    this.viewport.snapTo(startPos.x, startPos.y);
+    this.cameraController = new CameraController(this.viewport, canvas);
 
     // Re-initialize resources based on player faction
     if (this.playerFaction === Faction.Zerg) {
@@ -357,12 +379,10 @@ export class Game {
       map: this.map,
       resources: this.resources,
       events: this.simulationEvents,
-      unitOrderCapacity: (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV === true
-        ? DEVELOPMENT_MAX_UNIT_ORDERS
-        : undefined,
+      unitOrderCapacity: DEVELOPMENT_MAX_UNIT_ORDERS,
     });
 
-    this.input = new InputManager(this.app.canvas as HTMLCanvasElement);
+    this.input = new InputManager(canvas);
 
     this.selectionQueue = new GameCommandQueue();
     this.simulationQueue = new GameCommandQueue(this.simulation.commandGateway);
@@ -376,11 +396,22 @@ export class Game {
       () => this.applySelectionCommands(),
       (event) => this.handleOrderedKeyEvent(event),
       (event) => this.handleOrderedPointerEvent(event),
-      (event) => this.isBuildPlacementKeyClaimed(event),
       () => this.selectionController.getCommandableEntityIds(this.playerFaction),
       this.getInteractionModeController(),
       (admission, command) => this.onSimulationAdmission(admission, command),
     );
+    this.inputProcessor.canPlaceAt = (type, wx, wy) => {
+      const tile = this.siteTile(type, wx, wy);
+      return canPlace(this.map, this.playerFaction, type, tile.col, tile.row);
+    };
+    this.inputProcessor.cardSettings = () => {
+      const setup = this.scenarioManager?.getScenario()?.setup;
+      return {
+        resources: this.resources[this.playerFaction], gameTime: this.gameTime,
+        allowBuilding: !setup?.disableBuilding, allowProduction: !setup?.disableProduction,
+      };
+    };
+    this.inputProcessor.onRefused = (reason, detail) => this.showCommandFailure(reason, detail);
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
       this.simulationClock.reset();
@@ -392,63 +423,27 @@ export class Game {
     };
     document.addEventListener('visibilitychange', this.visibilityHandler);
 
-    if (isTouchDevice) {
-      this.touchCommandBar = new TouchCommandBar(
-        container,
-        this.inputProcessor,
-        () => this.selectionController.getCommandableEntityIds(this.playerFaction),
-      );
-      this.setSimulationCommandsEnabled(!this.paused);
-    }
-
-    const textureGen = new TextureGenerator();
-    textureGen.generateAll();
-    this.tilemapRenderer = new TilemapRenderer(textureGen);
-    this.viewport.addChild(this.tilemapRenderer.container);
-
-    this.unitRenderer = new UnitRenderer();
-    this.viewport.addChild(this.unitRenderer.container);
-
-    this.waypointRenderer = new WaypointRenderer();
-    this.viewport.addChild(this.waypointRenderer.container);
-
-    // Ghost preview for building placement (world space)
-    this.ghostGraphics = new Graphics();
-    this.viewport.addChild(this.ghostGraphics);
-
-    // Projectile renderer (world space, above units, below fog)
-    this.projRenderer = new ProjectileRenderer();
-    this.viewport.addChild(this.projRenderer.container);
-
-    // Fog of war overlay (world space, above units and ghost)
-    this.fogRenderer = new FogRenderer(this.viewport);
-    this.viewport.addChild(this.fogRenderer.container);
-
-    this.selectionRenderer = new SelectionRenderer();
-    this.app.stage.addChild(this.selectionRenderer.container);
-
-    this.hudRenderer = new HudRenderer(container);
-    this.hudRenderer.setFaction(this.playerFaction);
-    this.buildMenuRenderer = new BuildMenuRenderer(container);
-    this.buildMenuRenderer.setFaction(this.playerFaction);
-    this.infoPanelRenderer = new InfoPanelRenderer(container);
-    this.infoPanelRenderer.setFaction(this.playerFaction);
-    this.controlGroupRenderer = new ControlGroupRenderer(container);
-    this.controlGroupRenderer.setFaction(this.playerFaction);
-    this.controlGroupRenderer.setRecallCallback((group) => {
-      this.selectionQueue.push({ type: CommandType.ControlGroupRecall, data: group });
-    });
-    this.controlGroupRenderer.setRemoveTypeCallback((group, ut) => {
-      removeTypeFromControlGroup(this.world, group, ut);
-    });
-    this.controlGroupRenderer.setDoubleClickTypeCallback((group, ut) => {
-      this.selectionController.prepareRecallTypeFilter(group, ut);
-      this.selectionQueue.push({ type: CommandType.ControlGroupRecall, data: group });
+    this.hudRenderer = new HudRenderer(container, this.playerFaction);
+    this.console = new Console(container, this.playerFaction, {
+      onPress: (button, shift) => { if (this.acceptsOrders()) this.inputProcessor.press(button, shift); },
+      onTile: (eid, action) => this.pickFromConsole(eid, action),
+      onGroup: (group, center) => this.selectionQueue.push({ type: center ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: group }),
+      onPortrait: () => {
+        const eid = this.selectionController.getSelectedEntityIds()[0];
+        if (eid) this.viewport.moveCenter(posX[eid], posY[eid]);
+      },
+      onCancelLast: () => {
+        if (!this.acceptsOrders()) return;
+        this.inputProcessor.pushSimulation({ type: CommandType.Cancel, units: this.selectionController.getCommandableEntityIds(this.playerFaction) });
+      },
     });
     this.modeIndicatorRenderer = new ModeIndicatorRenderer(container);
-    this.hotkeyPanelRenderer = new HotkeyPanelRenderer(container);
+    this.hotkeyHelp = new HotkeyHelp(container, this.playerFaction);
 
     this.gameOverRenderer = new GameOverRenderer(container);
+    const order = this.coachEnabled && !this.scenarioManager ? BUILD_ORDERS.find((build) => build.faction === this.playerFaction) ?? null : null;
+    this.macro = new MacroTracker(this.playerFaction, order);
+    if (order) this.coachPanel = new CoachPanel(container, this.macro);
     this.scenarioResult = new ScenarioResultRenderer(container);
     if (this.scenarioManager) {
       this.scenarioHud = new ScenarioHudRenderer(container);
@@ -476,89 +471,12 @@ export class Game {
     }
     this.debugOverlay = new DebugOverlay(container);
 
-    // Wire up production button callback — targets least-busy building of same type
-    this.infoPanelRenderer.setProductionCallback((buildingEid, uType) => {
-      if (this.paused) return;
-      if (this.scenarioManager?.getScenario()?.setup.disableProduction) return;
-      const commandableSelection = this.selectionController.getCommandableEntityIds(this.playerFaction);
-      const candidates = this.getProductionCandidates(buildingEid, uType, commandableSelection);
-      if (candidates.length === 0) return;
-      const slotIndex = BUILDING_DEFS[buildingType[buildingEid]]!.produces.indexOf(uType);
-      this.inputProcessor.pushSimulation({ type: CommandType.Produce, data: slotIndex, units: candidates });
-    });
-
-    // Wire up research button callback (Engineering Bay / Evolution Chamber)
-    this.infoPanelRenderer.setResearchCallback((buildingEid, upgradeType) => {
-      if (this.paused) return;
-      if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
-      this.inputProcessor.pushSimulation({ type: CommandType.Research, data: upgradeType, units: [buildingEid] });
-    });
-
-    // Wire up addon button callback (Tech Lab / Reactor for Barracks/Factory/Starport)
-    this.infoPanelRenderer.setAddonCallback((buildingEid, addonTypeVal) => {
-      if (this.paused) return;
-      if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
-      this.inputProcessor.pushSimulation({ type: CommandType.Addon, data: addonTypeVal, units: [buildingEid] });
-    });
-
-    // Wire up building upgrade callback (Hatchery→Lair→Hive)
-    this.infoPanelRenderer.setUpgradeCallback((buildingEid, targetType) => {
-      if (this.paused) return;
-      if (!this.selectionController.getCommandableEntityIds(this.playerFaction).includes(buildingEid)) return;
-      this.inputProcessor.pushSimulation({ type: CommandType.BuildingUpgrade, data: targetType, units: [buildingEid] });
-    });
-
-    // Wire up ability button callback (subgroup abilities like Stim, Siege, Cloak, etc.)
-    this.infoPanelRenderer.setAbilityCallback((commandType, _unitEids) => {
-      if (this.paused) return;
-      // Targeted abilities enter pending mode instead of firing directly
-      switch (commandType) {
-        case CommandType.Snipe: this.inputProcessor.setSnipePending(true); return;
-        case CommandType.Yamato: this.inputProcessor.setYamatoPending(true); return;
-        case CommandType.Abduct: this.inputProcessor.setAbductPending(true); return;
-        case CommandType.Transfuse: this.inputProcessor.setTransfusePending(true); return;
-        case CommandType.CorrosiveBile: this.inputProcessor.cancelAllPending(); this.inputProcessor.setCorrosiveBilePending(true); return;
-        case CommandType.FungalGrowth: this.inputProcessor.cancelAllPending(); this.inputProcessor.setFungalPending(true); return;
-        case CommandType.TacticalJump: this.inputProcessor.setTacticalJumpPending(true); return;
-        default: break;
-      }
-      // Morph: determine target unit type from the first unit's type
-      if (commandType === CommandType.Morph && _unitEids.length > 0) {
-        const firstUnitType = unitType[_unitEids[0]];
-        const mdef = getMorphDef(firstUnitType);
-        if (mdef) {
-          this.inputProcessor.pushSimulation({ type: CommandType.Morph, units: _unitEids, data: mdef.to });
-          return;
-        }
-      }
-      this.inputProcessor.pushSimulation({ type: commandType, units: _unitEids });
-    });
-
-    // Generate map with selected layout (setMapType is called before init)
-    if (this.customTiles) {
-      // Custom map from editor — build MapData from raw tiles
-      const tiles = this.customTiles;
-      const walkable = new Uint8Array(tiles.length);
-      const destructibleHP = new Uint16Array(tiles.length);
-      const creepMap = new Uint8Array(tiles.length);
-      for (let i = 0; i < tiles.length; i++) {
-        const t = tiles[i];
-        walkable[i] = (t === TileType.Ground || t === TileType.Ramp) ? 1 : 0;
-        if (t === TileType.Destructible) destructibleHP[i] = 500;
-      }
-      const elevation = new Uint8Array(tiles.length);
-      this.map = { tiles, walkable, destructibleHP, creepMap, elevation, watchtowerPositions: [], cols: MAP_COLS, rows: MAP_ROWS };
-    } else {
-      this.map = generateMap(this.mapType);
-    }
     this.simulation!.context.map = this.map;
     this.simulation!.context.resources = this.resources;
 
-    // Minimap (screen space, bottom-right corner)
-    this.minimapRenderer = new MinimapRenderer(this.app.stage, this.viewport, this.map);
+    this.cameraSlots = new CameraSlotsRenderer(container, (slot) => this.recallCameraLocation(slot), (slot) => this.saveCameraLocation(slot));
+    this.minimapRenderer = new MinimapRenderer(container, this.viewport, this.map);
     this.minimapRenderer.setFaction(this.playerFaction);
-
-    this.tilemapRenderer.render(this.map);
 
     // Apply custom starting minerals (set via setStartingMinerals before init)
     this.resources[this.playerFaction].minerals = this.startingMinerals;
@@ -582,9 +500,7 @@ export class Game {
       const countdownDuration = sc?.setup.countdownDuration ?? difficultyDefault;
       this.beginScenarioCountdown(countdownDuration);
       // Disable viewport interaction during countdown
-      this.viewport.plugins.pause('drag');
-      this.viewport.plugins.pause('wheel');
-      this.viewport.plugins.pause('pinch');
+      this.gestures.enabled = false;
       // Count initial player units and center camera on them
       let count = 0;
       let sumX = 0;
@@ -598,9 +514,7 @@ export class Game {
       }
       this.initialPlayerUnitCount = count;
       if (count > 0) {
-        this.viewport.moveCenter(sumX / count, sumY / count);
-        // Set a comfortable zoom level for the countdown view
-        this.viewport.setZoom(0.85, true);
+        this.viewport.snapTo(sumX / count, sumY / count);
       }
       spawnRockEntities(this.world, this.map);
     } else {
@@ -632,18 +546,23 @@ export class Game {
     if (!scenarioDisableAI) {
       initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg, this.map);
     }
-    resetCreepSystem();
     resetFogSystem();
 
     this.resizeHandler = () => {
-      this.viewport.resize(window.innerWidth, window.innerHeight);
+      this.view.stage.resize(window.innerWidth, window.innerHeight);
+      this.overlay.resize(window.innerWidth, window.innerHeight);
       this.minimapRenderer.resize(window.innerWidth, window.innerHeight);
     };
     window.addEventListener('resize', this.resizeHandler);
 
     this.lastTime = performance.now();
     soundManager.startMusic();
-    this.app.ticker.add(() => this.loop());
+    this.view.terrain.settleCreep();
+    const frame = (): void => {
+      this.animationFrame = requestAnimationFrame(frame);
+      this.loop();
+    };
+    this.animationFrame = requestAnimationFrame(frame);
   }
 
   private loop(): void {
@@ -662,7 +581,7 @@ export class Game {
           this.scenarioCountdown = 0;
         } else {
           this.clearTransientInput();
-          this.render();
+          this.render(frameTime);
           this.input.lateUpdate();
           return;
         }
@@ -681,9 +600,7 @@ export class Game {
         this.containerEl?.classList.remove('scenario-countdown');
         this.clearTransientInput();
         // Re-enable viewport interaction
-        this.viewport.plugins.resume('drag');
-        this.viewport.plugins.resume('wheel');
-        this.viewport.plugins.resume('pinch');
+        this.gestures.enabled = true;
       } else {
         // Lock camera on player unit center during countdown
         let cx = 0, cy = 0, n = 0;
@@ -698,13 +615,14 @@ export class Game {
       }
       this.clearTransientInput();
       // During countdown: skip all input processing and simulation
-      this.render();
+      this.render(frameTime);
       this.input.lateUpdate();
       return;
     }
 
-    // Escape pauses or resumes without turning a pending target gesture into a world order.
-    if (this.input.state.keysJustPressed.has('Escape')) {
+    // Escape backs out of targeting, build pages and queues. It never pauses by accident; it only ends a pause.
+    const pressed = this.input.state.keysJustPressed;
+    if (pressed.has('F10') || pressed.has('Pause') || (pressed.has('Escape') && this.paused)) {
       if (this.paused && this.scenarioManager && !this.backgroundSuspended) {
         // Second Escape while paused in scenario mode → abandon to scenario browser
         sessionStorage.setItem('show-scenarios', '1');
@@ -752,10 +670,12 @@ export class Game {
         console.warn(`Simulation pause discarded ${discardedTicks} remaining catch-up ticks.`);
         break;
       }
+      this.view.entities.capturePositions(this.world);
       this.tick(SIM_DT);
     }
+    this.interpolation = clockAdvance.interpolationAlpha;
 
-    this.render();
+    this.render(frameTime);
     this.input.lateUpdate();
   }
 
@@ -763,14 +683,26 @@ export class Game {
     this.input?.clearTransientState();
     this.inputProcessor?.resetTransientInput();
     this.setSimulationCommandsEnabled(!this.paused);
-    this.placementMode = false;
-    this.ghostGraphics?.clear();
+    this.getInteractionModeController().reset();
   }
 
   private setSimulationCommandsEnabled(enabled: boolean): void {
     const canAccept = enabled && this.scenarioCountdown <= 0 && !this.backgroundSuspended;
     this.inputProcessor?.setSimulationCommandsEnabled(canAccept);
-    this.touchCommandBar?.setSimulationCommandsEnabled(canAccept);
+  }
+
+  private acceptsOrders(): boolean { return !this.paused && this.scenarioCountdown <= 0 && !this.replayMode; }
+
+  /** Clicks on the unit tiles narrow the selection the way they do in SC2. */
+  private pickFromConsole(eid: number, action: TileAction): void {
+    const selection = this.selectionController.getSelectedEntityIds();
+    const same = (other: number): boolean => unitType[other] === unitType[eid] && buildingType[other] === buildingType[eid];
+    const next = action === 'select' ? [eid]
+      : action === 'select-type' ? selection.filter(same)
+      : action === 'remove' ? selection.filter((other) => other !== eid)
+      : selection.filter((other) => !same(other));
+    this.getInteractionModeController().reset();
+    this.selectionController.replaceSelection(next);
   }
 
   private beginScenarioCountdown(durationSeconds: number): void {
@@ -793,23 +725,69 @@ export class Game {
 
   /** Selection hotkeys must take effect before later browser events snapshot actors. */
   private handleOrderedKeyEvent(event: KeyInputEvent): void {
-    if (this.scenarioCountdown > 0) return;
-    const activeMode = this.getInteractionModeController().current;
-    if (activeMode.kind === 'modal' || (activeMode.kind === 'command-targeting' && event.code !== 'Escape')) return;
-    if (!this.paused) this.handleBuildPlacementInputEvent(event);
-    if (this.getInteractionModeController().current.kind !== 'normal') return;
+    if (this.scenarioCountdown > 0 || event.repeat) return;
+    // The camera answers in every mode, even with a targeting cursor or a building on the mouse
+    if (this.handleCameraKey(event)) return;
+    const mode = this.getInteractionModeController();
+    if (mode.current.kind === 'modal') return;
+    if (event.code === 'F1' || event.code === 'F2' || event.code === 'F3') mode.reset();
     switch (event.code) {
-      case 'F1': this.selectIdleWorkers(); break;
+      case 'F1': this.selectIdleWorkers(this.input.state.ctrlHeld); break;
       case 'F2': this.selectAllCombatUnits(); break;
       case 'F3': this.selectAllWorkers(); break;
+      case 'F9': this.fogEnabled = !this.fogEnabled; this.minimapRenderer.fogEnabled = this.fogEnabled; break;
+      case 'NumpadAdd': this.changeGameSpeed(1); break;
+      case 'NumpadSubtract': this.changeGameSpeed(-1); break;
     }
   }
 
-  /** Building shortcuts own their key before the same number can recall a control group. */
-  private isBuildPlacementKeyClaimed(event: KeyInputEvent): boolean {
-    if (this.paused || this.scenarioCountdown > 0 || !this.placementMode) return false;
-    if (this.scenarioManager?.getScenario()?.setup.disableBuilding) return false;
-    return /^Digit[0-9]$/.test(event.code) || event.code === 'Minus' || event.code === 'Equal' || event.code === 'Escape';
+  private changeGameSpeed(step: number): void {
+    if (!this.turboMode) this.gameSpeedIndex = Math.max(0, Math.min(GAME_SPEEDS.length - 1, this.gameSpeedIndex + step));
+  }
+
+  /** Saved views, last alert and town-hall cycling. Returns true when the key belonged to the camera. */
+  private handleCameraKey(event: KeyInputEvent): boolean {
+    const slot = CAMERA_KEYS.indexOf(event.code);
+    if (slot >= 0) {
+      const { ctrlHeld, shiftHeld } = this.input.state;
+      if (ctrlHeld || shiftHeld) this.saveCameraLocation(slot);
+      else this.recallCameraLocation(slot);
+      return true;
+    }
+    if (event.code === 'Space') {
+      if (this.lastAlertTime > 0 && this.gameTime - this.lastAlertTime < 20) this.viewport.moveCenter(this.lastAlertX, this.lastAlertY);
+      else this.cycleTownHalls(false);
+      return true;
+    }
+    if (event.code === 'Backspace') { this.cycleTownHalls(true); return true; }
+    if (event.code === 'Home') { this.townHallCycle = -1; this.cycleTownHalls(true); return true; }
+    return false;
+  }
+
+  saveCameraLocation(slot: number): void {
+    this.cameraLocations[slot] = { x: this.viewport.center.x, y: this.viewport.center.y };
+    this.cameraSlots.saved(slot);
+    this.simulationEvents?.emit({ type: 'sound', cue: 'select' });
+  }
+
+  recallCameraLocation(slot: number): void {
+    const at = this.cameraLocations[slot];
+    if (!at) { this.cameraSlots.empty(slot); return; }
+    this.viewport.moveCenter(at.x, at.y);
+    this.cameraSlots.recalled(slot);
+  }
+
+  /** Centre on the next town hall, or on the current one when `advance` is false. */
+  private cycleTownHalls(advance: boolean): void {
+    const halls: number[] = [];
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (hasComponents(this.world, eid, BUILDING) && faction[eid] === this.playerFaction && hpCurrent[eid] > 0
+        && (buildingType[eid] === BuildingType.CommandCenter || isHatchType(buildingType[eid]))) halls.push(eid);
+    }
+    if (halls.length === 0) return;
+    this.townHallCycle = advance ? (this.townHallCycle + 1) % halls.length : Math.max(0, this.townHallCycle) % halls.length;
+    const hall = halls[this.townHallCycle];
+    this.viewport.moveCenter(posX[hall], posY[hall]);
   }
 
   /** Claim minimap pointer gestures in stream order so commands see prior selection changes. */
@@ -834,110 +812,19 @@ export class Game {
     if (event.type === 'cancel' && this.minimapPointerGestures.delete(event.pointerId)) return true;
     if (event.type === 'rightdown' && this.isMinimapPoint(event.x, event.y)) {
       if (this.getInteractionModeController().current.kind === 'modal') return true;
-      if (this.placementMode) {
-        this.placementMode = false;
-        this.placementBuildingType = 0;
-        this.buildPlacementPointerStarts.clear();
-        return true;
-      }
+      if (this.getInteractionModeController().current.kind === 'build-placement') { this.getInteractionModeController().reset(); return true; }
       const screen = this.toViewportPoint(event.x, event.y);
       const dest = this.minimapRenderer.handleRightClick(screen.x, screen.y);
       if (dest) this.issueMinimapCommand(dest.x, dest.y, event.shift);
       return true;
     }
 
-    if (this.placementMode && event.type === 'rightdown') {
-      this.placementMode = false;
-      this.placementBuildingType = 0;
-      this.buildPlacementPointerStarts.clear();
-      return true;
-    }
-
-    if (!this.paused && this.scenarioCountdown <= 0) {
-      const consumed = this.handleBuildPlacementInputEvent(event);
-      if (consumed) return true;
-      if (this.placementMode && event.type === 'leftdown') return true;
-    }
     return false;
   }
 
-  private handleBuildPlacementInputEvent(event: KeyInputEvent | PointerInputEvent): boolean {
-    if (this.scenarioManager?.getScenario()?.setup.disableBuilding) return false;
-    const input = this.input.state;
-    const mouse = input.mouse;
-    if (event.kind === 'key') {
-      const priorKeys = input.keysJustPressed;
-      const priorRelease = mouse.leftJustReleased;
-      const priorReleaseSequence = mouse.leftReleaseSequence;
-      const priorReleasePointerId = mouse.leftReleasePointerId;
-      input.keysJustPressed = new Set([event.code]);
-      mouse.leftJustReleased = false;
-      mouse.leftReleaseSequence = undefined;
-      mouse.leftReleasePointerId = undefined;
-      try {
-        this.handleBuildPlacement();
-      } finally {
-        input.keysJustPressed = priorKeys;
-        mouse.leftJustReleased = priorRelease;
-        mouse.leftReleaseSequence = priorReleaseSequence;
-        mouse.leftReleasePointerId = priorReleasePointerId;
-      }
-      return false;
-    }
-
-    if (event.type === 'leftdown') {
-      this.buildPlacementPointerStarts.set(event.pointerId, {
-        x: event.x,
-        y: event.y,
-        source: event.source,
-        mode: this.getInteractionModeController().current,
-      });
-      return false;
-    }
-    if (event.type === 'cancel') {
-      this.buildPlacementPointerStarts.delete(event.pointerId);
-      return false;
-    }
-    if (event.type !== 'leftup') return false;
-    const start = this.buildPlacementPointerStarts.get(event.pointerId);
-    if (!start) return false;
-    this.buildPlacementPointerStarts.delete(event.pointerId);
-    if (start.mode !== this.getInteractionModeController().current) return false;
-
-    const oldX = mouse.x;
-    const oldY = mouse.y;
-    const oldRelease = mouse.leftJustReleased;
-    const oldDragging = mouse.isDragging;
-    const oldSequence = mouse.leftReleaseSequence;
-    const oldPointerId = mouse.leftReleasePointerId;
-    const dx = event.x - start.x;
-    const dy = event.y - start.y;
-    mouse.x = event.x;
-    mouse.y = event.y;
-    mouse.leftJustReleased = true;
-    mouse.isDragging = dx * dx + dy * dy > (start.source === 'touch' ? 400 : 100);
-    mouse.leftReleaseSequence = event.sequence;
-    mouse.leftReleasePointerId = event.pointerId;
-    try {
-      this.handleBuildPlacement();
-    } finally {
-      mouse.x = oldX;
-      mouse.y = oldY;
-      mouse.leftJustReleased = oldRelease;
-      mouse.isDragging = oldDragging;
-      mouse.leftReleaseSequence = oldSequence;
-      mouse.leftReleasePointerId = oldPointerId;
-    }
-    return this.placementMode || !this.input.rawEvents.some((pending) => pending.sequence === event.sequence);
-  }
-
   private isMinimapPoint(x: number, y: number): boolean {
-    const renderer = this.minimapRenderer as MinimapRenderer & { containsScreenPoint?: (screenX: number, screenY: number) => boolean };
     const screen = this.toViewportPoint(x, y);
-    if (renderer.containsScreenPoint) return renderer.containsScreenPoint(screen.x, screen.y);
-    const localX = screen.x - renderer.container.x;
-    const localY = screen.y - renderer.container.y;
-    return localX >= 0 && localX <= 200 && localY >= 0 && localY <= 200;
+    return this.minimapRenderer.containsScreenPoint(screen.x, screen.y);
   }
 
   private toViewportPoint(clientX: number, clientY: number): { x: number; y: number } {
@@ -962,14 +849,17 @@ export class Game {
         case 'sound':
           soundManager.playSimulationEvent(event);
           break;
+        case 'build-failed':
+          if (event.faction === this.playerFaction) this.showCommandFailure(event.reason);
+          break;
         case 'projectile':
-          emitProjectile(event);
+          this.showProjectile(event);
           break;
         case 'camera-shake':
           triggerCameraShake(event.amount);
           break;
         case 'command-ping':
-          addCommandPing(event.x, event.y, event.color, event.time);
+          this.view.effects.order(event.x / TILE_SIZE, event.y / TILE_SIZE, event.color);
           break;
         case 'damage-indicator':
           while (damageEvents.length >= MAX_DAMAGE_EVENTS) damageEvents.shift();
@@ -1023,8 +913,10 @@ export class Game {
       },
       spawnBuilding: (type, fac, col, row) => this.spawnBuilding(type as BuildingType, fac as Faction, col, row),
       spawnUnit: (type, fac, x, y) => this.spawnUnitAt(type, fac, x, y),
-      clearEntity: (eid) => { hpCurrent[eid] = 0; },
-      afterGather: (gatheredResources, damageDealt, damageTaken) => {
+      clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
+      afterGather: (gatheredResources, damageDealt, damageTaken, gatheredGas) => {
+        this.gathered.minerals += gatheredResources - gatheredGas;
+        this.gathered.gas += gatheredGas;
         if (gatheredResources > 0) this.stats.recordResourceGathered(gatheredResources);
         if (damageDealt > 0) this.stats.recordDamageDealt(damageDealt);
         if (damageTaken > 0) this.stats.recordDamageTaken(damageTaken);
@@ -1099,122 +991,88 @@ export class Game {
     }
   }
 
-  private render(): void {
+  /** Ability projectiles; weapon attacks are drawn from the attacker's own muzzle. */
+  private showProjectile(event: { fromX: number; fromY: number; toX: number; toY: number; unitType: number; speed: number; attacker?: number }): void {
+    if (event.attacker !== undefined) return;
+    const { field } = this.view.terrain;
+    const point = (px: number, py: number): { x: number; y: number; z: number } =>
+      ({ x: px / TILE_SIZE, y: field.heightAtPx(px, py) + 0.8, z: py / TILE_SIZE });
+    this.view.effects.bolt(point(event.fromX, event.fromY), point(event.toX, event.toY), event.unitType, event.speed / TILE_SIZE);
+  }
+
+  private abilityRange(): RangePreview | null {
+    const mode = this.getInteractionModeController().current;
+    return mode.kind === 'command-targeting' ? ABILITY_RANGES[mode.command] ?? null : null;
+  }
+
+  private abilityArea(): AreaPreview | null {
+    const mode = this.getInteractionModeController().current;
+    const area = mode.kind === 'command-targeting' ? ABILITY_AREAS[mode.command] : undefined;
+    if (!area) return null;
+    const at = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
+    return { x: at.x, y: at.y, radius: area.radius, color: area.color };
+  }
+
+  private renderWorld(frameTime: number): void {
+    const { mouse } = this.input.state;
+    const time = this.gameTime - SIM_DT * (1 - this.interpolation);
+    const dt = Math.max(0, Math.min(0.1, time - this.lastRenderTime));
+    this.lastRenderTime = time;
+    this.viewport.update(frameTime / 1000, consumeCameraShake(frameTime / 1000), performance.now() / 1000);
+    const screen = this.toViewportPoint(mouse.x, mouse.y);
+    const overWorld = !this.isCameraHudPoint(mouse.x, mouse.y);
+    const hovered = overWorld && !mouse.isDragging && this.getInteractionModeController().current.kind !== 'build-placement' ? this.viewport.pickEntity?.(screen.x, screen.y, 4) ?? 0 : 0;
+    this.hoveredEid = hovered;
+    const boxed = mouse.leftDown && mouse.isDragging && !mouse.fromTouch ? this.boxedUnits() : NO_UNITS;
+    this.view.render(
+      { world: this.world, playerFaction: this.playerFaction, time, alpha: this.interpolation, dt, fogEnabled: this.fogEnabled },
+      frameTime,
+      () => this.markers.render(this.world, {
+        time, dt, playerFaction: this.playerFaction, hovered, showOrders: this.input.state.shiftHeld, boxed,
+        range: this.abilityRange(), area: this.abilityArea(), placement: this.placementPreview(),
+      }),
+    );
+    this.overlay.render(this.world, this.view, this.input.state, this.gameTime, hovered, this.playerFaction);
+  }
+
+  private boxedUnits(): ReadonlySet<number> {
+    const m = this.input.state.mouse;
+    const a = this.toViewportPoint(m.dragStartX, m.dragStartY);
+    const b = this.toViewportPoint(m.x, m.y);
+    return new Set(findEntitiesInBox(this.world, this.viewport, a.x, a.y, b.x, b.y, this.playerFaction));
+  }
+
+  private render(frameTime: number): void {
     // Update positional audio and adaptive music
     soundManager.setCameraPosition(this.viewport.center.x, this.viewport.center.y);
     const recentDamage = damageEvents.filter(e => this.gameTime - e.time < 2).length;
     const intensity = Math.min(1, recentDamage / 10);
     soundManager.setCombatIntensity(intensity);
-
-    this.tilemapRenderer.updateVisibleTiles(this.viewport);
-    this.tilemapRenderer.updateWater(this.gameTime);
-    this.tilemapRenderer.updateCreep(this.map, this.gameTime);
-    // Set ability range info for renderer
-    if (this.inputProcessor.isSnipePending) setAbilityPendingRange(SNIPE_RANGE * TILE_SIZE, UnitType.Ghost, 0x00ccff);
-    else if (this.inputProcessor.isEmpPending) setAbilityPendingRange(EMP_RANGE * TILE_SIZE, UnitType.Ghost, 0x00ccff);
-    else if (this.inputProcessor.isYamatoPending) setAbilityPendingRange(10 * TILE_SIZE, UnitType.Battlecruiser, 0xff6600);
-    else if (this.inputProcessor.isAbductPending) setAbilityPendingRange(9 * TILE_SIZE, UnitType.Viper, 0xcc44ff);
-    else if (this.inputProcessor.isTransfusePending) setAbilityPendingRange(TRANSFUSE_RANGE * TILE_SIZE, UnitType.Queen, 0x44ff44);
-    else if (this.inputProcessor.isLockOnPending) setAbilityPendingRange(LOCKON_RANGE * TILE_SIZE, UnitType.Cyclone, 0xff4444);
-    else if (this.inputProcessor.isCorrosiveBilePending) setAbilityPendingRange(9 * TILE_SIZE, UnitType.Ravager, 0xff4444);
-    else if (this.inputProcessor.isFungalPending) setAbilityPendingRange(10 * TILE_SIZE, UnitType.Infestor, 0x44ff88);
-    else if (this.inputProcessor.isBlindingCloudPending) setAbilityPendingRange(BLINDING_CLOUD_RANGE * TILE_SIZE, UnitType.Viper, 0x8844ff);
-    else if (this.inputProcessor.isParasiticBombPending) setAbilityPendingRange(PARASITIC_BOMB_RANGE * TILE_SIZE, UnitType.Viper, 0xff4488);
-    else if (this.inputProcessor.isKD8ChargePending) setAbilityPendingRange(KD8_RANGE * TILE_SIZE, UnitType.Reaper, 0xff6622);
-    else setAbilityPendingRange(0, -1, 0);
-    // AoE cursor preview for location-targeted abilities
-    if (this.inputProcessor.isCorrosiveBilePending || this.inputProcessor.isFungalPending || this.inputProcessor.isBlindingCloudPending || this.inputProcessor.isEmpPending || this.inputProcessor.isKD8ChargePending) {
-      const mouseWorld = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
-      const radius = this.inputProcessor.isCorrosiveBilePending ? 1.5 * TILE_SIZE
-        : this.inputProcessor.isBlindingCloudPending ? BLINDING_CLOUD_RADIUS * TILE_SIZE
-        : this.inputProcessor.isEmpPending ? EMP_RADIUS * TILE_SIZE
-        : this.inputProcessor.isKD8ChargePending ? KD8_RADIUS * TILE_SIZE
-        : 2.25 * TILE_SIZE;
-      const color = this.inputProcessor.isCorrosiveBilePending ? 0xff4444
-        : this.inputProcessor.isBlindingCloudPending ? 0x8844ff
-        : this.inputProcessor.isEmpPending ? 0x00ccff
-        : this.inputProcessor.isKD8ChargePending ? 0xff6622
-        : 0x44ff88;
-      setAoePreview(mouseWorld.x, mouseWorld.y, radius, color);
-    } else {
-      setAoePreview(0, 0, 0, 0);
-    }
-    this.unitRenderer.render(this.world, this.gameTime, this.viewport.scale.x);
-    this.projRenderer.update(this.gameTime);
-    this.projRenderer.render(this.gameTime);
-    this.waypointRenderer.render(this.world, this.input.state.shiftHeld, this.gameTime);
-    this.selectionRenderer.render(this.input.state, this.gameTime);
-    this.renderGhost();
-    if (this.fogEnabled) this.fogRenderer.render(this.gameTime);
+    this.renderWorld(frameTime);
     const res = this.resources[this.playerFaction];
-    const workerCount = this.countWorkers();
-    let isSaturated = false;
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (!hasComponents(this.world, eid, RESOURCE)) continue;
-      if (workerCountOnResource[eid] > 2) { isSaturated = true; break; }
-    }
     // Compute income rate every 5 seconds of game time
     if (this.gameTime - this.lastIncomeCheck >= 5) {
       const elapsed = this.gameTime - this.lastIncomeCheck;
-      this.mineralIncomeRate = (res.minerals - this.mineralPrev) / elapsed * 60;
-      this.gasIncomeRate = (res.gas - this.gasPrev) / elapsed * 60;
-      this.mineralPrev = res.minerals;
-      this.gasPrev = res.gas;
+      // Gathered, not banked: spending must not show up as lost income
+      this.mineralIncomeRate = (this.gathered.minerals - this.mineralPrev) / elapsed * 60;
+      this.gasIncomeRate = (this.gathered.gas - this.gasPrev) / elapsed * 60;
+      this.mineralPrev = this.gathered.minerals;
+      this.gasPrev = this.gathered.gas;
       this.lastIncomeCheck = this.gameTime;
     }
-    // Idle production check: any player production building with empty queue + resources available
-    let hasIdleProduction = false;
-    if (res.minerals >= 50 && res.supplyUsed < res.supplyProvided) {
-      for (let eid = 1; eid < this.world.nextEid; eid++) {
-        if (!hasComponents(this.world, eid, BUILDING)) continue;
-        if (buildState[eid] !== BuildState.Complete) continue;
-        if (faction[eid] !== this.playerFaction) continue;
-        if (hpCurrent[eid] <= 0) continue;
-        const bDef = BUILDING_DEFS[buildingType[eid]];
-        if (!bDef || bDef.produces.length === 0) continue;
-        if (prodUnitType[eid] === 0 && prodQueueLen[eid] === 0) {
-          hasIdleProduction = true;
-          break;
-        }
-      }
-    }
-    this.hudRenderer.update(res.minerals, res.gas, res.supplyUsed, res.supplyProvided, this.gameTime, workerCount, res.upgrades, this.stats.getCurrentAPM(this.gameTime), GAME_SPEEDS[this.gameSpeedIndex], isSaturated, this.mineralIncomeRate, this.gasIncomeRate, hasIdleProduction);
-    this.buildMenuRenderer.update(this.placementMode, res.minerals, res.gas, this.placementBuildingType, this.getTechAvailability());
-    this.infoPanelRenderer.update(this.world, this.gameTime, res);
-    this.controlGroupRenderer.update(getControlGroupInfo(this.world, this.playerFaction), getLastActiveGroup(this.world));
-    // Touch command bar update
-    if (this.touchCommandBar) {
-      const selectedTypes = new Set<number>();
-      let anySelected = false;
-      for (let eid = 1; eid < this.world.nextEid; eid++) {
-        if (selected[eid] === 1 && faction[eid] === this.playerFaction) {
-          selectedTypes.add(unitType[eid]);
-          anySelected = true;
-        }
-      }
-      this.touchCommandBar.update(selectedTypes, anySelected);
-    }
-    // Compute active ability targeting name
-    const ip = this.inputProcessor;
-    const abilityName = ip.isSnipePending ? 'SNIPE — click target'
-      : ip.isYamatoPending ? 'YAMATO CANNON — click target'
-      : ip.isAbductPending ? 'ABDUCT — click target'
-      : ip.isTransfusePending ? 'TRANSFUSE — click friendly'
-      : ip.isLockOnPending ? 'LOCK ON — click target'
-      : ip.isCausticSprayPending ? 'CAUSTIC SPRAY — click building'
-      : ip.isCorrosiveBilePending ? 'CORROSIVE BILE — click location'
-      : ip.isFungalPending ? 'FUNGAL GROWTH — click location'
-      : ip.isBlindingCloudPending ? 'BLINDING CLOUD — click location'
-      : ip.isEmpPending ? 'EMP ROUND — click location'
-      : ip.isKD8ChargePending ? 'KD8 CHARGE — click location'
-      : ip.isParasiticBombPending ? 'PARASITIC BOMB — click air target'
-      : ip.isNeuralParasitePending ? 'NEURAL PARASITE — click target'
-      : '';
-    this.modeIndicatorRenderer.update(ip.isAttackMovePending, this.placementMode, ip.isPatrolPending, abilityName);
+    this.macro.update(this.world, res, this.gameTime);
+    this.coachPanel?.update(this.gameTime);
+    this.hudRenderer.update({
+      minerals: res.minerals, gas: res.gas, supplyUsed: res.supplyUsed + supplyInProduction(this.world, this.playerFaction), supplyProvided: res.supplyProvided,
+      time: this.gameTime, upgrades: res.upgrades, apm: this.stats.getCurrentAPM(this.gameTime), speed: GAME_SPEEDS[this.gameSpeedIndex],
+      mineralIncome: this.mineralIncomeRate, gasIncome: this.gasIncomeRate, ...this.countMacro(),
+    });
+    this.updateConsole(res);
+    this.modeIndicatorRenderer.update(this.modeHint());
     if (this.paused && this.scenarioCountdown <= 0) {
       this.modeIndicatorRenderer.showPaused();
     }
-    this.hotkeyPanelRenderer.update(this.input.state.keysJustPressed);
+    if (this.input.state.keysJustPressed.has('F11')) this.hotkeyHelp.toggle();
     this.minimapRenderer.render(this.world, this.gameTime);
 
     // Scenario HUD: countdown or active timer
@@ -1246,7 +1104,7 @@ export class Game {
     }
     if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded) {
       this.gameEnded = true;
-      this.gameOverRenderer.setStats(snapshot);
+      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg));
       this.recorder.stopRecording();
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
 
@@ -1262,9 +1120,6 @@ export class Game {
     if (aiState.isAttacking && !this.lastAIAttacking) {
       this.alertRenderer.show(`ENEMY WAVE ${aiState.waveCount} INCOMING`, 4, this.gameTime);
       soundManager.playWaveAlert();
-      // Jump camera to player base (CC position)
-      const ccPos = tileToWorld(15, 15);
-      this.viewport.moveCenter(ccPos.x, ccPos.y);
     }
     this.lastAIAttacking = aiState.isAttacking;
 
@@ -1288,13 +1143,11 @@ export class Game {
       this.minimapRenderer.showAttackPing(hit.x, hit.y, this.gameTime);
 
       // Screen-edge attack indicator (only for off-screen attacks)
-      const camX2 = this.viewport.center.x;
-      const camY2 = this.viewport.center.y;
-      const halfW = this.viewport.screenWidth / (2 * this.viewport.scale.x);
-      const halfH = this.viewport.screenHeight / (2 * this.viewport.scale.y);
-      const isOnScreen = Math.abs(hit.x - camX2) < halfW && Math.abs(hit.y - camY2) < halfH;
-      if (!isOnScreen) {
-        const angle = Math.atan2(hit.y - camY2, hit.x - camX2);
+      const onScreen = this.viewport.toScreen(hit.x, hit.y);
+      const screenW = this.viewport.screenWidth;
+      const screenH = this.viewport.screenHeight;
+      if (onScreen.x < 0 || onScreen.y < 0 || onScreen.x > screenW || onScreen.y > screenH) {
+        const angle = Math.atan2(hit.y - this.viewport.center.y, hit.x - this.viewport.center.x);
         // Merge with existing indicator within 30°
         const merged = this.attackIndicators.find(ind =>
           Math.abs(ind.angle - angle) < 0.52 && this.gameTime - ind.time < 5);
@@ -1306,62 +1159,6 @@ export class Game {
       }
     }
 
-    // Game speed: + / - (disabled in turbo mode and during countdown)
-    if (!this.turboMode && this.scenarioCountdown <= 0) {
-      if (this.input.state.keysJustPressed.has('Equal')) {
-        this.gameSpeedIndex = Math.min(3, this.gameSpeedIndex + 1);
-      }
-      if (this.input.state.keysJustPressed.has('Minus')) {
-        this.gameSpeedIndex = Math.max(0, this.gameSpeedIndex - 1);
-      }
-    }
-
-    // F9 = toggle fog of war (disabled during countdown)
-    if (this.input.state.keysJustPressed.has('F9') && this.scenarioCountdown <= 0) {
-      this.fogEnabled = !this.fogEnabled;
-    }
-
-    // Soft camera nudge toward combat (not a hard jump)
-    if (hit.time > 0 && this.gameTime - hit.time < 0.5) {
-      const camX = this.viewport.center.x;
-      const camY = this.viewport.center.y;
-      const ndx = hit.x - camX;
-      const ndy = hit.y - camY;
-      const dist = Math.sqrt(ndx * ndx + ndy * ndy);
-      if (dist > 10 * TILE_SIZE && dist < 40 * TILE_SIZE) {
-        // Nudge 2% toward the attack each frame
-        this.viewport.moveCenter(camX + ndx * 0.02, camY + ndy * 0.02);
-      }
-    }
-
-    // Spacebar = jump camera to base (disabled during countdown)
-    // Spacebar: jump to last alert (SC2 standard), or fallback to base
-    if (this.input.state.keysJustPressed.has('Space') && !this.placementMode && this.scenarioCountdown <= 0) {
-      if (this.lastAlertTime > 0 && this.gameTime - this.lastAlertTime < 15) {
-        this.viewport.moveCenter(this.lastAlertX, this.lastAlertY);
-      } else {
-        const ccPos = tileToWorld(15, 15);
-        this.viewport.moveCenter(ccPos.x, ccPos.y);
-      }
-    }
-    // Home key: always jump to base
-    if (this.input.state.keysJustPressed.has('Home') && this.scenarioCountdown <= 0) {
-      const ccPos = tileToWorld(15, 15);
-      this.viewport.moveCenter(ccPos.x, ccPos.y);
-    }
-
-    // Camera save (Ctrl+F5-F8) / recall (F5-F8)
-    const ctrlHeld = this.input.state.ctrlHeld;
-    for (let slot = 0; slot < 4; slot++) {
-      const key = `F${5 + slot}`;
-      if (this.input.state.keysJustPressed.has(key)) {
-        if (ctrlHeld) {
-          this.cameraLocations[slot] = { x: this.viewport.center.x, y: this.viewport.center.y };
-        } else if (this.cameraLocations[slot]) {
-          this.viewport.moveCenter(this.cameraLocations[slot]!.x, this.cameraLocations[slot]!.y);
-        }
-      }
-    }
 
     this.alertRenderer.update(this.gameTime);
 
@@ -1397,294 +1194,55 @@ export class Game {
       el.style.transform = `rotate(${ind.angle + Math.PI / 2}rad)`;
     }
 
-    // Cursor change based on current mode
-    if (this.placementMode) {
-      document.body.style.cursor = 'cell';
-    } else if (this.inputProcessor.isAttackMovePending || this.inputProcessor.isAnyAbilityPending || this.inputProcessor.isPatrolPending) {
-      document.body.style.cursor = 'crosshair';
-    } else {
-      document.body.style.cursor = 'default';
-    }
-
-    // Camera shake — offset the entire stage and restore each frame
-    const shake = consumeCameraShake(1 / 60);
-    if (shake > 0.5) {
-      this.app.stage.x = Math.sin(this.gameTime * 45) * shake;
-      this.app.stage.y = Math.cos(this.gameTime * 41) * shake * 0.7;
-    } else {
-      this.app.stage.x = 0;
-      this.app.stage.y = 0;
-    }
+    const mode = this.getInteractionModeController().current.kind;
+    document.body.dataset.cursor = mode === 'build-placement' ? 'place' : mode === 'command-targeting' ? 'target'
+      : this.hoveredEid > 0 && faction[this.hoveredEid] !== this.playerFaction && faction[this.hoveredEid] !== Faction.None ? 'enemy' : '';
   }
 
-  /** Check if tech prerequisite is met for a building type */
-  private isTechAvailable(bType: BuildingType): boolean {
-    const def = BUILDING_DEFS[bType];
-    if (!def || def.requires === null) return true;
-    return hasCompletedBuilding(this.world, this.playerFaction, def.requires);
-  }
-
-  /** Return the prerequisite building name for a locked slot tooltip. */
-  private getRequiresName(bType: BuildingType): string {
-    const def = BUILDING_DEFS[bType];
-    if (!def || def.requires === null) return '';
-    const reqDef = BUILDING_DEFS[def.requires];
-    return reqDef ? reqDef.name : '';
-  }
-
-  /** Get tech availability for all 7 build menu entries */
-  private getTechAvailability(): boolean[] {
-    if (this.playerFaction === Faction.Zerg) {
-      return [
-        true,                                                                  // 1: Hatchery (always)
-        true,                                                                  // 2: Extractor (always)
-        true,                                                                  // 3: SpawningPool (always)
-        this.isTechAvailable(BuildingType.RoachWarren),                       // 4: RoachWarren (req SpawningPool)
-        this.isTechAvailable(BuildingType.HydraliskDen),                      // 5: HydraliskDen (req Hatchery)
-        this.isTechAvailable(BuildingType.Spire),                             // 6: Spire (req Hatchery)
-        this.isTechAvailable(BuildingType.EvolutionChamber),                  // 7: EvoChamber (req SpawningPool)
-        this.isTechAvailable(BuildingType.InfestationPit),                    // 8: InfestationPit (req SpawningPool)
-        this.isTechAvailable(BuildingType.SpineCrawler),                      // 9: SpineCrawler (req SpawningPool)
-        this.isTechAvailable(BuildingType.BanelingNest),                      // 0: BanelingNest (req SpawningPool)
-        this.isTechAvailable(BuildingType.UltraliskCavern),                   // -: UltraliskCavern (req Hive)
-        this.isTechAvailable(BuildingType.LurkerDen),                         // =: LurkerDen (req Lair)
-      ];
-    }
-    // Existing Terran logic
-    return [
-      this.isTechAvailable(BuildingType.CommandCenter),
-      this.isTechAvailable(BuildingType.SupplyDepot),
-      this.isTechAvailable(BuildingType.Barracks),
-      this.isTechAvailable(BuildingType.Refinery),
-      this.isTechAvailable(BuildingType.Factory),
-      this.isTechAvailable(BuildingType.Starport),
-      this.isTechAvailable(BuildingType.EngineeringBay),
-      this.isTechAvailable(BuildingType.MissileTurret),
-      this.isTechAvailable(BuildingType.Armory),           // 9: Armory (req Factory)
-      this.isTechAvailable(BuildingType.GhostAcademy),     // 0: Ghost Academy (req Barracks)
-      this.isTechAvailable(BuildingType.FusionCore),       // -: Fusion Core (req Starport)
-      true,                                                  // =: unused
-    ];
-  }
-
-  private handleBuildPlacement(): void {
-    if (this.scenarioManager?.getScenario()?.setup.disableBuilding) return;
-
-    const input = this.input.state;
-
-    // B key opens build mode — only if a worker of this faction is selected
-    if (input.keysJustPressed.has('KeyB') && !this.placementMode) {
-      const workerType = this.playerFaction === Faction.Zerg ? UnitType.Drone : UnitType.SCV;
-      const hasWorkerSelected = this.selectionController.getCommandableEntityIds(this.playerFaction)
-        .some((eid) => unitType[eid] === workerType);
-      if (!hasWorkerSelected) return;
-
-      this.placementMode = true;
-      this.placementBuildingType = 0; // Wait for 1/2/3/4/5/6
-      return;
-    }
-
-    if (this.placementMode) {
-      if (this.placementBuildingType > 0 && input.mouse.leftJustReleased && !input.mouse.isDragging) {
-        const workerType = this.playerFaction === Faction.Zerg ? UnitType.Drone : UnitType.SCV;
-        const builder = this.selectionController.getCommandableEntityIds(this.playerFaction)
-          .find((eid) => unitType[eid] === workerType);
-        if (!builder) {
-          this.alertRenderer.show('SELECT A WORKER TO BUILD', 2, this.gameTime);
-          return;
-        }
-        const worldPos = this.toWorld(input.mouse.x, input.mouse.y);
-        const admission = this.inputProcessor.pushSimulation({
-          type: CommandType.BuildPlace, data: this.placementBuildingType,
-          wx: worldPos.x, wy: worldPos.y, units: [builder],
-        });
-        if (admission?.status === 'accepted') {
-          this.placementMode = false;
-          this.placementBuildingType = 0;
-          input.mouse.leftJustReleased = false;
-          this.input.consumeEvent(input.mouse.leftReleaseSequence);
-          this.inputProcessor.cancelPointerGesture(input.mouse.leftReleasePointerId);
-        }
-        return;
-      }
-
-      if (this.playerFaction === Faction.Zerg) {
-        // Zerg building select: 1=Hatchery, 2=Extractor, 3=SpawningPool,
-        // 4=RoachWarren, 5=HydraliskDen, 6=Spire, 7=EvoChamber, 8=InfestationPit, 9=SpineCrawler
-        if (input.keysJustPressed.has('Digit1')) {
-          this.placementBuildingType = BuildingType.Hatchery;
-        } else if (input.keysJustPressed.has('Digit2')) {
-          this.placementBuildingType = BuildingType.Extractor;
-        } else if (input.keysJustPressed.has('Digit3')) {
-          this.placementBuildingType = BuildingType.SpawningPool;
-        } else if (input.keysJustPressed.has('Digit4')) {
-          if (this.isTechAvailable(BuildingType.RoachWarren)) {
-            this.placementBuildingType = BuildingType.RoachWarren;
-          } else {
-            this.buildMenuRenderer.flashLocked(3, this.getRequiresName(BuildingType.RoachWarren));
-          }
-        } else if (input.keysJustPressed.has('Digit5')) {
-          if (this.isTechAvailable(BuildingType.HydraliskDen)) {
-            this.placementBuildingType = BuildingType.HydraliskDen;
-          } else {
-            this.buildMenuRenderer.flashLocked(4, this.getRequiresName(BuildingType.HydraliskDen));
-          }
-        } else if (input.keysJustPressed.has('Digit6')) {
-          if (this.isTechAvailable(BuildingType.Spire)) {
-            this.placementBuildingType = BuildingType.Spire;
-          } else {
-            this.buildMenuRenderer.flashLocked(5, this.getRequiresName(BuildingType.Spire));
-          }
-        } else if (input.keysJustPressed.has('Digit7')) {
-          if (this.isTechAvailable(BuildingType.EvolutionChamber)) {
-            this.placementBuildingType = BuildingType.EvolutionChamber;
-          } else {
-            this.buildMenuRenderer.flashLocked(6, this.getRequiresName(BuildingType.EvolutionChamber));
-          }
-        } else if (input.keysJustPressed.has('Digit8')) {
-          if (this.isTechAvailable(BuildingType.InfestationPit)) {
-            this.placementBuildingType = BuildingType.InfestationPit;
-          } else {
-            this.buildMenuRenderer.flashLocked(7, this.getRequiresName(BuildingType.InfestationPit));
-          }
-        } else if (input.keysJustPressed.has('Digit9')) {
-          if (this.isTechAvailable(BuildingType.SpineCrawler)) {
-            this.placementBuildingType = BuildingType.SpineCrawler;
-          } else {
-            this.buildMenuRenderer.flashLocked(8, this.getRequiresName(BuildingType.SpineCrawler));
-          }
-        } else if (input.keysJustPressed.has('Digit0')) {
-          if (this.isTechAvailable(BuildingType.BanelingNest)) {
-            this.placementBuildingType = BuildingType.BanelingNest;
-          } else {
-            this.buildMenuRenderer.flashLocked(9, this.getRequiresName(BuildingType.BanelingNest));
-          }
-        } else if (input.keysJustPressed.has('Minus')) {
-          if (this.isTechAvailable(BuildingType.UltraliskCavern)) {
-            this.placementBuildingType = BuildingType.UltraliskCavern;
-          } else {
-            this.buildMenuRenderer.flashLocked(10, this.getRequiresName(BuildingType.UltraliskCavern));
-          }
-        } else if (input.keysJustPressed.has('Equal')) {
-          if (this.isTechAvailable(BuildingType.LurkerDen)) {
-            this.placementBuildingType = BuildingType.LurkerDen;
-          } else {
-            this.buildMenuRenderer.flashLocked(11, this.getRequiresName(BuildingType.LurkerDen));
-          }
-        }
-        if (input.keysJustPressed.has('Escape')) {
-          this.placementMode = false;
-          this.placementBuildingType = 0;
-          return;
-        }
-
-        return; // Zerg handled — don't fall through to Terran logic
-      }
-
-      // Select building type (with tech tree check)
-      if (input.keysJustPressed.has('Digit1')) {
-        if (this.isTechAvailable(BuildingType.CommandCenter)) {
-          this.placementBuildingType = BuildingType.CommandCenter;
-        } else {
-          this.buildMenuRenderer.flashLocked(0, this.getRequiresName(BuildingType.CommandCenter));
-        }
-      } else if (input.keysJustPressed.has('Digit2')) {
-        if (this.isTechAvailable(BuildingType.SupplyDepot)) {
-          this.placementBuildingType = BuildingType.SupplyDepot;
-        } else {
-          this.buildMenuRenderer.flashLocked(1, this.getRequiresName(BuildingType.SupplyDepot));
-        }
-      } else if (input.keysJustPressed.has('Digit3')) {
-        if (this.isTechAvailable(BuildingType.Barracks)) {
-          this.placementBuildingType = BuildingType.Barracks;
-        } else {
-          this.buildMenuRenderer.flashLocked(2, this.getRequiresName(BuildingType.Barracks));
-        }
-      } else if (input.keysJustPressed.has('Digit4')) {
-        if (this.isTechAvailable(BuildingType.Refinery)) {
-          this.placementBuildingType = BuildingType.Refinery;
-        } else {
-          this.buildMenuRenderer.flashLocked(3, this.getRequiresName(BuildingType.Refinery));
-        }
-      } else if (input.keysJustPressed.has('Digit5')) {
-        if (this.isTechAvailable(BuildingType.Factory)) {
-          this.placementBuildingType = BuildingType.Factory;
-        } else {
-          this.buildMenuRenderer.flashLocked(4, this.getRequiresName(BuildingType.Factory));
-        }
-      } else if (input.keysJustPressed.has('Digit6')) {
-        if (this.isTechAvailable(BuildingType.Starport)) {
-          this.placementBuildingType = BuildingType.Starport;
-        } else {
-          this.buildMenuRenderer.flashLocked(5, this.getRequiresName(BuildingType.Starport));
-        }
-      } else if (input.keysJustPressed.has('Digit7')) {
-        if (this.isTechAvailable(BuildingType.EngineeringBay)) {
-          this.placementBuildingType = BuildingType.EngineeringBay;
-        } else {
-          this.buildMenuRenderer.flashLocked(6, this.getRequiresName(BuildingType.EngineeringBay));
-        }
-      } else if (input.keysJustPressed.has('Digit8')) {
-        if (this.isTechAvailable(BuildingType.MissileTurret)) {
-          this.placementBuildingType = BuildingType.MissileTurret;
-        } else {
-          this.buildMenuRenderer.flashLocked(7, this.getRequiresName(BuildingType.MissileTurret));
-        }
-      } else if (input.keysJustPressed.has('Digit9')) {
-        if (this.isTechAvailable(BuildingType.Armory)) {
-          this.placementBuildingType = BuildingType.Armory;
-        } else {
-          this.buildMenuRenderer.flashLocked(8, this.getRequiresName(BuildingType.Armory));
-        }
-      } else if (input.keysJustPressed.has('Digit0')) {
-        if (this.isTechAvailable(BuildingType.GhostAcademy)) {
-          this.placementBuildingType = BuildingType.GhostAcademy;
-        } else {
-          this.buildMenuRenderer.flashLocked(9, this.getRequiresName(BuildingType.GhostAcademy));
-        }
-      } else if (input.keysJustPressed.has('Minus')) {
-        if (this.isTechAvailable(BuildingType.FusionCore)) {
-          this.placementBuildingType = BuildingType.FusionCore;
-        } else {
-          this.buildMenuRenderer.flashLocked(10, this.getRequiresName(BuildingType.FusionCore));
-        }
-      }
-
-      // Escape cancels
-      if (input.keysJustPressed.has('Escape')) {
-        this.placementMode = false;
-        this.placementBuildingType = 0;
-        return;
-      }
-
-      // Left click places building
-
+  private updateConsole(res: PlayerResources): void {
+    const mode = this.getInteractionModeController().current;
+    const controller = this.selectionController;
+    this.console.update({
+      world: this.world, time: this.gameTime, card: this.inputProcessor.card(), armed: null, resources: res,
+      selection: controller.getSelectedEntityIds(), subgroups: controller.getSubgroups(this.playerFaction), focus: controller.getActiveSubgroupIndex(),
+      groups: controller.getControlGroupInfo(this.playerFaction), activeGroup: controller.getLastActiveGroup(),
+    });
+    // Hotkeys dip their button too
+    if (mode.kind !== 'modal') {
+      for (const button of this.inputProcessor.card()) if (this.input.state.keysJustPressed.has(button.key)) this.console.flash(button.slot);
     }
   }
 
-  private renderGhost(): void {
-    this.ghostGraphics.clear();
-    if (!this.placementMode || this.placementBuildingType === 0) return;
+  private modeHint(): string {
+    const mode = this.getInteractionModeController().current;
+    switch (mode.kind) {
+      case 'command-targeting': return TARGET_HINTS[mode.command];
+      case 'build-placement': return `Place ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. Hold Shift to place several.`;
+      default: return '';
+    }
+  }
 
-    const def = BUILDING_DEFS[this.placementBuildingType];
-    if (!def) return;
+  /** Tile a structure would take when placed at a world point; gas works jump onto a nearby geyser. */
+  private siteTile(type: number, wx: number, wy: number): { col: number; row: number } {
+    const tile = worldToTile(wx, wy);
+    const isGas = type === BuildingType.Refinery || type === BuildingType.Extractor;
+    return (isGas && snapToGeyser(this.map, tile.col, tile.row, GEYSER_SNAP_TILES)) || tile;
+  }
 
-    const worldPos = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
-    const tile = worldToTile(worldPos.x, worldPos.y);
+  private placementPreview(): PlacementPreview | null {
+    const mode = this.getInteractionModeController().current;
+    if (mode.kind !== 'build-placement') return null;
+    const type = mode.buildingType;
+    const def = BUILDING_DEFS[type];
+    if (!def) return null;
+    const at = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
+    const tile = this.siteTile(type, at.x, at.y);
     const center = tileToWorld(tile.col, tile.row);
-
-    const w = def.tileWidth * TILE_SIZE;
-    const h = def.tileHeight * TILE_SIZE;
-    const isGasBuilding = this.placementBuildingType === BuildingType.Refinery ||
-      this.placementBuildingType === BuildingType.Extractor;
-    const valid = isGasBuilding
-      ? isGeyserTile(this.map, tile.col, tile.row, def.tileWidth, def.tileHeight)
-      : isBuildable(this.map, tile.col, tile.row, def.tileWidth, def.tileHeight);
-    const color = valid ? 0x44ff44 : 0xff4444;
-
-    this.ghostGraphics.rect(center.x - w / 2, center.y - h / 2, w, h);
-    this.ghostGraphics.fill({ color, alpha: 0.3 });
-    this.ghostGraphics.stroke({ color, width: 2, alpha: 0.6 });
+    // Even-sized footprints are centred on a tile corner
+    const x = center.x - (def.tileWidth % 2 === 0 ? TILE_SIZE / 2 : 0);
+    const y = center.y - (def.tileHeight % 2 === 0 ? TILE_SIZE / 2 : 0);
+    const valid = canPlace(this.map, this.playerFaction, type, tile.col, tile.row);
+    return { type, x, y, valid, faction: this.playerFaction };
   }
 
   /** Keep camera movement responsive while a minimap pointer remains held. */
@@ -1694,15 +1252,22 @@ export class Game {
     this.minimapRenderer.handleDrag(screen.x, screen.y, m.leftDown);
   }
 
-  private countWorkers(): number {
-    let count = 0;
+  /** Workers, idle workers and idle production buildings, for the match readout. */
+  private countMacro(): { workers: number; idleWorkers: number; idleProduction: number } {
+    let workers = 0;
+    let idleWorkers = 0;
+    let idleProduction = 0;
     for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (!hasComponents(this.world, eid, WORKER | POSITION)) continue;
-      if (faction[eid] !== this.playerFaction) continue;
-      if (hpCurrent[eid] <= 0) continue;
-      count++;
+      if (faction[eid] !== this.playerFaction || hpCurrent[eid] <= 0) continue;
+      if (hasComponents(this.world, eid, WORKER | POSITION)) {
+        workers++;
+        if (workerState[eid] === 0 && commandMode[eid] === 0) idleWorkers++;
+      } else if (hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete) {
+        const produces = BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0;
+        if (produces > 0 && queuedCount(eid) === 0 && addonPending[eid] === 0 && (!isHatchType(buildingType[eid]) || larvaCount[eid] > 0)) idleProduction++;
+      }
     }
-    return count;
+    return { workers, idleWorkers, idleProduction };
   }
 
   private getSelectedCombatUnits(): number[] {
@@ -1726,11 +1291,8 @@ export class Game {
       const ut = unitType[eid] as UnitType;
       if (ut === UnitType.SCV || ut === UnitType.Drone) continue; // exclude workers
       selection.push(eid);
-      if (selection.length === 1) {
-        this.viewport.moveCenter(posX[eid], posY[eid]);
-      }
     }
-    this.selectionController.replaceSelection(selection);
+    if (selection.length > 0) this.selectionController.replaceSelection(selection);
   }
 
   private selectAllWorkers(): void {
@@ -1740,35 +1302,30 @@ export class Game {
       if (faction[eid] !== this.playerFaction) continue;
       if (hpCurrent[eid] <= 0) continue;
       selection.push(eid);
-      if (selection.length === 1) {
-        this.viewport.moveCenter(posX[eid], posY[eid]);
-      }
     }
-    this.selectionController.replaceSelection(selection);
+    if (selection.length > 0) this.selectionController.replaceSelection(selection);
   }
 
-  private selectIdleWorkers(): void {
-    const selection: number[] = [];
+  /** F1 steps through idle workers one at a time; with Ctrl it takes all of them. */
+  private selectIdleWorkers(all: boolean): void {
+    const idle: number[] = [];
     for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (!hasComponents(this.world, eid, WORKER | POSITION)) continue;
-      if (faction[eid] !== this.playerFaction) continue;
-      if (hpCurrent[eid] <= 0) continue;
-      if (workerState[eid] !== 0) continue; // Only idle workers (WorkerState.Idle = 0)
-      if (commandMode[eid] !== 0) continue; // CommandMode.Idle = 0
-      selection.push(eid);
-      if (selection.length === 1) {
-        // Jump camera to first idle worker
-        this.viewport.moveCenter(posX[eid], posY[eid]);
-      }
+      if (!hasComponents(this.world, eid, WORKER | POSITION) || faction[eid] !== this.playerFaction || hpCurrent[eid] <= 0) continue;
+      if (workerState[eid] === 0 && commandMode[eid] === 0) idle.push(eid);
     }
-    this.selectionController.replaceSelection(selection);
+    if (idle.length === 0) return;
+    if (all) { this.selectionController.replaceSelection(idle); return; }
+    const next = idle.find((eid) => eid > this.lastIdleWorker) ?? idle[0];
+    this.lastIdleWorker = next;
+    this.selectionController.replaceSelection([next]);
+    this.viewport.moveCenter(posX[next], posY[next]);
   }
 
   setCameraSettings(settings: Partial<CameraSettings>): void {
     this.cameraController?.setSettings(settings);
     const scale = this.cameraController?.settings.hudScale ?? 1;
     const panels = this.containerEl?.querySelectorAll<HTMLElement>(
-      '#resource-hud, #info-panel, #build-menu, #hotkey-panel, #mode-indicator, #alert-panel, #game-over',
+      '#resource-hud, #console, #hotkey-help, #mode-indicator, #alert-panel, #game-over',
     );
     panels?.forEach((panel) => { panel.style.zoom = String(scale); });
   }
@@ -1778,7 +1335,7 @@ export class Game {
     if (this.minimapRenderer?.containsScreenPoint(screen.x, screen.y)) return true;
     const hit = typeof document === 'undefined' ? null : document.elementFromPoint(clientX, clientY);
     if (!hit) return false;
-    return !!hit && hit !== this.app?.canvas && hit !== document.body && hit !== document.documentElement;
+    return !!hit && hit !== this.view?.stage.canvas && hit !== document.body && hit !== document.documentElement;
   }
 
   /** Place a finished, full-health building, as at match start. */
@@ -1988,6 +1545,7 @@ export class Game {
     if (type === UnitType.Reaper) atkHitCount[eid] = 2;
     else if (type === UnitType.Queen) atkHitCount[eid] = 2;
     else if (type === UnitType.Thor) atkHitCount[eid] = 4;
+    else if (type === UnitType.Banshee || type === UnitType.BroodLord || type === UnitType.Viking) atkHitCount[eid] = 2;
     else atkHitCount[eid] = 1;
     bonusDmg[eid] = def.bonusDamage;
     bonusVsTag[eid] = def.bonusVsTag;
@@ -2043,7 +1601,7 @@ export class Game {
     }
 
     // Overlord provides 8 supply when spawned
-    if (type === UnitType.Overlord) {
+    if (type === UnitType.Overlord || type === UnitType.Overseer) {
       const res = this.resources[fac];
       if (res) res.supplyProvided += 8;
     }
@@ -2072,37 +1630,20 @@ export class Game {
         hpCurrent[eid] += 10;
       }
       if (type === UnitType.Zergling && res.upgrades[UpgradeType.MetabolicBoost]) {
-        moveSpeed[eid] += 0.87 * TILE_SIZE;
+        moveSpeed[eid] += METABOLIC_BOOST_SPEED * TILE_SIZE;
       }
       if (type === UnitType.Zergling && res.upgrades[UpgradeType.AdrenalGlands]) {
-        atkCooldown[eid] = Math.round(atkCooldown[eid] * 0.82);
+        atkCooldown[eid] = Math.round(atkCooldown[eid] * ADRENAL_COOLDOWN_MULT);
       }
       if (type === UnitType.Hydralisk && res.upgrades[UpgradeType.GroovedSpines]) {
         atkRange[eid] += 1 * TILE_SIZE;
       }
       if (type === UnitType.Hydralisk && res.upgrades[UpgradeType.MuscularAugments]) {
-        moveSpeed[eid] += 0.5 * TILE_SIZE;
+        moveSpeed[eid] += MUSCULAR_AUGMENTS_SPEED * TILE_SIZE;
       }
     }
 
     return eid;
-  }
-
-  private productionQueueLoad(eid: number): number {
-    return prodQueueLen[eid] + (prodUnitType[eid] !== 0 ? 1 : 0) +
-      (addonType[eid] === AddonType.Reactor && prodSlot2UnitType[eid] !== 0 ? 1 : 0);
-  }
-
-  private getProductionCandidates(buildingEid: number, unit: number, selection: readonly number[]): number[] {
-    if (!selection.includes(buildingEid)) return [];
-    const type = buildingType[buildingEid];
-    const slotIndex = BUILDING_DEFS[type]?.produces.indexOf(unit) ?? -1;
-    if (slotIndex < 0) return [];
-    return selection.filter((eid) => hasComponents(this.world, eid, BUILDING) &&
-      buildingType[eid] === type && buildState[eid] === BuildState.Complete &&
-      BUILDING_DEFS[buildingType[eid]]?.produces[slotIndex] === unit)
-      .sort((a, b) => this.productionQueueLoad(a) - this.productionQueueLoad(b) ||
-        (a === buildingEid ? -1 : b === buildingEid ? 1 : 0));
   }
 
   private onSimulationAdmission(admission: CommandAdmission | undefined, command: GameCommand): void {
@@ -2115,7 +1656,6 @@ export class Game {
       return;
     }
     this.pendingEconomyCommands.set(admission.envelope.token, command.type);
-    this.alertRenderer?.show('ORDER QUEUED', 1, this.gameTime);
   }
 
   private flushCommandFeedback(): void {
@@ -2126,30 +1666,15 @@ export class Game {
         ? result.reason
         : result.effect?.status === 'rejected' ? result.effect.reason : undefined;
       if (reason) this.showCommandFailure(reason);
-      else if (result.status === 'dispatched' && result.effect?.status === 'applied') {
-        const acceptedMessage = type === CommandType.BuildPlace ? 'CONSTRUCTION STARTED'
-          : type === CommandType.Produce ? 'PRODUCTION ORDERED'
-          : type === CommandType.Cancel ? 'CANCELLATION ORDERED'
-          : type === CommandType.Research ? 'RESEARCH STARTED'
-          : type === CommandType.Addon ? 'ADD-ON STARTED'
-          : 'UPGRADE STARTED';
-        this.alertRenderer?.show(acceptedMessage, 1.5, this.gameTime);
-        if (type === CommandType.BuildPlace) soundManager.playBuild();
-      }
+      else if (type === CommandType.BuildPlace && result.status === 'dispatched') soundManager.playBuild();
       this.pendingEconomyCommands.delete(result.token);
     }
   }
 
-  private showCommandFailure(reason: string): void {
-    const message = reason === 'insufficient-resources' ? 'NOT ENOUGH RESOURCES'
-      : reason === 'insufficient-supply' ? 'SUPPLY BLOCKED'
-      : reason === 'queue-full' ? 'PRODUCTION QUEUE FULL'
-      : reason === 'missing-prerequisite' ? 'REQUIRES MORE TECH'
-      : reason === 'invalid-location' ? 'INVALID BUILD LOCATION'
-      : reason === 'invalid-state' || reason === 'incapable-actor' ? 'ORDER NO LONGER VALID'
-      : reason === 'unavailable' ? 'ORDER UNAVAILABLE'
-      : 'ORDER REJECTED';
-    this.alertRenderer?.show(message, 2, this.gameTime);
+  /** Say why an order did nothing. */
+  private showCommandFailure(reason: string, detail?: string): void {
+    this.alertRenderer?.warn(detail ?? FAILURE_TEXT[reason] ?? 'Order rejected', this.gameTime);
+    soundManager.playError();
   }
 
   destroy(): void {
@@ -2168,6 +1693,11 @@ export class Game {
       this.visibilityHandler = null;
     }
     this.input?.destroy();
-    this.app?.ticker.stop();
+    cancelAnimationFrame(this.animationFrame);
+    this.gestures?.destroy();
+    this.overlay?.destroy();
+    this.minimapRenderer?.destroy();
+    this.console?.destroy();
+    this.view?.dispose();
   }
 }

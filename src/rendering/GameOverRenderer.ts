@@ -1,9 +1,9 @@
 import { type World, hasComponents } from '../ecs/world';
 import {
-  POSITION, HEALTH, BUILDING, UNIT_TYPE,
-  faction, hpCurrent, buildingType, buildState, unitType,
+  POSITION, HEALTH, BUILDING,
+  faction, hpCurrent,
 } from '../ecs/components';
-import { Faction, BuildingType, BuildState, activePlayerFaction, isHatchType } from '../constants';
+import { Faction, activePlayerFaction } from '../constants';
 import { getAIState } from '../systems/AISystem';
 import type { GameStatsSnapshot } from '../stats/GameStats';
 import { colors, fonts, spacing, TERRAN_PALETTE } from '../ui/theme';
@@ -152,23 +152,15 @@ export class GameOverRenderer {
     if (this.shown) return;
     if (gameTime < 45) return; // Don't check too early
 
-    // Check defeat: player has no main base building
-    const enemyFaction = activePlayerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg;
-    let playerHasBase = false;
+      const enemyFaction = activePlayerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg;
+    let playerHasBuildings = false;
     let enemyBuildingCount = 0;
 
     for (let eid = 1; eid < world.nextEid; eid++) {
       if (hpCurrent[eid] <= 0) continue;
 
-      // Check for player's main base building
-      if (hasComponents(world, eid, BUILDING) &&
-          faction[eid] === activePlayerFaction &&
-          buildState[eid] === BuildState.Complete) {
-        const isBase = activePlayerFaction === Faction.Zerg
-          ? isHatchType(buildingType[eid])
-          : buildingType[eid] === BuildingType.CommandCenter;
-        if (isBase) playerHasBase = true;
-      }
+      // As in SC2, a player is out once every structure is gone
+      if (hasComponents(world, eid, BUILDING) && faction[eid] === activePlayerFaction) playerHasBuildings = true;
 
       // Count enemy buildings with hp > 0
       if (hasComponents(world, eid, POSITION | HEALTH | BUILDING) &&
@@ -177,9 +169,8 @@ export class GameOverRenderer {
       }
     }
 
-    if (!playerHasBase) {
-      const baseName = activePlayerFaction === Faction.Zerg ? 'Hatchery' : 'Command Center';
-      this.show('DEFEAT', `Your ${baseName} has been destroyed.`, colors.error);
+    if (!playerHasBuildings) {
+      this.show('DEFEAT', 'All your structures have been destroyed.', colors.error);
       return;
     }
 
@@ -196,12 +187,12 @@ export class GameOverRenderer {
       // Default: destroy all enemy buildings AND AI has sent at least 1 wave
       const aiState = getAIState();
       if (enemyBuildingCount === 0 && aiState.waveCount >= 1) {
-        this.show('VICTORY', 'The Zerg base has been destroyed.', colors.success);
+        this.show('VICTORY', 'Every enemy structure is down.', colors.success);
       }
     }
   }
 
-  setStats(stats: GameStatsSnapshot): void {
+  setStats(stats: GameStatsSnapshot, macroHtml = ''): void {
     const totalSec = Math.floor(stats.duration);
     const min = Math.floor(totalSec / 60);
     const sec = totalSec % 60;
@@ -216,7 +207,7 @@ export class GameOverRenderer {
       `Damage taken      ${Math.floor(stats.damageTaken)}`,
       `APM               ${stats.apm}`,
       `Waves defeated    ${stats.wavesDefeated}`,
-    ].map(line => `<div>${line}</div>`).join('');
+    ].map(line => `<div>${line}</div>`).join('') + (macroHtml ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(120,165,215,.3)">${macroHtml}</div>` : '');
     this.statsEl.style.display = 'block';
   }
 

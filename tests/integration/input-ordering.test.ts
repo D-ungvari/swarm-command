@@ -1,21 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { addEntity, createWorld } from '../../src/ecs/world';
-import { addUnitComponents, selected, faction, hpCurrent, posX, posY, unitType } from '../../src/ecs/components';
+import { addUnitComponents, addWorkerComponent, selected, faction, hpCurrent, posX, posY, unitType } from '../../src/ecs/components';
 import { GameCommandQueue, CommandType } from '../../src/input/CommandQueue';
 import { InputProcessor } from '../../src/input/InputProcessor';
 import { InputManager, type InputState } from '../../src/input/InputManager';
 import type { KeyInputEvent, OrderedInputEvent, PointerInputEvent } from '../../src/input/InputEvents';
 import { selectionSystem } from '../../src/systems/SelectionSystem';
 import { Game } from '../../src/Game';
-import { Faction, UnitType } from '../../src/constants';
+import { BuildingType, Faction, UnitType } from '../../src/constants';
 import { SIM_DT, SimulationClock } from '../../src/simulation/SimulationClock';
+
+const viewport = { toWorld: (x: number, y: number) => ({ x, y }), toScreen: (x: number, y: number) => ({ x, y }), screenWidth: 1280, screenHeight: 720 } as never;
 
 function createOrderedInputHarness(
   world: ReturnType<typeof createWorld>,
   events: OrderedInputEvent[],
   handleKey: (event: KeyInputEvent) => void = () => {},
   handlePointer: (event: PointerInputEvent) => boolean = () => false,
-  isKeyClaimed: (event: KeyInputEvent) => boolean = () => false,
 ) {
   const state: InputState = {
     mouse: { x: 0, y: 0, leftDown: false, rightDown: false, leftJustPressed: false, rightJustPressed: false, leftJustReleased: false, leftDoubleClick: false, fromTouch: false, dragStartX: 0, dragStartY: 0, isDragging: false },
@@ -32,10 +33,9 @@ function createOrderedInputHarness(
   } as unknown as InputManager;
   const selectionQueue = new GameCommandQueue();
   const simulationQueue = new GameCommandQueue();
-  const viewport = { toWorld: (x: number, y: number) => ({ x, y }), toScreen: (x: number, y: number) => ({ x, y }), screenWidth: 1280, screenHeight: 720 } as never;
   const processor = new InputProcessor(input, selectionQueue, simulationQueue, viewport, world, Faction.Terran, () => {
     selectionSystem(world, selectionQueue.flush(), viewport, Faction.Terran);
-  }, handleKey, handlePointer, isKeyClaimed);
+  }, handleKey, handlePointer);
   return { processor, selectionQueue, simulationQueue, input };
 }
 
@@ -88,14 +88,14 @@ describe('revival integration: ordered player input', () => {
     const issued: Array<{ selected: number[]; x: number; y: number }> = [];
     const game = Object.create(Game.prototype) as Game;
     const gameState = game as unknown as {
-      minimapRenderer: { container: { x: number; y: number }; handleClick: () => boolean; handleRightClick: () => { x: number; y: number } };
+      minimapRenderer: { containsScreenPoint: (x: number, y: number) => boolean; handleClick: () => boolean; handleRightClick: () => { x: number; y: number } };
       minimapPointerGestures: Map<string, { x: number; y: number }>;
       world: ReturnType<typeof createWorld>; playerFaction: Faction;
       moveSelectedUnitsTo(x: number, y: number): void;
       handleOrderedPointerEvent(event: PointerInputEvent): boolean;
     };
     gameState.minimapRenderer = {
-      container: { x: 0, y: 0 }, handleClick: () => true,
+      containsScreenPoint: (x, y) => x <= 200 && y <= 200, handleClick: () => true,
       handleRightClick: () => ({ x: 900, y: 700 }),
     };
     gameState.minimapPointerGestures = new Map();
@@ -120,8 +120,22 @@ describe('revival integration: ordered player input', () => {
     expect(simulationQueue.flush()).toEqual([]);
   });
 
+  function selectedScv(world: ReturnType<typeof createWorld>): number {
+    const scv = addEntity(world);
+    addUnitComponents(world, scv);
+    addWorkerComponent(world, scv);
+    faction[scv] = Faction.Terran;
+    unitType[scv] = UnitType.SCV;
+    hpCurrent[scv] = 45;
+    posX[scv] = 40;
+    posY[scv] = 50;
+    selected[scv] = 1;
+    return scv;
+  }
+
   it('[C01] clears a placement-owned double-click before a later ordinary click', () => {
     const world = createWorld();
+    const builder = selectedScv(world);
     const first = addEntity(world);
     const second = addEntity(world);
     addUnitComponents(world, first);
@@ -134,137 +148,72 @@ describe('revival integration: ordered player input', () => {
     posX[second] = 420;
     posY[second] = 300;
 
-    const game = Object.create(Game.prototype) as Game;
-    const gameState = game as unknown as {
-      input: InputManager;
-      inputProcessor: InputProcessor;
-      minimapRenderer: { container: { x: number; y: number }; handleClick: () => boolean; handleRightClick: () => null };
-      minimapPointerGestures: Map<string, { x: number; y: number }>;
-      buildPlacementPointerStarts: Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>;
-      paused: boolean; scenarioCountdown: number; placementMode: boolean;
-      handleBuildPlacement(): void;
-      handleOrderedPointerEvent(event: PointerInputEvent): boolean;
-    };
-    gameState.minimapRenderer = { container: { x: 2000, y: 2000 }, handleClick: () => true, handleRightClick: () => null };
-    gameState.minimapPointerGestures = new Map();
-    gameState.buildPlacementPointerStarts = new Map();
-    gameState.paused = false;
-    gameState.scenarioCountdown = 0;
-    gameState.placementMode = true;
-    gameState.handleBuildPlacement = () => {
-      if (!gameState.placementMode || !gameState.input.state.mouse.leftJustReleased) return;
-      gameState.input.consumeEvent(gameState.input.state.mouse.leftReleaseSequence);
-      gameState.inputProcessor.cancelPointerGesture(gameState.input.state.mouse.leftReleasePointerId);
-      gameState.placementMode = false;
-    };
-
     const events: OrderedInputEvent[] = [
       { kind: 'pointer', type: 'leftdown', x: 400, y: 300, time: 1, sequence: 1, pointerId: 'mouse:1', source: 'mouse', isDouble: true, repeat: false, shift: false, ctrl: false, alt: false },
       { kind: 'pointer', type: 'leftup', x: 400, y: 300, time: 2, sequence: 2, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
       { kind: 'pointer', type: 'leftdown', x: 400, y: 300, time: 3, sequence: 3, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
       { kind: 'pointer', type: 'leftup', x: 400, y: 300, time: 4, sequence: 4, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
     ];
-    const harness = createOrderedInputHarness(world, events, undefined, (event) => gameState.handleOrderedPointerEvent.call(game, event));
-    gameState.input = harness.input;
-    gameState.inputProcessor = harness.processor;
+    const { processor, simulationQueue } = createOrderedInputHarness(world, events);
+    processor.interactionMode.enterBuildPlacement(BuildingType.SupplyDepot);
 
-    harness.processor.processFrame();
+    processor.processFrame();
 
+    expect(simulationQueue.flush()).toEqual([
+      { type: CommandType.BuildPlace, data: BuildingType.SupplyDepot, wx: 400, wy: 300, units: [builder] },
+    ]);
     expect(selected[first]).toBe(1);
     expect(selected[second]).toBe(0);
   });
 
-  it('[C01] does not let a placement hotkey consume a later release from the same frame', () => {
+  it('[C01] places on the press, and the release neither places again nor selects', () => {
     const world = createWorld();
-    const game = Object.create(Game.prototype) as Game;
-    const observations: Array<{ keys: string[]; released: boolean }> = [];
-    const gameState = game as unknown as {
-      input: InputManager; inputProcessor: InputProcessor;
-      minimapRenderer: { container: { x: number; y: number }; handleClick: () => boolean; handleRightClick: () => null };
-      minimapPointerGestures: Map<string, { x: number; y: number }>;
-      buildPlacementPointerStarts: Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>;
-      paused: boolean; scenarioCountdown: number; placementMode: boolean;
-      handleBuildPlacement(): void;
-      handleOrderedKeyEvent(event: KeyInputEvent): void;
-      handleOrderedPointerEvent(event: PointerInputEvent): boolean;
-    };
-    gameState.minimapRenderer = { container: { x: 2000, y: 2000 }, handleClick: () => true, handleRightClick: () => null };
-    gameState.minimapPointerGestures = new Map();
-    gameState.buildPlacementPointerStarts = new Map();
-    gameState.paused = false;
-    gameState.scenarioCountdown = 0;
-    gameState.placementMode = true;
-    gameState.handleBuildPlacement = () => observations.push({
-      keys: [...gameState.input.state.keysJustPressed],
-      released: gameState.input.state.mouse.leftJustReleased,
-    });
-    const events: OrderedInputEvent[] = [
-      { kind: 'key', code: 'Digit1', time: 1, sequence: 1, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
-      { kind: 'pointer', type: 'leftdown', x: 400, y: 300, time: 2, sequence: 2, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
-      { kind: 'pointer', type: 'leftup', x: 400, y: 300, time: 3, sequence: 3, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
-    ];
-    const harness = createOrderedInputHarness(world, events,
-      (event) => gameState.handleOrderedKeyEvent.call(game, event),
-      (event) => gameState.handleOrderedPointerEvent.call(game, event));
-    gameState.input = harness.input;
-    gameState.inputProcessor = harness.processor;
-    harness.input.state.mouse.leftJustReleased = true;
-    harness.input.state.mouse.leftReleaseSequence = 3;
-    harness.input.state.mouse.leftReleasePointerId = 'mouse:1';
+    const builder = selectedScv(world);
+    const key = (code: string, sequence: number): OrderedInputEvent => (
+      { kind: 'key', code, time: sequence, sequence, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false });
+    const pointer = (type: 'leftdown' | 'leftup', sequence: number): OrderedInputEvent => (
+      { kind: 'pointer', type, x: 400, y: 300, time: sequence, sequence, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false });
+    const events: OrderedInputEvent[] = [key('KeyB', 1), key('KeyS', 2), pointer('leftdown', 3)];
+    const { processor, simulationQueue } = createOrderedInputHarness(world, events);
 
-    harness.processor.processFrame();
-
-    expect(observations).toEqual([
-      { keys: ['Digit1'], released: false },
-      { keys: [], released: true },
+    processor.processFrame();
+    expect(simulationQueue.flush()).toEqual([
+      { type: CommandType.BuildPlace, data: BuildingType.SupplyDepot, wx: 400, wy: 300, units: [builder] },
     ]);
+    expect(processor.interactionMode.current.kind).toBe('normal');
+
+    events.push(pointer('leftup', 4));
+    processor.processFrame();
+    expect(simulationQueue.flush()).toEqual([]);
+    expect(selected[builder]).toBe(1);
   });
 
-  it('[C01] gives a placement number key ownership before control-group recall', () => {
+  it('[C01] recalls a control group from build placement and puts the structure away', () => {
     const world = createWorld();
     const controlGroupUnit = addEntity(world);
-    const builder = addEntity(world);
     addUnitComponents(world, controlGroupUnit);
-    addUnitComponents(world, builder);
     faction[controlGroupUnit] = Faction.Terran;
-    faction[builder] = Faction.Terran;
+    unitType[controlGroupUnit] = UnitType.Marine;
+    hpCurrent[controlGroupUnit] = 45;
+    posX[controlGroupUnit] = posY[controlGroupUnit] = 600;
     selected[controlGroupUnit] = 1;
-    selectionSystem(world, [{ type: CommandType.ControlGroupAssign, data: 1 }], { toWorld: (x: number, y: number) => ({ x, y }) } as never);
-    selected[controlGroupUnit] = 0;
-    selected[builder] = 1;
-
-    const game = Object.create(Game.prototype) as Game;
-    const gameState = game as unknown as {
-      input: InputManager; inputProcessor: InputProcessor;
-      minimapRenderer: { container: { x: number; y: number }; handleClick: () => boolean; handleRightClick: () => null };
-      minimapPointerGestures: Map<string, { x: number; y: number }>;
-      buildPlacementPointerStarts: Map<string, { x: number; y: number; source: 'mouse' | 'touch' }>;
-      paused: boolean; scenarioCountdown: number; placementMode: boolean;
-      handleBuildPlacement(): void;
-      handleOrderedKeyEvent(event: KeyInputEvent): void;
-      isBuildPlacementKeyClaimed(event: KeyInputEvent): boolean;
-    };
-    gameState.minimapRenderer = { container: { x: 2000, y: 2000 }, handleClick: () => true, handleRightClick: () => null };
-    gameState.minimapPointerGestures = new Map();
-    gameState.buildPlacementPointerStarts = new Map();
-    gameState.paused = false;
-    gameState.scenarioCountdown = 0;
-    gameState.placementMode = true;
-    gameState.handleBuildPlacement = () => {};
-    const events: OrderedInputEvent[] = [
-      { kind: 'key', code: 'Digit1', time: 1, sequence: 1, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
-    ];
-    const harness = createOrderedInputHarness(world, events,
-      (event) => gameState.handleOrderedKeyEvent.call(game, event),
-      undefined,
-      (event) => gameState.isBuildPlacementKeyClaimed.call(game, event));
-    gameState.input = harness.input;
-    gameState.inputProcessor = harness.processor;
-
-    harness.processor.processFrame();
-
+    selectionSystem(world, [{ type: CommandType.ControlGroupAssign, data: 1 }], viewport);
+    const builder = selectedScv(world);
+    selectionSystem(world, [{ type: CommandType.Select, sx: 40, sy: 50 }], viewport);
     expect(selected[controlGroupUnit]).toBe(0);
-    expect(selected[builder]).toBe(1);
+
+    const { processor, simulationQueue } = createOrderedInputHarness(world, [
+      { kind: 'key', code: 'Digit1', time: 1, sequence: 1, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
+      { kind: 'pointer', type: 'leftdown', x: 400, y: 300, time: 2, sequence: 2, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
+    ]);
+    processor.interactionMode.enterBuildPlacement(BuildingType.SupplyDepot);
+
+    processor.processFrame();
+
+    expect(selected[controlGroupUnit]).toBe(1);
+    expect(selected[builder]).toBe(0);
+    expect(processor.interactionMode.current).toEqual({ kind: 'normal' });
+    expect(simulationQueue.flush()).toEqual([]);
   });
 
   it('[C01] only the pointer that began a gesture may complete it', () => {
@@ -373,12 +322,14 @@ describe('revival integration: ordered player input', () => {
       { kind: 'key', code: 'KeyS', time: 1, sequence: 1, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
       { kind: 'key', code: 'KeyS', time: 2, sequence: 2, source: 'keyboard', repeat: true, shift: false, ctrl: false, alt: false },
     ];
-    const { processor, simulationQueue } = createOrderedInputHarness(createWorld(), events);
+    const world = createWorld();
+    const scv = selectedScv(world);
+    const { processor, simulationQueue } = createOrderedInputHarness(world, events);
 
     processor.processFrame();
 
     expect(simulationQueue.flush()).toEqual([
-      { type: CommandType.Stop, units: [] },
+      { type: CommandType.Stop, units: [scv] },
     ]);
   });
 

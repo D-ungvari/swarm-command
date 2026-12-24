@@ -1,0 +1,372 @@
+import './console.css';
+import { AddonType, ArmorClass, BuildState, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType } from '../../constants';
+import { BUILDING_DEFS } from '../../data/buildings';
+import { UPGRADE_NAMES } from '../../data/techTree';
+import { UNIT_DEFS } from '../../data/units';
+import {
+  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, atkRange, baseArmor, BUILDING, buildingType, buildProgress, buildState, burrowed,
+  cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, moveSpeed, prodProgress, prodQueue,
+  PROD_QUEUE_MAX, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, RESOURCE,
+  resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
+} from '../../ecs/components';
+import { hasComponents, type World } from '../../ecs/world';
+import { keyLabel, type CardButton, type CardIcon } from '../../input/CommandCard';
+import type { Subgroup } from '../../input/Subgroups';
+import { UPGRADE_RESEARCH_OFFSET } from '../../systems/UpgradeSystem';
+import type { PlayerResources } from '../../types';
+import { glyphSvg } from './glyphs';
+import { PortraitStudio, type Subject } from './PortraitStudio';
+
+const GROUP_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+const CASTERS = new Set<number>([
+  UnitType.Ghost, UnitType.Banshee, UnitType.Raven, UnitType.Medivac, UnitType.Queen, UnitType.Infestor, UnitType.Viper,
+]);
+const TILES_PER_PAGE = 24;
+
+export type TileAction = 'select' | 'select-type' | 'remove' | 'remove-type';
+
+export interface ConsoleHooks {
+  onPress(button: CardButton, shift: boolean): void;
+  onTile(eid: number, action: TileAction): void;
+  onGroup(index: number, center: boolean): void;
+  onPortrait(): void;
+  onCancelLast(): void;
+}
+
+export interface ConsoleState {
+  world: World;
+  time: number;
+  card: readonly CardButton[];
+  /** Hotkey of the order waiting for a target. */
+  armed: string | null;
+  /** Everything selected, enemies and minerals included. */
+  selection: readonly number[];
+  /** Own subgroups in Tab order. */
+  subgroups: readonly Subgroup[];
+  focus: number;
+  resources: PlayerResources;
+  groups: ReadonlyArray<{ count: number; eids: readonly number[] }>;
+  activeGroup: number;
+}
+
+const el = (tag: string, className: string, parent?: HTMLElement): HTMLElement => {
+  const node = document.createElement(tag);
+  node.className = className;
+  parent?.appendChild(node);
+  return node;
+};
+
+const hpClass = (fraction: number): string => (fraction > 0.6 ? 'bar' : fraction > 0.3 ? 'bar mid' : 'bar low');
+const hpColor = (fraction: number): string => (fraction > 0.6 ? '#49e05a' : fraction > 0.3 ? '#ffc53a' : '#ff4a38');
+const num = (value: number): string => String(Math.round(value * 100) / 100);
+
+interface QueueEntry { subject: Subject | null; glyph?: string; label: string; fraction: number }
+
+/** Bottom bar: control groups, selection, live portrait and command card. The minimap sits on its left plate. */
+export class Console {
+  readonly element = document.createElement('div');
+  readonly studio = new PortraitStudio();
+  private readonly slots: HTMLElement[] = [];
+  private readonly slotKeys: string[] = [];
+  private readonly tabs = el('div', 'group-tabs');
+  private readonly body: HTMLElement;
+  private readonly portrait = document.createElement('canvas');
+  private readonly tip = el('div', 'card-tip');
+  private card: readonly CardButton[] = [];
+  private hovered = -1;
+  private bodyKey = '';
+  private tabKey = '';
+  private page = 0;
+  private tiles: Array<{ eid: number; bar: HTMLElement }> = [];
+  private live: Array<(state: ConsoleState) => void> = [];
+
+  constructor(container: HTMLElement, private readonly owner: Faction, private readonly hooks: ConsoleHooks) {
+    this.element.id = 'console';
+    this.element.className = owner === Faction.Zerg ? 'console zerg' : 'console';
+    el('div', 'console-plate console-left', this.element);
+    const mid = el('div', 'console-plate console-mid', this.element);
+    this.body = el('div', 'sel well', mid);
+    const frame = el('div', 'portrait well', mid);
+    this.portrait.width = this.portrait.height = 224;
+    frame.appendChild(this.portrait);
+    frame.addEventListener('pointerdown', () => hooks.onPortrait());
+    const right = el('div', 'console-plate console-right', this.element);
+    const grid = el('div', 'card-grid', right);
+    for (let slot = 0; slot < 15; slot++) {
+      const node = el('div', 'card-slot', grid);
+      node.addEventListener('pointerdown', (event) => {
+        const button = this.card.find((candidate) => candidate.slot === slot);
+        if (button && event.button === 0) { this.flash(slot); hooks.onPress(button, event.shiftKey); }
+      });
+      node.addEventListener('pointerenter', () => { this.hovered = slot; });
+      node.addEventListener('pointerleave', () => { if (this.hovered === slot) this.hovered = -1; });
+      this.slots.push(node);
+      this.slotKeys.push('');
+    }
+    this.element.append(this.tabs, this.tip);
+    this.element.addEventListener('contextmenu', (event) => event.preventDefault());
+    container.appendChild(this.element);
+  }
+
+  /** Dip a button, for clicks and for its hotkey alike. */
+  flash(slot: number): void {
+    const node = this.slots[slot];
+    node?.classList.add('pressed');
+    setTimeout(() => node?.classList.remove('pressed'), 90);
+  }
+
+  update(state: ConsoleState): void {
+    this.studio.update();
+    this.updateCard(state);
+    this.updateTabs(state);
+    this.updateSelection(state);
+    this.updateTip(state);
+  }
+
+  private subject(icon: CardIcon): Subject | null { return icon.kind === 'glyph' ? null : { kind: icon.kind, type: icon.type }; }
+
+  private icon(parent: HTMLElement, subject: Subject, owner: number): void {
+    const canvas = document.createElement('canvas');
+    parent.appendChild(canvas);
+    this.studio.paint(canvas, subject, owner);
+  }
+
+  private updateCard(state: ConsoleState): void {
+    this.card = state.card;
+    for (let slot = 0; slot < 15; slot++) {
+      const button = state.card.find((candidate) => candidate.slot === slot);
+      const node = this.slots[slot];
+      const key = button ? `${button.key}|${button.icon.kind}|${button.icon.kind === 'glyph' ? button.icon.name : button.icon.type}` : '';
+      if (key !== this.slotKeys[slot]) {
+        this.slotKeys[slot] = key;
+        node.replaceChildren();
+        if (button) {
+          const subject = this.subject(button.icon);
+          if (subject) this.icon(node, subject, this.owner); else if (button.icon.kind === 'glyph') node.innerHTML = glyphSvg(button.icon.name);
+          el('span', 'card-key', node).textContent = keyLabel(button.key);
+        }
+      }
+      if (!button) { node.className = 'card-slot'; continue; }
+      const poor = state.resources.minerals < (button.minerals ?? 0) || state.resources.gas < (button.gas ?? 0);
+      node.classList.add('on');
+      node.classList.toggle('locked', button.locked !== undefined);
+      node.classList.toggle('poor', poor);
+      node.classList.toggle('armed', state.armed === button.key);
+    }
+  }
+
+  private updateTip(state: ConsoleState): void {
+    const button = this.hovered >= 0 ? state.card.find((candidate) => candidate.slot === this.hovered) : undefined;
+    this.tip.style.display = button ? 'block' : 'none';
+    if (!button) return;
+    const { resources } = state;
+    const cost: string[] = [];
+    if (button.minerals) cost.push(`<span class="m ${resources.minerals < button.minerals ? 'bad' : ''}">${button.minerals} minerals</span>`);
+    if (button.gas) cost.push(`<span class="g ${resources.gas < button.gas ? 'bad' : ''}">${button.gas} gas</span>`);
+    if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
+    if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
+    const html = `<b>${button.label}</b> <span class="t">(${keyLabel(button.key)})</span>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
+    if (this.tip.innerHTML !== html) this.tip.innerHTML = html;
+  }
+
+  private updateTabs(state: ConsoleState): void {
+    const { world } = state;
+    const entries = GROUP_KEYS.map((group) => {
+      const info = state.groups[group];
+      if (!info || info.count === 0) return null;
+      const counts = new Map<string, { subject: Subject; count: number }>();
+      for (const eid of info.eids) {
+        const subject = this.subjectOf(world, eid);
+        const key = `${subject.kind}${subject.type}`;
+        const entry = counts.get(key);
+        if (entry) entry.count++; else counts.set(key, { subject, count: 1 });
+      }
+      return { group, count: info.count, subject: [...counts.values()].sort((a, b) => b.count - a.count)[0].subject };
+    });
+    const key = `${state.activeGroup};${entries.map((e) => (e ? `${e.group}:${e.count}:${e.subject.kind}${e.subject.type}` : '')).join()}`;
+    if (key === this.tabKey) return;
+    this.tabKey = key;
+    this.tabs.replaceChildren();
+    for (const entry of entries) {
+      if (!entry) continue;
+      const tab = el('div', entry.group === state.activeGroup ? 'group-tab on' : 'group-tab', this.tabs);
+      el('b', '', tab).textContent = String(entry.group);
+      this.icon(tab, entry.subject, this.owner);
+      el('span', '', tab).textContent = String(entry.count);
+      // The browser counts quick successive presses for us
+      let last = 0;
+      tab.addEventListener('pointerdown', (event) => {
+        this.hooks.onGroup(entry.group, event.timeStamp - last < 400);
+        last = event.timeStamp;
+      });
+    }
+  }
+
+  private subjectOf(world: World, eid: number): Subject {
+    if (hasComponents(world, eid, BUILDING)) return { kind: 'building', type: buildingType[eid] };
+    if (hasComponents(world, eid, RESOURCE)) return { kind: 'prop', type: resourceType[eid] === ResourceType.Gas ? 'geyser' : 'minerals' };
+    return { kind: 'unit', type: unitType[eid] };
+  }
+
+  private updateSelection(state: ConsoleState): void {
+    const { world } = state;
+    const ids = state.subgroups.length > 0 ? state.subgroups.flatMap((group) => group.ids) : [...state.selection];
+    const focused = state.subgroups[state.focus % Math.max(1, state.subgroups.length)];
+    const lead = focused?.ids[0] ?? ids[0] ?? 0;
+    const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
+    const key = `${ids.join()}|${state.focus}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}` : ''}`;
+    if (key !== this.bodyKey) {
+      const sameUnits = this.bodyKey.split('|')[0] === ids.join();
+      if (!sameUnits) this.page = 0;
+      this.bodyKey = key;
+      this.body.replaceChildren();
+      this.tiles = [];
+      this.live = [];
+      if (ids.length === 1) this.buildSingle(world, lead, queue);
+      else if (ids.length > 1) this.buildGrid(world, ids, new Set(focused?.ids ?? ids));
+    }
+    for (const update of this.live) update(state);
+    for (const { eid, bar } of this.tiles) {
+      const fraction = hpMax[eid] > 0 ? Math.max(0, hpCurrent[eid] / hpMax[eid]) : 1;
+      bar.style.width = `${fraction * 100}%`;
+      bar.style.background = hpColor(fraction);
+    }
+    const ctx = this.portrait.getContext('2d')!;
+    if (lead === 0 || (hpCurrent[lead] <= 0 && !hasComponents(world, lead, RESOURCE))) { ctx.clearRect(0, 0, this.portrait.width, this.portrait.height); return; }
+    const period = Math.max(0.2, atkCooldown[lead] / 1000);
+    const since = state.time - atkLastTime[lead];
+    this.studio.portrait(this.portrait, this.subjectOf(world, lead), faction[lead], {
+      alt: siegeMode[lead] === 1 || hellbatMode[lead] === 1 || thorMode[lead] === 1 || (unitType[lead] === UnitType.Viking && isAir[lead] === 0) ? 1 : 0,
+      combat: atkLastTime[lead] > 0 && since < 1.5 ? 1 : 0, sinceAttack: atkLastTime[lead] > 0 ? Math.min(99, since) : 99, attackPeriod: period,
+      busy: queue.length > 0 ? 1 : 0, health: hpMax[lead] > 0 ? hpCurrent[lead] / hpMax[lead] : 1,
+    });
+  }
+
+  private queueOf(world: World, eid: number): QueueEntry[] {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== this.owner || buildState[eid] !== BuildState.Complete) return [];
+    const out: QueueEntry[] = [];
+    const add = (type: number, left: number, total: number): void => {
+      if (type >= UPGRADE_RESEARCH_OFFSET) out.push({ subject: null, glyph: 'weapon', label: UPGRADE_NAMES[type - UPGRADE_RESEARCH_OFFSET] ?? 'Research', fraction: total > 0 ? 1 - left / total : 0 });
+      else if (type > 0) out.push({ subject: { kind: 'unit', type }, label: UNIT_DEFS[type]?.name ?? '', fraction: total > 0 ? 1 - left / total : 0 });
+    };
+    if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: 1 - addonProgress[eid] / addonTimeTotal[eid] });
+    if (upgradingTo[eid] > 0) out.push({ subject: { kind: 'building', type: upgradingTo[eid] }, label: BUILDING_DEFS[upgradingTo[eid]]?.name ?? '', fraction: upgradeTimeTotal[eid] > 0 ? 1 - upgradeProgress[eid] / upgradeTimeTotal[eid] : 0 });
+    add(prodUnitType[eid], prodProgress[eid], prodTimeTotal[eid]);
+    add(prodSlot2UnitType[eid], prodSlot2Progress[eid], prodSlot2TimeTotal[eid]);
+    for (let i = 0; i < prodQueueLen[eid]; i++) {
+      const slot = eid * PROD_QUEUE_MAX + i;
+      add(prodQueue[slot], prodQueueProgress[slot], prodQueueTimeTotal[slot]);
+    }
+    return out;
+  }
+
+  private buildSingle(world: World, eid: number, queue: readonly QueueEntry[]): void {
+    const structure = hasComponents(world, eid, BUILDING);
+    const resource = !structure && hasComponents(world, eid, RESOURCE);
+    const row = el('div', 'sel-one', this.body);
+    const main = el('div', 'sel-main', row);
+    const def = structure ? undefined : UNIT_DEFS[unitType[eid]];
+    const name = structure ? BUILDING_DEFS[buildingType[eid]]?.name ?? 'Structure' : resource ? (resourceType[eid] === ResourceType.Gas ? 'Geyser' : 'Mineral Field') : def?.name ?? 'Unit';
+    el('div', 'sel-name', main).textContent = name;
+    const sub = el('div', 'sel-sub', main);
+    if (resource) {
+      const text = el('div', 'bar-text', main);
+      this.live.push(() => { text.textContent = `${Math.max(0, Math.round(resourceRemaining[eid]))} remaining`; });
+      return;
+    }
+    const hp = el('div', 'bar', main);
+    const hpFill = el('i', '', hp);
+    const hpText = el('div', 'bar-text', main);
+    this.live.push(() => {
+      const fraction = hpMax[eid] > 0 ? Math.max(0, hpCurrent[eid] / hpMax[eid]) : 0;
+      hp.className = hpClass(fraction);
+      hpFill.style.width = `${fraction * 100}%`;
+      hpText.textContent = `${Math.max(0, Math.ceil(hpCurrent[eid]))} / ${Math.round(hpMax[eid])}`;
+    });
+    if (!structure && (CASTERS.has(unitType[eid]))) {
+      const bar = el('div', 'bar energy', main);
+      const fill = el('i', '', bar);
+      const text = el('div', 'bar-text', main);
+      this.live.push(() => { fill.style.width = `${energy[eid] / 2}%`; text.textContent = `${Math.floor(energy[eid])} / 200 energy`; });
+    }
+    if (structure) this.structureDetails(eid, sub, main, row, queue); else this.unitDetails(eid, sub, row);
+  }
+
+  private structureDetails(eid: number, sub: HTMLElement, main: HTMLElement, row: HTMLElement, queue: readonly QueueEntry[]): void {
+    if (buildState[eid] !== BuildState.Complete) {
+      const bar = el('div', 'bar work', main);
+      const fill = el('i', '', bar);
+      this.live.push(() => { sub.textContent = `Under construction, ${Math.floor(buildProgress[eid] * 100)}%`; fill.style.width = `${buildProgress[eid] * 100}%`; });
+      return;
+    }
+    const attached = addonType[eid] === AddonType.TechLab ? 'With Tech Lab' : addonType[eid] === AddonType.Reactor ? 'With Reactor' : 'Structure';
+    this.live.push((state) => {
+      sub.textContent = isHatchType(buildingType[eid])
+        ? `${larvaCount[eid]} ${larvaCount[eid] === 1 ? 'larva' : 'larvae'}${injectTimer[eid] > 0 ? `, more in ${Math.max(0, Math.ceil(injectTimer[eid] - state.time))} s` : ''}`
+        : resourceRemaining[eid] > 0 ? `${Math.round(resourceRemaining[eid])} gas remaining` : attached;
+    });
+    const list = el('div', 'queue', row);
+    queue.forEach((entry, i) => {
+      const item = el('div', 'queue-item', list);
+      item.title = `${entry.label} (Esc cancels the last one)`;
+      if (entry.subject) this.icon(item, entry.subject, this.owner); else item.innerHTML = glyphSvg(entry.glyph ?? 'weapon');
+      const fill = el('i', '', el('em', '', item));
+      item.addEventListener('pointerdown', () => this.hooks.onCancelLast());
+      this.live.push((state) => { fill.style.width = `${(this.queueOf(state.world, eid)[i]?.fraction ?? 0) * 100}%`; });
+    });
+  }
+
+  private unitDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
+    const type = unitType[eid];
+    const def = UNIT_DEFS[type];
+    const stats = el('div', 'stat', row);
+    const line = (label: string, read: () => string): void => {
+      el('span', '', stats).textContent = label;
+      const value = el('b', '', stats);
+      this.live.push(() => { const text = read(); if (value.textContent !== text) value.textContent = text; });
+    };
+    this.live.push(() => {
+      const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}, ${def?.armorClass === ArmorClass.Armored ? 'armored' : 'light'}`;
+      sub.textContent = burrowed[eid] === 1 ? `${kind}, burrowed` : siegeMode[eid] === 1 ? `${kind}, sieged` : kind;
+    });
+    if (atkDamage[eid] > 0) {
+      line('Damage', () => num(atkDamage[eid]) + (def && def.bonusDamage > 0 ? ` (+${def.bonusDamage} vs ${def.bonusVsTag === ArmorClass.Armored ? 'armored' : 'light'})` : ''));
+      line('Weapon cooldown', () => `${num(atkCooldown[eid] / 1000)} s`);
+      line('Range', () => num(atkRange[eid] / TILE_SIZE));
+    }
+    line('Armor', () => num(baseArmor[eid]));
+    line('Speed', () => num(moveSpeed[eid] / TILE_SIZE));
+    if (cargoCapacity[eid] > 0) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
+    line('Kills', () => String(killCount[eid]));
+  }
+
+  private buildGrid(world: World, ids: readonly number[], focused: ReadonlySet<number>): void {
+    const pages = Math.ceil(ids.length / TILES_PER_PAGE);
+    this.page = Math.min(this.page, pages - 1);
+    if (pages > 1) {
+      const nav = el('div', 'sel-pages', this.body);
+      for (let p = 0; p < Math.min(6, pages); p++) {
+        const button = el('button', p === this.page ? 'on' : '', nav);
+        button.textContent = String(p + 1);
+        button.addEventListener('pointerdown', () => { this.page = p; });
+      }
+    }
+    const grid = el('div', 'sel-grid', this.body);
+    for (const eid of ids.slice(this.page * TILES_PER_PAGE, (this.page + 1) * TILES_PER_PAGE)) {
+      const tile = el('div', focused.has(eid) ? 'unit-tile focus' : 'unit-tile', grid);
+      this.icon(tile, this.subjectOf(world, eid), faction[eid]);
+      const bar = el('i', '', el('em', '', tile));
+      if (hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) this.tiles.push({ eid, bar });
+      tile.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        const wide = event.ctrlKey || event.metaKey;
+        this.hooks.onTile(eid, event.shiftKey ? (wide ? 'remove-type' : 'remove') : wide ? 'select-type' : 'select');
+      });
+    }
+  }
+
+  destroy(): void {
+    this.studio.dispose();
+    this.element.remove();
+  }
+}

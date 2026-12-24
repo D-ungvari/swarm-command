@@ -31,13 +31,11 @@
     "game",
     "starcraft",
     "webgl",
-    "pixijs"
+    "threejs"
   ],
   "author": "David Ungvari",
   "license": "MIT",
   "dependencies": {
-    "pixi-viewport": "^6.0.3",
-    "pixi.js": "^8.17.1",
     "three": "^0.188.0"
   },
   "devDependencies": {

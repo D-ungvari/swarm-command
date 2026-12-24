@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Swarm Command — SC2 Mechanics Practice Tool</title>
-  <meta name="description" content="Practice StarCraft 2 mechanics in your browser. True unit stats. No install. Built with TypeScript and PixiJS." />
+  <meta name="description" content="Practice StarCraft 2 mechanics in your browser. True unit stats. No install. Built with TypeScript and Three.js." />
   <meta property="og:title" content="Swarm Command — SC2 Mechanics Practice Tool" />
   <meta property="og:description" content="Practice StarCraft 2 mechanics in your browser. True unit stats. No install." />
   <meta property="og:type" content="website" />
@@ -48,6 +48,16 @@
     #start-screen .play-btn:hover { background: rgba(51, 153, 255, 0.25); border-color: rgba(51, 153, 255, 0.7); }
     #start-screen .footer { position: absolute; bottom: 16px; font-size: 11px; color: #445; }
     #start-screen .footer a { color: #557; }
+
+    #loading-screen {
+      position: fixed; inset: 0; z-index: 300; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      background: radial-gradient(ellipse at 50% 40%, #12233a 0%, #05080d 75%); color: #9db7d4; font-size: 13px; transition: opacity .5s;
+    }
+    #loading-screen.done { opacity: 0; pointer-events: none; }
+    .loading-title { font-size: 34px; letter-spacing: 10px; color: #dcebff; }
+    .loading-track { width: min(460px, 70vw); height: 6px; border: 1px solid #2f4c6e; background: #060b12; }
+    #loading-bar { width: 0; height: 100%; background: linear-gradient(90deg, #2a6fc4, #8fd0ff); transition: width .15s; }
+    .loading-tip { color: #5f7894; font-size: 12px; }
 
     /* Hide game HUD during scenario countdown */
     .scenario-countdown #resource-hud,
@@ -169,16 +179,12 @@
       <div>
         <label style="color: #88bbff; font-size: 13px;">Map: </label>
         <select id="map-select" style="background: #1a2a3a; color: #cce0ff; border: 1px solid #3a5a7a; padding: 4px 8px; font-size: 13px; cursor: pointer;">
-          <option value="0" selected>Plains</option>
-          <option value="1">Canyon</option>
-          <option value="2">Islands</option>
-          <option value="3">Crossfire</option>
-          <option value="4">Fortress</option>
-          <option value="5">Archipelago</option>
-          <option value="6">Deadlock</option>
-          <option value="7">Desert Storm</option>
-          <option value="8">Frozen Tundra</option>
-          <option value="9">Volcano</option>
+          <option value="0" selected>Verdant Shelf</option>
+          <option value="1">Rust Canyon</option>
+          <option value="2">Shattered Strait</option>
+          <option value="3">Ember Crossing</option>
+          <option value="4">Iron Bastion</option>
+          <option value="5">Frostbite Hollow</option>
         </select>
       </div>
       <details style="color: #88bbff; font-size: 12px;">
@@ -242,9 +248,15 @@
     </div>
 
     <!-- Map editor panel (hidden) -->
-    <div class="footer">Built with TypeScript + PixiJS &mdash; <a href="https://github.com/D-ungvari/swarm-command" target="_blank">Source</a></div>
+    <div class="footer">Built with TypeScript + Three.js &mdash; <a href="https://github.com/D-ungvari/swarm-command" target="_blank">Source</a></div>
   </div>
   <div id="game-container"></div>
+  <div id="loading-screen">
+    <div class="loading-title">SWARM COMMAND</div>
+    <div id="loading-message">Building models and terrain</div>
+    <div class="loading-track"><div id="loading-bar"></div></div>
+    <div class="loading-tip">Ctrl+F5&ndash;F8 saves the view &middot; F5&ndash;F8 returns to it &middot; Ctrl+1&ndash;0 sets a control group</div>
+  </div>
   <script>
     var isTouchDev = window.matchMedia('(pointer: coarse)').matches;
     if (isTouchDev) {

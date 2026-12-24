@@ -239,6 +239,31 @@ class SoundManager {
     this.trackSound(60);
   }
 
+  private lastError = 0;
+
+  /** Two dull low blips: an order was refused. */
+  playError(): void {
+    if (!this.canPlay()) return;
+    const ctx = this.getCtx();
+    const master = this.getMaster();
+    if (!ctx || !master || ctx.currentTime - this.lastError < 0.2) return;
+    this.lastError = ctx.currentTime;
+    for (const delay of [0, 0.09]) {
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(150, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.05, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(t);
+      osc.stop(t + 0.07);
+    }
+    this.trackSound(160);
+  }
+
   /** Rising sine sweep — building placed sound (150ms) */
   playBuild(): void {
     if (!this.canPlay()) return;

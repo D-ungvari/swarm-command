@@ -374,7 +374,11 @@ describe('E04 canonical command envelopes', () => {
 
     expect(batch.results.map((result) => result.actors[0])).toEqual([
       expect.objectContaining({ status: 'rejected', reason: 'incapable-actor' }),
-      expect.objectContaining({ status: 'rejected', reason: 'incapable-actor' }),
+      // Any structure may be told to cancel; an idle one has nothing to give up
+      expect.objectContaining({ status: 'dispatched' }),
+    ]);
+    expect(commandSystem(world, batch.commands, null as never, map as never, 1, resources)).toEqual([
+      { status: 'rejected', reason: 'invalid-state' },
     ]);
   });
 
@@ -474,11 +478,11 @@ describe('E04 canonical command envelopes', () => {
     };
     const simulation = new Simulation({ world, map: gameMap as never, resources: economy });
     const first = simulation.commandGateway.admit({
-      type: CommandType.BuildPlace, wx: 6 * TILE_SIZE + TILE_SIZE / 2, wy: 6 * TILE_SIZE + TILE_SIZE / 2,
+      type: CommandType.BuildPlace, wx: 3 * TILE_SIZE + TILE_SIZE / 2, wy: 3 * TILE_SIZE + TILE_SIZE / 2,
       data: BuildingType.SupplyDepot, units: [worker],
     }, { playerFaction: Faction.Terran });
     const second = simulation.commandGateway.admit({
-      type: CommandType.BuildPlace, wx: 2 * TILE_SIZE + TILE_SIZE / 2, wy: 2 * TILE_SIZE + TILE_SIZE / 2,
+      type: CommandType.BuildPlace, wx: 7 * TILE_SIZE + TILE_SIZE / 2, wy: 7 * TILE_SIZE + TILE_SIZE / 2,
       data: BuildingType.SupplyDepot, units: [worker],
     }, { playerFaction: Faction.Terran });
     expect(first.status).toBe('accepted');

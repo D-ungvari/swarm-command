@@ -204,7 +204,7 @@ describe('C02 session-owned selection', () => {
     expect(secondController.getLastActiveGroup()).toBe(-1);
   });
 
-  it('keeps neutral inspection visible but outside the commandable selection', () => {
+  it('never mixes neutral inspection into the player selection', () => {
     const world = createWorld();
     const owned = addEntity(world);
     const neutral = addEntity(world);
@@ -227,7 +227,14 @@ describe('C02 session-owned selection', () => {
       { type: CommandType.Select, sx: 100, sy: 100, shiftHeld: true },
     ], viewport, Faction.Terran);
 
-    expect(controller.getSelectedEntityIds()).toEqual([owned, neutral]);
-    expect(controller.getCommandableEntityIds(Faction.Terran)).toEqual([owned]);
+    expect(controller.getSelectedEntityIds()).toEqual([owned]);
+
+    selectionSystem(world, [{ type: CommandType.Select, sx: 100, sy: 100 }], viewport, Faction.Terran);
+    expect(controller.getSelectedEntityIds()).toEqual([neutral]);
+    expect(controller.getCommandableEntityIds(Faction.Terran)).toEqual([]);
+
+    // Shift-clicking an own unit while inspecting starts a fresh own selection
+    selectionSystem(world, [{ type: CommandType.Select, sx: 20, sy: 20, shiftHeld: true }], viewport, Faction.Terran);
+    expect(controller.getSelectedEntityIds()).toEqual([owned]);
   });
 });

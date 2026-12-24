@@ -6,12 +6,10 @@ import { InputManager, type InputState } from '../../src/input/InputManager';
 import type { OrderedInputEvent } from '../../src/input/InputEvents';
 import { createWorld, type World } from '../../src/ecs/world';
 import { selected } from '../../src/ecs/components';
-import { Faction, UnitType } from '../../src/constants';
+import { BuildingType, Faction, UnitType } from '../../src/constants';
 import { selectionSystem } from '../../src/systems/SelectionSystem';
 import { getSelectionController } from '../../src/input/SelectionController';
-import { Game } from '../../src/Game';
-import type { PointerInputEvent } from '../../src/input/InputEvents';
-import { cleanupEntities, spawnUnit } from '../helpers';
+import { cleanupEntities, spawnUnit, spawnWorker } from '../helpers';
 
 const viewport = {
   toWorld: (x: number, y: number) => ({ x, y }),
@@ -42,7 +40,6 @@ describe('C03 interaction modes and targeting', () => {
     events: OrderedInputEvent[],
     options: {
       mode?: InteractionModeController;
-      claimKey?: (code: string) => boolean;
       handleKey?: (code: string) => void;
     } = {},
   ) {
@@ -67,7 +64,6 @@ describe('C03 interaction modes and targeting', () => {
       () => selectionSystem(world, selectionQueue.flush(), viewport, Faction.Terran, 0, undefined, controller),
       (event) => options.handleKey?.(event.code),
       undefined,
-      (event) => options.claimKey?.(event.code) ?? false,
       () => controller.getCommandableEntityIds(Faction.Terran),
       mode,
     );
@@ -108,25 +104,23 @@ describe('C03 interaction modes and targeting', () => {
 
   it('does not use a press begun outside build placement to place after a mode transition', () => {
     const mode = new InteractionModeController();
-    const game = {
-      input: { state: { ...state, mouse: { ...state.mouse } } } as InputManager,
-      buildPlacementPointerStarts: new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; mode: import('../../src/input/InteractionMode').InteractionMode }>(),
-      getInteractionModeController: () => mode,
-    };
-    const handlePlacement = (Game.prototype as unknown as {
-      handleBuildPlacementInputEvent(event: PointerInputEvent): boolean;
-    }).handleBuildPlacementInputEvent;
-    const down: PointerInputEvent = {
-      kind: 'pointer', type: 'leftdown', x: 300, y: 220, time: 1, sequence: 1,
+    const pointer = (type: 'leftdown' | 'leftup', sequence: number): OrderedInputEvent => ({
+      kind: 'pointer', type, x: 300, y: 220, time: sequence, sequence,
       source: 'mouse', pointerId: 'mouse:1', repeat: false, shift: false, ctrl: false, alt: false,
-    };
-    const up: PointerInputEvent = { ...down, type: 'leftup', time: 2, sequence: 2 };
+    });
+    const events: OrderedInputEvent[] = [
+      pointer('leftdown', 1),
+      { kind: 'key', code: 'KeyB', time: 2, sequence: 2, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
+      { kind: 'key', code: 'KeyS', time: 3, sequence: 3, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
+      pointer('leftup', 4),
+    ];
+    const { world, controller, processor, simulationQueue } = makeProcessor(events, { mode });
+    controller.replaceSelection([spawnWorker(world, { x: 100, y: 100 })]);
 
-    handlePlacement.call(game, down);
-    mode.enterBuildPlacement(1);
+    processor.processFrame();
 
-    expect(handlePlacement.call(game, up)).toBe(false);
-    expect(game.buildPlacementPointerStarts.size).toBe(0);
+    expect(mode.current).toEqual({ kind: 'build-placement', buildingType: BuildingType.SupplyDepot });
+    expect(simulationQueue.flush()).toEqual([]);
   });
 
   it('does not leak pointer commands through an active modal mode', () => {
@@ -170,24 +164,22 @@ describe('C03 interaction modes and targeting', () => {
     expect(isDoubleClick(first, { x: 20, y: 30, time: 200, source: 'touch' })).toBe(false);
   });
 
-  it('does not interpret a build-menu digit as a control-group recall', () => {
+  it('recalls a control group from the build menu and closes the menu', () => {
     const mode = new InteractionModeController();
-    mode.enterBuildMenu();
     const events: OrderedInputEvent[] = [
       { kind: 'key', code: 'Digit1', time: 1, sequence: 1, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false },
     ];
-    const { processor, selectionQueue, mode: activeMode } = makeProcessor(events, {
-      mode,
-      claimKey: (code) => activeModeKindIsBuild(mode) && /^Digit[0-9]$/.test(code),
-    });
+    const { world, controller, processor } = makeProcessor(events, { mode });
+    const marine = spawnUnit(world, { unitTypeId: UnitType.Marine, factionId: Faction.Terran });
+    const scv = spawnWorker(world);
+    controller.replaceSelection([marine]);
+    controller.assignControlGroup(1, Faction.Terran);
+    controller.replaceSelection([scv]);
+    mode.enterBuildMenu();
 
     processor.processFrame();
 
-    expect(selectionQueue.flush()).toEqual([]);
-    expect(activeMode.current.kind).toBe('build-menu');
+    expect(controller.getCommandableEntityIds(Faction.Terran)).toEqual([marine]);
+    expect(mode.current).toEqual({ kind: 'normal' });
   });
 });
-
-function activeModeKindIsBuild(mode: InteractionModeController): boolean {
-  return mode.current.kind === 'build-menu' || mode.current.kind === 'build-placement';
-}

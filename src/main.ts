@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { Game } from './Game';
 import { Difficulty, Faction } from './constants';
 import type { MapType } from './map/MapData';
@@ -25,8 +26,26 @@ if (watchReplayBtn && savedReplay) {
   watchReplayBtn.style.pointerEvents = 'auto';
 }
 
-function startGame(): void {
+/** Build the models behind a progress bar, then hand over to the match. */
+async function launch(game: Game): Promise<void> {
   if (startScreen) startScreen.style.display = 'none';
+  const screen = document.getElementById('loading-screen');
+  const bar = document.getElementById('loading-bar');
+  if (screen) screen.style.display = 'flex';
+  game.onLoadProgress = (fraction) => { if (bar) bar.style.width = `${Math.round(fraction * 100)}%`; };
+  try {
+    await game.init(container!);
+    if (import.meta.env.DEV) Object.assign(window, { game });
+    screen?.classList.add('done');
+    setTimeout(() => { if (screen) screen.style.display = 'none'; }, 600);
+  } catch (err) {
+    console.error('Failed to start the match:', err);
+    const message = document.getElementById('loading-message');
+    if (message) message.textContent = `Could not start: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+function startGame(): void {
   const game = new Game();
 
   const activeDiffCard = document.querySelector('.diff-card.active') as HTMLElement | null;
@@ -72,20 +91,15 @@ function startGame(): void {
   const isZerg = factionZergBtn?.dataset.selected === 'true';
   game.setPlayerFaction(isZerg ? 2 : 1); // 1=Terran, 2=Zerg (Faction enum values)
 
-  game.init(container!).catch((err) => {
-    console.error('Failed to initialize game:', err);
-  });
+  void launch(game);
 }
 
 function watchReplay(): void {
   const json = localStorage.getItem('swarm_last_replay');
   if (!json) return;
-  if (startScreen) startScreen.style.display = 'none';
   const game = new Game();
   game.prepareReplay(json);
-  game.init(container!).catch((err) => {
-    console.error('Failed to start replay:', err);
-  });
+  void launch(game);
 }
 
 if (playBtn) {
@@ -168,14 +182,11 @@ backBtn?.addEventListener('click', () => {
 
 function startScenario(scenario: Scenario): void {
   sessionStorage.setItem('last-played-scenario', scenario.id);
-  if (startScreen) startScreen.style.display = 'none';
   const game = new Game();
   game.setPlayerFaction(scenario.setup.playerFaction === Faction.Terran ? Faction.Terran : Faction.Zerg);
   game.setMapType(scenario.setup.mapType);
   game.setScenario(scenario);
-  game.init(container!).catch((err) => {
-    console.error('Failed to initialize scenario:', err);
-  });
+  void launch(game);
 }
 
 // ── Auto-start from sessionStorage (retry / back-to-scenarios) ──

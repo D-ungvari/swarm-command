@@ -1,184 +1,93 @@
-import { Faction } from '../constants';
-import { createPanelFrame, updatePanelFaction } from '../ui/panelFrame';
-import { getFactionPalette, colors, fonts, spacing, TERRAN_PALETTE, type FactionPalette } from '../ui/theme';
+import { Faction, UpgradeType } from '../constants';
+import { glyphSvg } from '../ui/console/glyphs';
 
-/**
- * HTML-based resource HUD overlay (top-right corner).
- * Shows minerals, gas, supply, and game timer.
- */
+const STYLE = `
+#resource-hud { position:fixed; top:0; right:0; z-index:10; display:flex; gap:22px; padding:9px 18px 9px 34px; pointer-events:none; user-select:none;
+  font:600 17px 'Segoe UI',Roboto,Arial,sans-serif; font-variant-numeric:tabular-nums; color:#e9f3ff; text-shadow:0 1px 3px #000,0 0 6px #000;
+  background:linear-gradient(90deg,transparent,rgba(4,8,14,.72) 14%); }
+#resource-hud div { display:flex; align-items:center; gap:7px; min-width:62px; }
+#resource-hud small { font-weight:400; font-size:11px; color:#90a9c4; }
+#resource-hud svg { width:20px; height:20px; filter:drop-shadow(0 0 3px #000); }
+#match-hud { position:fixed; left:0; top:0; z-index:10; display:flex; gap:18px; align-items:baseline; padding:9px 30px 9px 14px; pointer-events:none; user-select:none;
+  font:13px 'Segoe UI',Roboto,Arial,sans-serif; font-variant-numeric:tabular-nums; color:#a9bfd8; text-shadow:0 1px 3px #000; background:linear-gradient(270deg,transparent,rgba(4,8,14,.66) 18%); }
+#match-hud b { font-size:16px; color:#fff; font-weight:600; }
+.scenario-countdown #match-hud { display:none; }
+body[data-cursor='target'] { cursor:crosshair; } body[data-cursor='target'] #game-container canvas { cursor:crosshair; }
+body[data-cursor='place'] #game-container canvas { cursor:none; }
+body[data-cursor='enemy'] #game-container canvas { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke='%23ff4a38' stroke-width='2.500'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 3v8M16 21v8M3 16h8M21 16h8'/%3E%3C/svg%3E") 16 16, crosshair; }
+`;
+
+export interface HudState {
+  minerals: number;
+  gas: number;
+  supplyUsed: number;
+  supplyProvided: number;
+  time: number;
+  workers: number;
+  idleWorkers: number;
+  upgrades: Uint8Array;
+  apm: number;
+  speed: number;
+  mineralIncome: number;
+  gasIncome: number;
+  idleProduction: number;
+}
+
+/** Resources in the top right, match clock and macro readouts in the top left. */
 export class HudRenderer {
-  private mineralEl: HTMLSpanElement;
-  private gasEl: HTMLSpanElement;
-  private supplyEl: HTMLSpanElement;
-  private timerEl: HTMLSpanElement;
-  private speedEl: HTMLSpanElement;
-  private workerEl: HTMLSpanElement;
-  private upgradeEl: HTMLDivElement;
-  private apmEl: HTMLSpanElement;
-  private incomeEl: HTMLDivElement;
-  private idleProductionEl: HTMLDivElement;
-  private hud: HTMLDivElement;
-  private currentPalette: FactionPalette = TERRAN_PALETTE;
+  private readonly values: Record<'minerals' | 'gas' | 'supply', HTMLElement>;
+  private readonly incomes: Record<'minerals' | 'gas', HTMLElement>;
+  private readonly match = document.createElement('div');
+  private lastMatch = '';
 
-  constructor(container: HTMLElement) {
-    const hud = createPanelFrame({
-      id: 'resource-hud',
-      position: { top: '8px', right: '12px' },
-      faction: Faction.Terran,
-    });
-    hud.style.display = 'flex';
-    hud.style.flexDirection = 'row';
-    hud.style.gap = spacing.xl;
-    hud.style.fontSize = fonts.sizeLG;
-    this.hud = hud;
-
-    // Minerals
-    const mineralDiv = this.makeDiv();
-    const mineralIcon = document.createElement('span');
-    mineralIcon.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;background:${colors.mineral};border-radius:3px;border:1px solid rgba(85,221,255,0.3);box-shadow:inset 0 1px 0 rgba(255,255,255,0.1);flex-shrink:0;`;
-    this.mineralEl = document.createElement('span');
-    this.mineralEl.textContent = '0';
-    mineralDiv.appendChild(mineralIcon);
-    mineralDiv.appendChild(this.mineralEl);
-
-    // Gas
-    const gasDiv = this.makeDiv();
-    const gasIcon = document.createElement('span');
-    gasIcon.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;background:${colors.gas};border-radius:50%;border:1px solid rgba(102,255,136,0.3);box-shadow:inset 0 1px 0 rgba(255,255,255,0.1);flex-shrink:0;`;
-    this.gasEl = document.createElement('span');
-    this.gasEl.textContent = '0';
-    gasDiv.appendChild(gasIcon);
-    gasDiv.appendChild(this.gasEl);
-
-    // Supply
-    const supplyDiv = this.makeDiv();
-    const supplyIcon = document.createElement('span');
-    supplyIcon.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;background:${colors.supply};border-radius:3px;border:1px solid rgba(255,204,68,0.3);box-shadow:inset 0 1px 0 rgba(255,255,255,0.1);flex-shrink:0;`;
-    this.supplyEl = document.createElement('span');
-    this.supplyEl.textContent = '0/0';
-    supplyDiv.appendChild(supplyIcon);
-    supplyDiv.appendChild(this.supplyEl);
-
-    // Workers
-    const workerDiv = this.makeDiv();
-    const workerIcon = document.createElement('span');
-    workerIcon.style.cssText = `display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;background:${TERRAN_PALETTE.textDim};border-radius:3px;border:1px solid rgba(136,170,204,0.3);box-shadow:inset 0 1px 0 rgba(255,255,255,0.1);flex-shrink:0;font-size:${fonts.sizeHotkey};line-height:14px;text-align:center;`;
-    workerIcon.textContent = 'W';
-    this.workerEl = document.createElement('span');
-    this.workerEl.style.color = this.currentPalette.textDim;
-    this.workerEl.textContent = '0';
-    workerDiv.appendChild(workerIcon);
-    workerDiv.appendChild(this.workerEl);
-
-    // Timer + speed indicator
-    const timerDiv = this.makeDiv();
-    this.timerEl = document.createElement('span');
-    this.timerEl.style.color = this.currentPalette.textMuted;
-    this.timerEl.textContent = '0:00';
-    this.speedEl = document.createElement('span');
-    this.speedEl.style.cssText = `color:${colors.warning};font-size:${fonts.sizeSM};margin-left:4px;display:none;`;
-    timerDiv.appendChild(this.timerEl);
-    timerDiv.appendChild(this.speedEl);
-
-    // APM
-    const apmDiv = this.makeDiv();
-    const apmLabel = document.createElement('span');
-    apmLabel.style.color = this.currentPalette.textMuted;
-    apmLabel.textContent = 'APM:';
-    this.apmEl = document.createElement('span');
-    this.apmEl.style.color = colors.production;
-    this.apmEl.textContent = '0';
-    apmDiv.appendChild(apmLabel);
-    apmDiv.appendChild(this.apmEl);
-
-    this.upgradeEl = document.createElement('div');
-    this.upgradeEl.style.cssText = `color: ${TERRAN_PALETTE.secondary}; font-size: ${fonts.sizeSM}; margin-top: ${spacing.xs};`;
-
-    this.incomeEl = document.createElement('div');
-    this.incomeEl.style.cssText = `color: ${this.currentPalette.textMuted}; font-size: ${fonts.sizeSM}; margin-top: ${spacing.xs}; display: none;`;
-
-    hud.appendChild(mineralDiv);
-    hud.appendChild(gasDiv);
-    hud.appendChild(supplyDiv);
-    hud.appendChild(workerDiv);
-    hud.appendChild(timerDiv);
-    hud.appendChild(apmDiv);
-    hud.appendChild(this.upgradeEl);
-    hud.appendChild(this.incomeEl);
-    this.idleProductionEl = document.createElement('div');
-    this.idleProductionEl.style.cssText = `color: ${colors.warning}; font-size: ${fonts.sizeSM}; display: none;`;
-    this.idleProductionEl.textContent = '\u26A0 Idle Production';
-    hud.appendChild(this.idleProductionEl);
-    container.appendChild(hud);
+  constructor(container: HTMLElement, owner: Faction) {
+    const style = document.createElement('style');
+    style.textContent = STYLE;
+    document.head.appendChild(style);
+    const hud = document.createElement('div');
+    hud.id = 'resource-hud';
+    const entry = (icon: string, color: string): { value: HTMLElement; note: HTMLElement } => {
+      const box = document.createElement('div');
+      box.style.color = '#fff';
+      box.innerHTML = `<span style="color:${color};display:flex">${icon}</span>`;
+      const value = document.createElement('span');
+      const note = document.createElement('small');
+      box.append(value, note);
+      hud.appendChild(box);
+      return { value, note };
+    };
+    const crystal = '<svg viewBox="0 0 32 32"><path d="M10 28L6 13l5-9 5 8 4-6 6 9-4 13z" fill="#4ec5ff" stroke="#d5f3ff" stroke-width="1.500"/><path d="M16 12v16M11 4l1 24" stroke="#d5f3ff" fill="none"/></svg>';
+    const gasIcon = '<svg viewBox="0 0 32 32"><path d="M16 3c5 7 9 11 9 17a9 9 0 01-18 0c0-6 4-10 9-17z" fill="#43d873" stroke="#d3ffdf" stroke-width="1.500"/><circle cx="13" cy="20" r="2.500" fill="#d3ffdf"/></svg>';
+    const supplyIcon = owner === Faction.Zerg ? glyphSvg('larva') : glyphSvg('techlab');
+    const minerals = entry(crystal, '#4ec5ff');
+    const gas = entry(gasIcon, '#43d873');
+    const supply = entry(supplyIcon, '#ffd27a');
+    this.values = { minerals: minerals.value, gas: gas.value, supply: supply.value };
+    this.incomes = { minerals: minerals.note, gas: gas.note };
+    this.match.id = 'match-hud';
+    container.append(hud, this.match);
   }
 
-  setFaction(f: Faction): void {
-    this.currentPalette = getFactionPalette(f);
-    updatePanelFaction(this.hud, f);
-  }
+  update(state: HudState): void {
+    const set = (node: HTMLElement, text: string): void => { if (node.textContent !== text) node.textContent = text; };
+    set(this.values.minerals, String(Math.floor(state.minerals)));
+    set(this.values.gas, String(Math.floor(state.gas)));
+    set(this.values.supply, `${Math.ceil(state.supplyUsed)} / ${Math.min(200, state.supplyProvided)}`);
+    const free = Math.min(200, state.supplyProvided) - state.supplyUsed;
+    this.values.supply.style.color = free <= 0 ? '#ff5a48' : free <= 3 && state.supplyProvided < 200 ? '#ffc53a' : '#fff';
+    set(this.incomes.minerals, state.mineralIncome > 0 ? `+${Math.round(state.mineralIncome)}/min` : '');
+    set(this.incomes.gas, state.gasIncome > 0 ? `+${Math.round(state.gasIncome)}/min` : '');
 
-  private makeDiv(): HTMLDivElement {
-    const div = document.createElement('div');
-    div.style.display = 'flex';
-    div.style.alignItems = 'center';
-    div.style.gap = '4px';
-    return div;
-  }
-
-  update(minerals: number, gas: number, supplyUsed: number, supplyProvided: number, gameTime: number, workerCount: number, upgrades?: Uint8Array, apm?: number, speed?: number, isSaturated?: boolean, mineralIncome?: number, gasIncome?: number, hasIdleProduction?: boolean): void {
-    this.mineralEl.textContent = String(Math.floor(minerals));
-    this.gasEl.textContent = String(Math.floor(gas));
-    this.supplyEl.textContent = `${supplyUsed}/${supplyProvided}`;
-    this.supplyEl.style.color = supplyUsed >= supplyProvided ? colors.error : this.currentPalette.text;
-    this.workerEl.textContent = String(workerCount);
-    this.workerEl.style.color = isSaturated ? colors.warning : this.currentPalette.textDim;
-
-    // Format game timer as M:SS
-    const totalSec = Math.floor(gameTime);
-    const min = Math.floor(totalSec / 60);
-    const sec = totalSec % 60;
-    this.timerEl.textContent = `${min}:${sec < 10 ? '0' : ''}${sec}`;
-
-    // Speed indicator — only visible when not 1.0x
-    if (speed !== undefined && speed !== 1.0) {
-      this.speedEl.textContent = `${speed}x`;
-      this.speedEl.style.display = 'inline';
-    } else {
-      this.speedEl.style.display = 'none';
-    }
-
-    if (apm !== undefined) {
-      this.apmEl.textContent = String(apm);
-    }
-
-    if (mineralIncome !== undefined || gasIncome !== undefined) {
-      const mRate = mineralIncome !== undefined ? Math.round(mineralIncome) : 0;
-      const gRate = gasIncome !== undefined ? Math.round(gasIncome) : 0;
-      if (mRate > 0 || gRate > 0) {
-        this.incomeEl.textContent = `⚡ ${mRate}m/min  ${gRate}g/min`;
-        this.incomeEl.style.display = 'block';
-      } else {
-        this.incomeEl.style.display = 'none';
-      }
-    } else {
-      this.incomeEl.style.display = 'none';
-    }
-
-    if (upgrades) {
-      const w = upgrades[0]; // InfantryWeapons
-      const a = upgrades[1]; // InfantryArmor
-      const v = upgrades[2]; // VehicleWeapons
-      const parts: string[] = [];
-      if (w > 0) parts.push(`Inf W+${w}`);
-      if (a > 0) parts.push(`Inf A+${a}`);
-      if (v > 0) parts.push(`Veh W+${v}`);
-      this.upgradeEl.textContent = parts.join('  ');
-      this.upgradeEl.style.display = parts.length > 0 ? 'block' : 'none';
-    } else {
-      this.upgradeEl.style.display = 'none';
-    }
-
-    // Idle production indicator
-    this.idleProductionEl.style.display = hasIdleProduction ? 'block' : 'none';
+    const seconds = Math.floor(state.time);
+    const parts = [`<b>${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}</b>`, `APM ${state.apm}`, `Workers ${state.workers}`];
+    if (state.speed !== 1) parts.push(`Speed ${state.speed}x`);
+    if (state.idleWorkers > 0) parts.push(`<span style="color:#ffc53a">Idle workers ${state.idleWorkers}</span>`);
+    if (state.idleProduction > 0) parts.push(`<span style="color:#ffc53a">Idle production ${state.idleProduction}</span>`);
+    const { upgrades } = state;
+    const levels = upgrades[UpgradeType.InfantryWeapons] + upgrades[UpgradeType.ZergMelee] + upgrades[UpgradeType.ZergRanged];
+    const armor = upgrades[UpgradeType.InfantryArmor] + upgrades[UpgradeType.ZergCarapace];
+    if (levels + armor > 0) parts.push(`Upgrades ${levels} / ${armor}`);
+    const html = parts.map((part) => `<span>${part}</span>`).join('');
+    if (html !== this.lastMatch) { this.lastMatch = html; this.match.innerHTML = html; }
   }
 }

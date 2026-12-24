@@ -1,65 +1,38 @@
-import { colors, fonts } from '../ui/theme';
+const FONT = "'Segoe UI', Roboto, Arial, sans-serif";
 
-/**
- * HTML overlay for timed alert notifications (e.g., "ENEMY WAVE INCOMING").
- */
+/** Timed messages: match alerts near the top, order problems just above the console. */
 export class AlertRenderer {
-  private panel: HTMLDivElement;
-  private currentAlert = '';
+  private readonly panel = document.createElement('div');
+  private readonly warning = document.createElement('div');
   private hideTime = 0;
+  private warnUntil = 0;
 
   constructor(container: HTMLElement) {
-    this.panel = document.createElement('div');
     this.panel.id = 'alert-panel';
-    this.panel.style.cssText = `
-      position: fixed;
-      top: 25%;
-      left: 50%;
-      transform: translateX(-50%);
-      display: none;
-      font-family: ${fonts.family};
-      font-size: ${fonts.sizeXL};
-      font-weight: bold;
-      letter-spacing: 2px;
-      color: ${colors.error};
-      text-shadow: 0 0 12px rgba(255, 50, 50, 0.7);
-      background: rgba(0, 0, 0, 0.6);
-      backdrop-filter: blur(2px);
-      padding: 10px 24px;
-      border-radius: 4px;
-      border: 1px solid rgba(255, 80, 80, 0.45);
-      z-index: 50;
-      pointer-events: none;
-      user-select: none;
-      animation: alertPulse 0.5s ease-in-out infinite alternate;
-    `;
-
-    // Add keyframe animation via a style tag
-    const style = document.createElement('style');
-    style.textContent = `
-      @keyframes alertPulse {
-        from { opacity: 0.7; }
-        to { opacity: 1.0; }
-      }
-    `;
-    document.head.appendChild(style);
-
-    container.appendChild(this.panel);
+    this.panel.style.cssText = `position:fixed;top:16%;left:50%;transform:translateX(-50%);display:none;z-index:50;pointer-events:none;user-select:none;
+      font:700 22px ${FONT};letter-spacing:1px;color:#ff6a58;text-shadow:0 0 14px rgba(255,50,30,.7),0 2px 4px #000;`;
+    this.warning.id = 'order-warning';
+    this.warning.style.cssText = `position:fixed;bottom:258px;left:50%;transform:translateX(-50%);display:none;z-index:50;pointer-events:none;user-select:none;
+      font:600 17px ${FONT};color:#ffd35c;text-shadow:0 0 8px #000,0 1px 3px #000;`;
+    container.append(this.panel, this.warning);
   }
 
   show(text: string, duration: number, gameTime: number): void {
-    if (this.currentAlert === text && this.hideTime > gameTime) return; // Already showing
-    this.currentAlert = text;
-    this.hideTime = gameTime + duration;
     this.panel.textContent = text;
     this.panel.style.display = 'block';
+    this.hideTime = gameTime + duration;
+  }
+
+  /** Tell the player why an order did nothing. */
+  warn(text: string, gameTime: number): void {
+    this.warning.textContent = text;
+    this.warning.style.display = 'block';
+    this.warning.animate?.([{ opacity: 0.4 }, { opacity: 1 }], 120);
+    this.warnUntil = gameTime + 2;
   }
 
   update(gameTime: number): void {
-    if (this.hideTime > 0 && gameTime >= this.hideTime) {
-      this.panel.style.display = 'none';
-      this.currentAlert = '';
-      this.hideTime = 0;
-    }
+    if (this.hideTime > 0 && gameTime >= this.hideTime) { this.panel.style.display = 'none'; this.hideTime = 0; }
+    if (this.warnUntil > 0 && gameTime >= this.warnUntil) { this.warning.style.display = 'none'; this.warnUntil = 0; }
   }
 }

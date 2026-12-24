@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Viewport } from 'pixi-viewport';
+import type { CameraView } from '../../src/input/CameraView';
 import { Game } from '../../src/Game';
 import { createWorld, type World } from '../../src/ecs/world';
 import {
@@ -75,7 +75,7 @@ function income(mapType: number, workers: number, gas = false, faction = Faction
     for (let i = 0; i < seconds * 60; i++) {
       time += STEP;
       sim.step({
-        dt: STEP, gameTime: time, commands: [], viewport: {} as Viewport, playerFaction: faction, fogEnabled: false,
+        dt: STEP, gameTime: time, commands: [], viewport: {} as CameraView, playerFaction: faction, fogEnabled: false,
         spawnUnit: () => 0, spawnProducedUnit: () => 0, clearEntity: () => {},
       });
     }

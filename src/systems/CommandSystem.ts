@@ -1,3 +1,5 @@
+import { plantTumor, type TumorRefusal } from './CreepTumorSystem';
+import { board, salvage, unloadAll } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
 import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
@@ -29,7 +31,7 @@ import {
   parasiticBombEndTime, parasiticBombCasterFaction,
   neuralTarget, neuralEndTime, neuralStunEndTime,
   morphTarget, morphProgress, morphTimeTotal,
-  cargoCapacity, cargoCount, loadedInto,
+  cargoCount,
   jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
@@ -914,50 +916,30 @@ export function commandSystem(
         if (!cmd.units) break;
         const loadTarget = cmd.data ?? cmd.targetEid ?? 0;
         if (loadTarget <= 0) break;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Medivac) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (cargoCount[eid] >= cargoCapacity[eid]) break;
-          if (loadedInto[loadTarget] > 0) break; // already loaded
-          if (faction[loadTarget] !== faction[eid]) break; // must be friendly
-          if (hpCurrent[loadTarget] <= 0) break;
-          if (hasComponents(world, loadTarget, BUILDING)) break; // can't load buildings
-          // Load the unit
-          cancelWorkerActivity(world, loadTarget);
-          releaseBuilderAssignment(world, loadTarget);
-          cancelChannels(world, loadTarget);
-          setOrderRelationship(world, 'cargo', loadTarget, eid);
-          cargoCount[eid]++;
-          // Hide loaded unit: stop movement, make idle
-          commandMode[loadTarget] = CommandMode.Idle;
-          movePathIndex[loadTarget] = -1;
-          velX[loadTarget] = 0;
-          velY[loadTarget] = 0;
-          break;
-        }
+        for (const eid of cmd.units) if (board(world, eid, loadTarget)) break;
         break;
       }
 
       case CommandType.UnloadTransport: {
         if (!cmd.units) break;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Medivac) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (cargoCount[eid] <= 0) continue;
-          // Unload all cargo at Medivac position
-          const ux = posX[eid];
-          const uy = posY[eid];
-          for (let cargo = 1; cargo < world.nextEid; cargo++) {
-            if (loadedInto[cargo] !== eid) continue;
-            setOrderRelationship(world, 'cargo', cargo, 0);
-            posX[cargo] = ux + (Math.random() - 0.5) * 20;
-            posY[cargo] = uy + (Math.random() - 0.5) * 20;
-            commandMode[cargo] = CommandMode.Idle;
-          }
-          cargoCount[eid] = 0;
-        }
+        for (const eid of cmd.units) if (hpCurrent[eid] > 0 && cargoCount[eid] > 0) unloadAll(world, eid, map);
         break;
       }
+
+      case CommandType.PlantTumor:
+        if (createBuilding && cmd.wx !== undefined && cmd.wy !== undefined) {
+          let refusal: TumorRefusal | null = 'unavailable';
+          for (const eid of cmd.units ?? []) {
+            refusal = plantTumor(world, eid, cmd.wx, cmd.wy, map, gameTime, createBuilding);
+            if (refusal === null) break;
+          }
+          effect = refusal === null ? { status: 'applied' } : { status: 'rejected', reason: refusal === 'on-cooldown' ? 'unavailable' : refusal };
+        }
+        break;
+
+      case CommandType.Salvage:
+        for (const eid of cmd.units ?? []) salvage(world, eid, map, gameTime);
+        break;
 
       case CommandType.MedivacBoost:
         if (cmd.units) {

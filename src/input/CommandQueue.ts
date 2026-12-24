@@ -55,6 +55,8 @@ export const enum CommandType {
   CalldownMule = 50,
   ScannerSweep = 51,
   ExtraSupplies = 52,
+  Salvage = 53,
+  PlantTumor = 54,
 }
 
 export interface GameCommand {

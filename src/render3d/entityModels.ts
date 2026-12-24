@@ -14,6 +14,7 @@ export const SLOW_TURN: Partial<Record<number, number>> = {
 export const LANDS_WHEN_ALTERNATE = new Set<number>([UnitType.Viking]);
 
 const ZERG_STRUCTURES = new Set<number>([
+  BuildingType.CreepTumor,
   BuildingType.Hatchery, BuildingType.Lair, BuildingType.Hive, BuildingType.SpawningPool, BuildingType.EvolutionChamber, BuildingType.Extractor,
   BuildingType.RoachWarren, BuildingType.HydraliskDen, BuildingType.Spire, BuildingType.InfestationPit, BuildingType.SpineCrawler,
   BuildingType.SporeCrawler, BuildingType.BanelingNest, BuildingType.UltraliskCavern, BuildingType.LurkerDen,

@@ -1,3 +1,6 @@
+import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
+import { isTumor, tumorReady } from '../systems/CreepTumorSystem';
+import { canBoard } from '../systems/CargoSystem';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
   atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, posX, posY, resourceType, selected, unitType, WORKER, buildState,
@@ -52,6 +55,7 @@ const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   consume: CommandType.ViperConsume,
   load: CommandType.LoadTransport,
   inject: CommandType.InjectLarva,
+  tumor: CommandType.PlantTumor,
 };
 
 /** Spells one unit casts per click, whoever is closest with enough energy. */
@@ -340,6 +344,10 @@ export class InputProcessor {
     }
     if (target === 'gather') units = units.filter((unit) => hasComponents(this.world, unit, WORKER));
     if (target === 'rally') units = units.filter((unit) => hasComponents(this.world, unit, BUILDING));
+    if (target === 'tumor') {
+      const caster = this.pickTumorSource(units, at);
+      return caster === 0 ? undefined : this.pushSimulation({ type: CommandType.PlantTumor, wx: at.x, wy: at.y, units: [caster], ...queued });
+    }
     const cast = SMART_CAST[target];
     if (cast) {
       const caster = this.pickCaster(units, target, cast, at);
@@ -347,6 +355,24 @@ export class InputProcessor {
       units = [caster];
     }
     return this.pushSimulation({ type: TARGET_COMMANDS[target], wx: at.x, wy: at.y, units, ...queued });
+  }
+
+  /** The closest ready tumor that reaches the spot, or the closest Queen with the energy. */
+  private pickTumorSource(units: readonly number[], at: { x: number; y: number }): number {
+    const now = this.cardSettings().gameTime ?? 0;
+    let best = 0;
+    let bestDistance = Infinity;
+    let refusal: Refusal = 'invalid-target';
+    for (const eid of units) {
+      const tumor = isTumor(eid);
+      if (!tumor && unitType[eid] !== UnitType.Queen) continue;
+      if (tumor ? !tumorReady(eid, now) : energy[eid] < CREEP_TUMOR_COST) { refusal = tumor ? 'on-cooldown' : 'insufficient-energy'; continue; }
+      const distance = Math.hypot(posX[eid] - at.x, posY[eid] - at.y);
+      if (tumor && distance > (CREEP_TUMOR_RANGE + 0.5) * TILE_SIZE) { refusal = 'invalid-location'; continue; }
+      if (distance < bestDistance) { best = eid; bestDistance = distance; }
+    }
+    if (best === 0) this.onRefused?.(refusal);
+    return best;
   }
 
   /** Nearest unit able to cast, so one click never spends the whole group's energy. */
@@ -465,7 +491,7 @@ export class InputProcessor {
         // CommandSystem reclassifies based on what's at wx/wy
         const worldPos = this.orderPoint(evt.x, evt.y);
         const passengers = cargoCapacity[worldPos.eid] > 0 && faction[worldPos.eid] === this.playerFaction
-          ? this.snapshotSelection().filter((eid) => !hasComponents(this.world, eid, BUILDING) && isAir[eid] === 0) : [];
+          ? this.snapshotSelection().filter((eid) => canBoard(this.world, worldPos.eid, eid)) : [];
         if (passengers.length > 0) {
           for (const eid of passengers) this.pushSimulation({ type: CommandType.LoadTransport, units: [worldPos.eid], data: eid });
           return;

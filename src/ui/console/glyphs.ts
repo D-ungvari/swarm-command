@@ -27,6 +27,7 @@ const PATHS: Record<string, string> = {
   yamato: '<circle cx="16" cy="16" r="5"/><path d="M16 3v5M16 24v5M3 16h5M24 16h5M7 7l3 3M22 22l3 3M25 7l-3 3M7 25l3-3"/>',
   jump: '<path d="M6 25C6 12 14 6 26 7M20 2l6 5-5 6"/><circle cx="6" cy="26" r="2"/><path d="M12 25h2M18 25h2M24 25h2"/>',
   larva: '<path d="M5 22c0-5 4-6 6-3s5 3 6-1 2-9 7-9 5 6 1 7"/><circle cx="25" cy="13" r="1"/><path d="M9 25l-1 3M15 23l1 3"/>',
+  tumor: '<path d="M9 23c-3-6 1-13 7-13s10 7 7 13zM16 10V4M8 13L4 9M24 13l4-4M4 27h24"/><circle cx="16" cy="18" r="3"/>',
   heal: '<path d="M12 5h8v7h7v8h-7v7h-8v-7H5v-8h7z"/>',
   burrow: '<path d="M4 19h6l3 3h6l3-3h6M16 4v12M11 11l5 5 5-5M8 26h16"/>',
   unburrow: '<path d="M4 21h6l2 3h8l2-3h6M16 18V5M11 10l5-5 5 5"/>',

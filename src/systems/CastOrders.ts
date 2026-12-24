@@ -24,6 +24,7 @@ const CAST_RANGE: Partial<Record<CommandType, number>> = {
   [CommandType.CausticSpray]: CAUSTIC_SPRAY_RANGE,
   [CommandType.NeuralParasite]: NEURAL_PARASITE_RANGE,
   [CommandType.InjectLarva]: 1,
+  [CommandType.PlantTumor]: 1,
   [CommandType.LoadTransport]: 1.2,
 };
 const REPATH_SECONDS = 0.4;
@@ -82,7 +83,7 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
       return command;
     }
     const mover = moverOf(command);
-    if (mover <= 0) return command;
+    if (mover <= 0 || hasComponents(world, mover, BUILDING)) return command;
     // Several casters given one order keep the old rule: whoever is in range fires
     if (command.units.length > 1 && command.type !== CommandType.LoadTransport) return command;
     const targetId = command.type === CommandType.LoadTransport ? command.units[0] : command.targetEid;

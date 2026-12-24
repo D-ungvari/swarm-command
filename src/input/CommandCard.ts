@@ -2,7 +2,7 @@ import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType,
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, depotLowered, larvaCount, prodUnitType, upgradingTo, energy } from '../ecs/components';
+import { addonPending, addonType, buildState, depotLowered, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { getUpgradeCost } from '../systems/UpgradeSystem';
@@ -53,6 +53,7 @@ export interface CardContext {
   resources?: PlayerResources;
   allowBuilding?: boolean;
   allowProduction?: boolean;
+  gameTime?: number;
 }
 
 const key = (letter: string): string => (letter.length === 1 ? `Key${letter}` : letter);
@@ -71,7 +72,7 @@ const BUILD_PAGES: Record<'build' | 'advanced', Partial<Record<Faction, Readonly
   build: {
     [Faction.Terran]: [
       [BuildingType.CommandCenter, 'C'], [BuildingType.Refinery, 'R'], [BuildingType.SupplyDepot, 'S'], [BuildingType.Barracks, 'B'],
-      [BuildingType.EngineeringBay, 'E'], [BuildingType.MissileTurret, 'T'],
+      [BuildingType.EngineeringBay, 'E'], [BuildingType.Bunker, 'U'], [BuildingType.MissileTurret, 'T'],
     ],
     [Faction.Zerg]: [
       [BuildingType.Hatchery, 'H'], [BuildingType.Extractor, 'E'], [BuildingType.SpawningPool, 'S'], [BuildingType.EvolutionChamber, 'V'],
@@ -150,6 +151,7 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   ],
   [UnitType.Queen]: [
     { key: 'V', label: 'Spawn Larva', glyph: 'larva', slot: 10, target: 'inject' }, { key: 'T', label: 'Transfusion', glyph: 'heal', slot: 11, target: 'transfuse' },
+    { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 12, target: 'tumor' },
   ],
   [UnitType.Baneling]: [
     { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.BanelingBurrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.BanelingBurrow, data: 2 },
@@ -274,6 +276,22 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       }
     }
   }
+  if (group.type === BuildingType.CreepTumor) {
+    const spent = finished.every((eid) => tumorReadyAt[eid] === 0);
+    const growing = !spent && ctx.gameTime !== undefined && finished.every((eid) => tumorReadyAt[eid] === 0 || tumorReadyAt[eid] > ctx.gameTime!);
+    if (!spent) card.push({ slot: 10, key: key('C'), label: 'Creep Tumor', icon: glyph('tumor'), locked: growing ? 'Still taking root' : undefined, action: { kind: 'target', target: 'tumor' } });
+  }
+  if (group.type === BuildingType.Bunker) {
+    const garrison: number[] = [];
+    for (let eid = 1; eid < ctx.world.nextEid; eid++) if (loadedInto[eid] > 0 && finished.includes(loadedInto[eid])) garrison.push(eid);
+    const stimmed = garrison.filter((eid) => unitType[eid] === UnitType.Marine || unitType[eid] === UnitType.Marauder);
+    if (stimmed.length > 0) {
+      card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: ctx.resources && !ctx.resources.upgrades[UpgradeType.StimPack] ? 'Requires Stimpack research' : undefined, action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
+    }
+    card.push({ slot: 10, key: key('L'), label: 'Load', icon: glyph('load'), action: { kind: 'target', target: 'load' } });
+    if (garrison.length > 0) card.push({ slot: 11, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
+    card.push({ slot: 12, key: key('R'), label: 'Salvage (75% back)', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
+  }
   if (group.type === BuildingType.SupplyDepot) {
     const lowered = depotLowered[finished[0]] === 1;
     card.push({ slot: 0, key: key('R'), label: lowered ? 'Raise' : 'Lower', icon: glyph(lowered ? 'unburrow' : 'burrow'), action: { kind: 'command', command: CommandType.DepotLower, actors: finished } });
@@ -390,6 +408,8 @@ export function hotkeyReference(owner: Faction): HotkeySection[] {
       ...def.produces.map((type) => [larva && type !== UnitType.Queen ? `S, ${UNIT_KEYS[type]}` : UNIT_KEYS[type], UNIT_DEFS[type]!.name] as const),
       ...(def.type === BuildingType.CommandCenter ? [['B', 'Upgrade to Orbital Command'] as const] : []),
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([, letter, label]) => [letter, label] as const) : []),
+      ...(def.type === BuildingType.CreepTumor ? [['C', 'Creep Tumor']] as Array<readonly [string, string]> : []),
+      ...(def.type === BuildingType.Bunker ? [['T', 'Use Stimpack'], ['L', 'Load'], ['D', 'Unload All'], ['R', 'Salvage']] as Array<readonly [string, string]> : []),
       ...(LAB_RESEARCH[def.type] ? [['X', 'Tech Lab'], ['C', 'Reactor']] as Array<readonly [string, string]> : []),
       ...[...(RESEARCH[def.type] ?? []), ...(LAB_RESEARCH[def.type] ?? [])].map(([upgrade, letter]) => [letter, UPGRADE_NAMES[upgrade]] as const),
     ]);

@@ -1,3 +1,6 @@
+import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
+import { isBunker } from '../../systems/CargoSystem';
+import { expiresAt, tumorReadyAt } from '../../ecs/components';
 import './console.css';
 import { AddonType, ArmorClass, BuildState, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
 import { BUILDING_DEFS } from '../../data/buildings';
@@ -304,6 +307,8 @@ export class Console {
     this.live.push((state) => {
       sub.textContent = isHatchType(buildingType[eid])
         ? `${larvaCount[eid]} ${larvaCount[eid] === 1 ? 'larva' : 'larvae'}${injectTimer[eid] > 0 ? `, more in ${Math.max(0, Math.ceil(injectTimer[eid] - state.time))} s` : ''}`
+        : isTumor(eid) ? (tumorReadyAt[eid] === 0 ? 'Has spread' : tumorReady(eid, state.time) ? 'Ready to spread' : `Can spread in ${Math.ceil(tumorReadyAt[eid] - state.time)} s`)
+        : isBunker(eid) ? (expiresAt[eid] > 0 ? 'Being salvaged' : `Garrison ${cargoCount[eid]}/${cargoCapacity[eid]}`)
         : resourceRemaining[eid] > 0 ? `${Math.round(resourceRemaining[eid])} gas remaining` : attached;
     });
     const list = el('div', 'queue', row);

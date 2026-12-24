@@ -130,6 +130,8 @@ export const enum BuildingType {
   // Terran Advanced
   FusionCore = 44,
   OrbitalCommand = 43,
+  Bunker = 48,
+  CreepTumor = 49,
 }
 
 /** A Command Center in any of its forms. */
@@ -333,6 +335,11 @@ export const LARVA_INJECT_MAX = 19;    // max larva including injects
 export const LARVA_REGEN_TIME = 11;        // seconds per larva
 export const QUEEN_ENERGY_MAX = 200;
 export const QUEEN_ENERGY_REGEN = 0.7875;  // per second
+export const CREEP_TUMOR_COST = 25;
+/** Tiles: how far a tumor can plant the next one. */
+export const CREEP_TUMOR_RANGE = 10;
+/** Seconds after a tumor has grown before it can plant (patch 5.0.11). */
+export const CREEP_TUMOR_COOLDOWN = 13.57;
 export const INJECT_LARVA_COST = 25;       // energy cost
 export const INJECT_LARVA_BONUS = 3;       // extra larva added after inject
 export const INJECT_LARVA_TIME = 29;       // seconds for inject to complete

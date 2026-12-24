@@ -1,0 +1,18 @@
+import { BuildingType, UnitType } from '../constants';
+
+/** Slots a passenger takes up. Anything missing takes one. */
+const CARGO_SIZE: Partial<Record<number, number>> = {
+  [UnitType.Marauder]: 2, [UnitType.Hellion]: 2, [UnitType.WidowMine]: 2, [UnitType.Cyclone]: 4, [UnitType.SiegeTank]: 4, [UnitType.Thor]: 8,
+};
+export const cargoSize = (type: number): number => CARGO_SIZE[type] ?? 1;
+
+/** Slots a structure offers once it is finished. */
+export const structureCargo = (type: number): number => (type === BuildingType.Bunker ? BUNKER_SLOTS : 0);
+
+export const BUNKER_SLOTS = 4;
+export const BUNKER_RANGE_BONUS = 1;         // tiles
+export const SALVAGE_TIME = 3.6;             // seconds
+export const SALVAGE_REFUND = 0.75;
+
+const BUNKER_TROOPS: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost, UnitType.SCV]);
+export const fitsBunker = (type: number): boolean => BUNKER_TROOPS.has(type);

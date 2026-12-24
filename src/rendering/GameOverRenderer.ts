@@ -1,3 +1,5 @@
+import { BuildingType } from '../constants';
+import { buildingType } from '../ecs/components';
 import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, HEALTH, BUILDING,
@@ -60,7 +62,7 @@ export class GameOverRenderer {
     let enemyBuildingCount = 0;
 
     for (let eid = 1; eid < world.nextEid; eid++) {
-      if (hpCurrent[eid] <= 0) continue;
+      if (hpCurrent[eid] <= 0 || buildingType[eid] === BuildingType.CreepTumor) continue;
 
       // As in SC2, a player is out once every structure is gone
       if (hasComponents(world, eid, BUILDING) && faction[eid] === activePlayerFaction) playerHasBuildings = true;

@@ -1,3 +1,4 @@
+import { isBunker, unloadAll } from './CargoSystem';
 import { UnitType } from '../constants';
 import { type World, hasComponentsIncludingDead, entityExists } from '../ecs/world';
 import { disposeEntity, markEntityDead } from '../ecs/EntityLifecycle';
@@ -72,6 +73,8 @@ export function deathSystem(
     if (deathTime[eid] === 0) {
       deathTime[eid] = gameTime;
 
+      // A bunker falls apart around its garrison, which walks away
+      if (isBunker(eid) && cargoCount[eid] > 0 && map) unloadAll(world, eid, map);
       // Transport death: kill all loaded cargo
       if (cargoCount[eid] > 0) {
         for (let cargo = 1; cargo < world.nextEid; cargo++) {
@@ -123,7 +126,8 @@ export function deathSystem(
           const idx = tile.row * map.cols + tile.col;
           map.destructibleHP[idx] = 0;
         }
-        clearBuildingTiles(map, tile.col, tile.row, bDef.tileWidth, bDef.tileHeight);
+        if (bType === BuildingType.CreepTumor) map.tumors?.delete(tile.row * map.cols + tile.col);
+        else clearBuildingTiles(map, tile.col, tile.row, bDef.tileWidth, bDef.tileHeight);
       }
       // Zerg building destroyed — mark creep for re-spread
       // Release supply

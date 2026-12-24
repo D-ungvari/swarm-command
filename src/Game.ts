@@ -1,3 +1,4 @@
+import { structureCargo } from './data/cargo';
 import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT, isTownHall, SCAN_RADIUS } from './constants';
 import {
   MAP_COLS, MAP_ROWS, TILE_SIZE,
@@ -106,7 +107,7 @@ const GEYSER_SNAP_TILES = 3;
 const CAMERA_KEYS = ['F5', 'F6', 'F7', 'F8'];
 const TARGET_HINTS: Record<CommandTarget, string> = {
   attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas',
-  rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
+  rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
   corrosiveBile: 'Corrosive Bile: choose an area', fungal: 'Fungal Growth: choose an area', snipe: 'Steady Targeting: choose an enemy', yamato: 'Yamato Cannon: choose an enemy',
   abduct: 'Abduct: choose an enemy', transfuse: 'Transfusion: choose an ally', lockOn: 'Lock On: choose an enemy', causticSpray: 'Caustic Spray: choose a structure',
   blindingCloud: 'Blinding Cloud: choose an area', parasiticBomb: 'Parasitic Bomb: choose an air unit', emp: 'EMP Round: choose an area', kd8Charge: 'KD8 Charge: choose an area',
@@ -136,6 +137,7 @@ const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
 };
 
 const ABILITY_AREAS: Partial<Record<CommandTarget, { radius: number; color: number }>> = {
+  tumor: { radius: 10 * TILE_SIZE, color: 0xb060ff },
   corrosiveBile: { radius: 1.5 * TILE_SIZE, color: 0xff6a30 },
   fungal: { radius: 2.25 * TILE_SIZE, color: 0x55ff88 },
   blindingCloud: { radius: BLINDING_CLOUD_RADIUS * TILE_SIZE, color: 0x9a55ff },
@@ -1351,6 +1353,7 @@ export class Game {
     buildState[eid] = BuildState.Complete;
     buildProgress[eid] = 1;
     hpCurrent[eid] = hpMax[eid];
+    cargoCapacity[eid] = structureCargo(type);
     const supply = BUILDING_DEFS[type].supplyProvided;
     supplyProvided[eid] = supply;
     this.resources[fac].supplyProvided += supply;
@@ -1511,7 +1514,9 @@ export class Game {
     }
 
     // Mark tiles as occupied
-    markBuildingTiles(this.map, col, row, def.tileWidth, def.tileHeight);
+    // Units walk over a burrowed tumor, but nothing can be built on it
+    if (type === BuildingType.CreepTumor) (this.map.tumors ??= new Set()).add(row * this.map.cols + col);
+    else markBuildingTiles(this.map, col, row, def.tileWidth, def.tileHeight);
 
     return eid;
   }

@@ -2,7 +2,7 @@ export type CommandTarget =
   | 'attackMove' | 'patrol' | 'corrosiveBile' | 'fungal' | 'snipe' | 'yamato'
   | 'abduct' | 'transfuse' | 'lockOn' | 'causticSpray' | 'blindingCloud'
   | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump'
-  | 'move' | 'gather' | 'rally' | 'consume' | 'load' | 'inject' | 'mule' | 'scan' | 'extraSupplies';
+  | 'move' | 'gather' | 'rally' | 'consume' | 'load' | 'inject' | 'tumor' | 'mule' | 'scan' | 'extraSupplies';
 
 export type InteractionMode =
   | { kind: 'normal' }

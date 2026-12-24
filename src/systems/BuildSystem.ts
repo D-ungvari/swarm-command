@@ -1,3 +1,5 @@
+import { settleTumor } from './CreepTumorSystem';
+import { structureCargo } from '../data/cargo';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, BUILDING, WORKER, ATTACK,
@@ -9,7 +11,7 @@ import {
   movePathIndex, setPath,
   atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
-  isDetector, detectionRange, plannedBuilding, plannedCol, plannedRow,
+  burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedRow,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BuildState, BuildingType, CommandMode, WorkerState, WORKER_MINE_RANGE, Faction, TILE_SIZE, isHatchType } from '../constants';
@@ -80,6 +82,10 @@ export function buildSystem(
       buildState[eid] = BuildState.Complete;
       hpCurrent[eid] = hpMax[eid];
       buildProgress[eid] = 1.0;
+
+      cargoCapacity[eid] = structureCargo(buildingType[eid]);
+
+      if (buildingType[eid] === BuildingType.CreepTumor) { burrowed[eid] = 1; settleTumor(eid, gameTime); }
 
       // Grant supply
       const def = BUILDING_DEFS[buildingType[eid]];

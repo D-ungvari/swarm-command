@@ -321,6 +321,8 @@ export const prodSlot2TimeTotal = new Float32Array(MAX_ENTITIES);
 /** How much supply this entity provides */
 export const supplyProvided = new Uint8Array(MAX_ENTITIES);
 /** Game time at which a temporary unit ends, or 0. */
+/** Game time at which a creep tumor may plant another; 0 when it cannot. */
+export const tumorReadyAt = new Float32Array(MAX_ENTITIES);
 export const expiresAt = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
@@ -512,6 +514,7 @@ export function resetComponents(eid: number): void {
   prodSlot2TimeTotal[eid] = 0;
   supplyProvided[eid] = 0;
   expiresAt[eid] = 0;
+  tumorReadyAt[eid] = 0;
   gatherLegSpeed[eid] = 0;
   supplyCost[eid] = 0;
   // Clear production queue

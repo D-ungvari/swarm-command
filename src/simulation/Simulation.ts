@@ -1,3 +1,4 @@
+import { salvageSystem } from '../systems/CargoSystem';
 import type { CameraView } from '../input/CameraView';
 import type { GameCommand } from '../input/CommandQueue';
 import { CommandGateway } from './CommandGateway';
@@ -132,6 +133,7 @@ export class Simulation {
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
+    salvageSystem(world, gameTime, resources);
     orbitalSystem(world, dt, gameTime, map, input.spawnUnit);
     gatherSystem(world, dt, map, resources, tickEvents);
     const resourcesAfter = playerResources.minerals + playerResources.gas;

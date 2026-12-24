@@ -1,3 +1,4 @@
+import { loadedInto } from '../ecs/components';
 import {
   faction, hpCurrent, posX, posY, selected, unitType, buildingType, BUILDING, SELECTABLE,
 } from '../ecs/components';
@@ -60,7 +61,7 @@ export class SelectionController {
     const ids: number[] = [];
     for (const ref of this.selection) {
       const eid = resolveEntityRef(this.world, ref);
-      if (eid === null) continue;
+      if (eid === null || loadedInto[eid] > 0) continue;
       live.push(ref);
       ids.push(eid);
     }

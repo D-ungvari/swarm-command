@@ -176,6 +176,7 @@ export class EntityRenderer {
           if (dead) this.die(ctx, eid, true); else this.drawStructure(ctx, eid, onScreen);
         }
       } else if (hasComponentsIncludingDead(world, eid, UNIT_TYPE | RENDERABLE)) {
+        if (loadedInto[eid] > 0 && this.drawn[loadedInto[eid]] === 1 && buildingType[loadedInto[eid]] === BuildingType.Bunker && !dead && this.fired(eid)) this.shootFrom(eid, loadedInto[eid]);
         if (loadedInto[eid] > 0) { this.previousX[eid] = posX[eid]; this.previousY[eid] = posY[eid]; continue; }
         if (!this.isVisible(ctx, eid, false)) { this.trackQuietly(eid); continue; }
         if (dead) this.die(ctx, eid, false); else this.drawUnit(ctx, eid, onScreen);
@@ -205,8 +206,10 @@ export class EntityRenderer {
   private isVisible(ctx: FrameContext, eid: number, structure: boolean): boolean {
     const owner = faction[eid];
     if (owner === ctx.playerFaction || !ctx.fogEnabled || owner === Faction.None) {
-      if (structure || owner === ctx.playerFaction || owner === Faction.None) return true;
+      if ((structure && burrowed[eid] === 0) || owner === ctx.playerFaction || owner === Faction.None) return true;
     }
+    // A burrowed tumor is hidden like any burrowed unit
+    if (structure && owner !== ctx.playerFaction && owner !== Faction.None && burrowed[eid] === 1 && revealed[eid] !== 1) return false;
     const inSight = !ctx.fogEnabled || isTileVisible(posX[eid], posY[eid]);
     if (structure) {
       // Scouted structures stay on the map until someone looks again
@@ -512,6 +515,23 @@ export class EntityRenderer {
     if (atkLastTime[eid] === this.lastAttack[eid]) return false;
     this.lastAttack[eid] = atkLastTime[eid];
     return atkLastTime[eid] > 0;
+  }
+
+  /** Fire out of the slit that faces the target. */
+  private shootFrom(eid: number, bunker: number): void {
+    const target = targetEntity[eid];
+    const model = structureModel(buildingType[bunker]);
+    if (target <= 0 || this.height[target] === 0 || !model?.meta.muzzles) return;
+    const angle = Math.atan2(this.x[target] - this.x[bunker], this.z[target] - this.z[bunker]);
+    let best = model.meta.muzzles[0].at;
+    let facing = -Infinity;
+    for (const { at } of model.meta.muzzles) {
+      const f = at[0] * Math.sin(angle) + at[2] * Math.cos(angle);
+      if (f > facing) { facing = f; best = at; }
+    }
+    const from = { x: this.x[bunker] + best[0], y: this.y[bunker] + best[1], z: this.z[bunker] + best[2] };
+    const to = { x: this.x[target], y: this.y[target] + (isAir[target] === 1 ? 0 : this.height[target] * 0.5), z: this.z[target] };
+    this.effects.fire(this.effects.weaponFor(unitType[eid], 0, false), [from], to, this.radius[target]);
   }
 
   private shoot(_ctx: FrameContext, eid: number, model: Model, offset: number, alternate: boolean): void {

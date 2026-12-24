@@ -1,3 +1,4 @@
+import { creepTumor } from '../structures/zerg/creepTumor';
 import type { ModelFactory } from '../../kit';
 import { BuildingType } from '../../../constants';
 import { hydraliskDen, lurkerDen, spire, ultraliskCavern } from '../structures/zerg/dens';
@@ -6,6 +7,7 @@ import { evolutionChamber, extractor, infestationPit, spineCrawler, sporeCrawler
 import { banelingNest, roachWarren, spawningPool } from '../structures/zerg/pools';
 
 export const ZERG_STRUCTURES: Partial<Record<number, ModelFactory>> = {
+  [BuildingType.CreepTumor]: creepTumor,
   [BuildingType.Hatchery]: hatchery,
   [BuildingType.Lair]: lair,
   [BuildingType.Hive]: hive,

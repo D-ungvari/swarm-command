@@ -1,3 +1,4 @@
+import { cargoSize } from '../data/cargo';
 import {
   builderEid, causticTarget, cargoCount, loadedInto, lockOnEndTime, lockOnTarget,
   neuralEndTime, neuralStunEndTime, neuralTarget, rallyTargetEid, targetEntity,
@@ -170,7 +171,7 @@ export function clearOrderRelationships(world: World, eid: number): void {
     const relationKey = key(kind, eid);
     state.refs.delete(relationKey);
     const linked = field(kind, eid);
-    if (kind === 'cargo' && linked > 0) cargoCount[linked] = Math.max(0, cargoCount[linked] - 1);
+    if (kind === 'cargo' && linked > 0) cargoCount[linked] = Math.max(0, cargoCount[linked] - cargoSize(unitType[eid]));
     if (kind === 'neural' && linked > 0) neuralStunEndTime[linked] = 0;
     if (linked > 0) writeField(kind, eid, kind === 'cargo' || kind === 'rally' ? 0 : -1);
   }
@@ -186,7 +187,7 @@ export function clearOrderRelationships(world: World, eid: number): void {
     const owner = Number(relationKey.slice(split + 1));
     if (field(kind, owner) === eid) {
       writeField(kind, owner, kind === 'cargo' || kind === 'rally' ? 0 : -1);
-      if (kind === 'cargo') cargoCount[eid] = Math.max(0, cargoCount[eid] - 1);
+      if (kind === 'cargo') cargoCount[eid] = Math.max(0, cargoCount[eid] - cargoSize(unitType[owner]));
       if (kind === 'worker') {
         state.reservations.delete(owner);
         if (!(workerCarrying[owner] > 0 && workerState[owner] === WorkerState.ReturningToBase)) {

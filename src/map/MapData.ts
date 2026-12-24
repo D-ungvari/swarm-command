@@ -45,6 +45,8 @@ export interface MapData {
   watchtowerPositions: Array<{col: number, row: number}>;
   /** Town hall sites for the top-left player: main, natural, third, ... The other side is mirrored. */
   bases?: TilePos[];
+  /** Tiles under creep tumors: walkable, but closed to building. */
+  tumors?: Set<number>;
   theme?: TerrainTheme;
   cols: number;
   rows: number;
@@ -272,7 +274,7 @@ export function isBuildable(map: MapData, col: number, row: number, tileW: numbe
   for (let r = startRow; r < startRow + tileH; r++) {
     for (let c = startCol; c < startCol + tileW; c++) {
       if (c < 0 || c >= map.cols || r < 0 || r >= map.rows) return false;
-      if (map.walkable[r * map.cols + c] !== 1) return false;
+      if (map.walkable[r * map.cols + c] !== 1 || map.tumors?.has(r * map.cols + c)) return false;
       if (map.tiles[r * map.cols + c] !== TileType.Ground) return false;
     }
   }

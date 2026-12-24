@@ -82,7 +82,7 @@ export function orbitalSystem(
 ): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hpCurrent[eid] <= 0) continue;
-    if (expiresAt[eid] > 0 && gameTime >= expiresAt[eid]) {
+    if (unitType[eid] === UnitType.MULE && expiresAt[eid] > 0 && gameTime >= expiresAt[eid]) {
       vanished[eid] = 1;
       hpCurrent[eid] = 0;
     } else if (buildingType[eid] === BuildingType.OrbitalCommand && energy[eid] < ORBITAL_ENERGY_MAX && hasComponents(world, eid, BUILDING)) {

@@ -1,3 +1,4 @@
+import { loadedInto } from '../ecs/components';
 import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, HEALTH, ABILITY, UNIT_TYPE, BUILDING,
@@ -218,7 +219,7 @@ function processMedivacHeal(world: World, dt: number): void {
       if (other === eid) continue;
       if (!hasComponents(world, other, POSITION | HEALTH | UNIT_TYPE)) continue;
       if (faction[other] !== myFac) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       if (hpCurrent[other] >= hpMax[other]) continue;
 
       // Only heal biological units (Marine, Marauder, SCV, Ghost, Reaper)
@@ -321,7 +322,7 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
 
     for (const other of candidates) {
       if (faction[other] === myFac || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       const dx = posX[other] - mx;
       const dy = posY[other] - my;
       const distSq = dx * dx + dy * dy;
@@ -357,7 +358,7 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
       if (other === nearestEid) continue;
       if (other === eid) continue; // don't damage self (the mine)
       if (faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       const sdx = posX[other] - posX[nearestEid];
       const sdy = posY[other] - posY[nearestEid];
       if (sdx * sdx + sdy * sdy <= splashSq) {
@@ -432,7 +433,7 @@ function processCorrosiveBile(world: World, gameTime: number, events?: Simulatio
     for (let other = 1; other < world.nextEid; other++) {
       if (faction[other] === myFac || faction[other] === 0) continue;
       if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       const dx = posX[other] - bx;
       const dy = posY[other] - by;
       if (dx * dx + dy * dy <= BILE_RADIUS_SQ) {
@@ -466,7 +467,7 @@ function processKD8Charge(world: World, gameTime: number, events?: SimulationEve
     for (let other = 1; other < world.nextEid; other++) {
       if (faction[other] === myFac || faction[other] === 0) continue;
       if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       const dx = posX[other] - kx;
       const dy = posY[other] - ky;
       if (dx * dx + dy * dy <= KD8_RADIUS_SQ) {
@@ -502,7 +503,7 @@ function processFungalGrowth(world: World, gameTime: number, events?: Simulation
     for (let other = 1; other < world.nextEid; other++) {
       if (faction[other] === myFac || faction[other] === 0) continue;
       if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       const dx = posX[other] - fx;
       const dy = posY[other] - fy;
       if (dx * dx + dy * dy <= FUNGAL_RADIUS_SQ) {
@@ -673,7 +674,7 @@ function processParasiticBomb(world: World, dt: number, gameTime: number, events
     const candidates = spatialHash.queryRadius(bombX, bombY, PB_RADIUS_PX);
     for (const other of candidates) {
       if (faction[other] === casterFac || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0) continue;
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
       if (isAir[other] !== 1) continue; // air only
       if (!hasComponents(world, other, POSITION | HEALTH)) continue;
       const dx = posX[other] - bombX;

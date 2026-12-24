@@ -46,7 +46,7 @@ const UNIT_SIGHT: Partial<Record<number, number>> = {
 };
 const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
   [BuildingType.CommandCenter]: 11, [BuildingType.OrbitalCommand]: 11, [BuildingType.MissileTurret]: 11, [BuildingType.Hatchery]: 10, [BuildingType.Lair]: 11, [BuildingType.Hive]: 12,
-  [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
+  [BuildingType.Bunker]: 10, [BuildingType.CreepTumor]: 10, [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
 };
 
 /**

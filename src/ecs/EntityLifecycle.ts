@@ -1,8 +1,8 @@
+import { cargoSize } from '../data/cargo';
 import { resetCombatEntity } from '../systems/CombatSystem';
 import {
   builderEid, causticTarget, cargoCount, loadedInto, lockOnTarget, neuralTarget,
-  rallyTargetEid, resetComponents, selected, targetEntity, workerCountOnResource, workerTargetEid,
-} from './components';
+  rallyTargetEid, resetComponents, selected, targetEntity, workerCountOnResource, workerTargetEid, unitType } from './components';
 import { entityAllocated, entityExists, entityIsAlive, removeEntity, type World } from './world';
 import { clearOrderRelationships } from '../simulation/OrderTransitions';
 
@@ -31,7 +31,7 @@ export function markEntityDead(world: World, eid: number): boolean {
 
   const transport = loadedInto[eid];
   if (transport > 0 && entityExists(world, transport)) {
-    cargoCount[transport] = Math.max(0, cargoCount[transport] - 1);
+    cargoCount[transport] = Math.max(0, cargoCount[transport] - cargoSize(unitType[eid]));
     loadedInto[eid] = 0;
   }
 

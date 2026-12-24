@@ -1,7 +1,6 @@
 import {
   BUILDING, HEALTH, MOVEMENT, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
-  buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType,
-} from '../ecs/components';
+  buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto } from '../ecs/components';
 import { AddonType, BuildState, BuildingType, Faction, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
@@ -42,7 +41,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite, CommandType.Morph,
   CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
-  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
+  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -56,7 +55,7 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.NeuralParasite, CommandType.Morph, CommandType.LoadTransport, CommandType.UnloadTransport,
   CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce, CommandType.BuildPlace,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
-  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies,
+  CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
@@ -379,6 +378,14 @@ export class CommandGateway {
         (buildingType[eid] === BuildingType.Lair && data === BuildingType.Hive) ||
         (buildingType[eid] === BuildingType.CommandCenter && data === BuildingType.OrbitalCommand);
     }
+    const structure = hasComponents(this.world, eid, BUILDING);
+    if (commandType === CommandType.PlantTumor) return structure ? buildingType[eid] === BuildingType.CreepTumor : unitType[eid] === UnitType.Queen;
+    if (structure && (commandType === CommandType.LoadTransport || commandType === CommandType.UnloadTransport || commandType === CommandType.Salvage)) {
+      return buildingType[eid] === BuildingType.Bunker;
+    }
+    if (commandType === CommandType.Salvage) return false;
+    // Passengers take no orders, apart from Stimpack in a bunker
+    if (loadedInto[eid] > 0 && !(commandType === CommandType.Stim && buildingType[loadedInto[eid]] === BuildingType.Bunker)) return false;
     if (commandType === CommandType.CalldownMule || commandType === CommandType.ScannerSweep || commandType === CommandType.ExtraSupplies) {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.OrbitalCommand;
     }

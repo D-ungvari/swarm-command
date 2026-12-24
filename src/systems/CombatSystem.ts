@@ -1,3 +1,4 @@
+import { garrisonReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER,
@@ -150,7 +151,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     }
 
     // Skip loaded units (inside a transport)
-    if (loadedInto[eid] > 0) continue;
+    if (stowed(eid)) continue;
 
     // Neural Parasite stun: stunned units can't attack
     if (neuralStunEndTime[eid] > 0 && neuralStunEndTime[eid] > gameTime) continue;
@@ -169,7 +170,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (unitType[eid] === UnitType.WidowMine) continue;
 
     const target = targetEntity[eid];
-    let range = atkRange[eid];
+    let range = atkRange[eid] + (loadedInto[eid] > 0 ? garrisonReach(eid) : 0);
 
     // Blinding Cloud: ground units have range clamped to melee (0.5 tiles)
     if (blindingCloudEndTime[eid] > 0 && gameTime < blindingCloudEndTime[eid] && isAir[eid] === 0) {
@@ -180,7 +181,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // --- Target validation ---
     if (target >= 1) {
-      if (!entityExists(world, target) || hpCurrent[target] <= 0) {
+      if (!entityExists(world, target) || hpCurrent[target] <= 0 || loadedInto[target] > 0) {
         pendingDamage[target] = Math.max(0, pendingDamage[target] - atkDamage[eid]);
         targetEntity[eid] = -1;
         if (commandMode[eid] === CommandMode.AttackTarget) {
@@ -411,7 +412,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
           if (bounced.has(other)) continue;
           if (!hasComponents(world, other, POSITION | HEALTH)) continue;
           if (faction[other] === myFac || faction[other] === 0) continue;
-          if (hpCurrent[other] <= 0) continue;
+          if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
           const bdx = posX[other] - lastX;
           const bdy = posY[other] - lastY;
           const bDistSq = bdx * bdx + bdy * bdy;
@@ -501,7 +502,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         if (!hasComponents(world, other, POSITION | HEALTH)) continue;
         // Siege shells do not tell friend from foe
         if (faction[other] === myFac && siegeMode[eid] !== SiegeMode.Sieged) continue;
-        if (hpCurrent[other] <= 0) continue;
+        if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
         // Splash respects air/ground targeting
         if (isAir[other] === 1 && canTargetAir[eid] === 0) continue;
         if (isAir[other] === 0 && canTargetGround[eid] === 0) continue;
@@ -548,7 +549,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         if (other === tgt || other === eid) continue;
         if (!hasComponents(world, other, POSITION | HEALTH)) continue;
         if (faction[other] === myFac) continue;
-        if (hpCurrent[other] <= 0) continue;
+        if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
         // Explosive Payload only splashes air targets
         if (isAir[other] !== 1) continue;
 

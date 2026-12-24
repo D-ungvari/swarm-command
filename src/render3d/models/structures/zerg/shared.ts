@@ -15,6 +15,21 @@ export const Z = {
   gut: tint(S.flesh, 0x6d2f33, { rough: 0.32 }),
   gutDark: tint(S.fleshDark, 0x2c1216, { rough: 0.4 }),
   sinew: tint(S.flesh, 0xa8604c, { rough: 0.42 }),
+  /** Rosy mauve skin of the big organs, with its folds and its stretched, wet crests. */
+  hide: tint(S.flesh, 0x5e3a4a, { rough: 0.4 }),
+  hideDark: tint(S.fleshDark, 0x21111a, { rough: 0.46 }),
+  hideWet: tint(S.flesh, 0x9c646a, { rough: 0.26 }),
+  /** Olive-black banded shell and its horny yellowed rims. */
+  scute: tint(S.chitin, 0x2f2a22, { rough: 0.4 }),
+  scuteRim: tint(S.chitin, 0xa08c5e, { rough: 0.46 }),
+  /** Old ivory of the great tusks: dark in the grain, pale where worn. */
+  ivory: tint(S.bone, 0xd6c294, { rough: 0.38, detail: Detail.Chitin }),
+  ivoryDark: tint(S.bone, 0x57432a, { rough: 0.55, detail: Detail.Chitin }),
+  /** Brood sacs, in the colours of the larvae's eggs: thin skin with light behind it, vessels, and what lies curled inside. */
+  film: tint(S.membrane, 0xa84e30, { rough: 0.24, glow: 0.05 }),
+  filmLit: tint(S.membrane, 0xf09a3c, { rough: 0.2, glow: 0.5 }),
+  filmVein: tint(S.membrane, 0x4a1a20, { rough: 0.34 }),
+  filmShadow: tint(S.membrane, 0x5a1e14, { rough: 0.26, glow: 0.01 }),
 } as const;
 
 /** Glowing wet matter: `deep` colour in folds, `hot` colour where it burns through. */
@@ -53,6 +68,185 @@ export function along(values: ReadonlyArray<number>, u: number): number {
 /** Point at `r`, `y` on the bearing `a` (0 = +Z, positive toward +X). */
 export const polar = (a: number, r: number, y: number): Vec3 => [Math.sin(a) * r, y, Math.cos(a) * r];
 
+/** 1 on the crest of a wandering vein or cord, 0 between them. */
+export const cord = (x: number, y: number, z: number, sharp = 3): number => Math.max(0, 1 - Math.abs(noise3(x, y, z)) * sharp);
+
+/** Shade the hollows of a mesh made of rows of `width` vertices; `closed` rows wrap around. */
+function shadeHollows(shape: Sculpt, rows: number, width: number, closed: boolean, gain: number): Sculpt {
+  const p = shape.geometry.getAttribute('position').array;
+  const n = shape.geometry.getAttribute('normal').array;
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < width; j++) {
+      const at = i * width + j;
+      const near = [
+        Math.max(0, i - 1) * width + j, Math.min(rows - 1, i + 1) * width + j,
+        i * width + (closed ? (j + width - 1) % width : Math.max(0, j - 1)), i * width + (closed ? (j + 1) % width : Math.min(width - 1, j + 1)),
+      ];
+      let rise = 0;
+      let reach = 1e-5;
+      for (const k of near) {
+        let far = 0;
+        for (let c = 0; c < 3; c++) {
+          const d = p[k * 3 + c] - p[at * 3 + c];
+          rise += d * n[at * 3 + c];
+          far += d * d;
+        }
+        reach += Math.sqrt(far);
+      }
+      shape.occlusion[at] = Math.max(0.25, Math.min(1, 1 - (rise / reach) * gain));
+    }
+  }
+  return shape;
+}
+
+export interface DrumOptions {
+  around: number;
+  rows: number;
+  /** Radius factor by bearing and height, e.g. `squarish`. */
+  warp?: (a: number, y: number) => number;
+  /** Height added along the profile's normal at bearing `a`, profile fraction `t` and undisplaced radius and height. */
+  relief: (a: number, t: number, r: number, y: number) => number;
+  paint: (a: number, t: number, r: number, y: number, height: number) => Surface;
+  /** Strength of the shade in folds. */
+  hollows?: number;
+  /** Bias of the rows: above 1 packs them toward the start of the outline. */
+  bias?: number;
+}
+
+/**
+ * Skin around the vertical axis from an [radius, y] outline (centre outward), with relief and colour by bearing.
+ * Far cheaper than a sculpt for the same detail: folds, veins and glands come from `relief`.
+ */
+export function drum(outline: ReadonlyArray<readonly [number, number]>, o: DrumOptions): Sculpt {
+  const curve = new CatmullRomCurve3(outline.map(([r, y]) => new Vector3(r, y, 0)), false, 'centripetal');
+  curve.arcLengthDivisions = 80;
+  const { around, rows } = o;
+  const positions: number[] = [];
+  const surfaces: Surface[] = [];
+  const indices: number[] = [];
+  const p = new Vector3();
+  const d = new Vector3();
+  for (let i = 0; i <= rows; i++) {
+    const t = (i / rows) ** (o.bias ?? 1);
+    curve.getPointAt(t, p);
+    curve.getTangentAt(t, d);
+    const base = Math.max(0, p.x);
+    for (let j = 0; j < around; j++) {
+      const a = (j / around) * Math.PI * 2;
+      const h = o.relief(a, t, base, p.y);
+      const r = Math.max(0, (base - d.y * h) * (o.warp ? o.warp(a, p.y) : 1));
+      positions.push(Math.sin(a) * r, p.y + d.x * h, Math.cos(a) * r);
+      surfaces.push(o.paint(a, t, base, p.y, h));
+      if (i === rows) continue;
+      const next = (j + 1) % around;
+      const k = i * around;
+      indices.push(k + j, k + around + j, k + next, k + next, k + around + j, k + around + next);
+    }
+  }
+  return shadeHollows(toSculpt(positions, indices, surfaces), rows + 1, around, true, o.hollows ?? 1.6);
+}
+
+export interface SheathOptions {
+  bands: number;
+  segments?: number;
+  /** Direction of angle 0 of the cross-section. */
+  up?: Vec3;
+  /** Half angle that is covered; less than PI leaves the underside open. */
+  arc?: number;
+  /** Size along `up` relative to the width. */
+  flat?: number;
+  /** How far each band flares over the next one, relative to its radius. */
+  lip?: number;
+  /** Extra reach of a lip along the curve, in bands, by angle around the section. */
+  toe?: (angle: number, band: number) => number;
+  /** Radius factor by angle and position in the band, for flutes and knuckles. */
+  flute?: (angle: number, f: number, band: number) => number;
+  /** `f` runs 0..1 along each band, 1 at its lip. */
+  paint: (band: number, f: number, angle: number, x: number, y: number, z: number) => Surface;
+}
+
+const BAND_ROWS = [0, 0.3, 0.66, 0.92, 1] as const;
+
+/** Overlapping rings along a curve, each with a crisp lip over the next: gorgets, armoured hoses, layered tusks. */
+export function sheathed(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, o: SheathOptions): Sculpt {
+  const segments = o.segments ?? 12;
+  const arc = o.arc ?? Math.PI;
+  const flat = o.flat ?? 1;
+  const lip = o.lip ?? 0.12;
+  const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
+  curve.arcLengthDivisions = 60;
+  const SAMPLES = 40;
+  const centre: Vector3[] = [];
+  const up: Vector3[] = [];
+  const side: Vector3[] = [];
+  const n = new Vector3(...(o.up ?? [0, 1, 0]));
+  for (let i = 0; i <= SAMPLES; i++) {
+    const t = curve.getTangentAt(i / SAMPLES);
+    n.addScaledVector(t, -n.dot(t)).normalize();
+    centre.push(curve.getPointAt(i / SAMPLES));
+    up.push(n.clone());
+    side.push(new Vector3().crossVectors(t, n));
+  }
+  const positions: number[] = [];
+  const surfaces: Surface[] = [];
+  const indices: number[] = [];
+  const starts: number[] = [];
+  const width = segments + 1;
+  // A last band that closes to a point has nowhere to reach
+  const pointed = radii[radii.length - 1] < 0.02;
+  const ring = (band: number, f: number, grow: number, paintAt: number): void => {
+    for (let j = 0; j <= segments; j++) {
+      const angle = ((j / segments) * 2 - 1) * arc;
+      const reach = band + f + (o.toe && !(pointed && band === o.bands - 1) ? o.toe(angle, band) * f * f : 0);
+      // Beyond the end of the curve a lip runs straight on
+      const u = Math.max(0, reach / o.bands);
+      const s = u * SAMPLES;
+      const i = Math.min(SAMPLES - 1, Math.floor(s));
+      const k = s - i;
+      const r = Math.max(0.0015, along(radii, u) * grow * (o.flute ? o.flute(angle, f, band) : 1));
+      const h = Math.cos(angle) * r * flat;
+      const w = Math.sin(angle) * r;
+      const mixed = (axis: 'x' | 'y' | 'z'): number => {
+        const from = centre[i][axis] + up[i][axis] * h + side[i][axis] * w;
+        return from + (centre[i + 1][axis] + up[i + 1][axis] * h + side[i + 1][axis] * w - from) * k;
+      };
+      const x = mixed('x');
+      const y = mixed('y');
+      const z = mixed('z');
+      positions.push(x, y, z);
+      surfaces.push(o.paint(band, paintAt, angle, x, y, z));
+    }
+  };
+  for (let band = 0; band < o.bands; band++) {
+    starts.push(positions.length / 3);
+    for (const f of BAND_ROWS) ring(band, f, 1 + lip * f * f, f);
+    // Cut edge of the lip, with its own normals so that it stays crisp
+    starts.push(positions.length / 3);
+    ring(band, 1, 1 + lip, 1);
+    ring(band, 0.97, 1 - lip * 0.35, band === o.bands - 1 ? 1 : 0);
+  }
+  const strip = (from: number, rows: number): void => {
+    for (let i = 0; i < rows - 1; i++) {
+      for (let j = 0; j < segments; j++) {
+        const a = from + i * width + j;
+        indices.push(a, a + 1, a + width, a + 1, a + width + 1, a + width);
+      }
+    }
+  };
+  starts.forEach((from, i) => strip(from, i % 2 ? 2 : BAND_ROWS.length));
+  const shape = toSculpt(positions, indices, surfaces);
+  // Each band dives under the lip above it
+  let v = 0;
+  for (let band = 0; band < o.bands; band++) {
+    for (let row = 0; row < BAND_ROWS.length + 2; row++) {
+      const last = band === o.bands - 1;
+      const shade = row === 0 && band > 0 ? 0.35 : row === BAND_ROWS.length + 1 && !last ? 0.3 : 1;
+      for (let j = 0; j <= segments; j++) shape.occlusion[v++] = shade;
+    }
+  }
+  return shape;
+}
+
 interface LoftOptions {
   segments: number;
   steps: number;
@@ -69,6 +263,7 @@ interface LoftOptions {
 /** Sweep a closed cross-section along a smooth curve with a twist-free frame. */
 export function loft(points: ReadonlyArray<Vec3>, o: LoftOptions): Sculpt {
   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
+  curve.arcLengthDivisions = 60;
   const positions: number[] = [];
   const surfaces: Surface[] = [];
   const indices: number[] = [];
@@ -314,6 +509,36 @@ export function sac(at: Vec3, r: number, glow: Glow, seed = 0, squash = 1, segme
   return { geometry, surfaces, occlusion: new Float32Array(surfaces.length).fill(1) };
 }
 
+/**
+ * Skin over a ball that looks along +Z, from `rim` to `back` radians away from its gaze (positive above, negative below).
+ * The rim is a thick roll. Turn it about X by `rim` to shut it. `paint` gets 1 at the rim and -1..1 across.
+ */
+export function eyelid(r: number, thick: number, rim: number, back: number, paint: (rim: number, across: number) => Surface): Sculpt {
+  const ACROSS = 10;
+  const way = Math.sign(back - rim);
+  // [angle, distance, how much it belongs to the rim]
+  const lines = [[rim + way * 0.06, r, 1], [rim - way * 0.06, r + thick * 0.45, 1], [rim + way * 0.12, r + thick, 0.8], [rim + way * 0.42, r + thick * 0.8, 0.2], [(rim + back) / 2, r + thick * 0.6, 0], [back, r * 0.96, 0]] as const;
+  const positions: number[] = [];
+  const surfaces: Surface[] = [];
+  const indices: number[] = [];
+  lines.forEach(([angle, far, edge], i) => {
+    for (let j = 0; j <= ACROSS; j++) {
+      const v = (j / ACROSS) * 2 - 1;
+      // Lids meet in the corners of the eye
+      const a = angle * (1 - 0.45 * v * v * (1 - i / 5));
+      const reach = r + (far - r) * (1 - 0.5 * v * v);
+      const ring = Math.cos(v * 1.35) * reach;
+      positions.push(Math.sin(v * 1.35) * reach, Math.sin(a) * ring, Math.cos(a) * ring);
+      surfaces.push(paint(edge, v));
+      if (i === 0 || j === 0) continue;
+      const k = i * (ACROSS + 1) + j;
+      const [p, q, s] = [k - ACROSS - 2, k - ACROSS - 1, k - 1];
+      if (way > 0) indices.push(p, q, s, q, k, s); else indices.push(p, s, q, q, s, k);
+    }
+  });
+  return toSculpt(positions, indices, surfaces);
+}
+
 /** Rippling disc of liquid (or a lit gullet floor) with bright cells. */
 export function pool(at: Vec3, r: number, glow: Glow, rings = 7, segments = 26, dish = 0, scale = 4): Sculpt {
   const positions: number[] = [at[0], at[1] - dish, at[2]];
@@ -452,16 +677,70 @@ export function growBody(p: PartPose, s: AnimState): void {
   p.sy = Math.max(0.1, 0.2 + 0.8 * s.build ** 0.75 - throb * 2);
 }
 
-/** Heartbeat in 0..1: quick double beat, faster when busy. */
-export function beat(s: AnimState, phase = 0): number {
-  const t = s.time * (0.55 + s.busy * 0.75) + phase + s.seed;
+/**
+ * Work quickens the clock of an organ. Two steady clocks are blended: one whose rate changes would race through
+ * hundreds of beats while `busy` eases in.
+ */
+function quickened(s: AnimState, slow: number, fast: number, wave: (t: number, width: number) => number, phase: number, width = 0): number {
+  if (s.busy <= 0) return wave(s.time * slow + phase, width);
+  const quick = wave(s.time * fast + phase, width);
+  if (s.busy >= 1) return quick;
+  const calm = wave(s.time * slow + phase, width);
+  return calm + (quick - calm) * s.busy;
+}
+
+function thump(t: number): number {
   const f = t - Math.floor(t);
   return Math.exp(-f * 7) * Math.min(1, f * 18) + Math.exp(-Math.max(0, f - 0.24) * 8) * (f > 0.24 ? Math.min(1, (f - 0.24) * 18) : 0) * 0.6;
 }
 
+function swallow(t: number, width: number): number {
+  const at = (t - Math.floor(t)) / width;
+  return at < 1 ? Math.sin(at * Math.PI) ** 2 : 0;
+}
+
+/** Heartbeat in 0..1: quick double beat, faster when busy. */
+export const beat = (s: AnimState, phase = 0): number => quickened(s, 0.55, 1.3, thump, phase + s.seed);
+
 /** Slow breathing in -1..1. */
-export function breath(s: AnimState, phase = 0): number {
-  return Math.sin(s.time * (1.3 + s.busy * 1.6) + phase + s.seed * 6);
+export const breath = (s: AnimState, phase = 0): number => quickened(s, 1.3, 2.9, Math.sin, phase + s.seed * 6);
+
+/** Sway in -1..1 that quickens from `slow` to `fast` radians per second with work. */
+export const sway = (s: AnimState, slow: number, fast: number, phase = 0): number => quickened(s, slow, fast, Math.sin, phase + s.seed * 6);
+
+/** One swallow travelling through a body, 0..1: `delay` is the share of the cycle until it reaches this organ. */
+export const gulp = (s: AnimState, delay: number, width = 0.42): number => quickened(s, 0.27, 0.62, swallow, s.seed - delay, width);
+
+const dart = (n: number, k: number): number => {
+  const v = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453;
+  return (v - Math.floor(v)) * 2 - 1;
+};
+
+/** Where an eye looks, -1..1: it rests on something, then jumps to the next. `k` tells eyes and axes apart. */
+export function glance(time: number, k: number, every = 1.7): number {
+  const t = time / every + k * 0.37;
+  const n = Math.floor(t);
+  const from = dart(n - 1, k);
+  return from + (dart(n, k) - from) * smooth((t - n) * 9);
+}
+
+/** 1 while an eye is shut for a blink. */
+export function blink(time: number, k: number, every = 4.3): number {
+  const t = time / every + k * 0.31;
+  // Now and then twice in a row
+  const f = (t - Math.floor(t)) * every;
+  const shut = (from: number): number => Math.max(0, 1 - Math.abs(f - from - 0.11) / 0.11);
+  return smooth(Math.min(1, 1.5 * Math.max(shut(0), Math.floor(t) % 3 === 0 ? shut(0.32) : 0)));
+}
+
+/** Turn a part by `angle` about any unit axis. Overwrites its rotation. */
+export function turnAbout(p: PartPose, ux: number, uy: number, uz: number, angle: number): void {
+  const c = Math.cos(angle);
+  const q = Math.sin(angle);
+  const k = 1 - c;
+  p.rx = -Math.asin(Math.max(-1, Math.min(1, uy * uz * k - ux * q)));
+  p.ry = Math.atan2(ux * uz * k + uy * q, c + uz * uz * k);
+  p.rz = Math.atan2(ux * uy * k + uz * q, c + uy * uy * k);
 }
 
 /** Death: sag, spread and burst flat. Call last on the root part. */

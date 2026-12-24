@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../../src/constants';
+import { AddonType, BuildingType, BuildState, CommandMode, Faction, ResourceType, TILE_SIZE, UnitType, WorkerState } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { ADDON_DEFS } from '../../src/data/techTree';
 import {
-  addonPending, addonType, buildingType, buildState, commandMode, hpCurrent, posX, posY, prodQueueLen, prodUnitType, resetComponents, resourceRemaining, workerCarrying,
+  addonPending, addonType, buildingType, buildState, commandMode, hpCurrent, posX, posY, prodQueueLen, prodUnitType, resetComponents, rallyTargetEid, resourceRemaining, workerCarrying,
   workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import { markBuildingTiles, type MapData } from '../../src/map/MapData';
+import type { CommandEnvelope } from '../../src/simulation/Commands';
 import { recordWorkerCargoKind, setOrderRelationship } from '../../src/simulation/OrderTransitions';
 import { Simulation } from '../../src/simulation/Simulation';
 import { SimulationEventQueue } from '../../src/simulation/SimulationEvents';
@@ -54,7 +55,7 @@ describe('worker jobs and add-ons', () => {
     for (let eid = 1; eid < world.nextEid; eid++) resetComponents(eid);
   });
 
-  function step(commands: GameCommand[] = []): void {
+  function step(commands: Array<GameCommand | CommandEnvelope> = []): void {
     time += STEP;
     simulation.step({
       dt: STEP, gameTime: time, commands, viewport: null as never, playerFaction: Faction.Terran, fogEnabled: false,
@@ -216,6 +217,8 @@ describe('worker jobs and add-ons', () => {
       markBuildingTiles(map, 10, 10, 3, 3);
       refinery = spawnBuilding(world, { buildingTypeId: BuildingType.Refinery, x: at(18), y: at(10), buildTime: 6 });
       resourceRemaining[refinery] = 2250;
+      // The geyser stays where it is, right under the click
+      for (const [col, row] of [[17, 9], [18, 9], [17, 10], [18, 10]]) spawnResource(world, { x: at(col), y: at(row), type: ResourceType.Gas, remaining: 2250, width: 32, height: 32 });
       markBuildingTiles(map, 18, 10, 2, 2);
       builder = spawnWorker(world, { x: at(16), y: at(10) });
       setOrderRelationship(world, 'builder', refinery, builder);
@@ -223,7 +226,13 @@ describe('worker jobs and add-ons', () => {
       commandMode[builder] = CommandMode.Build;
       resources[Faction.Terran].gas = 0;
     });
-    const send = (worker: number): GameCommand => ({ type: CommandType.Move, wx: posX[refinery], wy: posY[refinery], units: [worker], targetEid: refinery });
+    /** A right-click, which finds out by itself what lies under the cursor. */
+    const send = (unit: number): CommandEnvelope => {
+      const click = simulation.commandGateway.admit({ type: CommandType.Move, wx: posX[refinery], wy: posY[refinery], units: [unit] }, { playerFaction: Faction.Terran });
+      if (click.status !== 'accepted') throw new Error(click.reason);
+      return click.envelope;
+    };
+    const nearestHall = (): number => { for (let eid = 1; eid < world.nextEid; eid++) if (buildingType[eid] === BuildingType.CommandCenter) return eid; return 0; };
     const wait = (seconds: number): void => { for (let i = 0; i < seconds * 60; i++) step(); };
 
     it('is collected by the SCV that built the Refinery', () => {
@@ -254,6 +263,13 @@ describe('worker jobs and add-ons', () => {
       wait(20);
       expect(resources[Faction.Terran].minerals).toBe(1005);
       expect(workerTargetEid[loaded]).toBe(refinery);
+    });
+
+    it('is where new SCVs go when the town hall rallies onto the Refinery', () => {
+      wait(8);
+      const hall = nearestHall();
+      step([send(hall)]);
+      expect(rallyTargetEid[hall]).toBe(refinery);
     });
 
     it('needs a new builder when the first one died', () => {

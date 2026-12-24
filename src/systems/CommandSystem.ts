@@ -771,7 +771,8 @@ export function commandSystem(
         // Set rally point for selected buildings
         const selectedBuildings = getSelectedBuildings(world, cmd.units);
         const rallyResource = cmd.targetEid !== undefined
-          ? capturedTarget(world, cmd, POSITION | RESOURCE | RENDERABLE, (eid) => resourceRemaining[eid] > 0)
+          ? capturedTarget(world, cmd, POSITION | RENDERABLE, (eid) => resourceRemaining[eid] > 0
+            && (hasComponents(world, eid, BUILDING) ? isGasBuilding(buildingType[eid]) && faction[eid] === playerFaction : resourceType[eid] === ResourceType.Mineral))
           : findResourceAt(world, wx, wy);
         for (const eid of selectedBuildings) {
           if (BUILDING_DEFS[buildingType[eid]]?.produces.length === 0) continue;

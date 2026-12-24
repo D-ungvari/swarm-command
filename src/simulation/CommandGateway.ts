@@ -1,8 +1,10 @@
+import { isGasBuilding } from '../systems/Construction';
 import { rooted } from '../systems/SpecialistSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
-  buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto } from '../ecs/components';
-import { AddonType, BuildState, BuildingType, Faction, isHatchType, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
+  buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto, resourceType,
+} from '../ecs/components';
+import { AddonType, BuildState, BuildingType, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
@@ -209,7 +211,7 @@ export class CommandGateway {
     const { wx, wy } = command;
     switch (command.type) {
       case CommandType.Move:
-        return findResourceAt(this.world, wx, wy) ||
+        return this.resourceAt(wx, wy) ||
           findBuildingAt(this.world, wx, wy, BuildingType.Refinery) ||
           findBuildingAt(this.world, wx, wy, BuildingType.Extractor) ||
           findFriendlyBuildingAt(this.world, wx, wy, playerFaction) ||
@@ -243,6 +245,17 @@ export class CommandGateway {
       default:
         return undefined;
     }
+  }
+
+  /** A mineral field or a free geyser. One with a structure on top is out of reach: the click means the structure. */
+  private resourceAt(wx: number, wy: number): number {
+    const resource = findResourceAt(this.world, wx, wy);
+    if (resource <= 0 || resourceType[resource] !== ResourceType.Gas) return resource;
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (hasComponents(this.world, eid, BUILDING) && hpCurrent[eid] > 0 && isGasBuilding(buildingType[eid])
+        && Math.abs(posX[eid] - posX[resource]) <= TILE_SIZE * 1.5 && Math.abs(posY[eid] - posY[resource]) <= TILE_SIZE * 1.5) return 0;
+    }
+    return resource;
   }
 
   /** The hatchery clicked on. A click beside one still means that one. */

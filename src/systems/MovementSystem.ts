@@ -328,14 +328,27 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     velX[eid] = nx * effectiveSpeed;
     velY[eid] = ny * effectiveSpeed;
 
-    posX[eid] += nx * speed;
-    posY[eid] += ny * speed;
+    let stepX = nx * speed;
+    let stepY = ny * speed;
+    // Pushed off its line, a unit slides along a wall instead of cutting through its edge
+    if (map && isAir[eid] === 0 && commandMode[eid] !== CommandMode.Build && !isGathering(world, eid) && !enterable(map, posX[eid] + stepX, posY[eid] + stepY) && enterable(map, posX[eid], posY[eid])) {
+      if (enterable(map, posX[eid], posY[eid] + stepY) && Math.abs(stepY) > 0.05) stepX = 0;
+      else if (enterable(map, posX[eid] + stepX, posY[eid]) && Math.abs(stepX) > 0.05) stepY = 0;
+    }
+    posX[eid] += stepX;
+    posY[eid] += stepY;
     if (gameTime > 0) {
       lastMovedTime[eid] = gameTime;
     }
   }
 
   separationPass(world, dt, map, gameTime);
+}
+
+/** Open ground, or ground that only a dug-in tank closes. */
+function enterable(map: MapData, x: number, y: number): boolean {
+  const tile = Math.floor(y / TILE_SIZE) * map.cols + Math.floor(x / TILE_SIZE);
+  return map.walkable[tile] === 1 || closedByTank(map, tile);
 }
 
 /** Air units share space loosely and only drift apart; ground units are solid. */

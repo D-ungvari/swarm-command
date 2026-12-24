@@ -1,7 +1,7 @@
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Euler, Matrix4, Vector3 } from 'three';
 import {
   clamp01, Detail, noise3, S, sculpt, sheet, smooth, stepCycle, tint,
-  type ModelBuilder, type PartPose, type Poses, type Sculpt, type SculptOptions, type Sdf, type Surface, type Vec3,
+  type ModelBuilder, type PartPose, type Placement, type Poses, type Sculpt, type SculptOptions, type Sdf, type Surface, type Vec3,
 } from '../../kit';
 
 /**
@@ -62,6 +62,10 @@ export interface ShellOptions {
   serrate?: number;
   /** Subdivisions across and along. */
   grid?: readonly [number, number];
+  /** Depth of the growth lines that run across the plate; needs about 4 rows of grid per line. */
+  growth?: number;
+  /** Number of growth lines (default 3). */
+  lines?: number;
 }
 
 /** Arched armour plate with a rolled rim, centred on x = 0, front edge at z = 0 and running toward -Z. */
@@ -75,10 +79,13 @@ export function shell(o: ShellOptions, base: Surface, rim: Surface, spine: Surfa
     const half = w0 + tooth;
     const crown = 0.55 + 0.45 * Math.sin(Math.min(1, v * 1.25 + 0.2) * Math.PI * 0.5);
     const a = u * theta;
+    // Each growth line steps down toward the rear, like stacked lamellae
+    const line = v * (o.lines ?? 3);
+    const step = o.growth ? o.growth * ((line - Math.floor(line)) ** 2 - 0.35) * Math.min(1, v * 6) * Math.min(1, (1 - v) * 6) : 0;
     return new Vector3(
       (half * Math.sin(a)) / Math.sin(Math.min(theta, Math.PI / 2)),
       (o.height * crown * (Math.cos(a) - Math.cos(theta))) / (1 - Math.cos(theta))
-        + (o.keel ?? 0) * Math.exp(-((u * 5) ** 2)) * Math.sin(Math.min(1, v * 1.1) * Math.PI * 0.55) + (o.flare ?? 0) * v * v,
+        + (o.keel ?? 0) * Math.exp(-((u * 5) ** 2)) * Math.sin(Math.min(1, v * 1.1) * Math.PI * 0.55) + (o.flare ?? 0) * v * v + step,
       -o.length * v - (o.point ?? 0) * (1 - Math.abs(u) ** 1.4) * v * v,
     );
   };
@@ -129,16 +136,26 @@ export function shell(o: ShellOptions, base: Surface, rim: Surface, spine: Surfa
   return wrap(positions, indices, surfaces);
 }
 
+/** Placement that lays a `shell` at `at` so it runs along `run` with its crown toward `up`. For plates on limbs. */
+export function lay(at: Vec3, run: Vec3, up: Vec3): Placement {
+  const z = new Vector3(...run).normalize().negate();
+  const x = new Vector3(...up).cross(z).normalize();
+  const e = new Euler().setFromRotationMatrix(new Matrix4().makeBasis(x, z.clone().cross(x), z), 'YXZ');
+  return { at, rot: [e.x, e.y, e.z] };
+}
+
 export interface TubeOptions {
   segments?: number;
   steps?: number;
   /** Direction the cross-section is squashed along, with the squash factor. Makes blades and fins. */
   flat?: { axis: Vec3; amount: number };
+  /** Radius multiplier by length (0..1) and angle around, for muscle bellies, knuckles and ribs. */
+  relief?: (t: number, angle: number) => number;
 }
 
 /** Limb, horn, blade or tentacle through `points` with a radius per point and paint by length (0..1). */
 export function tube(
-  points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, paint: Surface | ((t: number) => Surface), options: TubeOptions = {},
+  points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, paint: Surface | ((t: number, angle: number) => Surface), options: TubeOptions = {},
 ): Sculpt {
   const segments = options.segments ?? 7;
   const steps = options.steps ?? Math.max(4, (points.length - 1) * 3);
@@ -151,7 +168,7 @@ export function tube(
   const positions: number[] = [];
   const surfaces: Surface[] = [];
   const indices: number[] = [];
-  const surfaceAt = (t: number): Surface => (typeof paint === 'function' ? paint(t) : paint);
+  const surfaceAt = (t: number, angle = 0): Surface => (typeof paint === 'function' ? paint(t, angle) : paint);
   // Micro-detail is an index, so it must not blend across a ring: split the ring where it changes
   const splits: Array<readonly [number, number]> = [];
   const starts: number[] = [];
@@ -169,10 +186,11 @@ export function tube(
     const r = Math.max(0.0008, radii[k] + (radii[k + 1] - radii[k]) * (pointed ? (f - k) ** 1.35 : smooth(f - k)));
     for (let s = 0; s < segments; s++) {
       const a = (s / segments) * Math.PI * 2;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r * squash;
+      const bulge = options.relief ? r * options.relief(t, a) : r;
+      const x = Math.cos(a) * bulge;
+      const y = Math.sin(a) * bulge * squash;
       positions.push(c.x + n.x * x + b.x * y, c.y + n.y * x + b.y * y, c.z + n.z * x + b.z * y);
-      surfaces.push(surfaceAt(t));
+      surfaces.push(surfaceAt(t, a));
     }
     const ring = positions.length / 3 - segments;
     ends.push(ring);
@@ -213,6 +231,58 @@ export function tube(
     normals.setXYZ(b, x / length, y / length, z / length);
   }
   return result;
+}
+
+export interface BladeOptions {
+  /** Direction across the flat of the blade. */
+  across: Vec3;
+  /** Thickness relative to the width. */
+  flat?: number;
+  /** Side the cutting edge faces; teeth and the pale edge sit there. */
+  edge: Vec3;
+  teeth?: number;
+  toothLength?: number;
+  segments?: number;
+  steps?: number;
+}
+
+/** Natural blade: flattened, dark along the back, pale along the cutting edge, with hooked teeth. */
+export function blade(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, back: Surface, edge: Surface, o: BladeOptions): Sculpt[] {
+  // Micro-detail must not change around a ring, so the whole blade takes the edge's
+  const spine = tint(back, back.color, { detail: edge.detail });
+  const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
+  const across = new Vector3(...o.across).normalize();
+  const toward = new Vector3(...o.edge);
+  const sideAt = (t: number): Vector3 => {
+    const tangent = curve.getTangent(t);
+    const flatAxis = across.clone().addScaledVector(tangent, -tangent.dot(across)).normalize();
+    const n = tangent.cross(flatAxis);
+    return n.dot(toward) < 0 ? n.negate() : n;
+  };
+  // Angle 0 of the ring points along tangent x across; find which side the edge is on
+  const start = curve.getTangent(0.5);
+  const axis = across.clone().addScaledVector(start, -start.dot(across)).normalize();
+  const sign = start.cross(axis).dot(toward) < 0 ? -1 : 1;
+  const out: Sculpt[] = [tube(points, radii, (t, a) => mix(spine, edge, Math.cos(a) * sign * 1.1 + t * 1.5 - 0.35), {
+    segments: o.segments ?? 8, steps: o.steps ?? 10, flat: { axis: o.across, amount: o.flat ?? 0.35 },
+    // Drawn out to a keen edge on one side, rounded on the other
+    relief: (_t, a) => 1 + 0.3 * Math.max(0, Math.cos(a) * sign) ** 3,
+  })];
+  const teeth = o.teeth ?? 0;
+  for (let i = 0; i < teeth; i++) {
+    const t = 0.24 + (i / Math.max(1, teeth)) * 0.56;
+    const f = t * (radii.length - 1);
+    const k = Math.min(radii.length - 2, Math.floor(f));
+    const r = radii[k] + (radii[k + 1] - radii[k]) * (f - k);
+    const p = curve.getPoint(t);
+    const side = sideAt(t);
+    const along = curve.getTangent(t);
+    const length = (o.toothLength ?? 0.03) * (1 - 0.45 * (i / Math.max(1, teeth)));
+    const at = (out_: number, forward: number): Vec3 => [
+      p.x + side.x * out_ + along.x * forward, p.y + side.y * out_ + along.y * forward, p.z + side.z * out_ + along.z * forward];
+    out.push(spike([at(r * 0.55, 0), at(r * 1.05 + length * 0.45, length * 0.12), at(r * 1.05 + length, length * 0.6)], r * 0.46, edge, edge, 4));
+  }
+  return out;
 }
 
 /** Tapering spike that fades from `root` to `tip`. */

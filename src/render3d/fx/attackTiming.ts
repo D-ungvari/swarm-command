@@ -9,9 +9,20 @@ export function chainedAttack(start: number, previousStart: number, period: numb
   return previousStart > 0 && start - previousStart <= period * CHAIN ? 1 : 0;
 }
 
-/** Same limits as the animators use, so that weapon and effect meet. */
+/** Moment of a blow after its start, as the animators count it. Never quite 0. */
 export function contactTime(damagePoint: number, period: number): number {
-  return Math.max(0.04, Math.min(damagePoint, period * 0.7));
+  return Math.max(0.001, Math.min(damagePoint, period * 0.7));
+}
+
+/** The simulation lands a blow on the tick nearest to its moment; whoever compares times with contactTime allows for half a tick. */
+export const HALF_TICK = 1 / 120;
+
+/** The rules hit at once with every weapon, so whatever flies has to be quick: seconds from muzzle to target at most. */
+const LONGEST_STREAK = 0.066;
+const LONGEST_LOB = 0.125;
+
+export function flightTime(distance: number, speed: number, streak: boolean): number {
+  return Math.max(0.03, Math.min(streak ? LONGEST_STREAK : LONGEST_LOB, speed > 0 ? distance / speed : 0));
 }
 
 /** How far a melee attacker of this size may be drawn away from where it stands. */

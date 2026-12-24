@@ -1,5 +1,6 @@
 import { Faction, UnitType } from '../../constants';
 import type { TerrainField } from '../world/TerrainField';
+import { flightTime } from './attackTiming';
 import { Bursts, spread, type Point3 } from './Bursts';
 import type { GroundDecals } from './GroundDecals';
 import { Tint } from './HitFlash';
@@ -78,7 +79,9 @@ const TAU = Math.PI * 2;
 /** Attacks per second on the screen from which effects get thinner. */
 const BUSY = 45;
 /** Seconds a glaive takes to its first target when that flight cannot be found any more. */
-const BOUNCE_WAIT = 0.17;
+const BOUNCE_WAIT = 0.12;
+/** Seconds in which flames and spines run the length of their reach. */
+const SWEEP_TIME = 0.085;
 /** Taken for abilities, whose events do not say what they do: only sets how bright the hit shows. */
 const ABILITY_DAMAGE = 10;
 /** Baneling acid reaches this far, in tiles. */
@@ -164,7 +167,7 @@ export class CombatEffects {
       const stray = look.stray !== undefined && random() < look.stray;
       if (stray) this.goWide(target, fx, fz, at);
       const rough = Math.hypot(at.x - fx, at.y - fy, at.z - fz);
-      const flight = Math.max(0.03, look.speed > 0 ? rough / look.speed : 0.03);
+      const flight = flightTime(rough, look.speed, look.delivery === 'streak' || look.delivery === 'laser');
       const lead = Math.min(0.4, flight + delay);
       const toX = at.x + bodies.velocityX[target] * lead;
       const toY = at.y;
@@ -189,7 +192,8 @@ export class CombatEffects {
 
   private streak(look: WeaponLook, x: number, y: number, z: number, toX: number, toY: number, toZ: number, flight: number, delay: number): void {
     const p = this.particles;
-    const length = look.length ?? 1;
+    // The faster, the longer it is drawn: at such speeds the eye sees a stroke, not a dot
+    const length = Math.max(look.length ?? 1, Math.min(2.4, Math.hypot(toX - x, toY - y, toZ - z) * 0.32));
     if (look.solid) {
       p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.9, delay, size: look.size * 1.9, color: look.color, gain: 0.9, alpha: 0.5 });
       p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size, color: look.color, gain: 0.95, additive: 0 });
@@ -272,21 +276,22 @@ export class CombatEffects {
     const uz = dz / away;
     const reach = wide ? Math.max(2.1, Math.min(away + 0.4, shot.range + shot.radius + 0.5)) : shot.range + shot.radius;
     const barrels = Math.max(1, shot.muzzleCount);
+    const front = Math.max(look.speed, reach / SWEEP_TIME);
     for (let b = 0; b < Math.min(2, barrels); b++) {
       const x = shot.muzzles[b * 3];
       const y = shot.muzzles[b * 3 + 1];
       const z = shot.muzzles[b * 3 + 2];
       const drop = (this.bursts.groundAt(x, z) + 0.25 - y) / reach;
       p.spawn(Sprite.Tongue, { x, y, z, toX: x + ux * reach * (wide ? 0.75 : 0.5), toY: y + drop * reach * 0.5, toZ: z + uz * reach * (wide ? 0.75 : 0.5), life: 0.2, size: look.size * (wide ? 0.9 : 0.6), endSize: look.size * 1.4, color: wide ? 0xff9028 : 0xffa848, gain: 0.9, alpha: 0.8 });
-      if (!wide) p.spawn(Sprite.Tracer, { x, y, z, toX: x + ux * reach, toY: y + drop * reach, toZ: z + uz * reach, life: reach / look.speed, flight: reach / look.speed, length: reach * 0.7, size: 0.2, color: 0xff8a28, gain: 1.1 });
+      if (!wide) p.spawn(Sprite.Tracer, { x, y, z, toX: x + ux * reach, toY: y + drop * reach, toZ: z + uz * reach, life: reach / front, flight: reach / front, length: reach * 0.7, size: 0.2, color: 0xff8a28, gain: 1.1 });
       const puffs = Math.max(3, this.bursts.some(wide ? 11 : 10));
       for (let k = 0; k < puffs; k++) {
         const fan = wide ? spread(0.55) : spread(0.035);
-        const s = look.speed * (0.75 + random() * 0.35);
+        const s = Math.max(look.speed, front * 0.55) * (0.75 + random() * 0.35);
         const vx = (ux * Math.cos(fan) - uz * Math.sin(fan)) * s;
         const vz = (uz * Math.cos(fan) + ux * Math.sin(fan)) * s;
         p.spawn(Sprite.Flame, {
-          x, y, z, vx, vy: drop * s + spread(0.3), vz, life: reach / look.speed * (0.8 + random() * 0.3), delay: (k / puffs) * (wide ? 0.2 : 0.12),
+          x, y, z, vx, vy: drop * s + spread(0.3), vz, life: reach / s * (0.85 + random() * 0.3), delay: (k / puffs) * (wide ? 0.2 : 0.12),
           size: wide ? 0.18 : 0.12, endSize: look.size * (wide ? 1.5 : 1.5) + random() * 0.2, color: 0xffa83c, endColor: 0xb82a06, gain: 1.1, alpha: 0.8, additive: 0.55, spin: spread(3), drag: wide ? 0.6 : 0,
         });
       }
@@ -300,12 +305,12 @@ export class CombatEffects {
       const x = shot.x + ux * along - uz * side;
       const z = shot.z + uz * along + ux * side;
       const y = this.bursts.groundAt(x, z);
-      const at = along / look.speed;
+      const at = along / front;
       p.spawn(Sprite.Flame, { x, y: y + 0.1, z, vy: 0.7, life: 0.45 + random() * 0.4, delay: at, size: 0.3, endSize: 0.12, color: 0xffa838, endColor: 0xa82006, gain: 1.5, additive: 0.7, spin: spread(1.5) });
       if (k % 3 === 0) p.spawn(Sprite.Smoke, { x, y: y + 0.3, z, vy: 0.9, life: 0.8, delay: at + 0.15, size: 0.2, endSize: 0.7, color: 0x2a2624, alpha: 0.22, additive: 0, spin: spread(1) });
     }
     this.bursts.scorch(shot.x + ux * reach * 0.7, shot.z + uz * reach * 0.7, wide ? 0.8 : 0.5, 4);
-    this.hitAlong(shot, ux, uz, reach, wide ? 0.75 : 0.25, look.speed);
+    this.hitAlong(shot, ux, uz, reach, wide ? 0.75 : 0.25, front);
   }
 
   /** Spines break out of the ground one after the other, all the way along the weapon's reach. */
@@ -319,9 +324,10 @@ export class CombatEffects {
     const ux = dx / away;
     const uz = dz / away;
     const reach = shot.range + shot.radius;
+    const front = Math.max(look.speed, reach / SWEEP_TIME);
     const spacing = 0.42 / Math.max(0.6, Math.min(1, 0.5 + this.bursts.density * 0.5));
     for (let along = shot.radius * 0.9; along <= reach; along += spacing) {
-      const at = along / look.speed;
+      const at = along / front;
       const near = Math.abs(along - away) < 0.45;
       for (const side of SIDES) {
         const off = side * (0.1 + random() * 0.14);
@@ -339,7 +345,7 @@ export class CombatEffects {
       this.bursts.dirt(x, z, 1.6, 2.6, at);
       if (random() < 0.5) this.bursts.dust(x, this.bursts.groundAt(x, z), z, 1, 0.34, at);
     }
-    this.hitAlong(shot, ux, uz, reach, 0.3, look.speed);
+    this.hitAlong(shot, ux, uz, reach, 0.3, front);
   }
 
   /** Lets everybody on a line from the attacker feel it as it passes. */
@@ -470,7 +476,7 @@ export class CombatEffects {
   bolt(from: Point3, to: Point3, unitType: number, speedTiles: number): void {
     const look = abilityLook(unitType);
     const distance = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-    const duration = Math.max(0.05, distance / Math.max(look.delivery === 'glaive' ? look.speed : 4, look.delivery === 'glaive' ? 0 : speedTiles));
+    const duration = flightTime(distance, Math.max(look.speed, speedTiles), look.delivery === 'streak');
     let start = this.now;
     let origin = from;
     if (look.delivery === 'glaive') {
@@ -483,6 +489,12 @@ export class CombatEffects {
       }
     } else {
       const d = Math.max(0.01, distance);
+      if (unitType === UnitType.Ghost) {
+        // Out of the long rifle, not out of the chest
+        const barrel = Math.min(0.8, d * 0.5) / d;
+        from = { x: from.x + (to.x - from.x) * barrel, y: from.y - 0.12, z: from.z + (to.z - from.z) * barrel };
+        origin = from;
+      }
       this.muzzle(look, from.x, from.y, from.z, (to.x - from.x) / d, (to.y - from.y) / d, (to.z - from.z) / d, 0, 0);
     }
     const target = this.bodyAt(to);
@@ -490,6 +502,22 @@ export class CombatEffects {
     const f = this.flight(look, 0, target, origin.x, origin.y, origin.z, at, start, duration, ABILITY_DAMAGE);
     f.arc = unitType === UnitType.Ravager ? 3 : (look.arc ?? 0) * distance;
     if (look.delivery === 'streak') this.streak(look, from.x, from.y, from.z, to.x, to.y, to.z, duration, 0);
+  }
+
+  /** Bile or a charge on its way to a spot on the ground, where it lands `duration` seconds from now. */
+  lob(unitType: number, x: number, y: number, z: number, toX: number, toY: number, toZ: number, duration: number): void {
+    const look = abilityLook(unitType);
+    const { aim } = this;
+    aim.x = toX; aim.y = toY + 0.12; aim.z = toZ;
+    const f = this.flight(look, 0, 0, x, y, z, aim, this.now, duration, 0);
+    f.arc = look.delivery === 'glob' ? 5 : 1.3;
+    if (look.muzzle !== 'none') this.muzzle(look, x, y, z, 0, 1, 0, 0, 0);
+  }
+
+  /** Whether something is still on its way to this body. */
+  inbound(eid: number): boolean {
+    for (const f of this.flights) if (f.target === eid && !f.stray) return true;
+    return false;
   }
 
   private bodyAt(at: Point3): number {
@@ -801,6 +829,20 @@ export class CombatEffects {
     } else {
       this.particles.spawn(Sprite.Drop, { ...o, vx: spread(1), vy: 1.6, vz: spread(1), life: 0.6, size: 0.14, color: 0x8a1c2c, additive: 0, gravity: 7, floor: this.bursts.groundAt(o.x, o.z) });
     }
+  }
+
+  /** An engine coughs as the gun goes off. */
+  stackPuff(x: number, y: number, z: number, size: number, delay: number): void {
+    for (let i = Math.max(1, this.bursts.some(2)); i > 0; i--) {
+      this.particles.spawn(Sprite.Smoke, { x, y, z, vx: spread(0.25), vy: 1 + random() * 0.6, vz: spread(0.25), life: 0.45 + random() * 0.3, delay: delay + i * 0.03, size: size * 0.8, endSize: size * 3, color: 0x8a847a, gain: 0.75, alpha: 0.42, additive: 0, drag: 2.4, spin: spread(1.2) });
+    }
+  }
+
+  /** Something heavy comes down on the ground. */
+  slam(x: number, z: number, size: number, hard: boolean): void {
+    this.footfall(x, z, size);
+    this.footfall(x, z, size);
+    if (hard) this.bursts.dirt(x, z, 7, 2.4);
   }
 
   exhaust(at: Point3, color: number, size: number): void {

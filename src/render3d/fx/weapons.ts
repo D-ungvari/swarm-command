@@ -26,6 +26,8 @@ export interface WeaponLook {
   muzzles?: readonly [number, number];
   /** One muzzle after the other from attack to attack. */
   alternate?: boolean;
+  /** Openings of a weapon that the model does not list among its muzzles. */
+  ports?: ReadonlyArray<{ part: string; at: readonly [number, number, number] }>;
   muzzle: Muzzle;
   /** Size of the muzzle flash. */
   flash: number;
@@ -73,7 +75,7 @@ const UNITS: Partial<Record<number, WeaponLook>> = {
   [UnitType.Thor]: {
     delivery: 'streak', color: 0xffd078, size: 0.15, length: 1.2, speed: 34, burst: 4, gap: 0.06, muzzles: [0, 4], muzzle: 'cannon', flash: 0.62, cases: true, blast: 0.34, weight: 0.6, tint: Tint.Hot,
   },
-  [UnitType.Viking]: { delivery: 'missile', color: 0x9fd0ff, size: 0.15, speed: 20, burst: 2, gap: 0.1, muzzles: [2, 2], muzzle: 'puff', flash: 0.4, blast: 0.4, weight: 0.6, tint: Tint.Hot, arc: 0.1 },
+  [UnitType.Viking]: { delivery: 'missile', color: 0x9fd0ff, size: 0.15, speed: 20, burst: 2, gap: 0.1, muzzles: [0, 2], muzzle: 'puff', flash: 0.4, blast: 0.4, weight: 0.6, tint: Tint.Hot, arc: 0.1 },
   [UnitType.Banshee]: { delivery: 'missile', color: 0xff8a3a, size: 0.13, speed: 21, burst: 4, gap: 0.07, muzzle: 'puff', flash: 0.38, blast: 0.27, weight: 0.45, tint: Tint.Hot, arc: 0.05 },
   [UnitType.Liberator]: { delivery: 'missile', color: 0x70f0d8, size: 0.13, speed: 19, burst: 2, gap: 0.08, muzzles: [1, 2], muzzle: 'puff', flash: 0.4, blast: 0.5, splash: 1.5, weight: 0.5, tint: Tint.Cold, arc: 0.14 },
   [UnitType.Battlecruiser]: { delivery: 'laser', color: 0xff4a30, size: 0.1, speed: 0, muzzles: [0, 6], alternate: true, muzzle: 'none', flash: 0.4, blast: 0, weight: 0.3, tint: Tint.Hot },
@@ -115,9 +117,15 @@ const DEFENDER_GUN: WeaponLook = {
   delivery: 'streak', color: 0x8fdcff, size: 0.17, length: 3, speed: 48, muzzles: [0, 1], muzzle: 'cannon', flash: 0.95, vapour: true, blast: 0.55, weight: 0.9, tint: Tint.Cold, mark: 'crater',
 };
 const HELLBAT_FLAME: WeaponLook = { delivery: 'flame', color: 0xff8a20, size: 0.75, speed: 9, muzzle: 'none', flash: 0.5, blast: 0, weight: 0.5, splash: 0.9, tint: Tint.Hot };
-const WALKER_GATLING: WeaponLook = { ...RIFLE, color: 0xffd880, size: 0.08, length: 1.3, burst: 4, gap: 0.05, muzzles: [0, 2], flash: 0.6, weight: 0.4, stray: 0.05 };
+const WALKER_GATLING: WeaponLook = { ...RIFLE, color: 0xffd880, size: 0.08, length: 1.3, burst: 4, gap: 0.1, muzzles: [0, 2], flash: 0.6, weight: 0.4, stray: 0.05 };
 const THOR_MISSILES: WeaponLook = {
-  delivery: 'missile', color: 0xffc070, size: 0.17, speed: 18, burst: 4, gap: 0.07, muzzles: [4, 2], muzzle: 'puff', flash: 0.6, blast: 0.4, weight: 0.5, tint: Tint.Hot, arc: 0.2,
+  delivery: 'missile', color: 0xffc070, size: 0.17, speed: 18, burst: 4, gap: 0.07, muzzle: 'puff', flash: 0.6, blast: 0.4, splash: 0.5, weight: 0.5, tint: Tint.Hot, arc: 0.2,
+  ports: [{ part: 'rackL', at: [0.45, 1.48, 0.63] }, { part: 'rackR', at: [-0.45, 1.48, 0.63] }],
+};
+/** High Impact Payload: the siege guns on its back. */
+const THOR_FLAK: WeaponLook = {
+  delivery: 'streak', color: 0xffb868, size: 0.19, length: 1.7, speed: 40, burst: 4, gap: 0.06, muzzle: 'cannon', flash: 0.8, blast: 0.42, weight: 0.8, tint: Tint.Hot,
+  ports: [{ part: 'tubeL', at: [0.68, 2.5, -0.06] }, { part: 'tubeR', at: [-0.68, 2.5, -0.06] }, { part: 'tubeL', at: [0.39, 2.5, -0.01] }, { part: 'tubeR', at: [-0.39, 2.5, -0.01] }],
 };
 const QUEEN_DART: WeaponLook = {
   delivery: 'streak', color: 0xd890ff, size: 0.11, length: 1.2, speed: 27, muzzle: 'spit', flash: 0.4, solid: true, vapour: true, blast: 0, weight: 0.55, tint: Tint.Acid,
@@ -133,18 +141,21 @@ export function weaponLook(unitType: number, structureType: number, alternate: b
     if (unitType === UnitType.Hellion) return HELLBAT_FLAME;
     if (unitType === UnitType.Viking) return WALKER_GATLING;
   }
-  if (versusAir && unitType === UnitType.Thor) return THOR_MISSILES;
+  if (versusAir && unitType === UnitType.Thor) return alternate ? THOR_MISSILES : THOR_FLAK;
   if (versusAir && unitType === UnitType.Queen) return QUEEN_DART;
   return UNITS[unitType] ?? DEFAULT;
 }
 
 /** Abilities that throw something without being an attack. */
 const YAMATO: WeaponLook = { delivery: 'glob', color: 0xff6a2a, size: 0.75, speed: 0, muzzle: 'cannon', flash: 1.5, blast: 1.7, weight: 1, tint: Tint.Hot, mark: 'crater' };
-const SNIPE: WeaponLook = { ...UNITS[UnitType.Ghost]!, color: 0x50e0ff, size: 0.09, length: 4, flash: 0.8, weight: 1 };
-const BILE: WeaponLook = { ...UNITS[UnitType.Ravager]!, size: 0.3, blast: 0.5 };
+const SNIPE: WeaponLook = { ...UNITS[UnitType.Ghost]!, color: 0x50e0ff, size: 0.09, length: 4, flash: 0.45, weight: 1 };
+const BILE: WeaponLook = { ...UNITS[UnitType.Ravager]!, size: 0.34, blast: 0.42, weight: 1 };
+
+const CHARGE: WeaponLook = { delivery: 'grenade', color: 0xff9a40, size: 0.2, speed: 0, muzzle: 'none', flash: 0, blast: 0.65, weight: 1, tint: Tint.Hot, mark: 'ring' };
 
 export function abilityLook(unitType: number): WeaponLook {
   switch (unitType) {
+    case UnitType.Reaper: return CHARGE;
     case UnitType.Battlecruiser: return YAMATO;
     case UnitType.Ghost: return SNIPE;
     case UnitType.Ravager: return BILE;

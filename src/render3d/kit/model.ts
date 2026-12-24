@@ -37,9 +37,13 @@ export interface AnimState {
   combat: number;
   /** Yaw of the target relative to the body, radians; for turrets and heads. */
   aim: number;
-  /** Alternate form: siege mode, burrow, hellbat, assault viking, deployed liberator, ... 0..1. */
+  /** 0..1: the target flies, so weapons and heads point up. */
+  aloft: number;
+  /** Cyclone: 0..1, Lock On holds a target; `aim` and `aloft` follow that target, also while driving. */
+  lock: number;
+  /** Alternate form: siege mode, burrow, hellbat, landed viking, deployed liberator, boosting medivac, ... 0..1. */
   alt: number;
-  /** Worker only: 0..1 harvesting, building or repairing right now. */
+  /** Workers: 0..1 harvesting, building or repairing right now. Medivac: taking in or letting out troops. Queen: laying eggs into a hatchery. */
   work: number;
   /** Worker only: 0 none, 1 minerals, 2 gas. */
   cargo: number;
@@ -47,7 +51,7 @@ export interface AnimState {
   death: number;
   /** Buildings: 0..1 construction progress. */
   build: number;
-  /** Buildings: 0..1 busy producing or researching. */
+  /** Buildings: 0..1 busy producing or researching. Queen: transfusion. */
   busy: number;
   /** Remaining health 0..1. */
   health: number;

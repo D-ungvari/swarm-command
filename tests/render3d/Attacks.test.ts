@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BuildingType, UnitType } from '../../src/constants';
 import { damagePointOf } from '../../src/data/damagePoints';
-import { chainedAttack, contactTime, lungeFor, lungeLimit, squareEdge, usualReach } from '../../src/render3d/fx/attackTiming';
+import { unitModel } from '../../src/render3d/entityModels';
+import { chainedAttack, contactTime, flightTime, lungeFor, lungeLimit, squareEdge, usualReach } from '../../src/render3d/fx/attackTiming';
 import { HitFlash, hitStrength, Tint } from '../../src/render3d/fx/HitFlash';
 import { isMelee, weaponLook } from '../../src/render3d/fx/weapons';
 
@@ -16,6 +17,16 @@ describe('attack timing', () => {
     expect(chainedAttack(5, 0, 0.6)).toBe(0);
     expect(chainedAttack(5, 4.4, 0.6)).toBe(1);
     expect(chainedAttack(5, 4.0, 0.6)).toBe(0);
+  });
+});
+
+describe('flight', () => {
+  it('brings every shot to its target soon after the damage of the rules', () => {
+    for (const distance of [0.5, 2, 5, 9, 13]) {
+      expect(flightTime(distance, weaponLook(UnitType.Marine, 0, false).speed, true)).toBeLessThanOrEqual(0.07);
+      expect(flightTime(distance, weaponLook(UnitType.Roach, 0, false).speed, false)).toBeLessThanOrEqual(0.15);
+      expect(flightTime(distance, 20, true)).toBeGreaterThanOrEqual(0.03);
+    }
   });
 });
 
@@ -74,6 +85,25 @@ describe('weapon looks', () => {
     expect(weaponLook(UnitType.Thor, 0, false, true)).not.toBe(weaponLook(UnitType.Thor, 0, false));
     expect(weaponLook(UnitType.Queen, 0, false, true)).not.toBe(weaponLook(UnitType.Queen, 0, false));
   });
+
+  it('fires at flyers from the weapon that the mode of the Thor names', () => {
+    const explosive = weaponLook(UnitType.Thor, 0, true, true);
+    const impact = weaponLook(UnitType.Thor, 0, false, true);
+    expect(explosive.splash).toBeGreaterThan(0);
+    expect(impact.splash ?? 0).toBe(0);
+    const names = unitModel(UnitType.Thor)!.partIndex;
+    for (const { part } of [...explosive.ports!, ...impact.ports!]) expect(names.has(part)).toBe(true);
+    expect(weaponLook(UnitType.Thor, 0, true)).toBe(weaponLook(UnitType.Thor, 0, false));
+  }, 60_000);
+
+  it('names no muzzle that the model does not have', () => {
+    for (const unit of [UnitType.Viking, UnitType.SiegeTank, UnitType.Liberator, UnitType.Thor, UnitType.Battlecruiser]) {
+      for (const form of [false, true]) {
+        const [first, count] = weaponLook(unit, 0, form).muzzles ?? [0, 1];
+        expect(first + count).toBeLessThanOrEqual(unitModel(unit)!.meta.muzzles!.length);
+      }
+    }
+  }, 60_000);
 
   it('knows who has to touch its target', () => {
     for (const unit of [UnitType.Zergling, UnitType.Ultralisk, UnitType.SCV, UnitType.Drone, UnitType.Broodling, UnitType.Baneling]) expect(isMelee(weaponLook(unit, 0, false))).toBe(true);

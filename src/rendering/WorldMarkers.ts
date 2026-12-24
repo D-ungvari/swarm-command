@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { DEFENDER_ZONE } from '../constants';
 import { zoneState, zoneX, zoneY } from '../ecs/components';
 import { SCAN_RADIUS } from '../constants';
@@ -6,11 +7,12 @@ import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } f
 import { BUILDING_DEFS } from '../data/buildings';
 import { forEachPlannedSite, siteCentre } from '../systems/Construction';
 import {
-  atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, snipeEnd, snipeTarget, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
+  atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, blowStart, blowTarget, snipeEnd, snipeTarget, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
   fungalLandTime, fungalLandX, fungalLandY, hpCurrent, isAir, isDetector, kd8LandTime, kd8LandX, kd8LandY, lockOnEndTime, lockOnTarget, movePathIndex,
   MOVEMENT, neuralEndTime, neuralTarget, parasiticBombEndTime, pathLengths, paths, POSITION, rallyX, rallyY, selected,
   slowEndTime, targetEntity, unitType,
 } from '../ecs/components';
+import { damagePoint } from '../systems/weapons';
 import { hasComponents, type World } from '../ecs/world';
 import { propModel } from '../render3d/entityModels';
 import { Decal } from '../render3d/fx/GroundDecals';
@@ -46,6 +48,8 @@ const relation = (eid: number, player: Faction): number => faction[eid] === play
 
 /** Selection rings, order lines, ability areas and the building ghost, laid on the 3D terrain. */
 export class WorldMarkers {
+  private readonly muzzle = new Vector3();
+
   constructor(private readonly view: WorldView) {}
   /** Where the line through one worker's sites has got to. */
   private planWorker = 0;
@@ -161,26 +165,31 @@ export class WorldMarkers {
   private effects(eid: number, input: MarkerInput): void {
     const { time, dt } = input;
     const { particles, decals, entities, effects } = this.view;
-    const incoming = (x: number, y: number, lands: number, radius: number, color: number, warning: number): void => {
+    const incoming = (x: number, y: number, lands: number, radius: number, color: number, warning: number, thrown = false): void => {
       if (lands <= time || lands - time > warning) return;
       const tx = x / TILE_SIZE;
       const tz = y / TILE_SIZE;
       decals.add(Decal.Area, tx, tz, radius, color, 0.6 + 0.4 * (1 - (lands - time) / warning));
+      // What was thrown is drawn on its whole way from the thrower, by the entity renderer
+      if (thrown) return;
       const ground = this.view.terrain.field.heightAt(tx, tz);
       const height = ((lands - time) / warning) * 9;
       particles.spawn(Sprite.Glow, { x: tx, y: ground + height, z: tz, life: 0.09, size: 0.9, color, gain: 2 });
       if (lands - time <= dt * 1.5) effects.explosion({ x: tx, y: ground + 0.3, z: tz }, radius, true, color);
     };
-    incoming(bileLandX[eid], bileLandY[eid], bileLandTime[eid], 0.75, 0xff7a30, 2.5);
+    incoming(bileLandX[eid], bileLandY[eid], bileLandTime[eid], 0.75, 0xff7a30, 2.5, true);
     incoming(fungalLandX[eid], fungalLandY[eid], fungalLandTime[eid], 2.25, 0x6dff5a, 2.5);
-    incoming(kd8LandX[eid], kd8LandY[eid], kd8LandTime[eid], 1.6, 0xff9a40, 2.5);
+    incoming(kd8LandX[eid], kd8LandY[eid], kd8LandTime[eid], 1.6, 0xff9a40, 2.5, true);
+    if (unitType[eid] === UnitType.WidowMine && blowTarget[eid] > 0 && entities.drawn[blowTarget[eid]] === 1) this.mineLock(eid, blowTarget[eid], time);
     if (entities.drawn[eid] !== 1) return;
     const x = entities.x[eid];
     const y = entities.y[eid];
     const z = entities.z[eid];
+    const { muzzle } = this;
     const beam = (target: number, color: number, size: number): void => {
       if (target <= 0 || entities.drawn[target] !== 1) return;
-      particles.spawn(Sprite.Beam, { x, y: y + 0.5, z, toX: entities.x[target], toY: entities.y[target] + 0.4, toZ: entities.z[target], life: 0.025, size, color, gain: 1.6 });
+      if (!entities.muzzleOf(eid, 0, muzzle)) muzzle.set(x, y + 0.5, z);
+      particles.spawn(Sprite.Beam, { x: muzzle.x, y: muzzle.y, z: muzzle.z, toX: entities.x[target], toY: entities.y[target] + 0.4, toZ: entities.z[target], life: 0.025, size, color, gain: 1.6 });
     };
     if (lockOnEndTime[eid] > time) beam(lockOnTarget[eid], 0xff5040, 0.05);
     if (snipeEnd[eid] > time) beam(snipeTarget[eid], 0x40d0ff, 0.035);
@@ -202,6 +211,18 @@ export class WorldMarkers {
     if (blindingCloudEndTime[eid] > time) drip(0x5a3a8a, 14, 0.45);
     if (parasiticBombEndTime[eid] > time) drip(0xd04a9a, 14, 0.5);
     if (slowEndTime[eid] > time) drip(0x4aa84a, 6, 0.35);
+  }
+
+  /** A mine has picked its victim: a thin line between the two, seen by both sides even while the mine itself is hidden. It flickers faster towards the shot. */
+  private mineLock(mine: number, victim: number, time: number): void {
+    const { entities, particles, terrain } = this.view;
+    const x = entities.x[mine];
+    const z = entities.z[mine];
+    const charge = Math.min(1, (time - blowStart[mine]) / damagePoint(mine, false));
+    const lit = 0.55 + 0.45 * Math.sin(charge * charge * 60);
+    const toY = entities.y[victim] + 0.35;
+    particles.spawn(Sprite.Beam, { x, y: terrain.field.heightAt(x, z) + 0.2, z, toX: entities.x[victim], toY, toZ: entities.z[victim], life: 0.025, size: 0.028 + charge * 0.02, color: 0xff3a28, gain: 0.9 + lit * 0.9, alpha: 0.5 + lit * 0.4 });
+    particles.spawn(Sprite.Glow, { x: entities.x[victim], y: toY, z: entities.z[victim], life: 0.025, size: 0.12 + lit * 0.08, color: 0xff3a28, gain: 1.2 });
   }
 
   /** A structure its builder has not started yet: a green see-through model in a bright frame, joined up in building order. */

@@ -7,7 +7,7 @@ export const enum Tint { Plain = 0, Hot = 1, Acid = 2, Cold = 3 }
 const REST = 0.07;
 /** Share of the tiredness that is left after a second under no fire. */
 const RECOVERY = 0.12;
-const DECAY = 11;
+const DECAY = 15;
 /** Focus fire settles near this much light. */
 const TIRING = 1.5;
 

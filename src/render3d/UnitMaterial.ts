@@ -172,7 +172,9 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         // Hit flash, coloured by the weapon: plain, hot, acid, cold
         if (vRestN.w > 0.003) {
           vec3 hitColor = vTeam.w < 1.0 ? vec3(1.0, 0.8, 0.62) : vTeam.w < 2.0 ? vec3(1.0, 0.45, 0.14) : vTeam.w < 3.0 ? vec3(0.5, 1.0, 0.16) : vec3(0.42, 0.72, 1.0);
-          totalEmissiveRadiance += hitColor * vRestN.w * (0.3 + rim * 1.4) * (0.35 + surface.light * 0.65);
+          // Lights up in its own paint; only the edge and the very place of the hit take the colour of the weapon
+          float hit = vRestN.w;
+          totalEmissiveRadiance += (surface.paint * hitColor * 1.5 + hitColor * (rim * 0.75 + hit * hit * 0.3)) * hit * (0.35 + surface.light * 0.65);
         }
         // Stim and cloak shimmer
         totalEmissiveRadiance += vec3(0.25, 0.7, 1.0) * (vFx.w > 1.5 ? 0.0 : vFx.w) * (rim * 2.2 + 0.12 + 0.1 * sin(vWorld.y * 18.0 + uTime * 6.0));

@@ -130,10 +130,16 @@ export class Particles {
             vec3 a = (viewMatrix * vec4(aStart.xyz, 1.0)).xyz;
             vec3 b = (viewMatrix * vec4(aMotion.xyz, 1.0)).xyz;
             vec3 along = b - a;
-            vec3 side = normalize(cross(along, a)) * size;
+            // A tendril needs room to whip
+            vec3 side = normalize(cross(along, a)) * size * (vKind > 9.5 && vKind < 10.5 ? 6.0 : 1.0);
             float u = position.x + 0.5;
             if (vKind > 7.5 && vKind < 8.5) u = mix(clamp((t - aForce.y) / aForce.x, 0.0, 1.0), min(1.0, t / aForce.x), u);
-            else if (vKind > 9.5) u *= min(1.0, age * 6.0) * (1.0 - smoothstep(vKind > 10.5 ? 0.55 : 0.35, 1.0, age));
+            else if (vKind > 9.5) {
+              float reach = min(1.0, age * 6.0) * (1.0 - smoothstep(vKind > 10.5 ? 0.55 : 0.33, vKind > 10.5 ? 1.0 : 0.72, age));
+              u *= reach;
+              // How wide a tendril of this length may whip
+              if (vKind < 10.5) vForm.x = clamp(length(along) * reach / size * 0.11, 0.08, 1.0);
+            }
             vec3 v = a + along * u + side * position.y;
             vTile = mix(aStart.xz, aMotion.xz, u);
             gl_Position = projectionMatrix * vec4(v, 1.0);
@@ -228,11 +234,24 @@ export class Particles {
             a = smoothstep(0.0, 0.7, s); c *= 0.6 + 2.0 * smoothstep(0.3, 1.0, s) * (1.0 - x);
           }
           else if (vKind < 10.5) {
+            // Muscle: whips out in an S, is drawn taut by the hit, and goes slack on its way back
             float x = vUv.x;
-            float edge = mix(1.0, 0.34, x) * smoothstep(1.0, 0.86, x);
-            float s = 1.0 - abs(q.y) / max(0.02, edge);
-            float rings = 0.8 + 0.2 * sin(x * 60.0);
-            a = smoothstep(0.0, 0.12, s); c *= (0.35 + 0.9 * smoothstep(-0.9, 0.8, q.y)) * rings; c = mix(c, vec3(0.85, 0.72, 0.55), smoothstep(0.84, 0.92, x));
+            float taut = smoothstep(0.1, 0.22, vAge) * (1.0 - smoothstep(0.36, 0.62, vAge));
+            float turn = vSeed > 0.5 ? 1.0 : -1.0;
+            float held = smoothstep(0.0, 0.12, x) * smoothstep(1.0, 0.86, x);
+            float mid = (sin(x * 6.2832 + vAge * 5.0) * turn * mix(0.42, 0.13, taut) + sin(x * 13.0 - vAge * 24.0) * mix(0.13, 0.05, taut)) * held * vForm.x;
+            float thick = mix(0.2, 0.075, smoothstep(0.0, 0.85, x)) * (1.0 + 0.16 * sin(x * 31.0 + vSeed * 9.0)) * mix(1.12, 1.0, taut);
+            // Comes out of the point of the arm
+            thick *= mix(0.3, 1.0, smoothstep(0.0, 0.18, x));
+            float barb = smoothstep(0.86, 0.89, x);
+            thick = mix(thick, 0.13 * (1.0 - smoothstep(0.88, 1.0, x)), barb);
+            float s = (q.y - mid) / max(0.004, thick);
+            a = smoothstep(1.0, 0.8, abs(s));
+            float round = sqrt(max(0.0, 1.0 - s * s));
+            float fibre = 0.78 + 0.22 * n2(vec2(x * 46.0, s * 2.2 + vSeed * 20.0));
+            c *= (0.22 + 0.85 * round * (0.65 + 0.35 * s)) * fibre;
+            c += vec3(0.5, 0.34, 0.28) * pow(max(0.0, 1.0 - abs(s - 0.38) * 3.0), 2.0) * 0.55;
+            c = mix(c, vec3(0.86, 0.76, 0.6) * (0.35 + 0.75 * round), barb);
           }
           else if (vKind < 11.5) {
             float x = vUv.x;

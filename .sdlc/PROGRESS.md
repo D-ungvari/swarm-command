@@ -122,3 +122,6 @@ Shells shine along their edges instead of across the dome; paint is broken by wo
 ## Damage points
 An attack now hits a moment after it starts, with Blizzard's own delays (`data/damagePoints.ts`, from the game's WeaponData.xml). Moving, stopping, a stun, or a target that dies or gets more than a tile out of reach calls the blow off and leaves the weapon ready; attack-moving again does not. Widow Mines lock on for 1.07 s before they fire. Time between attacks is unchanged.
 Computer against computer, 32 matches of 16 minutes at Normal and Hard, before and after: mean supply Terran 70 to 75, Zerg 78 to 70; wins Terran 7 to 8, Zerg 8 to 7; confusion reports 702 to 666. Zerg supply share fell by 0.09 (standard error 0.04, 0 is even). Likely reason, not tested: Marines and Marauders hit almost at once, Zerglings, Roaches and Ultralisks do not.
+
+## Detail levels of machines
+`kit/lod.ts` reduced hard-surface models far too little: the simplifier holds every corner with more than two vertices in its place, and bevelled corners have three. It now works piece by piece on a vertex list of its own, bounded by the thickness of each piece, leaves out the smallest pieces and gives flat faces new vertices where the bevel is gone. Siege Tank 16,274 / 7,690 / 4,791 triangles (was 10,844 and 7,587), Marine 14,000 / 6,793 / 4,347 (was 6,965 and 7,366).

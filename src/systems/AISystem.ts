@@ -15,7 +15,7 @@ import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
   POSITION, BUILDING, HEALTH, UNIT_TYPE, WORKER, posX, posY, faction, hpCurrent, hpMax, commandMode, unitType, buildingType, buildState,
-  targetEntity, movePathIndex, energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime, addonPending, upgradingTo, upgradeProgress,
+  targetEntity, movePathIndex, abilityReadyAt, energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime, addonPending, upgradingTo, upgradeProgress,
   upgradeTimeTotal, larvaCount, workerState, workerTargetEid, workerBaseX, workerBaseY, resourceRemaining, addonType, morphTarget, supplyCost,
 } from '../ecs/components';
 import { findNearbyMinerals, findNearestMineral, hasCompletedBuilding } from '../ecs/queries';
@@ -1766,7 +1766,7 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
         break;
       }
       case UnitType.Ravager: {
-        if (gameTime - atkLastTime[eid] < 5) break;
+        if (abilityReadyAt[eid] > gameTime) break;
         const target = nearestEnemy(world, eid, 9, grounded);
         if (target > 0) order(world, CommandType.CorrosiveBile, [eid], { wx: posX[target], wy: posY[target] });
         break;

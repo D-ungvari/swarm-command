@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, TILE_SIZE, UnitType } from '../../src/constants';
-import { cargoCapacity, commandMode, energy, hpCurrent, injectQueue, injectTimer, loadedInto, posX, posY, resetComponents, snipeEnd } from '../../src/ecs/components';
+import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, KD8_COOLDOWN, LOCKON_COOLDOWN, TILE_SIZE, UnitType } from '../../src/constants';
+import { abilityReadyAt, atkLastTime, bileLandTime, cargoCapacity, commandMode, energy, hpCurrent, injectQueue, injectTimer, kd8LandTime, loadedInto, lockOnEndTime, posX, posY, resetComponents, snipeEnd } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import type { MapData } from '../../src/map/MapData';
@@ -47,6 +47,23 @@ describe('casts on something out of reach', () => {
     return eid;
   }
   const emp = (units: number[], tile: number): GameCommand => ({ type: CommandType.EMP, wx: at(tile), wy: at(5), units });
+
+  // Weapon and ability once shared one clock, so a unit in a fight could not use its ability
+  it.each([
+    { name: 'Corrosive Bile', caster: UnitType.Ravager, side: Faction.Zerg, type: CommandType.CorrosiveBile, again: 5, used: (eid: number) => bileLandTime[eid] > 0 },
+    { name: 'KD8 Charge', caster: UnitType.Reaper, side: Faction.Terran, type: CommandType.KD8Charge, again: KD8_COOLDOWN, used: (eid: number) => kd8LandTime[eid] > 0 },
+    { name: 'Lock On', caster: UnitType.Cyclone, side: Faction.Terran, type: CommandType.LockOn, again: LOCKON_COOLDOWN, used: (eid: number) => lockOnEndTime[eid] > 0 },
+    { name: 'Yamato', caster: UnitType.Battlecruiser, side: Faction.Terran, type: CommandType.Yamato, again: 71, used: (_: number, victim: number) => hpCurrent[victim] === 260 },
+  ])('$name can be used right after a shot, does not delay the next one, and has its own cooldown', ({ caster, side, type, again, used }) => {
+    owner = side;
+    const eid = spawnUnit(world, { x: at(5), y: at(5), unitTypeId: caster, factionId: side });
+    const victim = spawnUnit(world, { x: at(8), y: at(5), hp: 500, unitTypeId: UnitType.Roach, factionId: side === Faction.Zerg ? Faction.Terran : Faction.Zerg });
+    atkLastTime[eid] = time;
+    step([{ type, units: [eid], wx: at(8), wy: at(5) }]);
+    expect(used(eid, victim)).toBe(true);
+    expect(atkLastTime[eid]).toBe(1);
+    expect(abilityReadyAt[eid]).toBeCloseTo(time + again, 3);
+  });
 
   it('casts at once when in range', () => {
     const caster = ghost(5);

@@ -9,7 +9,7 @@ import { canBoard } from '../systems/CargoSystem';
 import { waitingBuilds } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, plannedBuilding, posX, posY, resourceType, selected, unitType, WORKER, buildState,
+  abilityReadyAt, atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, plannedBuilding, posX, posY, resourceType, selected, unitType, WORKER, buildState,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
@@ -21,7 +21,7 @@ import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
 import {
-  BLINDING_CLOUD_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, KD8_COOLDOWN, LOCKON_COOLDOWN, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
+  BLINDING_CLOUD_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
   SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST, UnitType, BuildingType, BuildState, ORBITAL_CALL_COST,
 } from '../constants';
 import type { CameraView } from './CameraView';
@@ -95,7 +95,6 @@ const SMART_CAST: Partial<Record<CommandTarget, CasterNeed>> = {
   parasiticBomb: { unit: UnitType.Viper, energy: PARASITIC_BOMB_COST },
   consume: { unit: UnitType.Viper, energy: 0 },
 };
-const COOLDOWN: Partial<Record<CommandTarget, number>> = { yamato: 71, lockOn: LOCKON_COOLDOWN, kd8Charge: KD8_COOLDOWN, corrosiveBile: 5 };
 
 export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | 'invalid-location';
 
@@ -441,7 +440,6 @@ export class InputProcessor {
   /** Nearest unit able to cast, so one click never spends the whole group's energy. */
   private pickCaster(units: readonly number[], target: CommandTarget, cast: CasterNeed, at: { x: number; y: number }): number {
     const now = this.cardSettings().gameTime;
-    const cooldown = COOLDOWN[target];
     let best = 0;
     let bestDistance = Infinity;
     let refusal: Refusal | null = null;
@@ -449,7 +447,7 @@ export class InputProcessor {
       if (cast.structure !== undefined ? buildingType[eid] !== cast.structure || buildState[eid] !== BuildState.Complete : unitType[eid] !== cast.unit) continue;
       if (cast.able && !cast.able(eid)) continue;
       if (energy[eid] < cast.energy) { refusal = 'insufficient-energy'; continue; }
-      if (now !== undefined && cooldown !== undefined && atkLastTime[eid] > 0 && atkLastTime[eid] + cooldown > now) { refusal ??= 'on-cooldown'; continue; }
+      if (now !== undefined && abilityReadyAt[eid] > now) { refusal ??= 'on-cooldown'; continue; }
       // Calls from orbit reach everywhere, so spend from the fullest
       const distance = cast.structure !== undefined ? -energy[eid] : (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
       // Two quick clicks send two casters, not the same one twice

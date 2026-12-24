@@ -11,7 +11,7 @@ import {
   stoppedAt, armorClass, snipeEnd, snipeHealth, snipeTarget, moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
   buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
   burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
-  bonusVsTag, atkLastTime, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
+  bonusVsTag, abilityReadyAt, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
   depotLowered, lockOnTarget, lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, blindingCloudEndTime,
   parasiticBombEndTime, parasiticBombCasterFaction, neuralTarget, neuralEndTime, neuralStunEndTime, morphTarget, morphProgress,
   morphTimeTotal, cargoCount, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
@@ -215,13 +215,12 @@ export function commandSystem(
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Battlecruiser) continue;
           if (hpCurrent[eid] <= 0) continue;
-          // Use atkLastTime for cooldown tracking (reuse existing field)
-          if (atkLastTime[eid] + YAMATO_COOLDOWN > gameTime) continue;
+          if (abilityReadyAt[eid] > gameTime) continue;
           const myFac = faction[eid];
           const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, YAMATO_RANGE, (other) =>
             faction[other] !== myFac && faction[other] !== 0 && (isAir[other] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1);
           if (bestTgt === 0) continue;
-          atkLastTime[eid] = gameTime;
+          abilityReadyAt[eid] = gameTime + YAMATO_COOLDOWN;
           hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - YAMATO_DAMAGE);
           // Emit a large orange-red projectile visual
           events?.emit({ type: 'projectile',
@@ -252,9 +251,8 @@ export function commandSystem(
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Ravager) continue;
           if (hpCurrent[eid] <= 0) continue;
-          // Use atkLastTime for cooldown tracking
-          if (atkLastTime[eid] + BILE_COOLDOWN > gameTime) continue;
-          atkLastTime[eid] = gameTime;
+          if (abilityReadyAt[eid] > gameTime) continue;
+          abilityReadyAt[eid] = gameTime + BILE_COOLDOWN;
           bileLandTime[eid] = gameTime + 2; // 2s travel time
           bileLandX[eid] = cmd.wx!;
           bileLandY[eid] = cmd.wy!;
@@ -271,12 +269,12 @@ export function commandSystem(
           if (unitType[eid] !== UnitType.Reaper) continue;
           if (hpCurrent[eid] <= 0) continue;
           // Cooldown check
-          if (atkLastTime[eid] + KD8_COOLDOWN > gameTime) continue;
+          if (abilityReadyAt[eid] > gameTime) continue;
           // Range check from caster to target location
           const dx = cmd.wx! - posX[eid];
           const dy = cmd.wy! - posY[eid];
           if (dx * dx + dy * dy > KD8_RANGE_SQ) continue;
-          atkLastTime[eid] = gameTime;
+          abilityReadyAt[eid] = gameTime + KD8_COOLDOWN;
           kd8LandTime[eid] = gameTime + KD8_DELAY;
           kd8LandX[eid] = cmd.wx!;
           kd8LandY[eid] = cmd.wy!;
@@ -293,9 +291,9 @@ export function commandSystem(
           if (unitType[eid] !== UnitType.Infestor) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < FUNGAL_ENERGY_COST) continue;
-          if (atkLastTime[eid] + FUNGAL_COOLDOWN > gameTime) continue;
+          if (abilityReadyAt[eid] > gameTime) continue;
           energy[eid] -= FUNGAL_ENERGY_COST;
-          atkLastTime[eid] = gameTime;
+          abilityReadyAt[eid] = gameTime + FUNGAL_COOLDOWN;
           fungalLandTime[eid] = gameTime + 1; // 1s travel time
           fungalLandX[eid] = cmd.wx!;
           fungalLandY[eid] = cmd.wy!;
@@ -499,8 +497,8 @@ export function commandSystem(
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Cyclone) continue;
           if (hpCurrent[eid] <= 0) continue;
-          // Cooldown check (reuse atkLastTime)
-          if (atkLastTime[eid] + LOCKON_COOLDOWN > gameTime) continue;
+          // Cooldown check
+          if (abilityReadyAt[eid] > gameTime) continue;
           // Already locked on? Skip
           if (lockOnTarget[eid] >= 0) continue;
           const myFac = faction[eid];
@@ -508,7 +506,7 @@ export function commandSystem(
           if (bestTgt === 0) continue;
           setOrderRelationship(world, 'lock-on', eid, bestTgt);
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
-          atkLastTime[eid] = gameTime; // set cooldown start
+          abilityReadyAt[eid] = gameTime + LOCKON_COOLDOWN;
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
         }
         break;

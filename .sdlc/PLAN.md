@@ -52,6 +52,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [ ] Performance pass on real graphics hardware
 - [x] Orbital Command: MULE, Scanner Sweep, Extra Supplies
 - [x] Bunker: cargo slots, longer reach from inside, Stimpack, salvage
+- [x] Abilities with a cooldown (Yamato, Corrosive Bile, KD8 Charge, Fungal Growth, Lock On) have their own clock (`abilityReadyAt`); normal attacks no longer hold them back
 - [x] Creep tumors from Queens and from older tumors, burrowed until detected
 - [x] Zerg AI injects at every base and spreads creep; Terran AI mans bunkers and uses Orbitals
 - [x] Lighter model versions for shadows and lower quality tiers

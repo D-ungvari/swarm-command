@@ -43,14 +43,17 @@ import { getSelectionController, type SelectionController } from './input/Select
 import { InteractionModeController, type CommandTarget, } from './input/InteractionMode';
 import type { KeyInputEvent } from './input/InputEvents';
 import type { PointerInputEvent } from './input/InputEvents';
-import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
+import { damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
 import { ObserverPanel, OBSERVER_SPEEDS, type ObserverSetup, type Sight } from './ui/ObserverPanel';
 import { TROUBLE_TEXT, Watchdog } from './observer/Watchdog';
 import { addAI, aiSystem, initAI, getAIState } from './systems/AISystem';
-import { resetFogSystem } from './systems/FogSystem';
+import { isTileVisible, resetFogSystem } from './systems/FogSystem';
 import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
 import type { PlayerResources } from './types';
 import { soundManager } from './audio/SoundManager';
+import type { LineKind, Notice } from './audio/Speech';
+import { WorldEars } from './audio/WorldEars';
+import { Subtitles } from './rendering/Subtitles';
 import { GameStats } from './stats/GameStats';
 import { consumeCameraShake, triggerCameraShake } from './rendering/CameraShake';
 import { seedRng } from './utils/SeededRng';
@@ -91,6 +94,16 @@ const FAILURE_TEXT: Record<string, string> = {
   'invalid-target': 'Not a valid target', 'invalid-state': "Can't do that right now", 'incapable-actor': "Can't do that right now", 'unavailable': 'Not available',
 };
 const NO_UNITS: ReadonlySet<number> = new Set();
+const ECONOMY_COMMANDS: ReadonlySet<CommandType> = new Set([
+  CommandType.BuildPlace, CommandType.Produce, CommandType.Cancel, CommandType.Research, CommandType.CalldownMule, CommandType.ScannerSweep,
+  CommandType.ExtraSupplies, CommandType.Addon, CommandType.BuildingUpgrade,
+]);
+/** What a unit says to an order; anything else is an ability. */
+const ORDER_LINES: Partial<Record<CommandType, LineKind>> = {
+  [CommandType.Move]: 'move', [CommandType.Patrol]: 'move', [CommandType.LoadTransport]: 'move', [CommandType.UnloadTransport]: 'move',
+  [CommandType.AttackMove]: 'attack', [CommandType.AttackTarget]: 'attack', [CommandType.Gather]: 'work', [CommandType.ReturnCargo]: 'work', [CommandType.BuildPlace]: 'build',
+};
+const ATTACK_NOTICES: ReadonlySet<Notice> = new Set<Notice>(['base-attacked', 'workers-attacked', 'army-attacked']);
 
 const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
   snipe: { range: SNIPE_RANGE * TILE_SIZE, unitType: UnitType.Ghost, color: 0x40d0ff },
@@ -267,6 +280,12 @@ export class Game {
   private backgroundSuspended = false;
   private readonly keymap = getKeymap();
   private cameraLocations: Array<{x: number, y: number} | null> = Array.from({ length: CAMERA_SLOTS }, () => null);
+  private readonly ears = new WorldEars({
+    at: (cue, x, y, gain, weight) => soundManager.at(cue, x, y, gain, weight),
+    notice: (notice, x, y) => this.hear(notice, x, y),
+    hurt: (eid) => { if (unitType[eid] > 0 && Math.random() < 0.02 && this.onScreen(posX[eid], posY[eid])) soundManager.speech.remark(unitType[eid], 'hurt', 0.6); },
+    expect: (type) => soundManager.speech.prepare([type]),
+  });
   private lastAlertX = -1;
   private lastAlertY = -1;
   private lastAlertTime = -1;
@@ -446,7 +465,7 @@ export class Game {
     this.hudRenderer = new HudRenderer(container, this.playerFaction);
     this.inputProcessor.onHotkey = (button) => this.console.flash(button.slot);
     this.console = new Console(container, this.playerFaction, this.keymap, {
-      onPress: (button, shift) => { if (this.acceptsOrders()) this.inputProcessor.press(button, shift); },
+      onPress: (button, shift) => { if (!this.acceptsOrders()) return; soundManager.ui('click'); this.inputProcessor.press(button, shift); },
       onTile: (eid, action) => this.pickFromConsole(eid, action),
       onGroup: (group, center) => this.selectionQueue.push({ type: center ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: group }),
       onPortrait: () => {
@@ -496,6 +515,8 @@ export class Game {
       }
     }
     this.alertRenderer = new AlertRenderer(container);
+    const subtitles = new Subtitles(container);
+    soundManager.speech.onWords = (who, words, seconds) => subtitles.show(who, words, seconds);
 
     // Screen-edge attack indicators (up to 3)
     for (let i = 0; i < 3; i++) {
@@ -591,7 +612,7 @@ export class Game {
     window.addEventListener('resize', this.resizeHandler);
 
     this.lastTime = performance.now();
-    soundManager.startMusic();
+    this.startSound();
     this.view.terrain.settleCreep();
     const frame = (): void => {
       this.animationFrame = requestAnimationFrame(frame);
@@ -748,6 +769,7 @@ export class Game {
     const cmds = this.selectionQueue.flushWithRecord(this.recorder, this.tickCount, this.gameTime);
     if (cmds.length > 0) {
       if (this.observer) this.adoptSide(cmds);
+      if (cmds.some(({ type }) => type === CommandType.ControlGroupAssign || type === CommandType.ControlGroupAdd || type === CommandType.ControlGroupSteal)) soundManager.ui('group');
       this.stats.recordAction();
       const touchExtra = isTouchDevice ? 8 / this.viewport.scale.x : 0;
       selectionSystem(this.world, cmds, this.cameraController?.viewportForInput ?? this.viewport,
@@ -869,7 +891,7 @@ export class Game {
   saveCameraLocation(slot: number): void {
     this.cameraLocations[slot] = { x: this.viewport.center.x, y: this.viewport.center.y };
     this.cameraSlots.saved(slot);
-    this.simulationEvents?.emit({ type: 'sound', cue: 'select' });
+    soundManager.ui('camera');
   }
 
   recallCameraLocation(slot: number): void {
@@ -962,6 +984,7 @@ export class Game {
           triggerCameraShake(event.amount);
           break;
         case 'drop-pod':
+          soundManager.playSimulationEvent(event);
           this.view.effects.dropPod(event.x / TILE_SIZE, event.y / TILE_SIZE, event.delay);
           break;
         case 'command-ping':
@@ -972,6 +995,8 @@ export class Game {
           damageEvents.push(event.damage);
           break;
         case 'death':
+          soundManager.playSimulationEvent(event);
+          if (event.unitType === 0 && event.faction === this.playerFaction) this.hear('structure-lost', event.x, event.y);
           while (deathEvents.length >= MAX_DEATH_EVENTS) deathEvents.shift();
           deathEvents.push({
             x: event.x, y: event.y, faction: event.faction, time: event.time,
@@ -1036,6 +1061,7 @@ export class Game {
     });
     this.flushCommandFeedback();
     this.flushSimulationEvents();
+    this.ears.update(this.world, this.gameTime, this.playerFaction, this.resources[this.playerFaction].upgrades);
     this.observerPanel?.countIncome(this.resources);
     this.watchdog?.update(this.gameTime);
 
@@ -1181,6 +1207,7 @@ export class Game {
   private showSide(side: number): void {
     if (side === this.playerFaction || (side !== Faction.Terran && side !== Faction.Zerg)) return;
     this.playerFaction = side;
+    soundManager.hearAs(side);
     this.inputProcessor.setPlayerFaction(side);
     this.console.setOwner(side);
   }
@@ -1240,6 +1267,37 @@ export class Game {
     this.lastCut = { x: this.viewport.center.x, y: this.viewport.center.y };
   }
 
+  private startSound(): void {
+    const own = this.playerFaction === Faction.Zerg ? [UnitType.Drone, UnitType.Zergling, UnitType.Queen] : [UnitType.SCV, UnitType.Marine];
+    soundManager.startMatch(this.playerFaction, own);
+  }
+
+  private onScreen(worldX: number, worldY: number): boolean {
+    const { x, y } = this.viewport.toScreen(worldX, worldY);
+    return x >= 0 && y >= 0 && x <= this.viewport.screenWidth && y <= this.viewport.screenHeight;
+  }
+
+  /** News from the match: the announcer tells it, and an attack also marks the map. */
+  private hear(notice: Notice, x: number, y: number): void {
+    if (this.observer || this.gameEnded) return;
+    if (!ATTACK_NOTICES.has(notice)) { soundManager.announce(notice); return; }
+    this.lastAlertX = x;
+    this.lastAlertY = y;
+    this.lastAlertTime = this.gameTime;
+    if (this.gameTime < this.lastUnderAttackAlert + 10) return;
+    // A fight the player is looking at needs no telling
+    if (this.onScreen(x, y)) return;
+    const { center } = this.viewport;
+    this.lastUnderAttackAlert = this.gameTime;
+    this.alertRenderer.show('UNDER ATTACK', 3, this.gameTime);
+    this.minimapRenderer.showAttackPing(x, y, this.gameTime);
+    soundManager.announce(notice);
+    const angle = Math.atan2(y - center.y, x - center.x);
+    const merged = this.attackIndicators.find((one) => Math.abs(one.angle - angle) < 0.52 && this.gameTime - one.time < 5);
+    if (merged) merged.time = this.gameTime;
+    else if (this.attackIndicators.length < 3) this.attackIndicators.push({ angle, time: this.gameTime });
+  }
+
   private boxedUnits(): ReadonlySet<number> {
     const m = this.input.state.mouse;
     const a = this.toViewportPoint(m.dragStartX, m.dragStartY);
@@ -1248,11 +1306,8 @@ export class Game {
   }
 
   private render(frameTime: number): void {
-    // Update positional audio and adaptive music
-    soundManager.setCameraPosition(this.viewport.center.x, this.viewport.center.y);
-    const recentDamage = damageEvents.filter(e => this.gameTime - e.time < 2).length;
-    const intensity = Math.min(1, recentDamage / 10);
-    soundManager.setCombatIntensity(intensity);
+    const { center, scale } = this.viewport;
+    soundManager.setListener(center.x, center.y, window.innerWidth / 2 / scale.x, window.innerHeight / 2 / scale.y, (x, y) => !this.fogEnabled || isTileVisible(x, y));
     this.renderWorld(frameTime);
     const res = this.resources[this.playerFaction];
     // Compute income rate every 5 seconds of game time
@@ -1314,6 +1369,7 @@ export class Game {
     }
     if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded && !this.observer) {
       this.gameEnded = true;
+      soundManager.announce(this.gameOverRenderer.won ? 'victory' : 'defeat');
       this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime), getAIState().planName);
       this.recorder.stopRecording();
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
@@ -1329,46 +1385,9 @@ export class Game {
     const aiState = getAIState();
     if (aiState.isAttacking && !this.lastAIAttacking && !this.observer && this.difficulty === Difficulty.Easy) {
       this.alertRenderer.show('Enemy attack on the way', 4, this.gameTime);
-      soundManager.playWaveAlert();
+      soundManager.alarm();
     }
     this.lastAIAttacking = aiState.isAttacking;
-
-    // Under-attack alert (throttled to every 10 seconds)
-    const hit = getLastTerranHit();
-    if (!this.observer && hit.time > 0 && hit.time > this.lastUnderAttackAlert + 10 && this.gameTime - hit.time < 1) {
-      // Check if camera is far from the attack location
-      const camX = this.viewport.center.x;
-      const camY = this.viewport.center.y;
-      const dx = hit.x - camX;
-      const dy = hit.y - camY;
-      if (dx * dx + dy * dy > (15 * TILE_SIZE) * (15 * TILE_SIZE)) {
-        this.alertRenderer.show('UNDER ATTACK', 3, this.gameTime);
-        this.lastUnderAttackAlert = this.gameTime;
-      }
-      // Track last alert position for Spacebar camera jump
-      this.lastAlertX = hit.x;
-      this.lastAlertY = hit.y;
-      this.lastAlertTime = this.gameTime;
-      // Always place a minimap ping regardless of camera distance
-      this.minimapRenderer.showAttackPing(hit.x, hit.y, this.gameTime);
-
-      // Screen-edge attack indicator (only for off-screen attacks)
-      const onScreen = this.viewport.toScreen(hit.x, hit.y);
-      const screenW = this.viewport.screenWidth;
-      const screenH = this.viewport.screenHeight;
-      if (onScreen.x < 0 || onScreen.y < 0 || onScreen.x > screenW || onScreen.y > screenH) {
-        const angle = Math.atan2(hit.y - this.viewport.center.y, hit.x - this.viewport.center.x);
-        // Merge with existing indicator within 30°
-        const merged = this.attackIndicators.find(ind =>
-          Math.abs(ind.angle - angle) < 0.52 && this.gameTime - ind.time < 5);
-        if (merged) {
-          merged.time = this.gameTime;
-        } else if (this.attackIndicators.length < 3) {
-          this.attackIndicators.push({ angle, time: this.gameTime });
-        }
-      }
-    }
-
 
     this.alertRenderer.update(this.gameTime);
 
@@ -1562,16 +1581,21 @@ export class Game {
   }
 
   private onSimulationAdmission(admission: CommandAdmission | undefined, command: GameCommand): void {
-    const isEconomyCommand = command.type === CommandType.BuildPlace || command.type === CommandType.Produce ||
-      command.type === CommandType.Cancel || command.type === CommandType.Research ||
-      command.type === CommandType.CalldownMule || command.type === CommandType.ScannerSweep || command.type === CommandType.ExtraSupplies ||
-      command.type === CommandType.Addon || command.type === CommandType.BuildingUpgrade;
-    if (!isEconomyCommand || !admission) return;
+    if (admission?.status !== 'rejected') this.answer(command);
+    if (!ECONOMY_COMMANDS.has(command.type) || !admission) return;
     if (admission.status === 'rejected') {
       this.showCommandFailure(admission.reason);
       return;
     }
     this.pendingEconomyCommands.set(admission.envelope.token, command.type);
+  }
+
+  /** One of the units given an order says so. */
+  private answer({ type, units }: GameCommand): void {
+    if (type === CommandType.SetRally || type === CommandType.Stop || type === CommandType.HoldPosition) { soundManager.ui('order'); return; }
+    if (ECONOMY_COMMANDS.has(type) && type !== CommandType.BuildPlace) return;
+    const speaker = units?.find((eid) => unitType[eid] > 0 && hpCurrent[eid] > 0);
+    if (speaker) soundManager.ordered(unitType[speaker], ORDER_LINES[type] ?? 'ability');
   }
 
   private flushCommandFeedback(): void {
@@ -1582,7 +1606,7 @@ export class Game {
         ? result.reason
         : result.effect?.status === 'rejected' ? result.effect.reason : undefined;
       if (reason) this.showCommandFailure(reason);
-      else if (type === CommandType.BuildPlace && result.status === 'dispatched') soundManager.playBuild();
+      else if (type === CommandType.BuildPlace && result.status === 'dispatched') soundManager.ui('place');
       this.pendingEconomyCommands.delete(result.token);
     }
   }
@@ -1590,7 +1614,7 @@ export class Game {
   /** Say why an order did nothing. */
   private showCommandFailure(reason: string, detail?: string): void {
     this.alertRenderer?.warn(detail ?? FAILURE_TEXT[reason] ?? 'Order rejected', this.gameTime);
-    soundManager.playError();
+    soundManager.refused(reason);
   }
 
   destroy(): void {

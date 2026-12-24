@@ -1,4 +1,5 @@
 import { soundManager } from '../audio/SoundManager';
+import { setSubtitles, subtitlesOn } from '../rendering/Subtitles';
 import { chordLabel } from '../input/KeyChord';
 import { getKeymap, isGlobalId, saveProfile, savedProfile, setHotkeyLayout, type HotkeyLayout } from '../input/Keymap';
 import { COMMAND_IDS } from '../input/sc2Ids';
@@ -29,12 +30,20 @@ export function createOptions(inMatch: boolean): HTMLElement {
     return node;
   };
   const next = inMatch ? 'From the next match' : '';
-  const volume = document.createElement('input');
-  volume.type = 'range';
-  volume.max = '100';
-  volume.value = String(Math.round(soundManager.volume * 100));
-  volume.addEventListener('input', () => soundManager.setVolume(Number(volume.value) / 100));
-  row('Volume', '', volume);
+  const slider = (label: string, value: number, apply: (value: number) => void): void => {
+    const node = document.createElement('input');
+    node.type = 'range';
+    node.max = '100';
+    node.value = String(Math.round(value * 100));
+    node.addEventListener('input', () => apply(Number(node.value) / 100));
+    row(label, '', node);
+  };
+  const { engine } = soundManager;
+  slider('Volume', soundManager.volume, (value) => soundManager.setVolume(value));
+  slider('Battle sounds', engine.level('effects'), (value) => engine.setLevel('effects', value));
+  slider('Voices', engine.level('voices'), (value) => engine.setLevel('voices', value));
+  slider('Interface sounds', engine.level('interface'), (value) => engine.setLevel('interface', value));
+  select<'on' | 'off'>('Subtitles', 'The words of units and the announcer', subtitlesOn() ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (value) => setSubtitles(value === 'on'));
   select<UiSize>('Interface size', '', getUiSize(), [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], setUiSize);
   select<QualitySetting>('Graphics', next || 'Automatic steps down on slow machines', getQualitySetting(),
     [['auto', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], setQualitySetting);

@@ -13,7 +13,7 @@ body[data-race='zerg'] {
 }
 
 /* The HUD is laid out for a 1080 px high screen and scales with the window */
-#console, #minimap, #camera-slots, #resource-hud, #match-hud, #corner-buttons, #coach, #observer, #observer-score, #alert-panel, #order-warning, #mode-indicator, #drill, #scenario-hud, .toast { zoom: var(--ui); }
+#console, #minimap, #camera-slots, #resource-hud, #match-hud, #corner-buttons, #coach, #observer, #observer-score, #alert-panel, #order-warning, #subtitles, #mode-indicator, #drill, #scenario-hud, .toast { zoom: var(--ui); }
 
 /* Cut-corner plate. The element itself is the border; ::before is the face. */
 .plate { position: relative; isolation: isolate; background: linear-gradient(180deg, var(--trim), var(--trim-dim) 45%); --cut: 10px;
@@ -34,12 +34,12 @@ body[data-race='zerg'] {
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; text-align: center; font: 600 12px/1.35 var(--display); color: var(--key); background: rgba(0, 0, 0, .5); border: 1px solid var(--trim-dim); border-bottom-width: 2px; border-radius: 3px; }
 
 /* Options: a label on the left, a control on the right */
-.options { display: grid; grid-template-columns: auto minmax(170px, 230px); gap: 12px 24px; align-items: center; font: 15px var(--font); color: var(--ink); }
+.options { display: grid; grid-template-columns: auto minmax(170px, 230px); gap: 7px 24px; align-items: center; font: 15px var(--font); color: var(--ink); }
 .options small { display: block; color: var(--dim); font-size: 13px; }
-.options select { width: 100%; padding: 9px 10px; font: 500 15px var(--font); color: var(--ink); background: #060c14; border: 1px solid var(--trim-dim); border-radius: 2px; }
+.options select { width: 100%; padding: 7px 10px; font: 500 15px var(--font); color: var(--ink); background: #060c14; border: 1px solid var(--trim-dim); border-radius: 2px; }
 .options .btn.small { padding: 9px 16px; font-size: 15px; }
 .options .import-report { grid-column: 1 / -1; max-width: 520px; margin: 0; color: var(--dim); font-size: 14px; } .options .import-report.bad { color: #ff8a78; } .options .import-report:empty { display: none; }
-.options input[type='range'] { width: 100%; accent-color: var(--trim); }
+.options input[type='range'] { width: 100%; margin: 0; accent-color: var(--trim); }
 .options select:focus-visible, .options input:focus-visible { outline: 2px solid var(--trim-hot); outline-offset: 1px; }
 
 /* Full-screen layers over the match */
@@ -69,6 +69,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; text-align: cent
 /* Messages */
 #alert-panel { position: fixed; top: 15%; left: 50%; transform: translateX(-50%); display: none; z-index: 50; pointer-events: none; user-select: none; padding: 8px 60px; white-space: nowrap; font: 700 25px var(--display); color: #ff8370; text-shadow: 0 2px 4px #000; background: linear-gradient(90deg, transparent, rgba(60, 8, 4, .78) 25% 75%, transparent); }
 #order-warning { position: fixed; bottom: 276px; left: 50%; transform: translateX(-50%); display: none; z-index: 50; pointer-events: none; user-select: none; padding: 4px 34px; font: 600 19px var(--font); color: #ffd35c; text-shadow: 0 1px 3px #000; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .6) 22% 78%, transparent); }
+#subtitles { position: fixed; bottom: 316px; left: 50%; transform: translateX(-50%); display: none; z-index: 49; pointer-events: none; user-select: none; max-width: 640px; padding: 5px 34px; text-align: center; font: 500 18px var(--font); color: var(--ink); text-shadow: 0 1px 3px #000; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, .66) 14% 86%, transparent); }
+#subtitles.shown { display: block; } #subtitles.announcer { color: var(--trim-hot); }
 #mode-indicator { position: fixed; left: 50%; bottom: 232px; transform: translateX(-50%); z-index: 10; display: none; padding: 5px 34px; pointer-events: none; user-select: none; white-space: nowrap; font: 600 16px var(--font); color: var(--trim-hot); text-shadow: 0 1px 2px #000; background: linear-gradient(90deg, transparent, rgba(3, 7, 12, .8) 20% 80%, transparent); }
 .toast { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 300; padding: 12px 30px; pointer-events: none; font: 600 18px var(--display); color: #ffd968; animation: layer-in .3s; transition: opacity .5s; }
 

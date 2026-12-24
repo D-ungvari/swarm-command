@@ -241,7 +241,7 @@ export function commandSystem(
           } });
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff6600, gameTime);
           events?.emit({ type: 'camera-shake', amount: 8 }); // Yamato is the biggest gun — heavy shake
-          events?.emit({ type: 'sound', cue: 'yamato' });
+          events?.emit({ type: 'sound', cue: 'yamato', x: posX[bestTgt], y: posY[bestTgt] });
         }
         break;
       }
@@ -321,6 +321,7 @@ export function commandSystem(
           posY[tgt] = posY[eid];
           movePathIndex[tgt] = -1; // stop movement
           emitCommandPing(events, posX[eid], posY[eid], 0xcc44ff, gameTime);
+          events?.emit({ type: 'sound', cue: 'abduct', x: posX[eid], y: posY[eid] });
         }
         break;
       }
@@ -352,6 +353,7 @@ export function commandSystem(
             }
           }
           emitCommandPing(events, cmd.wx!, cmd.wy!, 0x00ccff, gameTime);
+          events?.emit({ type: 'sound', cue: 'emp', x: cmd.wx!, y: cmd.wy! });
           break; // only one Ghost casts per command
         }
         break;
@@ -386,6 +388,7 @@ export function commandSystem(
             }
           }
           emitCommandPing(events, cmd.wx!, cmd.wy!, 0x8844ff, gameTime);
+          events?.emit({ type: 'sound', cue: 'cloud', x: cmd.wx!, y: cmd.wy! });
           break; // only one Viper casts per command
         }
         break;
@@ -405,6 +408,7 @@ export function commandSystem(
           parasiticBombEndTime[bestTgt] = gameTime + PARASITIC_BOMB_DURATION;
           parasiticBombCasterFaction[bestTgt] = myFac;
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4488, gameTime);
+          events?.emit({ type: 'sound', cue: 'cloud', x: posX[bestTgt], y: posY[bestTgt] });
           break; // only one Viper casts per command
         }
         break;
@@ -425,6 +429,7 @@ export function commandSystem(
           hpCurrent[bestTgt] -= VIPER_CONSUME_HP_COST;
           energy[eid] = Math.min(200, energy[eid] + VIPER_CONSUME_ENERGY);
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x66ff44, gameTime);
+          events?.emit({ type: 'sound', cue: 'consume', x: posX[bestTgt], y: posY[bestTgt] });
           break; // one Viper per command
         }
         break;
@@ -462,7 +467,7 @@ export function commandSystem(
           energy[eid] -= TRANSFUSE_ENERGY_COST;
           hpCurrent[bestTgt] = Math.min(hpMax[bestTgt], hpCurrent[bestTgt] + TRANSFUSE_HEAL);
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x44ff44, gameTime);
-          events?.emit({ type: 'sound', cue: 'transfuse' });
+          events?.emit({ type: 'sound', cue: 'transfuse', x: posX[bestTgt], y: posY[bestTgt] });
         }
         break;
       }
@@ -505,7 +510,6 @@ export function commandSystem(
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
           atkLastTime[eid] = gameTime; // set cooldown start
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
-          events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
         }
         break;
       }
@@ -945,7 +949,6 @@ export function commandSystem(
           effect = effectRejected('queue-full');
         }
         emitCommandPing(events, wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
-        if (units.length > 0) events?.emit({ type: 'sound', cue: 'voice-line', unitType: unitType[units[0]], action: 'command' });
         break;
       }
     }

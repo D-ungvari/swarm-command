@@ -125,7 +125,6 @@ describe('simulation session', () => {
     expect(selected[unit]).toBe(1);
     expect(events.drain()).toEqual([
       { type: 'sound', cue: 'select-unit', unitType: UnitType.Marine },
-      { type: 'sound', cue: 'voice-line', unitType: UnitType.Marine, action: 'select' },
     ]);
   });
 
@@ -193,7 +192,7 @@ describe('simulation session', () => {
 
     const emitted = events.drain();
     expect(hpCurrent[target], JSON.stringify(emitted)).toBeLessThan(35);
-    expect(emitted).toContainEqual({ type: 'sound', cue: 'attack-at', x: 32, y: 32 });
+    expect(emitted).toContainEqual(expect.objectContaining({ type: 'sound', cue: 'attack-at', x: 32, y: 32, unitType: UnitType.Marine }));
     expect(emitted.some((event) => event.type === 'projectile')).toBe(true);
     expect(emitted.some((event) => event.type === 'damage-indicator')).toBe(true);
   });
@@ -366,6 +365,6 @@ describe('simulation session', () => {
       clearEntity: () => {},
     });
 
-    expect(events.drain()).toContainEqual({ type: 'sound', cue: 'production-complete' });
+    expect(events.drain()).toContainEqual({ type: 'sound', cue: 'production-complete', unitType: UnitType.Marine, faction: Faction.Terran });
   });
 });

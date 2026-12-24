@@ -98,16 +98,6 @@ export const MAX_DAMAGE_EVENTS = 64;
 export const DAMAGE_EVENT_LIFETIME = 0.8; // seconds
 export const damageEvents: DamageEvent[] = [];
 
-// ── Under-attack tracking (for player alerts) ──
-let lastTerranHitTime = 0;
-let lastTerranHitX = 0;
-let lastTerranHitY = 0;
-
-/** Returns the position and time of the most recent hit on a Terran entity */
-export function getLastTerranHit(): { x: number; y: number; time: number } {
-  return { x: lastTerranHitX, y: lastTerranHitY, time: lastTerranHitTime };
-}
-
 /** Units on the shared vehicle and ship upgrades. */
 const VEHICLES = new Set<number>([
   UnitType.SiegeTank, UnitType.Hellion, UnitType.WidowMine, UnitType.Cyclone, UnitType.Thor, UnitType.Battlecruiser, UnitType.Viking,
@@ -145,7 +135,6 @@ function strike(world: World, eid: number, victim: number, damage: number, gameT
   hpCurrent[victim] -= dealt;
   lastCombatTime[victim] = lastCombatTime[eid] = gameTime;
   events?.emit({ type: 'damage-indicator', damage: { x: posX[victim], y: posY[victim], amount: dealt, time: gameTime, color: faction[victim] === Faction.Terran ? 0xff4444 : 0xaaddff } });
-  if (faction[victim] === Faction.Terran) { lastTerranHitTime = gameTime; lastTerranHitX = posX[victim]; lastTerranHitY = posY[victim]; }
   if (hpCurrent[victim] <= 0) { killCount[eid]++; updateVeterancy(eid); }
   else if (gameTime >= nextHelpCall[victim]) { nextHelpCall[victim] = gameTime + 0.5; callForHelp(world, victim, eid); }
 }
@@ -156,7 +145,7 @@ function fireIntoZone(world: World, eid: number, gameTime: number, resources: Re
   targetEntity[eid] = target || -1;
   if (target === 0 || gameTime - atkLastTime[eid] < DEFENDER_ZONE.cooldown) return;
   atkLastTime[eid] = gameTime;
-  events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
+  events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], form: true, toX: posX[target], toY: posY[target] });
   strike(world, eid, target, DEFENDER_ZONE.damage + 5 * getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType), gameTime, resources, events);
 }
 
@@ -350,7 +339,10 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Fire!
     atkLastTime[eid] = gameTime;
     atkFlashTimer[eid] = FLASH_DURATION;
-    events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid] });
+    events?.emit({
+      type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], structureType: buildingType[eid], toX: posX[tgt], toY: posY[tgt], versusAir,
+      form: sm === SiegeMode.Sieged || hellbatMode[eid] === 1 || (unitType[eid] === UnitType.Viking && isAir[eid] === 0),
+    });
 
     if (sm === SiegeMode.Sieged || unitType[eid] === UnitType.Baneling) {
       events?.emit({ type: 'camera-shake', amount: atkSplash[eid] * 1.5 });
@@ -421,13 +413,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       }
     }
 
-    // Track Terran under-attack for player alerts
-    if (faction[tgt] === Faction.Terran) {
-      lastTerranHitTime = gameTime;
-      lastTerranHitX = posX[tgt];
-      lastTerranHitY = posY[tgt];
-    }
-
     // Mutalisk glaive bounce — hits 2 additional targets at reduced damage (9→3→1)
     if (unitType[eid] === UnitType.Mutalisk) {
       const bounceRange = 1.5 * TILE_SIZE; // 1.5 tiles
@@ -483,13 +468,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         events?.emit({ type: 'damage-indicator', damage: {
           x: posX[nearestEid], y: posY[nearestEid], amount: bounceDmg, time: gameTime, color: bounceColor,
         } });
-
-        // Track Terran under-attack for bounce hits too
-        if (faction[nearestEid] === Faction.Terran) {
-          lastTerranHitTime = gameTime;
-          lastTerranHitX = posX[nearestEid];
-          lastTerranHitY = posY[nearestEid];
-        }
 
         if (hpCurrent[nearestEid] <= 0) {
           killCount[eid]++;

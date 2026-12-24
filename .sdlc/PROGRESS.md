@@ -13,6 +13,9 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Known: Terran won all twelve of those matches. Siege Tanks still get stuck now and then in gaps between structures, since paths ignore how wide a unit is.
 - Next: strength of the computer Zerg, performance on real hardware, playtest AI difficulty.
 
+- Audio upgrade: effects, unit voices and announcers are in the game, with volume groups and subtitles. Evidence: typecheck PASS; `vitest` 641 passed; a 14-minute computer match asked for no sound that doesn't exist; Chromium played the greeting, selection and order lines for both races. Not verified by ear in a match.
+- Model rework paused; see `.sdlc/model-wip/README.md`.
+
 ## Current Phase
 BLOCKED — E06 parent awaits exact B02/B03 reference evidence for morph inheritance.
 

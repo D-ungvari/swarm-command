@@ -1,7 +1,8 @@
 export type SoundCue =
   | 'stim-activation' | 'siege-mode' | 'cloak-toggle' | 'yamato' | 'snipe' | 'transfuse'
   | 'gather' | 'production-complete' | 'death'
-  | 'bile-impact' | 'fungal-growth' | 'attack-at' | 'voice-line' | 'select-unit' | 'select';
+  | 'bile-impact' | 'fungal-growth' | 'attack-at' | 'select-unit' | 'select'
+  | 'scan' | 'emp' | 'cloud' | 'abduct' | 'consume' | 'gadget' | 'hit-small';
 
 export interface DamageIndicatorEvent {
   readonly x: number;
@@ -12,9 +13,26 @@ export interface DamageIndicatorEvent {
   readonly isMiss?: boolean;
 }
 
+export interface SoundEvent {
+  readonly type: 'sound';
+  readonly cue: SoundCue;
+  readonly x?: number;
+  readonly y?: number;
+  readonly faction?: number;
+  readonly unitType?: number;
+  readonly structureType?: number;
+  /** An attack made in the attacker's second shape, or against something in the air, and where it lands. */
+  readonly form?: boolean;
+  readonly versusAir?: boolean;
+  readonly toX?: number;
+  readonly toY?: number;
+  /** Selected with a control group key instead of a click. */
+  readonly recalled?: boolean;
+}
+
 /** Data-only effects emitted by simulation/input systems and consumed by presentation adapters. */
 export type SimulationEvent =
-  | { readonly type: 'sound'; readonly cue: SoundCue; readonly unitType?: number; readonly action?: 'select' | 'command'; readonly x?: number; readonly y?: number }
+  | SoundEvent
   | { readonly type: 'projectile'; readonly fromX: number; readonly fromY: number; readonly toX: number; readonly toY: number; readonly unitType: number; readonly speed: number; readonly time: number; /** Set for weapon attacks, whose visuals come from the attacker itself. */ readonly attacker?: number }
   | { readonly type: 'build-failed'; readonly faction: number; readonly reason: string }
   | { readonly type: 'drop-pod'; readonly x: number; readonly y: number; readonly time: number; readonly delay: number }

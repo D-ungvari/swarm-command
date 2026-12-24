@@ -27,7 +27,7 @@ export function scannerSweep(world: World, owner: Faction, x: number, y: number,
   const scans = scansByWorld.get(world) ?? [];
   scansByWorld.set(world, scans);
   scans.push({ x, y, faction: owner, start: gameTime, end: gameTime + SCAN_DURATION });
-  events?.emit({ type: 'sound', cue: 'cloak-toggle', x, y });
+  events?.emit({ type: 'sound', cue: 'scan', x, y });
 }
 
 /** Drop a MULE. Given a mineral patch it starts mining as soon as it is out of the pod. */

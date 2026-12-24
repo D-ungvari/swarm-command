@@ -112,7 +112,7 @@ export function productionSystem(
     }
 
     const newEid = spawnFn(uType, fac, sx, sy);
-    events?.emit({ type: 'sound', cue: 'production-complete' });
+    events?.emit({ type: 'sound', cue: 'production-complete', unitType: uType, faction: fac });
 
     if (rallyX[eid] >= 0 && newEid > 0) {
       const isWorker = hasComponents(world, newEid, WORKER);

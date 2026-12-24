@@ -9,7 +9,7 @@ import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { Faction } from '../constants';
 import type { CameraView } from '../input/CameraView';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
-import { getSelectionController } from '../input/SelectionController';
+import { getSelectionController, type SelectionController } from '../input/SelectionController';
 import { isTileVisible } from './FogSystem';
 
 // Session state lives in the world-owned SelectionController.
@@ -64,6 +64,7 @@ export function selectionSystem(
 
       case CommandType.ControlGroupRecall:
         if (cmd.data !== undefined) controller.recallControlGroup(cmd.data, playerFaction);
+        recalled(world, controller, events);
         break;
 
       case CommandType.ControlGroupAdd:
@@ -141,10 +142,17 @@ function ownedSelection(world: World, playerFaction: Faction): number {
   return count;
 }
 
+/** A unit answers the control group key too, but patiently: the key is pressed far more often than units are clicked. */
+function recalled(world: World, controller: SelectionController, events?: SimulationEventSink): void {
+  const eid = controller.getSelectedEntityIds()[0] ?? 0;
+  if (eid > 0 && hasComponents(world, eid, UNIT_TYPE)) events?.emit({ type: 'sound', cue: 'select-unit', unitType: unitType[eid], recalled: true });
+}
+
 function announce(world: World, eid: number, own: boolean, events?: SimulationEventSink): void {
   if (own && hasComponents(world, eid, UNIT_TYPE) && unitType[eid] > 0) {
     events?.emit({ type: 'sound', cue: 'select-unit', unitType: unitType[eid] });
-    events?.emit({ type: 'sound', cue: 'voice-line', unitType: unitType[eid], action: 'select' });
+  } else if (hasComponents(world, eid, BUILDING)) {
+    events?.emit({ type: 'sound', cue: 'select', structureType: buildingType[eid], faction: faction[eid] });
   } else {
     events?.emit({ type: 'sound', cue: 'select' });
   }

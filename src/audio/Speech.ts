@@ -35,6 +35,7 @@ export class Speech {
   private readonly waiting: Notice[] = [];
   private readonly said = new Map<Notice, number>();
   private readonly last = new Map<string, number>();
+  private greetBy = 0;
   private clicks = 0;
   private clickedType = 0;
   private clickedAt = 0;
@@ -51,9 +52,19 @@ export class Speech {
     if (zerg !== undefined) { const cast = ANNOUNCERS[zerg ? 'zerg' : 'terran']; if (cast) this.engine.load(cast.file); }
   }
 
+  /** Say the opening line as soon as its file has arrived. */
+  greet(): void { this.greetBy = performance.now() + 8000; }
+
   /** The player selected a unit of this type. */
-  selected(type: number): void {
+  selected(type: number, byKey = false): void {
     const now = this.engine.now;
+    if (byKey) {
+      if (type !== this.clickedType || now - this.clickedAt > 6) this.say(type, 'select', 2);
+      this.clickedType = type;
+      this.clickedAt = now;
+      this.clicks = 0;
+      return;
+    }
     this.clicks = type === this.clickedType && now - this.clickedAt < 4 ? this.clicks + 1 : 1;
     this.clickedType = type;
     this.clickedAt = now;
@@ -122,6 +133,7 @@ export class Speech {
   }
 
   update(zerg: boolean): void {
+    if (this.greetBy > 0 && (performance.now() > this.greetBy || this.announce('start', zerg))) this.greetBy = 0;
     if (this.waiting.length === 0 || this.announcing) return;
     this.waiting.sort((a, b) => NOTICES[b].rank - NOTICES[a].rank);
     this.speak(this.waiting.shift()!, zerg);

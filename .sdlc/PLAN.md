@@ -37,10 +37,12 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Replays remember map, starting minerals, rules and the picked build
 - [ ] Computer Terran on machines (mech) is the weakest plan, about 0.3 of the supply share behind
 - [ ] Wide units find ways that are wide enough for them
-- [ ] Major audio upgrade
-  - [ ] Voice lines for every unit of both races: ready, selected, move, attack, ability, under attack, repeated clicks, death. Several of each, original wording and voices, no recordings from StarCraft
-  - [ ] Announcer for both races: under attack, not enough minerals, gas or supply, research and structure complete
-  - [ ] Better weapon, impact, ability, structure and interface sounds, placed in the world and mixed so that large fights stay readable
+- [x] Major audio upgrade
+  - [x] Voice lines for every unit of both races: ready, selected, move, attack, ability, under attack, repeated clicks, death. Several of each, original wording and voices, no recordings from StarCraft
+  - [x] Announcer for both races: under attack, not enough minerals, gas or supply, research and structure complete
+  - [x] Better weapon, impact, ability, structure and interface sounds, placed in the world and mixed so that large fights stay readable
+  - [ ] Listen through the voice lines and the mix in a real match
+- [ ] Rework of every model: Zergling and new materials are in, the rest waits in `.sdlc/model-wip/`
 - [x] Shift-queued structures show on the ground: green see-through models in a frame, joined in building order; sites may not overlap, and the SCV waits at a site until it can be paid for
 - [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
 - [x] AI on an equal start: real builders, timed expansions, gas, Lair and Hive, tanks and Medivacs
@@ -193,3 +195,6 @@ src/
 - **Fixed timestep**: 60 tick/sec simulation, variable render
 - **Sim and view are separate**: the simulation emits events, the 3D view draws them
 - **180° rotational symmetry**: All maps mirror about center (64,64)
+
+## Audio
+178 effects (`tools/audio/effects.py`, then edited by ear; `tools/audio/masters` holds the originals now), 403 spoken lines for the Terran units, 349 calls for the Zerg units and 50 announcer lines, in `public/audio`. `src/audio/manifest.json` is written by the tools. In the game: `SoundManager` is what the match calls, `WorldEars` watches the world after every step for changes that make a sound, `Speech` decides who may talk, `cues.ts` says which sound belongs to what, `AudioEngine` mixes. Sounds fade and pan with distance from the camera and stay silent in the fog. The under-attack alert now works for Zerg players too.

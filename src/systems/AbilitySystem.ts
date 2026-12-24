@@ -381,7 +381,7 @@ function processWidowMineSentinel(world: World, gameTime: number, events?: Simul
     });
 
     // Sound + camera shake
-    events?.emit({ type: 'sound', cue: 'attack-at', x: mx, y: my });
+    events?.emit({ type: 'sound', cue: 'attack-at', x: mx, y: my, unitType: UnitType.WidowMine, toX: posX[nearestEid], toY: posY[nearestEid] });
     events?.emit({ type: 'camera-shake', amount: 4 }); // Medium shake for sentinel missile
   }
 }
@@ -437,7 +437,7 @@ function processCorrosiveBile(world: World, gameTime: number, events?: Simulatio
       }
     }
 
-    events?.emit({ type: 'sound', cue: 'bile-impact' });
+    events?.emit({ type: 'sound', cue: 'bile-impact', x: bx, y: by });
     events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
 
     // Reset bile state
@@ -471,7 +471,7 @@ function processKD8Charge(world: World, gameTime: number, events?: SimulationEve
       }
     }
 
-    events?.emit({ type: 'sound', cue: 'attack-at', x: kx, y: ky });
+    events?.emit({ type: 'sound', cue: 'hit-small', x: kx, y: ky });
     events?.emit({ type: 'camera-shake', amount: 3 }); // KD8 Charge — light shake
 
     // Reset KD8 state
@@ -514,7 +514,7 @@ function processSnipes(world: World, gameTime: number, events?: SimulationEventS
     atkFlashTimer[eid] = 0.12;
     events?.emit({ type: 'projectile', fromX: posX[eid], fromY: posY[eid], toX: posX[target], toY: posY[target], unitType: UnitType.Ghost, speed: 900, time: gameTime });
     emitDamageIndicator(events, { x: posX[target], y: posY[target], amount: damage, time: gameTime, color: 0x00ccff });
-    events?.emit({ type: 'sound', cue: 'snipe' });
+    events?.emit({ type: 'sound', cue: 'snipe', x: posX[eid], y: posY[eid] });
   }
 }
 
@@ -548,7 +548,7 @@ function processFungalGrowth(world: World, gameTime: number, events?: Simulation
       }
     }
 
-    events?.emit({ type: 'sound', cue: 'fungal-growth' });
+    events?.emit({ type: 'sound', cue: 'fungal-growth', x: fx, y: fy });
     events?.emit({ type: 'camera-shake', amount: 3 }); // Fungal — light shake
 
     // Reset fungal state

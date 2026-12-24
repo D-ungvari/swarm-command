@@ -1,4 +1,4 @@
-import { lerp, ModelBuilder, noise3, S, smooth, TAU, type AnimState, type Model, type Poses, type Sculpt, type Surface, type Vec3 } from '../../../kit';
+import { Detail, lerp, ModelBuilder, noise3, S, smooth, TAU, type AnimState, type Model, type Poses, type Sculpt, type Surface, type Vec3 } from '../../../kit';
 import { blister, clawSleeves, during, frac, grid, HIDE, lake, put, thorn } from './organParts';
 import { addRoots, along, glowPair, growBody, grown, mix, muscle, polar, scale, squarish, step, tusk } from './shared';
 
@@ -50,11 +50,18 @@ const BAND = { ...S.chitinTeam, color: 0xa86692, rough: 0.36, team: 0.85 };
 const RIM = mix(HIDE.shell, HIDE.shellRim, 0.55);
 const CRADLE: Vec3 = [-0.2, 0.15, 0.93];
 
+/** Wet, cloudy glass. */
+function milk(deep: number, hot: number, strength: number): ReturnType<typeof glowPair> {
+  const pair = glowPair(deep, hot, strength);
+  return { deep: { ...pair.deep, rough: 0.14, glow: strength * 0.4, detail: Detail.Fluid }, hot: { ...pair.hot, rough: 0.14, detail: Detail.Fluid } };
+}
+
 /** Coiled, many-chambered shell. Half-formed limbs twitch in its lit chambers, and at its mouth three arms work on a creature in a cradle. */
 export function evolutionChamber(): Model {
   const b = new ModelBuilder();
-  const brood = glowPair(0x07234e, 0x1f8ae0, 0.85);
-  const bright = glowPair(0x1c78d8, 0x52bcff, 1.5);
+  // Milky glass, bone to straw: no colour of a player and none of another den
+  const brood = milk(0x86714c, 0xdccca2, 0.12);
+  const bright = milk(0xe8d8aa, 0xfff2cc, 1.35);
   b.part('root').part('coil', [CENTRE[0], 0, CENTRE[2]], 'root');
   for (let k = 0; k < CELLS; k++) {
     const t = (k + MID) / PER_TURN;
@@ -72,7 +79,7 @@ export function evolutionChamber(): Model {
   ];
   REACH.forEach((p, i) => b.part(ARMS[i][0], p[0], 'root').part(ARMS[i][1], p[1], ARMS[i][0]));
   b.part('cradle', CRADLE, 'root').part('body', [CRADLE[0], CRADLE[1] + 0.05, CRADLE[2]], 'cradle')
-    .part('limbL', [CRADLE[0] - 0.12, CRADLE[1] + 0.2, CRADLE[2] + 0.04], 'body').part('limbR', [CRADLE[0] + 0.12, CRADLE[1] + 0.2, CRADLE[2] + 0.04], 'body').part('slime', CRADLE, 'cradle').part('spill', [-0.1, 0.1, 0.55], 'root');
+    .part('limbL', [CRADLE[0] - 0.12, CRADLE[1] + 0.2, CRADLE[2] + 0.04], 'body').part('limbR', [CRADLE[0] + 0.12, CRADLE[1] + 0.2, CRADLE[2] + 0.04], 'body').part('slime', CRADLE, 'cradle').part('spill', [0, 0, 0.05], 'root');
 
   addFoot(b);
   for (let k = 0; k < CELLS; k++) addCell(b, k, brood, bright);
@@ -186,30 +193,30 @@ function limb(k: number, t: number, f: number, r: number): Sculpt[] {
 function addHeart(b: ModelBuilder, brood: ReturnType<typeof glowPair>): void {
   const [x, y, z] = HEART;
   const [w, h] = [0.41, 0.42];
-  /** Darkness of the curled thing, seen through the skin from the front and above. */
-  const curled = (px: number, py: number, back: number): number => {
-    const pz = back * 0.74 - py * 0.67 + 0.12;
-    const a = Math.atan2(px, pz);
-    const q = Math.hypot(px, pz) / w;
-    const turn = (a + Math.PI) / TAU;
-    const line = 0.24 + turn * 0.34;
-    const spine = step(0.15 - turn * 0.08, 0.04, Math.abs(q - line)) * (0.75 + 0.25 * Math.cos(a * 11));
-    const head = step(0.24, 0.13, Math.hypot(px / w + 0.02, pz / w + 0.34));
-    return Math.max(spine, head) * step(0.8, 0.6, q);
-  };
   b.addSculpt('heart', grid(48, 16, true, (u, v) => {
     const a = u * TAU;
     const e = v * Math.PI * 0.5;
     const n = noise3(Math.sin(a) * 1.6, v * 1.6, Math.cos(a) * 1.6);
     const r = w * Math.cos(e) * (1 + n * 0.12) + (v === 1 ? 0.004 : 0);
     const up = Math.sin(e) * h * (1 + n * 0.1);
-    const bump = 1 + curled(Math.sin(a) * r, up, Math.cos(a) * r) * 0.07;
-    return [x + Math.sin(a) * r * bump, y + up * bump, z + Math.cos(a) * r * bump];
+    return [x + Math.sin(a) * r, y + up, z + Math.cos(a) * r];
   }, (_u, v, p) => {
     const vein = Math.abs(noise3(p[0] * 5 + 2, p[1] * 5, p[2] * 5)) * 3.4;
-    const skin = mix(brood.deep, brood.hot, step(0, 0.6, v) * Math.min(1, 0.35 + vein));
-    return mix(skin, { ...brood.deep, color: 0x2a1426, glow: 0.03 }, curled(p[0] - x, p[1] - y, p[2] - z) * 0.9);
+    return mix(brood.deep, brood.hot, step(0, 0.6, v) * Math.min(1, 0.35 + vein));
   }));
+  // What sleeps in it lies curled up against the skin: big head, ridged back, tail and claws tucked in. `across` and `up` as the player sees them
+  const lying = (across: number, up2: number, out: number): Vec3 => {
+    const deep = Math.sqrt(1 - across ** 2 - up2 ** 2);
+    return [x + across * w * out, y + (up2 * 0.56 + deep * 0.83) * h * out, z + (deep * 0.56 - up2 * 0.83) * w * out];
+  };
+  const dark: Surface = { ...S.flesh, color: 0x3c1420, rough: 0.2 };
+  const pale: Surface = { ...S.flesh, color: 0x8a3c34, rough: 0.2 };
+  const wet = (u: number, px: number, py: number, pz: number): Surface => mix(dark, pale, 0.5 + 0.5 * Math.sin(u * 60) * step(0.2, 0.35, u) + noise3(px * 12, py * 12, pz * 12) * 0.5);
+  b.addSculpt('heart', tusk([lying(-0.02, 0.2, 0.96), lying(-0.3, 0.42, 0.97), lying(-0.5, 0.2, 0.95), lying(-0.56, -0.14, 0.97), lying(-0.3, -0.48, 0.98), lying(0.12, -0.52, 0.98), lying(0.42, -0.3, 0.98), lying(0.42, 0, 0.99), lying(0.2, 0.06, 0.99)],
+    [0.045, 0.105, 0.07, 0.092, 0.094, 0.078, 0.058, 0.036, 0.004], { segments: 10, steps: 30, rings: 13, ringDepth: 0.16, paint: wet }));
+  for (const [a, c, e] of [[[-0.44, -0.02], [-0.18, 0.04], [-0.1, -0.16]], [[-0.34, -0.3], [-0.06, -0.16], [0.06, -0.3]]] as const) {
+    b.addSculpt('heart', tusk([lying(a[0], a[1], 1), lying(c[0], c[1], 1.04), lying(e[0], e[1], 1)], [0.036, 0.026, 0.002], { segments: 6, steps: 7, paint: wet }));
+  }
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU + 0.3;
     const l = 0.72 + noise3(i * 2.7, 4, 9) * 0.35;
@@ -240,7 +247,7 @@ function addMantle(b: ModelBuilder, reach: (out: number, up: number, ahead: numb
     return reach(Math.cos(a) * r, Math.sin(a) * r * 0.95, A[k] + frill * 0.7);
   }, (u, v) => {
     const k = Math.round(v * 8);
-    if (k > 6) return { ...S.flesh, color: 0x174a86, glow: 0.45 };
+    if (k > 6) return { ...S.flesh, color: 0x8f7c5e, glow: 0.25 };
     return mix(mix(HIDE.plumDark, HIDE.gum, k < 5 ? 0.45 + 0.55 * Math.sin(u * TAU * 11 + Math.sin(u * TAU * 2) * 1.5) : 0.2), HIDE.plumDark, k === 6 ? 0.8 : 0);
   }));
   // Feelers under the lip
@@ -307,8 +314,8 @@ function addCradle(b: ModelBuilder, brood: ReturnType<typeof glowPair>, bright: 
   ];
   for (const [points, w] of cords) b.addSculpt('root', tusk(points, [w * 1.4, w, w * 0.95, w * 1.3], { segments: 8, steps: 18, rings: 14, ringDepth: 0.24, paint: (u, px, py, pz) => mix(mix(HIDE.gum, HIDE.plum, 0.5 + 0.5 * Math.sin(u * 5)), HIDE.plumDark, step(0, 0.5, noise3(px * 9, py * 9, pz * 9)) * 0.7) }));
   for (const [x2, z2, r, k] of [[-0.62, 1.08, 0.075, 7], [-0.98, 0.32, 0.08, 9], [0.32, 1.2, 0.085, 11]] as const) put(b, 'root', blister({ at: [x2, 0.12, z2], normal: [x2 * 0.5, 1, z2 * 0.4] }, r, brood, k, 0.5, HIDE.plum, 12));
-  // The womb runs out over the foot at the end
-  b.addSculpt('spill', lake([-0.1, 0.08, 0.52], 0.78, brood, 3, (_x, z) => 0.16 * step(1.15, 0.45, z)));
+  // The womb runs out at the end and lies round the foot
+  b.addSculpt('spill', lake([0, 0.012, 0.05], 1.55, glowPair(0x4a3f2c, 0x9a8c6a, 0.05), 3));
   put(b, 'root', blister({ at: [0.72, 0.15, 0.98], normal: [0.3, 1, 0.5] }, 0.1, brood, 2, 0.45, HIDE.plum));
   put(b, 'root', blister({ at: [-0.88, 0.15, 0.66], normal: [-0.5, 1, 0.5] }, 0.12, brood, 5, 0.45, HIDE.plum));
 }
@@ -363,9 +370,10 @@ function animate(p: Poses, s: AnimState): void {
   const h = p.heart;
   h.sx = h.sz = 1 + stroke * 0.5 - s.death * 0.12;
   h.sy = (0.94 + stroke) * (1 - smooth(s.death * 2) * 0.62);
-  h.ry = Math.sin(clock * 0.31) * 0.5 + busy * Math.sin(clock * 1.9) * 0.25;
+  h.ry = Math.sin(clock * 0.31) * 0.35 + busy * Math.sin(clock * 1.9) * 0.25;
 
-  scale(p.spill, 0.001 + smooth((s.death - 0.15) * 1.5));
+  p.spill.sx = p.spill.sz = s.death > 0.15 ? 0.6 + 0.4 * smooth((s.death - 0.15) * 1.5) : 0.001;
+  if (s.death > 0) p.root.sy *= 1 - 0.4 * smooth(s.death);
 
   const gulp = Math.sin(clock * 1.3);
   const m = p.mantle;

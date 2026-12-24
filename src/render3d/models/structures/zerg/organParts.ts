@@ -286,18 +286,18 @@ export function puff(at: Vec3, r: number, glow: Glow, seed = 0, segments = 12, r
   });
 }
 
-/** Flat, ragged lake of spilt matter around `at`; `level` gives the height of the ground under it. */
-export function lake(at: Vec3, r: number, glow: Glow, seed: number, level: (x: number, z: number) => number): Sculpt {
-  const hot = { ...glow.hot, detail: Detail.Fluid };
-  const deep = { ...glow.deep, detail: Detail.Fluid };
-  return grid(30, 4, true, (u, v) => {
+/** Flat puddle of spilt matter with fingers, no thicker than a skin. */
+export function lake(at: Vec3, r: number, glow: Glow, seed: number): Sculpt {
+  const hot = { ...glow.hot, rough: 0.14, detail: Detail.Fluid };
+  const deep = { ...glow.deep, rough: 0.14, glow: 0, detail: Detail.Fluid };
+  return grid(72, 5, true, (u, v) => {
     const a = u * TAU;
-    const q = 1 - v;
-    const l = q * r * (0.86 + noise3(Math.sin(a) * 2.2, seed, Math.cos(a) * 2.2) * 0.3 + Math.sin(a * 5 + seed) * 0.05);
-    const x = at[0] + Math.sin(a) * l;
-    const z = at[2] + Math.cos(a) * l;
-    return [x, at[1] + level(x, z) + 0.03 * Math.sqrt(1 - q * q), z];
-  }, (_u, v, p) => mix(deep, hot, step(0.1, 0.7, v + noise3(p[0] * 5, seed, p[2] * 5) * 0.4)));
+    const q = [1, 0.97, 0.88, 0.7, 0.4, 0.01][Math.round(v * 5)];
+    const x = Math.sin(a);
+    const z = Math.cos(a);
+    const l = q * r * (0.86 + Math.sin(a * 5 + seed + Math.sin(a * 2 + seed) * 1.4) * 0.07 + Math.sin(a * 9 + seed * 2 + Math.sin(a * 3) * 1.2) * 0.045 + Math.sin(a * 2 - seed) * 0.05);
+    return [at[0] + x * l, at[1] + [-0.012, 0.006, 0.014, 0.016, 0.016, 0.016][Math.round(v * 5)], at[2] + z * l];
+  }, (_u, v, p) => mix(deep, hot, step(0.1, 0.5, v) * step(0.1, 0.5, Math.abs(noise3(p[0] * 5, seed, p[2] * 5)) * 1.8)));
 }
 
 export interface RopeOptions { segments: number; perJoint: number; radius: (u: number, a: number) => number; paint: (u: number, a: number, p: Vec3) => Surface }

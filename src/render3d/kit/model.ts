@@ -84,6 +84,8 @@ export interface ModelMeta {
   strikeReach?: number;
   /** Units: engine glow points. Structures: chimneys, which smoke a little at rest and thickly while `busy`. */
   exhausts?: ReadonlyArray<{ part: string; at: Vec3 }>;
+  /** Structures: colour of what leaves the chimneys, instead of grey smoke. */
+  exhaustColor?: number;
   /** Structures: points where sparks fly while `busy`. */
   welds?: ReadonlyArray<{ part: string; at: Vec3 }>;
 }

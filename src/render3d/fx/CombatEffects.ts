@@ -828,12 +828,12 @@ export class CombatEffects {
     this.particles.spawn(Sprite.Smoke, { ...o, y: o.y + 0.4, vx: 0.35, vy: 1.1, life: 1.7, size: 0.4 + size * 0.1, endSize: 1.1 + size * 0.3, color: 0x24211f, alpha: 0.32, additive: 0, spin: spread(0.7) });
   }
 
-  /** Smoke from a chimney: a breath of it while the works rest, a thick column while they run. */
-  chimney(x: number, y: number, z: number, busy: number, dt: number, steam = false): void {
+  /** Smoke from a chimney: a breath of it while the works rest, a thick column while they run. Dark unless `color` is given: thinner steam or gas. */
+  chimney(x: number, y: number, z: number, busy: number, dt: number, color?: number): void {
     if (random() > dt * (1.6 + busy * 9.5) * (0.35 + this.bursts.density * 0.65)) return;
     this.particles.spawn(Sprite.Smoke, {
       x, y, z, vx: 0.25 + spread(0.14), vy: 0.75 + busy * 0.45 + random() * 0.25, vz: spread(0.14), life: 1.2 + busy * 0.5 + random() * 0.4,
-      size: 0.17 + busy * 0.1, endSize: 0.55 + busy * 0.55, color: steam ? 0xc8ccc4 : busy > 0.5 ? 0x6a645c : 0x9a948a, gain: 0.75, alpha: (0.2 + busy * 0.3) * (steam ? 0.42 : 1), additive: 0, drag: 0.35, spin: spread(0.8),
+      size: 0.17 + busy * 0.1, endSize: 0.55 + busy * 0.55, color: color ?? (busy > 0.5 ? 0x6a645c : 0x9a948a), gain: 0.75, alpha: (0.2 + busy * 0.3) * (color === undefined ? 1 : 0.42), additive: 0, drag: 0.35, spin: spread(0.8),
     });
   }
 

@@ -40,10 +40,9 @@ const JOINTS = 5;
 const armNames = ARMS.map((_, i) => Array.from({ length: JOINTS }, (_, k) => `arm${i}${k}`));
 const BUBBLES: ReadonlyArray<readonly [number, number, number, number]> = [[0.3, 0.42, 0.13, 3.1], [-0.38, 0.3, 0.1, 2.3], [0.02, 0.62, 0.085, 1.9], [0.42, 0.02, 0.09, 2.7], [-0.22, -0.18, 0.11, 3.7]];
 const bubbleNames = BUBBLES.map((_, i) => `bubble${i}`);
-/** Spores: the stool they come from, and the clouds that leave the hole at work. */
+/** Spores: the stool they come from. */
 const SPORES: ReadonlyArray<readonly [number, number]> = [[0, 0], [0, 0.5], [1, 0.3], [2, 0.7], [3, 0.15], [4, 0.55]];
 const sporeNames = SPORES.map((_, i) => `spore${i}`);
-const CLOUDS = ['cloudA', 'cloudB', 'cloudC', 'cloudD'] as const;
 
 const ROT = { ...HIDE.plum, color: 0x4a2b33, rough: 0.82 };
 const MOULD = { ...HIDE.plum, color: 0x6f6a4c, rough: 0.88 };
@@ -59,7 +58,6 @@ export function infestationPit(): Model {
   STOOLS.forEach(([x, z], i) => b.part(stoolNames[i], [x, 0.12, z], 'root'));
   STOOLS.forEach(([x, z, h], i) => b.part(`hat${i}`, [x, h, z], stoolNames[i]));
   SPORES.forEach(([k], i) => b.part(sporeNames[i], [STOOLS[k][0], STOOLS[k][2] + 0.06, STOOLS[k][1]], 'root'));
-  CLOUDS.forEach((name) => b.part(name, [HOLE[0], LEVEL + 0.1, HOLE[2]], 'root'));
 
   // ---- Crater: folded, mouldy hide with holes eaten into it ----
   const sores: ReadonlyArray<readonly [number, number, number]> = [[0.02, 0.2, 0.13], [0.13, 0.27, 0.09], [0.93, 0.27, 0.1], [0.86, 0.16, 0.07], [0.22, 0.17, 0.08], [0.74, 0.24, 0.1], [0.3, 0.27, 0.07]];
@@ -145,13 +143,10 @@ export function infestationPit(): Model {
       b.addSculpt(sporeNames[i], puff([x + q[0], h + 0.06 + noise3(m, i, 1) * 0.12, z + q[2]], 0.026 - m * 0.003, sick, m + i, 6, 4));
     }
   });
-  CLOUDS.forEach((name, i) => {
-    for (let m = 0; m < 2; m++) {
-      const q = polar(m * 2.6 + i * 0.8, 0.07, 0);
-      b.addSculpt(name, puff([HOLE[0] + q[0], LEVEL + 0.1 + m * 0.12, HOLE[2] + q[2]], 0.2 - m * 0.05, glowPair(0x2e1548, 0x8a4cc0, 0.45), i * 4 + m, 20, 13));
-    }
-  });
-  return b.build({ height: 1.3, radius: 1.5 }, animate);
+  return b.build({
+    height: 1.3, radius: 1.5, exhaustColor: 0x7d5a96,
+    exhausts: [{ part: 'lake', at: [HOLE[0] - 0.34, LEVEL + 0.08, HOLE[2] - 0.2] }, { part: 'lake', at: [HOLE[0] + 0.34, LEVEL + 0.08, HOLE[2] + 0.2] }],
+  }, animate);
 }
 
 /** Earthstar: ribbed stalk, peeled rays in the owner's colour and a leathery ball with a lit pore on top. */
@@ -167,25 +162,38 @@ function addStool(b: ModelBuilder, i: number, [x, z, h, w, tilt]: typeof STOOLS[
   }));
   const spot = { at: neck, normal: lean };
   const rays = [7, 6, 5, 6, 7, 5, 5][i];
-  const segments = rays * 6;
-  /** 0 between two rays, 1 on the middle of one. */
-  const ray = (a: number): number => Math.abs(Math.cos((a * rays) / 2 + i)) ** 1.4;
-  const reach = (a: number): number => 0.66 + ray(a) * (0.72 + noise3(Math.sin(a) * 2 + i * 3, i, Math.cos(a) * 2) * 0.5);
+  const segments = rays * 8;
+  /** 0 between two rays, 1 on the middle of one; all differ in width. */
+  const ray = (a: number): number => Math.abs(Math.cos((a * rays) / 2 + i + noise3(Math.sin(a) * 1.3, i * 5, Math.cos(a) * 1.3) * 1.6));
+  /** Rays are short and torn: each ends at its own length, in splinters. */
+  const long = (a: number): number => {
+    const splinter = [0, 0.2, -0.16, 0.08, -0.22, 0.16, -0.06, -0.18][Math.round((a / TAU) * segments) % 8];
+    return 0.14 + step(0.15, 0.85, ray(a)) * (0.44 + noise3(Math.sin(a) * 1.9 + i * 3, i, Math.cos(a) * 1.9) * 0.8 + splinter);
+  };
   const T = [1, 0.86, 0.68, 0.48, 0.25, 0];
-  const droop = (q: number, a: number): number => (0.2 * q - (0.42 + noise3(Math.cos(a) * 1.6, i * 2, Math.sin(a) * 1.6) * 0.35) * q * q * (0.35 + 0.65 * ray(a))) * w;
+  /** Leathery strip that rolls down and back under itself: reach and height at `q` along it. */
+  const curl = (q: number, a: number): readonly [number, number] => {
+    const l = Math.max(0.1, long(a));
+    const turn = 2.5 + noise3(Math.cos(a) * 1.6, i * 2, Math.sin(a) * 1.6) * 0.8;
+    const e = q * turn;
+    return [0.44 + (l * Math.sin(e)) / turn * 1.5, 0.05 - (l * (1 - Math.cos(e))) / turn * 1.25];
+  };
   const star = (under: boolean): ReturnType<typeof grid> => {
     const up = grid(segments, T.length - 1, true, (u, v) => {
       const a = u * TAU;
       const q = T[Math.round(v * (T.length - 1))];
-      const r = 0.42 + (reach(a) - 0.42) * q;
-      const thick = under ? -0.07 * w * (1 - q * 0.9) : 0;
-      // Edges of the rays roll under, a crease runs down the middle
-      return [x + Math.sin(a) * r * w + lean[0] * (droop(r, a) + thick), h + droop(r, a) + thick + (under ? 0 : (ray(a) - 0.5) * 0.09 * w * q * (1.5 - q)), z + Math.cos(a) * r * w + lean[2] * (droop(r, a) + thick)];
+      const [r, y] = curl(q, a);
+      const thick = under ? 0.09 * (1 - q * 0.8) : 0;
+      // A crease runs down the middle of every ray
+      const lift = y * w - thick * w * Math.cos(q * 2.4) + (under ? 0 : (ray(a) - 0.6) * 0.07 * w * q);
+      const out = (r - thick * Math.sin(q * 2.4)) * w;
+      return [x + Math.sin(a) * out + lean[0] * lift, h + lift, z + Math.cos(a) * out + lean[2] * lift];
     }, (u, v, p) => {
       if (under) return mix(slime.deep, HIDE.plum, 0.6);
       const q = 1 - v;
       const n = noise3(p[0] * 8, p[1] * 8, p[2] * 8);
-      return mix(mix(HIDE.team, HIDE.plumDark, step(-0.05, 0.45, n) * 0.6 + step(0.55, 0.1, ray(u * TAU)) * 0.35), { ...HIDE.team, color: 0xb09a74, team: 0.15 }, step(0.86, 1, q) * 0.5);
+      // Rotten leather with mould in the creases and a torn hem in the owner's colour
+      return mix(mix(ROT, MOULD, step(-0.1, 0.35, n) * 0.8), HIDE.team, step(0.5, 0.85, q + n * 0.4) * 0.9);
     });
     if (under) turnOver(up);
     return up;
@@ -198,7 +206,8 @@ function addStool(b: ModelBuilder, i: number, [x, z, h, w, tilt]: typeof STOOLS[
     paint: (row, a, px, py, pz) => {
       if (row > 6) return { ...HIDE.plum, color: 0xc070ff, glow: 0.9 };
       const n = noise3(px * 10, py * 10 + i, pz * 10);
-      return mix(mix(MOULD, ROT, step(-0.2, 0.3, n)), { ...ROT, color: 0x7a3aa8, glow: 0.35 }, step(3.6, 6, row + Math.sin(a * 5) * 0.5));
+      const leather = mix(mix(MOULD, ROT, step(-0.2, 0.3, n)), HIDE.team, step(4.4, 2.6, row + n * 3) * 0.75);
+      return mix(leather, { ...ROT, color: 0x7a3aa8, glow: 0.35 }, step(3.6, 6, row + Math.sin(a * 5) * 0.5));
     },
   }));
 }
@@ -305,14 +314,5 @@ function animate(p: Poses, s: AnimState): void {
     q.ry = clock * 0.25 + i;
   }
 
-  for (let i = 0; i < CLOUDS.length; i++) {
-    const f = frac(clock / 3.2 + i / CLOUDS.length);
-    const q = p[CLOUDS[i]];
-    scale(q, Math.max(0.001, Math.min(1, f * 4) * (1 - f ** 4) * (0.55 + f * 0.85) * busy * alive * ready));
-    q.y = f * 0.85;
-    q.x = (i % 2 ? 0.28 : -0.25) + Math.sin(f * 3 + i) * 0.12;
-    q.z = (i > 1 ? 0.22 : -0.24) - f * 0.12;
-    q.ry = f * 1.6 + i;
-  }
-  if (s.death > 0) p.root.sy *= 1 - smooth(s.death) * 0.3;
+  if (s.death > 0) p.root.sy *= 1 - smooth(s.death) * 0.4;
 }

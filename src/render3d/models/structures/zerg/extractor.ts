@@ -1,5 +1,5 @@
 import { ModelBuilder, noise3, S, smooth, TAU, type AnimState, type Model, type Poses, type Surface, type Vec3 } from '../../../kit';
-import { blister, during, frac, grid, HIDE, lake, puff, put, sleeve, sleevedHorn, spotOn, thorn, track } from './organParts';
+import { blister, during, frac, grid, HIDE, lake, put, sleeve, sleevedHorn, spotOn, thorn, track } from './organParts';
 import { addRoots, along, glowPair, growBody, grown, mix, muscle, polar, scale, squarish, step, tusk } from './shared';
 
 /** A horned hump of the crescent: side, ground x and z, foot radius, socket x, y, z, horn length, thickness, lean inward and along z. */
@@ -55,22 +55,17 @@ const RING_NAMES = Array.from({ length: RINGS }, (_, i) => `ring${i}`);
 const LOBE_NAMES = HUMPS.map((_, i) => `lobe${i}`);
 const HORN_NAMES = HUMPS.map((_, i) => `horn${i}`);
 const PETALS = ['petalT', 'petalL', 'petalR'] as const;
-const CLOUDS = ['cloudA', 'cloudB', 'cloudC'] as const;
 /** Leaks at the seams: ring below, side. */
-const LEAKS: ReadonlyArray<readonly [number, number]> = [[2, 1], [4, -1], [5, 1]];
-const LEAK_NAMES = LEAKS.map((_, i) => `leak${i}`);
+const LEAKS: ReadonlyArray<readonly [number, number]> = [[3, 1], [5, -1]];
 
 /** Gullet clamped over a geyser: it swallows gas in slow gulps, leaks at the seams and belches between six great horns. */
 export function extractor(): Model {
   const b = new ModelBuilder();
   const gas = glowPair(0x24560a, 0x7be018, 0.95);
-  const haze = glowPair(0x57a81a, 0xb4f04a, 0.85);
-  b.part('root').part('spill', [0, 0, 0.5], 'root').part('gullet', [0, 0.1, -0.14], 'root');
+  b.part('root').part('spill', [0, 0, 0.12], 'root').part('gullet', [0, 0.1, -0.14], 'root');
   RING_NAMES.forEach((name, i) => b.part(name, GULLET((i + 0.5) / RINGS, 0, 0), 'gullet'));
   b.part('maw', GULLET(0.97, 0, 0), 'gullet');
   b.part('petalT', [0, MOUTH[1] + 0.13, MOUTH[2] - 0.17], 'maw').part('petalL', [0.2, MOUTH[1] - 0.02, MOUTH[2] - 0.03], 'maw').part('petalR', [-0.2, MOUTH[1] - 0.02, MOUTH[2] - 0.03], 'maw');
-  for (const name of CLOUDS) b.part(name, MOUTH, 'gullet');
-  LEAKS.forEach(([i, side], k) => b.part(LEAK_NAMES[k], GULLET((i + 1) / RINGS, 0.08, side * along(GIRTH, (i + 1) / RINGS)), 'gullet'));
   HUMPS.forEach((h, i) => { b.part(LOBE_NAMES[i], [h.x, 0, h.z], 'root').part(HORN_NAMES[i], h.top, LOBE_NAMES[i]); });
 
   // Pad of flesh that grips the ground around the vent
@@ -90,7 +85,7 @@ export function extractor(): Model {
     }));
   }
   // Lake of raw gas that runs out at the end
-  b.addSculpt('spill', lake([0, 0.02, 0.56], 0.56, gas, 7, (_x, z) => 0.13 * step(1.02, 0.7, z)));
+  b.addSculpt('spill', lake([0, 0.012, 0.12], 1.34, glowPair(0x1a1c05, 0x4c5a0e, 0.06), 7));
   addRoots(b, 'root', 14, 0.72, 0.96, 0.05, 7, 0.32);
 
   HUMPS.forEach((h, i) => addHump(b, h, i, gas));
@@ -111,18 +106,13 @@ export function extractor(): Model {
     }), {}, { skin: { part: 'gullet', weight: (x) => step(0.32, 0.12, Math.abs(x)) } });
   }
 
-  // Gas: a belch in three waves and a wisp at each leaking seam
-  CLOUDS.forEach((name, i) => {
-    for (let k = 0; k < 2; k++) {
-      const p = polar(k * 2.8 + i, 0.05 + i * 0.012, 0);
-      b.addSculpt(name, puff([MOUTH[0] + p[0], MOUTH[1] + p[2] * 0.6, MOUTH[2] + p[2] * 0.5], 0.155 - k * 0.04, haze, i * 3 + k, 18, 12));
-    }
-  });
-  LEAKS.forEach(([i, side], k) => {
-    const at = GULLET((i + 1) / RINGS, 0.08, side * along(GIRTH, (i + 1) / RINGS));
-    b.addSculpt(LEAK_NAMES[k], puff(at, 0.05, haze, k * 5, 8, 5)).addSculpt(LEAK_NAMES[k], puff([at[0] + side * 0.045, at[1] + 0.04, at[2] + 0.02], 0.032, haze, k * 5 + 2, 7, 4));
-  });
-  return b.build({ height: 1.5, radius: 1.08 }, animate);
+  return b.build({
+    height: 1.5, radius: 1.08, exhaustColor: 0x7a9a50,
+    exhausts: [
+      { part: 'maw', at: [0, MOUTH[1] + OUT[1] * 0.08, MOUTH[2] + OUT[2] * 0.08] },
+      ...LEAKS.map(([i, side]) => ({ part: RING_NAMES[i], at: GULLET((i + 1) / RINGS, 0.05, side * along(GIRTH, (i + 1) / RINGS)) })),
+    ],
+  }, animate);
 }
 
 function addHump(b: ModelBuilder, h: Hump, i: number, gas: ReturnType<typeof glowPair>): void {
@@ -232,7 +222,9 @@ function gulp(f: number, u: number, width: number): number {
 function animate(p: Poses, s: AnimState): void {
   growBody(p.root, s);
   const clock = s.time + s.seed * 40;
-  const alive = 1 - s.death;
+  // `alt`: the geyser is dry, so it swallows weakly and hangs its head
+  const dry = s.alt;
+  const alive = (1 - s.death) * (1 - dry * 0.75);
   const busy = s.busy;
   const slow = frac(clock / CALM);
   const quick = frac(clock / FAST);
@@ -243,9 +235,9 @@ function animate(p: Poses, s: AnimState): void {
   const squirm = Math.sin(clock * 0.8);
 
   const up = grown(s.build, 0.2, 0.85);
-  p.gullet.sy = up * (1 - heave * 0.05) * (1 - 0.6 * smooth(s.death * 1.5));
+  p.gullet.sy = up * (1 - heave * 0.05) * (1 - 0.6 * smooth(s.death * 1.5)) * (1 - dry * 0.1);
   p.gullet.sx = p.gullet.sz = (0.4 + 0.6 * up) * (1 + s.death * 0.12);
-  p.gullet.rx = squirm * 0.025 - heave * 0.07 + smooth(s.death * 1.7) * 0.5;
+  p.gullet.rx = squirm * 0.025 - heave * 0.07 + smooth(s.death * 1.7) * 0.5 + dry * 0.16;
   p.gullet.rz = Math.sin(clock * 0.55 + 1) * 0.03 + s.death * 0.25;
   for (let i = 0; i < RINGS; i++) {
     const u = (i + 0.5) / RINGS;
@@ -262,24 +254,6 @@ function animate(p: Poses, s: AnimState): void {
   p.petalT.rx = -gape;
   p.petalL.rz = -gape * 0.8;
   p.petalR.rz = gape * 0.8;
-
-  // Gas shrinks away while one rhythm hands over to the other, so that nothing jumps
-  const shown = Math.min(1, Math.abs(busy - 0.5) * 2.5) * alive * (s.build < 1 ? 0 : 1);
-  // The cloud leaves in three waves, rises and is gone
-  for (let i = 0; i < CLOUDS.length; i++) {
-    const f = busy > 0.5 ? (work - 0.35 - i * 0.16) / 1.15 : (rest - 0.4 - i * 0.22) / 1.5;
-    cloud(p[CLOUDS[i]], f, (busy > 0.5 ? 1.12 : 0.75) * shown, i);
-  }
-  for (let k = 0; k < LEAKS.length; k++) {
-    const [i, side] = LEAKS[k];
-    // Squeezed out when the swell has just passed the seam
-    const f = busy > 0.5 ? frac(quick - (i + 1) / RINGS * 0.74 - 0.1) * 1.6 : frac(slow - (i + 1) / RINGS * 0.74 - 0.08) * 2.4;
-    const wisp = p[LEAK_NAMES[k]];
-    const size = f < 1 ? Math.sin(Math.sqrt(f) * Math.PI) * shown : 0;
-    scale(wisp, Math.max(0.001, size * 1.25));
-    wisp.x = side * f * 0.12;
-    wisp.y = f * 0.16;
-  }
 
   const hurt = (1 - s.health) * 0.06;
   for (let i = 0; i < HUMPS.length; i++) {
@@ -299,21 +273,13 @@ function animate(p: Poses, s: AnimState): void {
     horn.rz = side * (Math.sin(clock * 0.6 + i * 1.9) * 0.035 - heave * 0.09 + arrived * busy * 0.05 - fall * (0.9 + (i % 3) * 0.25));
     horn.rx = Math.cos(clock * 0.5 + i * 1.3) * 0.03 + Math.sign(h.z) * fall * 0.4;
   }
-  scale(p.spill, 0.001 + smooth((s.death - 0.25) * 1.6));
+  // What was in it seeps out all round and lies flat
+  const flood = smooth((s.death - 0.2) * 1.5);
+  p.spill.sx = p.spill.sz = s.death > 0.2 ? 0.55 + 0.45 * flood : 0.001;
   if (s.death > 0) {
+    p.root.sy *= 1 - 0.4 * smooth(s.death);
     p.root.sx *= 1 + 0.08 * s.death;
     p.root.sz *= 1 + 0.08 * s.death;
     p.root.rz += Math.sin(s.death * 40) * 0.025 * (1 - s.death);
   }
-}
-
-/** One puff of the belch at `f` 0..1 of its life. */
-function cloud(q: Poses[string], f: number, size: number, i: number): void {
-  if (f <= 0 || f >= 1 || size <= 0) { scale(q, 0.001); q.y = -0.12; return; }
-  const far = 1 - (1 - f) ** 2;
-  scale(q, Math.max(0.001, size * Math.min(1, f * 5) * (1 - f ** 3) * (0.7 + far * 0.75)));
-  q.y = -0.08 + far * 0.5 + f * f * 0.12;
-  q.z = -0.06 + far * 0.2;
-  q.x = (i - 1) * 0.12 * far;
-  q.ry = f * 2 + i;
 }

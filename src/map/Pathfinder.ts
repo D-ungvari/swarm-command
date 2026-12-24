@@ -104,6 +104,17 @@ export function findPath(
   if (startCol === endCol && startRow === endRow) return [];
   if (hasLineOfSight(startCol, startRow, endCol, endRow, map, cliffJump)) return [[endCol, endRow]];
 
+  // Searching for a blocked tile would flood the whole map: aim for the open tile beside it
+  if (!isOpen(map, endCol, endRow, cliffJump)) {
+    const open = nearestOpenTile(map, endCol, endRow, startCol, startRow, cliffJump);
+    if (open >= 0) {
+      endCol = open % cols;
+      endRow = (open - endCol) / cols;
+      if (startCol === endCol && startRow === endRow) return [];
+      if (hasLineOfSight(startCol, startRow, endCol, endRow, map, cliffJump)) return [[endCol, endRow]];
+    }
+  }
+
   ensureCapacity(cols * rows);
   if (++stamp === 0xffffffff) { visitedStamp.fill(0); closedStamp.fill(0); stamp = 1; }
   heapSize = 0;
@@ -158,6 +169,23 @@ export function findPath(
   }
   raw.reverse();
   return pullString(raw, map, cliffJump);
+}
+
+/** Open tile closest to a blocked goal, on the walker's side when several are equally close. -1 when none is near. */
+function nearestOpenTile(map: MapData, col: number, row: number, fromCol: number, fromRow: number, cliffJump: boolean): number {
+  let best = -1;
+  let bestCost = Infinity;
+  for (let radius = 1; radius <= 10 && radius <= bestCost; radius++) {
+    for (let r = row - radius; r <= row + radius; r++) {
+      const edge = r === row - radius || r === row + radius;
+      for (let c = col - radius; c <= col + radius; c += edge ? 1 : radius * 2) {
+        if (!isOpen(map, c, r, cliffJump)) continue;
+        const cost = Math.hypot(c - col, r - row) + Math.hypot(c - fromCol, r - fromRow) * 1e-3;
+        if (cost < bestCost) { bestCost = cost; best = r * map.cols + c; }
+      }
+    }
+  }
+  return best;
 }
 
 function octile(dc: number, dr: number): number {

@@ -2,7 +2,7 @@ import { type World, hasComponents } from './world';
 import {
   POSITION, SELECTABLE, RENDERABLE, HEALTH, RESOURCE, BUILDING, UNIT_TYPE, WORKER,
   workerState, workerTargetEid,
-  posX, posY, renderWidth, renderHeight, faction, hpCurrent,
+  posX, posY, bodyRadius, renderWidth, renderHeight, faction, hpCurrent,
   resourceRemaining, resourceType, workerCountOnResource,
   buildingType, buildState,
   atkDamage, atkMinRange, targetEntity, pendingDamage,
@@ -11,6 +11,8 @@ import {
 } from './components';
 import { type Faction, ResourceType, BuildingType, isHatchType, BuildState, MAX_ENTITIES, WorkerState } from '../constants';
 import { spatialHash } from './SpatialHash';
+import { bodyGap } from './bodies';
+import { MAX_BODY_REACH } from '../data/bodies';
 
 /**
  * Find the closest unit at a world position (for click targeting).
@@ -402,14 +404,13 @@ export function findFriendlyAt(world: World, wx: number, wy: number, myFaction: 
  */
 export function findBestTarget(world: World, eid: number, range: number): number {
   const myFac = faction[eid];
-  const rangeSq = range * range;
 
   // Track best candidate per priority tier [0..3]
   const bestEid = [0, 0, 0, 0];
   const bestDist = [Infinity, Infinity, Infinity, Infinity];
 
   spatialHash.ensureBuilt(world);
-  const candidates = spatialHash.queryRadius(posX[eid], posY[eid], range);
+  const candidates = spatialHash.queryRadius(posX[eid], posY[eid], range + bodyRadius[eid] + MAX_BODY_REACH);
   for (const other of candidates) {
     if (!hasComponents(world, other, POSITION | HEALTH)) continue;
     if (faction[other] === myFac || faction[other] === 0) continue;
@@ -426,12 +427,10 @@ export function findBestTarget(world: World, eid: number, range: number): number
     // Overkill prevention: skip heavily over-committed targets (allow 50% overshoot)
     if (pendingDamage[other] >= hpCurrent[other] * 1.5) continue;
 
-    const dx = posX[other] - posX[eid];
-    const dy = posY[other] - posY[eid];
-    const distSq = dx * dx + dy * dy;
-    if (distSq > rangeSq) continue;
+    const gap = bodyGap(eid, other);
+    if (gap > range) continue;
     // Skip targets inside minimum range (e.g., sieged tank can't fire at close targets)
-    if (atkMinRange[eid] > 0 && distSq < atkMinRange[eid] * atkMinRange[eid]) continue;
+    if (atkMinRange[eid] > 0 && gap < atkMinRange[eid]) continue;
 
     // Priority scoring
     let score: number;
@@ -445,8 +444,8 @@ export function findBestTarget(world: World, eid: number, range: number): number
       score = 3; // building
     }
 
-    if (distSq < bestDist[score]) {
-      bestDist[score] = distSq;
+    if (gap < bestDist[score]) {
+      bestDist[score] = gap;
       bestEid[score] = other;
     }
   }

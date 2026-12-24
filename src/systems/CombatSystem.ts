@@ -1,7 +1,7 @@
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
-  POSITION, HEALTH, ATTACK, BUILDING,
-  posX, posY, faction, hpCurrent, hpMax, loadedInto,
+  POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER,
+  posX, posY, bodyRadius, faction, hpCurrent, hpMax, loadedInto,
   atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash, atkMinRange, atkHitCount, atkFlashTimer,
   targetEntity, commandMode,
   movePathIndex, setPath,
@@ -15,6 +15,7 @@ import {
   neuralStunEndTime,
 } from '../ecs/components';
 import { findBestTarget } from '../ecs/queries';
+import { bodyGap } from '../ecs/bodies';
 import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
 import { findPath } from '../map/Pathfinder';
@@ -52,7 +53,6 @@ const CHASE_REPATH_SQ = CHASE_REPATH_THRESHOLD * CHASE_REPATH_THRESHOLD;
 
 /** Attack-move units stop chasing after this distance (SC2 ~12 tiles) */
 const CHASE_LEASH_RANGE = 12 * TILE_SIZE;
-const CHASE_LEASH_SQ = CHASE_LEASH_RANGE * CHASE_LEASH_RANGE;
 
 /** Per-entity: last known target position we pathed toward */
 const chaseTargetX = new Float32Array(MAX_ENTITIES);
@@ -208,20 +208,20 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       // Target commitment: don't retarget too frequently (0.3s cooldown)
       if (gameTime < nextAutoAcquireTime[eid]) continue;
 
-      // SC2 aggro: weapon range + buffer so units engage approaching enemies
-      // HoldPosition: slightly wider than weapon range (range + 1 tile)
-      const aggroRange = commandMode[eid] === CommandMode.HoldPosition
-        ? range + 1 * TILE_SIZE
-        : range + 2 * TILE_SIZE;
+      // Workers leave fighting to the army unless told to attack
+      if (hasComponents(world, eid, WORKER) && commandMode[eid] !== CommandMode.AttackMove) continue;
+
+      // SC2 scans at least five tiles around a unit, further when the weapon reaches further.
+      // Units holding position, or sieged, only look as far as they can shoot.
+      const aggroRange = commandMode[eid] === CommandMode.HoldPosition || sm === SiegeMode.Sieged
+        ? range
+        : Math.max(range + TILE_SIZE, MIN_SCAN_RANGE);
       const enemy = findBestTarget(world, eid, aggroRange);
       if (enemy > 0) {
         // Terran units can't auto-acquire targets hidden in deep fog
         // But allow targeting enemies within weapon range even if fog hasn't refreshed yet
         const myFac = faction[eid] as Faction;
-        const edx = posX[enemy] - posX[eid];
-        const edy = posY[enemy] - posY[eid];
-        const enemyDistSq = edx * edx + edy * edy;
-        if (myFac === Faction.Terran && !isTileVisible(posX[enemy], posY[enemy]) && enemyDistSq > range * range) {
+        if (myFac === Faction.Terran && !isTileVisible(posX[enemy], posY[enemy]) && bodyGap(eid, enemy) > range) {
           continue;
         }
         targetEntity[eid] = enemy;
@@ -245,12 +245,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (unitType[eid] === UnitType.Queen && isAir[tgt] === 0) range = 5 * TILE_SIZE;
 
     // --- Range check ---
-    const dx = posX[tgt] - posX[eid];
-    const dy = posY[tgt] - posY[eid];
-    const distSq = dx * dx + dy * dy;
-    const rangeSq = range * range;
-
-    if (distSq > rangeSq) {
+    const gap = bodyGap(eid, tgt);
+    if (gap > range) {
       // Sieged tanks can't chase — drop target and let auto-acquire find in-range one
       if (sm === SiegeMode.Sieged) {
         pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
@@ -266,7 +262,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       // AttackTarget: chase the explicit target regardless of distance until it dies.
       // AttackMove: chase up to CHASE_LEASH_RANGE then drop target and resume path.
       if (commandMode[eid] !== CommandMode.Move) {
-        if (commandMode[eid] === CommandMode.AttackMove && distSq > CHASE_LEASH_SQ) {
+        if (commandMode[eid] !== CommandMode.AttackTarget && gap > CHASE_LEASH_RANGE) {
           pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
           targetEntity[eid] = -1;
         } else {
@@ -277,7 +273,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     }
 
     // --- Minimum range check (e.g. Siege Tank in siege mode) ---
-    if (atkMinRange[eid] > 0 && distSq < atkMinRange[eid] * atkMinRange[eid]) {
+    if (atkMinRange[eid] > 0 && gap < atkMinRange[eid]) {
       targetEntity[eid] = -1;
       continue;
     }
@@ -466,9 +462,14 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // Retaliation: victim auto-targets attacker if idle, can fight, and can target their layer
     if (targetEntity[tgt] < 1 && atkDamage[tgt] > 0 &&
-        commandMode[tgt] !== CommandMode.Move && commandMode[tgt] !== CommandMode.Gather) {
+        commandMode[tgt] !== CommandMode.Move && !hasComponents(world, tgt, WORKER)) {
       const canTarget = isAir[eid] === 1 ? canTargetAir[tgt] === 1 : canTargetGround[tgt] === 1;
       if (canTarget) targetEntity[tgt] = eid;
+    }
+
+    if (gameTime >= nextHelpCall[tgt]) {
+      nextHelpCall[tgt] = gameTime + 0.5;
+      callForHelp(world, tgt, eid);
     }
 
     // Track combat time for Roach regen
@@ -505,9 +506,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         if (isAir[other] === 1 && canTargetAir[eid] === 0) continue;
         if (isAir[other] === 0 && canTargetGround[eid] === 0) continue;
 
-        const sdx = posX[other] - tx;
-        const sdy = posY[other] - ty;
-        const distSq = sdx * sdx + sdy * sdy;
+        // A blast counts from the edge of the body it washes over
+        const reached = Math.max(0, Math.hypot(posX[other] - tx, posY[other] - ty) - bodyRadius[other]);
+        const distSq = reached * reached;
         if (distSq <= splashRangeSq) {
           const sBonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
           const sArmorBonus = getArmorBonus(resources, faction[other], unitType[other] as UnitType);
@@ -585,6 +586,21 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
   burstDyingBanelings(world, gameTime, resources, events);
 }
 
+const MIN_SCAN_RANGE = 5 * TILE_SIZE;
+const HELP_RANGE = 5 * TILE_SIZE;
+const nextHelpCall = new Float64Array(MAX_ENTITIES);
+
+/** Idle fighters near a unit under fire turn on the attacker, even one beyond their own scan. */
+function callForHelp(world: World, victim: number, attacker: number): void {
+  for (const ally of spatialHash.queryRadius(posX[victim], posY[victim], HELP_RANGE)) {
+    if (faction[ally] !== faction[victim] || commandMode[ally] !== CommandMode.Idle || targetEntity[ally] >= 1 || atkDamage[ally] <= 0 || hpCurrent[ally] <= 0
+      || siegeMode[ally] === SiegeMode.Sieged || burrowed[ally] === 1 || !hasComponents(world, ally, ATTACK | MOVEMENT) || hasComponents(world, ally, WORKER)) continue;
+    if ((isAir[attacker] === 1 ? canTargetAir[ally] : canTargetGround[ally]) !== 1) continue;
+    if (Math.hypot(posX[ally] - posX[victim], posY[ally] - posY[victim]) > HELP_RANGE || bodyGap(ally, attacker) > CHASE_LEASH_RANGE) continue;
+    targetEntity[ally] = attacker;
+  }
+}
+
 const BANELING_BUILDING_DAMAGE = 80;
 /** Banelings that already went off by attacking this tick. */
 const burst = new Set<number>();
@@ -600,7 +616,7 @@ function burstDyingBanelings(world: World, gameTime: number, resources: Record<n
     for (let other = 1; other < world.nextEid; other++) {
       if (faction[other] === faction[eid] || faction[other] === Faction.None || hpCurrent[other] <= 0 || isAir[other] === 1
         || !hasComponents(world, other, POSITION | HEALTH)) continue;
-      if ((posX[other] - posX[eid]) ** 2 + (posY[other] - posY[eid]) ** 2 > reach * reach) continue;
+      if (Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]) - bodyRadius[other] > reach) continue;
       const base = hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
       const armor = baseArmor[other] + getArmorBonus(resources, faction[other], unitType[other] as UnitType);
       hpCurrent[other] -= Math.max(0.5, base + weapon - armor);

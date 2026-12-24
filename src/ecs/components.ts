@@ -52,6 +52,8 @@ export const selected = new Uint8Array(MAX_ENTITIES);
 export const faction = new Uint8Array(MAX_ENTITIES);
 
 // ── Renderable ──
+/** Collision radius in pixels; half the footprint width for structures. */
+export const bodyRadius = new Float32Array(MAX_ENTITIES);
 export const renderWidth = new Float32Array(MAX_ENTITIES);
 export const renderHeight = new Float32Array(MAX_ENTITIES);
 export const renderTint = new Uint32Array(MAX_ENTITIES);
@@ -412,7 +414,7 @@ export function resetComponents(eid: number): void {
   groupSpeed[eid] = 0;
   movePathIndex[eid] = -1;
   selected[eid] = 0; faction[eid] = 0;
-  renderWidth[eid] = 0; renderHeight[eid] = 0; renderTint[eid] = 0;
+  bodyRadius[eid] = 0; renderWidth[eid] = 0; renderHeight[eid] = 0; renderTint[eid] = 0;
   unitType[eid] = 0;
   isAir[eid] = 0;
   canTargetGround[eid] = 0;

@@ -4,7 +4,7 @@ import {
   posX, posY, velX, velY,
   moveSpeed, moveTargetX, moveTargetY,
   movePathIndex, pathLengths, getPathWaypoint,
-  slowFactor, siegeMode, faction, hpCurrent,
+  slowFactor, siegeMode, faction, hpCurrent, bodyRadius, burrowed,
   patrolOriginX, patrolOriginY, commandMode, setPath, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
   neuralStunEndTime,
@@ -12,24 +12,35 @@ import {
   boostEndTime, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
 import { spatialHash } from '../ecs/SpatialHash';
-import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
+import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT } from '../constants';
 import type { MapData } from '../map/MapData';
 import { worldToTile, tileToWorld } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
+import { MAX_UNIT_RADIUS } from '../data/bodies';
 import { simplifyPath } from '../utils/pathUtils';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 
 const ARRIVAL_THRESHOLD = 8; // px — close enough to waypoint (generous to prevent oscillation)
 
-// ── Separation constants ──
-const SEPARATION_RADIUS = 18; // px — slightly over half a tile, matches typical unit widths
-const SEPARATION_RADIUS_SQ = SEPARATION_RADIUS * SEPARATION_RADIUS;
-const SEPARATION_STRENGTH = 0.6;
+/** Where each unit last came to rest on an order, and whether it ran into friends already resting there. */
+const restX = new Float32Array(MAX_ENTITIES).fill(-1e6);
+const restY = new Float32Array(MAX_ENTITIES).fill(-1e6);
+const crowded = new Uint8Array(MAX_ENTITIES);
+const crowdTime = new Float32Array(MAX_ENTITIES);
 
 function isGathering(world: World, eid: number): boolean {
   if (!hasComponents(world, eid, WORKER)) return false;
   const state = workerState[eid];
   return state === WorkerState.MovingToResource || state === WorkerState.Mining || state === WorkerState.ReturningToBase;
+}
+
+/** Close an order that cannot get any nearer to its goal and start the next one. */
+function endRoute(world: World, eid: number, map: MapData): void {
+  velX[eid] = velY[eid] = 0;
+  const next = finishActiveOrder(world, eid);
+  if (next) { activateUnitOrder(world, eid, map); return; }
+  commandMode[eid] = CommandMode.Idle;
+  nextAutoAcquireTime[eid] = 0;
 }
 
 /**
@@ -129,6 +140,8 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
         }
         activateOrderRoute(world, eid, map);
         pathIdx = movePathIndex[eid];
+        // Nothing leads any closer: this is as far as the order goes
+        if (pathIdx < 0) { endRoute(world, eid, map); continue; }
       } else if (map && order?.kind === 'Move') {
         commandMode[eid] = CommandMode.Move;
         if (Math.hypot(order.x - posX[eid], order.y - posY[eid]) <= ARRIVAL_THRESHOLD) {
@@ -139,6 +152,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
         }
         activateOrderRoute(world, eid, map);
         pathIdx = movePathIndex[eid];
+        if (pathIdx < 0) { endRoute(world, eid, map); continue; }
       }
     }
 
@@ -156,6 +170,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
           setPath(eid, simplifyPath(worldPath));
           // Don't continue — fall through to the path-following logic below
         } else {
+          commandMode[eid] = CommandMode.Idle;
           velX[eid] = 0;
           velY[eid] = 0;
           continue;
@@ -173,6 +188,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
           });
           setPath(eid, simplifyPath(worldPath));
         } else {
+          commandMode[eid] = CommandMode.Idle;
           velX[eid] = 0;
           velY[eid] = 0;
           continue;
@@ -205,6 +221,22 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       continue;
     }
 
+    // The spot is taken by friends sent to the same place: settle beside them instead of shoving
+    if (crowded[eid] === 1) {
+      crowded[eid] = 0;
+      const order = unitOrders(world).active(eid);
+      if (order && targetEntity[eid] < 1 && (order.kind === 'Move' || order.kind === 'AttackMove')) {
+        restX[eid] = order.x;
+        restY[eid] = order.y;
+        movePathIndex[eid] = -1;
+        velX[eid] = velY[eid] = 0;
+        const next = finishActiveOrder(world, eid);
+        if (next && map) activateUnitOrder(world, eid, map);
+        nextAutoAcquireTime[eid] = 0;
+        continue;
+      }
+    }
+
     const [tx, ty] = wp;
     const dx = tx - posX[eid];
     const dy = ty - posY[eid];
@@ -215,6 +247,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       if (movePathIndex[eid] >= pathLengths[eid]) {
         // Path complete
         const active = unitOrders(world).active(eid);
+        if (active && active.kind !== 'Patrol') { restX[eid] = active.x; restY[eid] = active.y; }
         if (active?.kind === 'Move') {
           const next = finishActiveOrder(world, eid);
           velX[eid] = 0;
@@ -314,105 +347,86 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     }
   }
 
-  // ── Separation pass ──
-  // Push overlapping same-faction units apart. Only affects entities with MOVEMENT
-  // (not buildings/resources). O(n^2) but fine for <200 units.
-  separationPass(world, map, gameTime);
+  separationPass(world, dt, map, gameTime);
 }
 
-function separationPass(world: World, map?: MapData, gameTime = 0): void {
+/** Air units share space loosely and only drift apart; ground units are solid. */
+const AIR_STIFFNESS = 0.12;
+const GROUND_STIFFNESS = 0.6;
+/** Share of the push turned sideways, so two units meeting head on slide past each other. */
+const SLIDE = 0.35;
+
+/** 0 stands its ground, 1 gives way freely. Fighting, sieged and holding units do not budge. */
+function yields(eid: number): number {
+  if (siegeMode[eid] !== SiegeMode.Mobile || burrowed[eid] === 1 || commandMode[eid] === CommandMode.HoldPosition || commandMode[eid] === CommandMode.Build) return 0;
+  if (movePathIndex[eid] >= 0) return 1;
+  return targetEntity[eid] >= 1 ? 0.05 : 0.7;
+}
+
+/** Keep bodies from overlapping. Friends shove idle friends aside; enemies block each other. */
+function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): void {
   const bits = POSITION | MOVEMENT;
-
   spatialHash.ensureBuilt(world);
-
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, bits)) continue;
-    if (hpCurrent[eid] <= 0) continue;
-    // Skip buildings and resources
-    if (hasComponents(world, eid, BUILDING) || hasComponents(world, eid, RESOURCE)) continue;
-
-    const ax = posX[eid];
-    const ay = posY[eid];
-    const facA = faction[eid];
-
-    const nearby = spatialHash.queryRadius(ax, ay, SEPARATION_RADIUS * 2);
-    for (const other of nearby) {
-      if (other <= eid) continue; // avoid double-processing
-      if (!hasComponents(world, other, bits)) continue;
-      if (hpCurrent[other] <= 0) continue;
-      if (hasComponents(world, other, BUILDING) || hasComponents(world, other, RESOURCE)) continue;
-
-      // Do not separate air units from ground units (different z-layer)
-      if (isAir[eid] !== isAir[other]) continue;
-
-      // Only separate same-faction units
-      if (faction[other] !== facA) continue;
-
+    if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, bits) || hasComponents(world, eid, BUILDING)) continue;
+    const gathering = isGathering(world, eid);
+    for (const other of spatialHash.queryRadius(posX[eid], posY[eid], bodyRadius[eid] + MAX_UNIT_RADIUS)) {
+      if (other <= eid || bodyRadius[other] <= 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || isAir[eid] !== isAir[other]) continue;
+      if (!hasComponents(world, other, bits) || hasComponents(world, other, BUILDING)) continue;
       // "Mineral walk": gathering workers pass through other units, as in SC2
-      if (isGathering(world, eid) || isGathering(world, other)) continue;
-
-      const bx = posX[other];
-      const by = posY[other];
-      const dx = bx - ax;
-      const dy = by - ay;
+      if (gathering || isGathering(world, other)) continue;
+      const reach = bodyRadius[eid] + bodyRadius[other];
+      let dx = posX[other] - posX[eid];
+      let dy = posY[other] - posY[eid];
       const distSq = dx * dx + dy * dy;
+      if (distSq >= reach * reach) continue;
+      // Flyers pass over one another on the move and spread out once they stop
+      const air = isAir[eid] === 1;
+      if (air && movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && distSq > reach * reach * 0.2) continue;
+      let dist = Math.sqrt(distSq);
+      if (dist < 0.1) { const angle = eid * 2.4; dx = Math.cos(angle); dy = Math.sin(angle); dist = 1; }
 
-      if (distSq >= SEPARATION_RADIUS_SQ || distSq < 0.01) continue;
-
-      const dist = Math.sqrt(distSq);
-      const overlap = SEPARATION_RADIUS - dist;
-      const pushDist = overlap * SEPARATION_STRENGTH;
-
-      // Normalize direction
+      if (faction[eid] === faction[other]) { checkCrowded(world, eid, other, dt); checkCrowded(world, other, eid, dt); }
+      let a = yields(eid);
+      let b = yields(other);
+      if (a + b === 0) { if (movePathIndex[eid] < 0 && movePathIndex[other] < 0 && siegeMode[eid] === SiegeMode.Mobile && siegeMode[other] === SiegeMode.Mobile) a = b = 0.5; else continue; }
+      // An enemy cannot be shoved, only walked around
+      if (faction[eid] !== faction[other] && a !== b) { if (a > b) b = 0; else a = 0; }
+      const overlap = Math.min((reach - dist) * (air ? AIR_STIFFNESS : GROUND_STIFFNESS), 90 * dt + 1);
       const nx = dx / dist;
       const ny = dy / dist;
-
-      const pushX = nx * pushDist;
-      const pushY = ny * pushDist;
-
-      // Apply equal-opposite offset
-      let newAX = ax - pushX;
-      let newAY = ay - pushY;
-      let newBX = bx + pushX;
-      let newBY = by + pushY;
-
-      // Clamp to map bounds
-      newAX = Math.max(TILE_SIZE / 2, Math.min(MAP_WIDTH - TILE_SIZE / 2, newAX));
-      newAY = Math.max(TILE_SIZE / 2, Math.min(MAP_HEIGHT - TILE_SIZE / 2, newAY));
-      newBX = Math.max(TILE_SIZE / 2, Math.min(MAP_WIDTH - TILE_SIZE / 2, newBX));
-      newBY = Math.max(TILE_SIZE / 2, Math.min(MAP_HEIGHT - TILE_SIZE / 2, newBY));
-
-      // Don't push onto unwalkable tiles
-      if (map) {
-        const colA = Math.floor(newAX / TILE_SIZE);
-        const rowA = Math.floor(newAY / TILE_SIZE);
-        if (colA >= 0 && colA < map.cols && rowA >= 0 && rowA < map.rows) {
-          if (isAir[eid] === 1 || map.walkable[rowA * map.cols + colA] === 1) {
-            posX[eid] = newAX;
-            posY[eid] = newAY;
-            if (gameTime > 0) lastMovedTime[eid] = gameTime;
-          }
-        }
-
-        const colB = Math.floor(newBX / TILE_SIZE);
-        const rowB = Math.floor(newBY / TILE_SIZE);
-        if (colB >= 0 && colB < map.cols && rowB >= 0 && rowB < map.rows) {
-          if (isAir[other] === 1 || map.walkable[rowB * map.cols + colB] === 1) {
-            posX[other] = newBX;
-            posY[other] = newBY;
-            if (gameTime > 0) lastMovedTime[other] = gameTime;
-          }
-        }
-      } else {
-        posX[eid] = newAX;
-        posY[eid] = newAY;
-        posX[other] = newBX;
-        posY[other] = newBY;
-        if (gameTime > 0) {
-          lastMovedTime[eid] = gameTime;
-          lastMovedTime[other] = gameTime;
-        }
-      }
+      const slide = movePathIndex[eid] >= 0 || movePathIndex[other] >= 0 ? SLIDE : 0;
+      const px = (nx - ny * slide) * overlap / (a + b);
+      const py = (ny + nx * slide) * overlap / (a + b);
+      if (a > 0) nudge(eid, -px * a, -py * a, map, gameTime);
+      if (b > 0) nudge(other, px * b, py * b, map, gameTime);
     }
   }
+}
+
+/** Flag a mover that has bumped into a friend resting at its own destination. */
+function checkCrowded(world: World, mover: number, resting: number, dt: number): void {
+  if (movePathIndex[mover] < 0 || movePathIndex[resting] >= 0) return;
+  const order = unitOrders(world).active(mover);
+  if (!order || (order.kind !== 'Move' && order.kind !== 'AttackMove')) return;
+  if (Math.hypot(order.x - restX[resting], order.y - restY[resting]) > 1.5 * TILE_SIZE) return;
+  const away = Math.hypot(order.x - posX[mover], order.y - posY[mover]);
+  if (away > 8 * TILE_SIZE) return;
+  // Settle once inside the disc the crowd needs; until then keep working around it, but not forever
+  let resters = 0;
+  for (const eid of spatialHash.queryRadius(order.x, order.y, 5 * TILE_SIZE)) {
+    if (movePathIndex[eid] < 0 && faction[eid] === faction[mover] && Math.hypot(order.x - restX[eid], order.y - restY[eid]) <= 1.5 * TILE_SIZE) resters++;
+  }
+  crowdTime[mover] += dt;
+  if (away <= bodyRadius[mover] * 1.25 * Math.sqrt(resters + 1) || crowdTime[mover] > 1.2) { crowded[mover] = 1; crowdTime[mover] = 0; }
+}
+
+/** Move a unit a little unless that would put it on blocked ground. */
+function nudge(eid: number, dx: number, dy: number, map: MapData | undefined, gameTime: number): void {
+  const x = Math.max(TILE_SIZE / 2, Math.min(MAP_WIDTH - TILE_SIZE / 2, posX[eid] + dx));
+  const y = Math.max(TILE_SIZE / 2, Math.min(MAP_HEIGHT - TILE_SIZE / 2, posY[eid] + dy));
+  if (map && isAir[eid] === 0 && map.walkable[Math.floor(y / TILE_SIZE) * map.cols + Math.floor(x / TILE_SIZE)] !== 1) return;
+  posX[eid] = x;
+  posY[eid] = y;
+  if (gameTime > 0 && movePathIndex[eid] < 0) lastMovedTime[eid] = gameTime;
 }

@@ -69,7 +69,7 @@ export function removeQueued(eid: number, index: number): void {
   prodQueueLen[eid] = last;
 }
 
-/** Take back the most recent order with a full refund. Eggs cannot be recalled into larvae here, but still refund. */
+/** Take back the most recent order with a full refund. A cancelled egg becomes a larva again. */
 export function cancelLastProduction(eid: number, res: PlayerResources): boolean {
   let type = 0;
   if (prodQueueLen[eid] > 0) {
@@ -85,6 +85,7 @@ export function cancelLastProduction(eid: number, res: PlayerResources): boolean
     prodProgress[eid] = prodTimeTotal[eid] = 0;
   }
   if (type === 0) return cancelResearch(eid, res);
+  if (needsLarva(eid, type)) larvaCount[eid]++;
   const order = productionOrder(type);
   res.minerals += order.minerals;
   res.gas += order.gas;

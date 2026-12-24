@@ -15,7 +15,7 @@ import { issuePathCommand } from '../../src/systems/CommandSystem';
 import { buildSystem } from '../../src/systems/BuildSystem';
 import { gatherSystem } from '../../src/systems/GatherSystem';
 import { addUnitComponents, addWorkerComponent } from '../../src/ecs/components';
-import { cleanupEntities, createPlayerResources, createTestMap, createTestWorld, Faction, spawnUnit } from '../helpers';
+import { BuildingType, cleanupEntities, createPlayerResources, createTestMap, createTestWorld, Faction, spawnBuilding, spawnUnit } from '../helpers';
 
 describe('revival integration: order lifecycle', () => {
   it('releases a mining reservation exactly once when activity is interrupted', () => {
@@ -70,6 +70,7 @@ describe('revival integration: order lifecycle', () => {
     setOrderRelationship(world, 'worker', worker, resource);
     beginMiningReservation(world, worker, resource);
     workerMineTimer[worker] = 0.01;
+    spawnBuilding(world, { x: 100, y: 0, buildingTypeId: BuildingType.CommandCenter, buildStateId: BuildState.Complete });
     const resources = createPlayerResources();
     const mineralsBefore = resources[Faction.Terran].minerals;
     const map = createTestMap();

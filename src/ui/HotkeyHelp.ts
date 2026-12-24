@@ -14,7 +14,7 @@ const GENERAL: HotkeySection[] = [
     ['F1', 'Next idle worker'], ['Ctrl + F1', 'All idle workers'], ['F2', 'Army'], ['F3', 'All workers'], ['Ctrl + click', 'Same type on screen'], ['Shift + click', 'Add or remove'],
   ] },
   { title: 'Orders', rows: [
-    ['A', 'Attack'], ['S', 'Stop'], ['H', 'Hold position'], ['P', 'Patrol'], ['M', 'Move'], ['G', 'Gather'], ['Shift', 'Queue orders'], ['Esc', 'Back or cancel'], ['F10', 'Pause'],
+    ['A', 'Attack'], ['S', 'Stop'], ['H', 'Hold position'], ['P', 'Patrol'], ['M', 'Move'], ['G', 'Gather'], ['C', 'Return cargo'], ['Shift', 'Queue orders'], ['Esc', 'Back or cancel'], ['F10', 'Pause'],
   ] },
 ];
 
@@ -23,7 +23,7 @@ const GRID_HELP: HotkeySection[] = [
     ['Q W E R T', 'Top row of the command card'], ['A S D F G', 'Middle row'], ['Z X C V B', 'Bottom row'], ['Esc', 'Back or cancel'],
   ] },
   { title: 'Orders', rows: [
-    ['Q', 'Move'], ['W', 'Stop'], ['E', 'Hold position'], ['R', 'Patrol'], ['T', 'Attack'], ['A', 'Gather (workers)'], ['Z', 'Build (workers)'], ['X', 'Build advanced (workers)'],
+    ['Q', 'Move'], ['W', 'Stop'], ['E', 'Hold position'], ['R', 'Patrol'], ['T', 'Attack'], ['A', 'Gather (workers)'], ['S', 'Return cargo (workers)'], ['Z', 'Build (workers)'], ['X', 'Build advanced (workers)'],
     ['G', 'Rally point (structures)'], ['Shift', 'Queue orders'], ['F10', 'Pause'],
   ] },
 ];

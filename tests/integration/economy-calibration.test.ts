@@ -43,7 +43,9 @@ function income(mapType: number, workers: number, gas = false, faction = Faction
   game.resources = { [Faction.Terran]: pool(), [Faction.Zerg]: pool() };
   game.spawnResourceNodes();
   const base = tileToWorld(start.col, start.row);
-  game.spawnBuilding(BuildingType.CommandCenter, faction, start.col, start.row);
+  const hall = game.spawnBuilding(BuildingType.CommandCenter, faction, start.col, start.row);
+  buildState[hall] = BuildState.Complete;
+  hpCurrent[hall] = hpMax[hall];
   const sim = new Simulation({
     world: game.world, map: game.map, resources: game.resources, unitOrderCapacity: DEVELOPMENT_MAX_UNIT_ORDERS,
   });

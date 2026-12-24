@@ -1,3 +1,4 @@
+import { assignDropOff, dropOffStands } from './DropOff';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, MOVEMENT, WORKER, BUILDING,
@@ -171,6 +172,8 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
 
 /** One worker harvests a resource at a time: wait for it, or move to a less crowded patch. */
 function tryStartMining(world: World, eid: number, target: number, map: MapData, events?: SimulationEventSink): void {
+  // Hands already full: bring that load home first
+  if (workerCarrying[eid] > 0) { returnCargo(world, eid, map); return; }
   if (unitType[eid] === UnitType.MULE) {
     // Shares the patch with an SCV, but not with another MULE
     if (!muleMining(world, target)) startMining(world, eid, target, events);
@@ -196,6 +199,17 @@ function muleMining(world: World, target: number): boolean {
     if (unitType[eid] === UnitType.MULE && workerState[eid] === WorkerState.Mining && workerTargetEid[eid] === target && hpCurrent[eid] > 0 && hasComponents(world, eid, WORKER)) return true;
   }
   return false;
+}
+
+/** Carry the load to the closest town hall. Without one the worker stops and keeps it. */
+export function returnCargo(world: World, eid: number, map: MapData): void {
+  if (!assignDropOff(world, eid)) {
+    workerState[eid] = WorkerState.Idle;
+    setOrderRelationship(world, 'worker', eid, -1);
+    return;
+  }
+  workerState[eid] = WorkerState.ReturningToBase;
+  pathToBase(eid, map);
 }
 
 /** Enter Mining state for a worker at a resource target. */
@@ -283,9 +297,7 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
     hpCurrent[target] -= amount; // DeathSystem will remove when <= 0
   }
 
-  // Head back to base
-  workerState[eid] = WorkerState.ReturningToBase;
-  pathToBase(eid, map);
+  returnCargo(world, eid, map);
 }
 
 function tickReturningToBase(
@@ -298,6 +310,8 @@ function tickReturningToBase(
   const dy = workerBaseY[eid] - posY[eid];
   // Deposit once the trip ends, i.e. at the town hall wall or as close as this worker can get
   if (movePathIndex[eid] >= 0 && dx * dx + dy * dy > TILE_SIZE * TILE_SIZE) return;
+
+  if (!dropOffStands(world, eid)) { returnCargo(world, eid, map); return; }
 
   // Determine what we're carrying based on target
   const target = resolveOrderRelationship(world, 'worker', eid) ?? workerTargetEid[eid];

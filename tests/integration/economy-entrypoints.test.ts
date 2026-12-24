@@ -167,8 +167,4 @@ describe('revival integration: economy entrypoints', () => {
     expect(shown).toEqual(['Not enough minerals']);
     expect(game.pendingEconomyCommands.size).toBe(0);
   });
-
-  it.todo('[G03] failed admission is transactional across every production entrypoint');
-  it.todo('[Z01] queued Zerg units reserve resources and larva exactly once');
-  it.todo('[G04] worker deposit requires a live valid drop-off and cargo provenance');
 });

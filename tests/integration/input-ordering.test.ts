@@ -433,8 +433,4 @@ describe('revival integration: ordered player input', () => {
     expect(fastSteps * SIM_DT).toBeCloseTo(2, 8);
     expect(SIM_DT).toBe(1 / 60);
   });
-  it.todo('[E05/N02] attack-move resumes its semantic order after target loss');
-  it.todo('[G03] rejected production leaves minerals, gas, and supply unchanged');
-  it.todo('[Z01] queued Zerg production consumes one larva and creates one egg per item');
-  it.todo('[E06] replacement order interrupts a moving builder without stale completion');
 });

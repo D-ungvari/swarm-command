@@ -2,7 +2,7 @@ import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType,
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, depotLowered, labResearch, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType } from '../ecs/components';
+import { addonPending, addonType, buildState, depotLowered, labResearch, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
@@ -374,6 +374,9 @@ function unitCard(ctx: CardContext): CardButton[] {
   for (const group of units) {
     if (group.type === UnitType.SCV || group.type === UnitType.Drone || group.type === UnitType.MULE) {
       add({ slot: 5, key: key('G'), label: 'Gather', icon: glyph('gather'), action: { kind: 'target', target: 'gather' } });
+      if (group.ids.some((eid) => workerCarrying[eid] > 0)) {
+        add({ slot: 6, key: key('C'), label: 'Return Cargo', icon: glyph('unload'), action: { kind: 'command', command: CommandType.ReturnCargo, actors: group.ids } });
+      }
       if (ctx.allowBuilding !== false && group.type !== UnitType.MULE) {
         add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });
         add({ slot: 11, key: key('V'), label: 'Build Advanced Structure', icon: glyph('advanced'), action: { kind: 'page', page: 'advanced' } });

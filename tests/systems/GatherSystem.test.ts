@@ -10,6 +10,9 @@ import {
   UnitType,
   ResourceType,
   WorkerState,
+  spawnBuilding,
+  BuildingType,
+  BuildState,
 } from '../helpers';
 import { gatherSystem } from '../../src/systems/GatherSystem';
 import {
@@ -36,6 +39,8 @@ describe('GatherSystem', () => {
     map = createTestMap();
     resources = createPlayerResources();
     eids.length = 0;
+    // Workers from the helper call this their home
+    track(spawnBuilding(world, { x: 50, y: 50, buildingTypeId: BuildingType.CommandCenter, buildStateId: BuildState.Complete }));
   });
 
   afterEach(() => {

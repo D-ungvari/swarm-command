@@ -45,6 +45,8 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Start screen loads in 44 kB; engine and Three.js load behind it
 - [x] Planetary Fortress; armed structures take Attack and Stop orders and show their weapon
 - [x] Weapon numbers in one place (`systems/weapons.ts`); Thors look for flyers at their full anti-air range
+- [x] Workers use the closest town hall, keep their cargo through other orders, and have Return Cargo; a cancelled egg gives its larva back
+- [x] The seven open integration rules are tests now
 - [x] Grid hotkeys as an alternative to Standard
 - [x] Hotkey drill for control groups and saved views; their use is part of the match report
 - [x] Zerg AI economy: Drones ahead of the army, Extractors tied to the Drone count

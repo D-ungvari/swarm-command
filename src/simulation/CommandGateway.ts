@@ -40,7 +40,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.ControlGroupSteal, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
   CommandType.ParasiticBomb, CommandType.ViperConsume, CommandType.BanelingBurrow, CommandType.RoachBurrow,
   CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite, CommandType.Morph,
-  CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump,
+  CommandType.LoadTransport, CommandType.UnloadTransport, CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.ReturnCargo,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
@@ -56,7 +56,7 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.LockOn, CommandType.BlindingCloud, CommandType.ParasiticBomb, CommandType.ViperConsume,
   CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.EMP, CommandType.KD8Charge,
   CommandType.NeuralParasite, CommandType.Morph, CommandType.LoadTransport, CommandType.UnloadTransport,
-  CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.Produce, CommandType.BuildPlace,
+  CommandType.MedivacBoost, CommandType.TacticalJump, CommandType.ReturnCargo, CommandType.Produce, CommandType.BuildPlace,
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
@@ -415,7 +415,7 @@ export class CommandGateway {
       return hasComponents(this.world, eid, ATTACK) && buildState[eid] === BuildState.Complete;
     }
     if (!hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT)) return false;
-    if (commandType === CommandType.Gather) return hasComponents(this.world, eid, WORKER);
+    if (commandType === CommandType.Gather || commandType === CommandType.ReturnCargo) return hasComponents(this.world, eid, WORKER);
     if (commandType === CommandType.Stim && !resources?.[playerFaction]?.upgrades[UpgradeType.StimPack]) return false;
     if (commandType === CommandType.Morph) {
       const morph = MORPH_DEFS.find((def) => def.to === data);

@@ -64,6 +64,7 @@ export const enum CommandType {
   AutoTurret = 59,
   InterferenceMatrix = 60,
   AntiArmorMissile = 61,
+  ReturnCargo = 62,
 }
 
 export interface GameCommand {

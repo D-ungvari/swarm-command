@@ -6,7 +6,7 @@ import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralN
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
 import { resolveCastRange } from './CastOrders';
 import {
-  ATTACK, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
+  ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
   posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   setPath, pathLengths, faction, movePathIndex, unitType, velX, velY,
   targetEntity, commandMode,
@@ -46,7 +46,7 @@ import type { MapData } from '../map/MapData';
 import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, snapToGeyser } from '../map/MapData';
 import { findPath } from '../map/Pathfinder';
 import {
-  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, UpgradeType, MORPH_DEFS, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
+  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall, UpgradeType, MORPH_DEFS, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
   STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS,
   SIEGE_PACK_TIME,
   INJECT_LARVA_COST, INJECT_LARVA_TIME, 
@@ -65,8 +65,10 @@ import type { PlayerResources } from '../types';
 import type { CameraView } from '../input/CameraView';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
-import { startResearch } from './UpgradeSystem';
+import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { weaponRange } from './weapons';
+import { assignDropOff } from './DropOff';
+import { returnCargo } from './GatherSystem';
 import { bodyGap } from '../ecs/bodies';
 import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
@@ -108,6 +110,10 @@ export function commandSystem(
             if (queued.activated) holdUnits(world, [eid]);
           }
         }
+        break;
+
+      case CommandType.ReturnCargo:
+        if (!bringHome(world, cmd.units ?? [], map).some(({ sent }) => sent)) effect = effectRejected('invalid-state');
         break;
 
       case CommandType.Patrol: {
@@ -1109,6 +1115,15 @@ export function commandSystem(
         const friendlyBuilding = cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | BUILDING | RENDERABLE | HEALTH, (eid) => faction[eid] === playerFaction)
           : findFriendlyBuildingAt(world, wx, wy, playerFaction);
+        // Loaded workers sent to a town hall drop their cargo there
+        if (friendlyBuilding > 0 && isTownHall(buildingType[friendlyBuilding]) && buildState[friendlyBuilding] === BuildState.Complete && !cmd.shiftHeld) {
+          const orders = bringHome(world, units, map);
+          if (orders.some(({ sent }) => sent)) {
+            units = orders.filter(({ sent }) => !sent).map(({ eid }) => eid);
+            emitCommandPing(events, wx, wy, 0x44ff44, gameTime);
+            if (units.length === 0) break;
+          }
+        }
         // Pick up construction where another SCV left off
         if (friendlyBuilding > 0 && buildState[friendlyBuilding] === BuildState.UnderConstruction && playerFaction === Faction.Terran) {
           const builder = resolveOrderRelationship(world, 'builder', friendlyBuilding);
@@ -1434,6 +1449,9 @@ function getSelectedBuildings(world: World, capturedActors?: readonly number[]):
   return buildings;
 }
 
+/** Name what is missing for a purchase that failed. */
+const shortOf = (res: PlayerResources, minerals: number): CommandEffectRejectionReason => (res.minerals < minerals ? 'insufficient-minerals' : 'insufficient-gas');
+
 function effectRejected(reason: CommandEffectRejectionReason): CommandEffectResult {
   return { status: 'rejected', reason };
 }
@@ -1458,7 +1476,7 @@ function executeBuildPlacement(
   const res = resources?.[playerFaction];
   if (!res) return effectRejected('unavailable');
   if (def.requires !== null && !hasCompletedBuilding(world, playerFaction, def.requires)) return effectRejected('missing-prerequisite');
-  if (res.minerals < def.costMinerals || res.gas < def.costGas) return effectRejected('insufficient-resources');
+  if (res.minerals < def.costMinerals || res.gas < def.costGas) return effectRejected(shortOf(res, def.costMinerals));
   if (!Number.isFinite(cmd.wx) || !Number.isFinite(cmd.wy)) return effectRejected('invalid-location');
 
   let tile = worldToTile(cmd.wx!, cmd.wy!);
@@ -1507,11 +1525,27 @@ function runWorkerTasks(world: World, map: MapData): void {
 }
 
 /** Send a worker to mine a patch or a gas building. */
+/** Send loaded workers to the closest town hall; they go back to mining there afterwards. */
+function bringHome(world: World, units: readonly number[], map: MapData): Array<{ eid: number; sent: boolean }> {
+  return units.map((eid) => {
+    if (!hasComponents(world, eid, WORKER) || workerCarrying[eid] <= 0) return { eid, sent: false };
+    cancelWorkerActivity(world, eid);
+    releaseBuilderAssignment(world, eid);
+    unitOrders(world).clear(eid);
+    targetEntity[eid] = -1;
+    returnCargo(world, eid, map);
+    const sent = workerState[eid] === WorkerState.ReturningToBase;
+    commandMode[eid] = sent ? CommandMode.Gather : CommandMode.Idle;
+    return { eid, sent };
+  });
+}
+
 function gatherFrom(world: World, worker: number, target: number, map: MapData): void {
   cancelWorkerActivity(world, worker);
   releaseBuilderAssignment(world, worker);
   unitOrders(world).clear(worker);
   setOrderRelationship(world, 'worker', worker, target);
+  assignDropOff(world, worker, posX[target], posY[target]);
   workerState[worker] = WorkerState.MovingToResource;
   commandMode[worker] = CommandMode.Gather;
   targetEntity[worker] = -1;
@@ -1550,7 +1584,7 @@ function executeResearch(
     case 'missing-tech': return effectRejected('missing-prerequisite');
     case 'busy': return effectRejected('invalid-state');
     case 'done': return effectRejected('unavailable');
-    case 'too-expensive': return effectRejected('insufficient-resources');
+    case 'too-expensive': return effectRejected(shortOf(res, getUpgradeCost(type, res.upgrades[type])?.minerals ?? 0));
   }
 }
 
@@ -1570,7 +1604,7 @@ function executeAddon(
   if (!res) return effectRejected('unavailable');
   if (addonType[eid] !== AddonType.None) return effectRejected('invalid-state');
   if (addonPending[eid] !== AddonType.None || queuedCount(eid) > 0) return effectRejected('invalid-state');
-  return startAddon(eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res) ? { status: 'applied' } : effectRejected('insufficient-resources');
+  return startAddon(eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res) ? { status: 'applied' } : effectRejected(shortOf(res, ADDON_DEFS[cmd.data as AddonType.TechLab | AddonType.Reactor].minerals));
 }
 
 function executeBuildingUpgrade(
@@ -1593,7 +1627,7 @@ function executeBuildingUpgrade(
   const def = BUILDING_DEFS[type];
   if (!res || !def) return effectRejected('unavailable');
   if (def.requires !== null && !hasCompletedBuilding(world, playerFaction, def.requires)) return effectRejected('missing-prerequisite');
-  if (res.minerals < def.costMinerals || res.gas < def.costGas) return effectRejected('insufficient-resources');
+  if (res.minerals < def.costMinerals || res.gas < def.costGas) return effectRejected(shortOf(res, def.costMinerals));
 
   res.minerals -= def.costMinerals;
   res.gas -= def.costGas;

@@ -3,7 +3,7 @@ import { applyLods, simplifierReady } from './kit/lod';
 import type { LodResult } from './kit/lodCore';
 import { shapeOf, type ModelShape } from './kit/model';
 import { runSkeleton } from './kit/skeleton';
-import { ALL_MODELS } from './modelList';
+import { ALL_MODELS, type ModelPlan } from './modelList';
 import { getModel } from './models';
 import type { ModelAnswer, ModelRequest } from './modelWorker';
 
@@ -18,7 +18,7 @@ interface Hand {
 }
 
 /**
- * Builds the models in workers: first the full level of every model, then the lighter ones. The page only runs their skeletons
+ * Builds the models in workers: the early ones with their lighter levels, then the full level of all others, then their lighter ones. The page only runs their skeletons
  * (joints, measurements, animation), before or after, and fills in the shapes. Without workers, or if one fails, the page builds
  * the rest itself.
  */
@@ -26,8 +26,13 @@ export class ModelPool {
   /** False: models are built on this thread, all levels at once. Development pages that take pictures switch it off. */
   active = typeof Worker !== 'undefined';
   private hands: Hand[] = [];
-  /** Models no worker has begun. */
-  private readonly waiting: number[];
+  /** How many workers may work on models a match does not start with. */
+  private crew = Infinity;
+  /** Models no worker has begun, in the order in which they are wanted. */
+  private waiting: number[];
+  private readonly begun = new Set<number>();
+  /** Models a match starts with. */
+  private early: ReadonlySet<number> = new Set();
   /** Finished work whose skeleton is not there yet. */
   private readonly shapes = new Map<number, ModelShape>();
   private readonly levels = new Map<number, LodResult>();
@@ -41,7 +46,13 @@ export class ModelPool {
   /** Told of every model whose shape has arrived. */
   onShape: (model: Model) => void = () => undefined;
 
-  constructor(ids: readonly number[] = ALL_MODELS.map((_, id) => id)) { this.waiting = [...ids]; }
+  constructor(ids: readonly number[] = []) { this.waiting = [...ids]; }
+
+  /** What to build and in which order. May change until all is built, for example when another map is chosen. */
+  plan({ early, all }: Pick<ModelPlan, 'early' | 'all'>): void {
+    this.early = new Set(early);
+    if (this.active) this.waiting = all.filter((id) => !this.begun.has(id));
+  }
 
   /** Number of skeletons that have no shape yet. */
   get missing(): number { return this.hollow.size; }
@@ -55,6 +66,12 @@ export class ModelPool {
     while (this.active && this.waiting.length > 0 && this.hands.length < count) this.hire();
   }
 
+  /** Let only this many workers go on once the early models are done. With 0 they wait for the next call. */
+  limit(crew: number): void {
+    this.crew = crew;
+    for (const hand of [...this.hands]) if (hand.busy < 0) this.employ(hand);
+  }
+
   /** Run the skeleton of a model; its shape is filled in as soon as a worker has made it. */
   request(id: number): Model {
     const model = runSkeleton(() => getModel(ALL_MODELS[id]));
@@ -65,11 +82,8 @@ export class ModelPool {
     return model;
   }
 
-  /** Is one of the first `count` models without a shape? */
-  lacks(count: number): boolean {
-    for (const id of this.hollow.keys()) if (id < count) return true;
-    return false;
-  }
+  /** Is one of these models without a shape? */
+  lacks(ids: readonly number[]): boolean { return this.hollow.size > 0 && ids.some((id) => this.hollow.has(id)); }
 
   /** A finished model whose skeleton is quick to run, or -1. */
   quickest(limit: number): number {
@@ -123,12 +137,19 @@ export class ModelPool {
   }
 
   private employ(hand: Hand): void {
-    let task: ModelRequest['task'] = 'shape';
-    let id = this.waiting.shift();
-    if (id === undefined) { task = 'levels'; id = hand.held.shift(); }
-    if (id === undefined) { this.retire(); return; }
-    hand.busy = id;
-    hand.worker.postMessage({ task, id } satisfies ModelRequest);
+    const request = this.choose(hand);
+    if (request) { hand.busy = request.id; this.begun.add(request.id); hand.worker.postMessage(request); } else if (this.crew > 0) this.retire(hand);
+  }
+
+  private choose(hand: Hand): ModelRequest | null {
+    const { waiting, crew } = this;
+    const { held } = hand;
+    const early = held.findIndex((id) => this.early.has(id));
+    if (waiting.length > 0 && this.early.has(waiting[0])) return { task: 'shape', id: waiting.shift()! };
+    if (early >= 0) return { task: 'levels', id: held.splice(early, 1)[0] };
+    if (crew === 0) return null;
+    if (waiting.length > 0 && this.hands.indexOf(hand) < crew) return { task: 'shape', id: waiting.shift()! };
+    return held.length > 0 ? { task: 'levels', id: held.shift()! } : null;
   }
 
   private receive(hand: Hand, { id, bones, shape, levels, error }: ModelAnswer): void {
@@ -170,10 +191,10 @@ export class ModelPool {
     model.setLevels(applyLods(model.geometry, levels));
   }
 
-  /** Each worker holds several megabytes, so they end when all models are done. */
-  private retire(): void {
-    if (this.waiting.length > 0 || this.hands.some(({ busy, held }) => busy >= 0 || held.length > 0)) return;
-    this.stop();
+  /** Each worker holds several megabytes, so it ends when there is nothing left for it. */
+  private retire(hand: Hand): void {
+    hand.worker.terminate();
+    this.hands.splice(this.hands.indexOf(hand), 1);
   }
 
   private stop(): void {

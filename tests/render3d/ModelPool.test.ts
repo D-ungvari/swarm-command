@@ -2,10 +2,12 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnimState, Model, ModelFactory } from '../../src/render3d/kit';
 import { simplifierReady } from '../../src/render3d/kit/lod';
 import { runSkeleton } from '../../src/render3d/kit/skeleton';
-import { ALL_MODELS, EARLY_MODELS, SCENERY_MODELS } from '../../src/render3d/modelList';
+import { ALL_MODELS, modelPlan } from '../../src/render3d/modelList';
 import { modelPool, ModelPool } from '../../src/render3d/modelPool';
 import { buffersOf, ModelWorkshop, type ModelRequest } from '../../src/render3d/modelWorker';
 import { PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from '../../src/render3d/models';
+import { THEMES } from '../../src/render3d/world/themes';
+import type { TerrainTheme } from '../../src/map/layouts';
 import { BuildingType, UnitType } from '../../src/constants';
 
 /** A worker as the page sees one: messages are cloned both ways and answered later. */
@@ -104,15 +106,73 @@ describe('models from workers', () => {
     expectSame(model, factory());
   }, 30000);
 
+  it('that a match does not start with wait until they are allowed', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 4 });
+    const early = idOf(UNIT_MODELS[UnitType.Zergling]);
+    const later = [UnitType.Baneling, UnitType.Hellion].map((type) => idOf(UNIT_MODELS[type]));
+    const pool = new ModelPool([early, ...later]);
+    pool.plan({ early: [early], all: [early, ...later] });
+    pool.limit(0);
+    pool.open(1);
+    const models = [early, ...later].map((id) => pool.request(id));
+    // Its lighter levels are made too, for the first frames
+    await vi.waitFor(() => expect(models[0].lods).toHaveLength(3), { timeout: 20000 });
+    expect(pool.missing).toBe(2);
+    expect(FakeWorker.ended).toBe(0);
+    pool.limit(1);
+    expect(FakeWorker.ended).toBe(2);
+    await vi.waitFor(() => expect(FakeWorker.ended).toBe(3), { timeout: 20000 });
+    for (const model of models) expect(model.lods).toHaveLength(3);
+  }, 60000);
+
   it('come in an order in which a match can start early', () => {
     expect(new Set(ALL_MODELS).size).toBe(ALL_MODELS.length);
     const all = [UNIT_MODELS, STRUCTURE_MODELS, PROP_MODELS].flatMap((set) => Object.values(set)).filter((factory) => factory !== undefined);
     expect(all.filter((factory) => !ALL_MODELS.includes(factory))).toEqual([]);
+    const { scenery, early, all: planned } = modelPlan('verdant');
+    expect(early.slice(0, scenery.length)).toEqual(scenery);
+    expect(planned.slice(0, early.length)).toEqual(early);
     for (const factory of [STRUCTURE_MODELS[BuildingType.CommandCenter], STRUCTURE_MODELS[BuildingType.Hatchery], UNIT_MODELS[UnitType.SCV], UNIT_MODELS[UnitType.Overlord], PROP_MODELS.larva]) {
-      expect(idOf(factory)).toBeLessThan(EARLY_MODELS);
+      expect(early).toContain(idOf(factory));
     }
-    for (const name of ['mineralA', 'geyser', 'treeA']) expect(idOf(PROP_MODELS[name])).toBeLessThan(SCENERY_MODELS);
   });
+
+  it('are only those of the chosen map', () => {
+    const themes = Object.keys(THEMES) as TerrainTheme[];
+    const plans = themes.map(modelPlan);
+    const everywhere = new Set(plans.flatMap(({ all }) => all));
+    expect(everywhere.size).toBe(ALL_MODELS.length);
+    themes.forEach((theme, i) => {
+      const { scenery, all } = plans[i];
+      expect(new Set(all).size).toBe(all.length);
+      expect(all).not.toContain(-1);
+      for (const name of ['mineralA', 'geyser', 'rocks', ...THEMES[theme].doodads.map(({ model }) => model)]) expect(scenery).toContain(idOf(PROP_MODELS[name]));
+      // What is left out grows on other maps only
+      const used = new Set(THEMES[theme].doodads.map(({ model }) => model));
+      const elsewhere = new Set(themes.flatMap((other) => THEMES[other].doodads.map(({ model }) => model)).filter((name) => !used.has(name)));
+      expect(ALL_MODELS.length - all.length).toBe(elsewhere.size);
+      for (const name of elsewhere) expect(all).not.toContain(idOf(PROP_MODELS[name]));
+    });
+  });
+
+  it('follow when another map is chosen, without building anything twice', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 2 });
+    const chosen = ['geyser', 'crate', 'pipe'].map((name) => idOf(PROP_MODELS[name]));
+    const pool = new ModelPool();
+    pool.plan({ early: chosen.slice(0, 1), all: chosen.slice(0, 1) });
+    pool.open(1);
+    const first = pool.request(chosen[0]);
+    await vi.waitFor(() => expect(FakeWorker.ended).toBe(1), { timeout: 20000 });
+    pool.plan({ early: chosen, all: chosen });
+    pool.open(1);
+    const others = chosen.slice(1).map((id) => pool.request(id));
+    await vi.waitFor(() => expect(FakeWorker.ended).toBe(2), { timeout: 20000 });
+    expect(pool.missing).toBe(0);
+    expect(first.version).toBe(2);
+    for (const model of others) expect(model.lods.length).toBeGreaterThan(0);
+  }, 60000);
 
   it('do not leave stand-ins where model files keep shapes to use again', () => {
     const factory = STRUCTURE_MODELS[BuildingType.Barracks]!;

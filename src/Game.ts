@@ -28,6 +28,7 @@ import { CameraGestures, type WorldCamera } from './render3d/WorldCamera';
 import { HudRenderer } from './rendering/HudRenderer';
 import { ModeIndicatorRenderer } from './rendering/ModeIndicatorRenderer';
 import { Console, type TileAction } from './ui/console/Console';
+import { PortraitStudio } from './ui/console/PortraitStudio';
 import { ControlDrill, type ControlAction } from './training/ControlDrill';
 import { ControlStats } from './training/ControlStats';
 import { DrillPanel } from './ui/DrillPanel';
@@ -388,7 +389,11 @@ export class Game {
     } else {
       this.map = generateMap(this.mapType);
     }
-    this.view = await WorldView.create(this.map, (done, total) => this.onLoadProgress?.(done / total));
+    let studio!: PortraitStudio;
+    this.view = await WorldView.create(this.map, (done, total) => this.onLoadProgress?.(done / total), undefined, async (view) => {
+      studio = new PortraitStudio(view.stage);
+      await studio.warmUp();
+    });
     this.viewport = this.view.camera;
     const canvas = this.view.stage.canvas;
     canvas.style.cssText = 'position:absolute;inset:0;display:block;touch-action:none;';
@@ -466,7 +471,7 @@ export class Game {
     document.body.dataset.race = this.playerFaction === Faction.Zerg ? 'zerg' : 'terran';
     this.hudRenderer = new HudRenderer(container, this.playerFaction);
     this.inputProcessor.onHotkey = (button) => this.console.flash(button.slot);
-    this.console = new Console(container, this.playerFaction, this.keymap, {
+    this.console = new Console(container, this.playerFaction, this.keymap, studio, {
       onPress: (button, shift) => { if (!this.acceptsOrders()) return; soundManager.ui('click'); this.inputProcessor.press(button, shift); },
       onTile: (eid, action) => this.pickFromConsole(eid, action),
       onGroup: (group, center) => this.selectionQueue.push({ type: center ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: group }),

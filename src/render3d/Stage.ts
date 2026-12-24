@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { Lod } from './kit/lod';
 import { getQualitySetting, type QualityLevel, type QualitySetting } from './quality';
 import { Shading } from './UnitMaterial';
+import { compileScene, graphicsIdle } from './warmUp';
 import type { WorldCamera } from './WorldCamera';
 
 export interface QualityProfile {
@@ -136,6 +137,19 @@ export class Stage {
     this.renderer.info.reset();
     this.composer?.render();
     if (this.adaptive) this.adapt(frameMs);
+  }
+
+  /**
+   * Draw one tiny picture of what is in the scene now, so that every program is compiled before the match and not in its first frame.
+   * Resolves when that is done; the page goes on in the meantime. Set the size afterwards.
+   */
+  async warmUp(): Promise<void> {
+    this.resize(64, 36);
+    this.renderer.setRenderTarget(this.composer!.readBuffer);
+    await compileScene(this.renderer, this.scene, this.view.camera);
+    this.renderer.setRenderTarget(null);
+    this.composer!.render();
+    await graphicsIdle(this.renderer);
   }
 
   /** Trade resolution for frame rate when the GPU cannot keep up, and take it back when it can. */

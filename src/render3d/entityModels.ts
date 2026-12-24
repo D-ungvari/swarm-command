@@ -1,7 +1,8 @@
 import { BuildingType, UnitType } from '../constants';
+import type { TerrainTheme } from '../map/layouts';
 import { dropSpareRooms, type Model } from './kit';
 import { simplifierReady } from './kit/lod';
-import { ALL_MODELS, EARLY_MODELS, SCENERY_MODELS } from './modelList';
+import { ALL_MODELS, modelPlan, type ModelPlan } from './modelList';
 import { modelPool } from './modelPool';
 import { occlusionAtlas } from './OcclusionAtlas';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from './models';
@@ -50,6 +51,13 @@ export function propModel(name: string): Model | null {
   return factory ? lit(whole(getModel(factory)), PROP_RIM) : null;
 }
 
+/** False while the shape is still on its way; asking for the model would then build it at once. */
+export function modelArrived(kind: 'unit' | 'building' | 'prop', type: number | string): boolean {
+  if (modelPool.missing === 0) return true;
+  const factory = kind === 'unit' ? UNIT_MODELS[type as number] : kind === 'prop' ? PROP_MODELS[type] : STRUCTURE_MODELS[type as number];
+  return !factory || !modelPool.isHollow(getModel(factory));
+}
+
 /** Its shape may still be on the way. Then it is built at once: nothing may appear late. */
 function whole(model: Model): Model {
   if (modelPool.missing > 0 && modelPool.isHollow(model)) modelPool.finish(model);
@@ -61,6 +69,14 @@ function whole(model: Model): Model {
 const MENU_SLICE = 8;
 const begun = new Set<number>();
 let rushing = false;
+let ahead = false;
+let plan: ModelPlan = modelPlan('verdant');
+
+/** The props of other maps are left out. */
+function planModels(theme: TerrainTheme): void {
+  plan = modelPlan(theme);
+  modelPool.plan(plan);
+}
 
 /** Start a model: its skeleton here and its shape in a worker, or all of it here if there are no workers. */
 function begin(id: number): void {
@@ -76,21 +92,25 @@ const idle = (): Promise<unknown> => new Promise((resolve) => { if (typeof reque
 
 /**
  * Build models while the player is in the menu. Workers do the shapes; of the skeletons, which only the page can run, just the quick
- * ones are done here, one whenever the page has nothing else to do. The others wait for the loading screen.
+ * ones are done here, one whenever the page has nothing else to do. The others wait for the loading screen. Call it again when
+ * another map is chosen.
  */
-export async function prebuildModels(): Promise<void> {
+export async function prebuildModels(theme: TerrainTheme): Promise<void> {
   if (rushing || !modelPool.active) return;
+  planModels(theme);
   // The rest of the processor is for the menu
   modelPool.open(0.5);
-  while (!rushing && modelPool.active && begun.size < ALL_MODELS.length) {
+  if (ahead) return;
+  ahead = true;
+  while (!rushing && modelPool.active) {
     const id = modelPool.quickest(MENU_SLICE);
     if (id < 0) await modelPool.next();
     else { await idle(); if (!rushing) begin(id); }
   }
 }
 
-/** Wait for the models up to number `count`, yielding so the loading screen can move. */
-async function complete(count: number, progress: () => void): Promise<void> {
+/** Wait for these models, yielding so the loading screen can move. */
+async function complete(ids: readonly number[], progress: () => void): Promise<void> {
   if (!modelPool.active) await simplifierReady;
   let last = performance.now();
   const report = async (): Promise<void> => {
@@ -99,8 +119,8 @@ async function complete(count: number, progress: () => void): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
     last = performance.now();
   };
-  for (let id = 0; id < count; id++) { begin(id); await report(); }
-  while (modelPool.lacks(count)) {
+  for (const id of ids) { begin(id); await report(); }
+  while (modelPool.lacks(ids)) {
     if (modelPool.active) await modelPool.next();
     else await modelPool.rescueNext();
     await report();
@@ -108,11 +128,14 @@ async function complete(count: number, progress: () => void): Promise<void> {
 }
 
 /** The map objects, which the world is laid out with. */
-export async function preloadScenery(): Promise<void> {
+export async function preloadScenery(theme: TerrainTheme): Promise<void> {
   rushing = true;
+  planModels(theme);
   modelPool.onShape = (model) => { occlusionAtlas.store(model); };
+  // What a match does not start with has time, and the graphics need the processor now
+  modelPool.limit(0);
   modelPool.open(1);
-  await complete(SCENERY_MODELS, () => undefined);
+  await complete(plan.scenery, () => undefined);
 }
 
 /**
@@ -120,21 +143,22 @@ export async function preloadScenery(): Promise<void> {
  * other shapes arrive from the workers while the match runs.
  */
 export async function preloadModels(progress: (done: number, total: number) => void): Promise<void> {
-  const total = ALL_MODELS.length + EARLY_MODELS;
-  const report = (): void => { progress(begun.size + EARLY_MODELS - Math.min(EARLY_MODELS, modelPool.missing), total); };
-  const early = complete(EARLY_MODELS, report);
-  await early;
-  for (let id = EARLY_MODELS, last = performance.now(); id < ALL_MODELS.length; id++) {
+  const { early, all } = plan;
+  const total = all.length + early.length;
+  const report = (): void => { progress(Math.min(all.length, begun.size) + early.length - Math.min(early.length, modelPool.missing), total); };
+  await complete(early, report);
+  let last = performance.now();
+  for (const id of all) {
     begin(id);
     if (performance.now() - last > 60) { report(); await new Promise((resolve) => setTimeout(resolve, 0)); last = performance.now(); }
   }
   dropSpareRooms();
   progress(1, 1);
-  void finishLater();
 }
 
-/** If the workers fail during the match, the page builds the rest in quiet moments. */
-async function finishLater(): Promise<void> {
+/** Build the rest beside the running match, with one worker. If that fails, the page does it in quiet moments. */
+export async function buildLaterModels(): Promise<void> {
+  modelPool.limit(1);
   while (modelPool.missing > 0) {
     if (modelPool.active) await modelPool.next();
     else { await idle(); await modelPool.rescueNext(); }

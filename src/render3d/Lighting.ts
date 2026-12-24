@@ -25,7 +25,8 @@ export class Lighting {
   readonly hemisphere: HemisphereLight;
   private environment: Texture | null = null;
 
-  constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, rig: LightRig, shadowSize: number) {
+  /** `borrowed`: reflections of another scene, which spares baking some. */
+  constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, rig: LightRig, shadowSize: number, borrowed: Texture | null = null) {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.outputColorSpace = SRGBColorSpace;
@@ -39,7 +40,8 @@ export class Lighting {
     this.sun.shadow.radius = 2.5;
     this.hemisphere = new HemisphereLight(rig.sky, rig.ground, rig.ambient);
     scene.add(this.sun, this.sun.target, this.hemisphere);
-    this.bakeEnvironment(rig);
+    if (borrowed) scene.environment = borrowed; else this.bakeEnvironment(rig);
+    scene.environmentIntensity = rig.reflection;
   }
 
   /** Paint a small studio sky and prefilter it, so metal has something to reflect. */
@@ -70,7 +72,6 @@ export class Lighting {
     this.environment = generator.fromScene(sky, 0.03).texture;
     generator.dispose();
     this.scene.environment = this.environment;
-    this.scene.environmentIntensity = rig.reflection;
   }
 
   /** Fit the shadow frustum around the visible ground and snap it to texels to stop shimmering. */

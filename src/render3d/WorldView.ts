@@ -1,9 +1,10 @@
-import { MAP_COLS } from '../constants';
+import type { InstancedBufferGeometry } from 'three';
+import { Faction, MAP_COLS, MAP_ROWS, TILE_SIZE } from '../constants';
 import type { MapData } from '../map/MapData';
-import { preloadModels, preloadScenery } from './entityModels';
+import { buildLaterModels, preloadModels, preloadScenery, propModel } from './entityModels';
 import { EntityRenderer, type FrameContext } from './EntityRenderer';
 import { CombatEffects } from './fx/CombatEffects';
-import { GroundDecals } from './fx/GroundDecals';
+import { Decal, GroundDecals } from './fx/GroundDecals';
 import { GroundLines } from './fx/GroundLines';
 import { Particles } from './fx/Particles';
 import type { Model } from './kit';
@@ -61,12 +62,37 @@ export class WorldView {
     scene.add(this.terrain.group, this.models.group, this.decals.mesh, this.lines.mesh, this.particles.mesh);
   }
 
-  static async create(map: MapData, progress: (done: number, total: number) => void, quality?: QualitySetting): Promise<WorldView> {
-    await preloadScenery();
+  /** `meanwhile` gets the view while the models are still being built; the view is ready when that is done too. */
+  static async create(
+    map: MapData, progress: (done: number, total: number) => void, quality?: QualitySetting, meanwhile?: (view: WorldView) => Promise<void>,
+  ): Promise<WorldView> {
+    await preloadScenery(map.theme ?? 'verdant');
     const view = new WorldView(map, quality);
-    await preloadModels(progress);
+    const warm = view.warmUp().then(() => meanwhile?.(view));
+    await Promise.all([preloadModels(progress), warm]);
+    void buildLaterModels();
     view.terrain.settleCreep();
     return view;
+  }
+
+  /** Show one of everything that has a program of its own, in the middle of the map. */
+  private async warmUp(): Promise<void> {
+    const x = MAP_COLS / 2, z = MAP_ROWS / 2;
+    this.camera.snapTo(x * TILE_SIZE, z * TILE_SIZE);
+    this.decals.begin(0);
+    this.lines.begin(0);
+    this.models.begin();
+    this.drawProp(propModel('rocks')!, x, z, Faction.None, 0);
+    this.decals.add(Decal.Selection, x, z, 1, 0xffffff);
+    this.lines.circle(x, z, 1, 0xffffff);
+    this.models.end();
+    this.decals.end();
+    this.lines.end();
+    // A particle that has never lived covers no pixel
+    (this.particles.mesh.geometry as InstancedBufferGeometry).instanceCount = 1;
+    this.particles.mesh.visible = true;
+    this.lighting.follow(x, z, 12);
+    await this.stage.warmUp();
   }
 
   /**

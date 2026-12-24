@@ -13,6 +13,7 @@ import { applyUiScale } from './ui/scale';
 import { OPENINGS, stylesOf } from './data/aiPlans';
 import type { Game } from './Game';
 import { Difficulty, Faction } from './constants';
+import type { TerrainTheme } from './map/layouts';
 import type { MapType } from './map/MapData';
 import { SCENARIOS } from './scenarios/scenarios';
 import type { Scenario } from './scenarios/ScenarioTypes';
@@ -114,13 +115,14 @@ const mapPreviews = MAPS.map(([name, note], i) => {
 });
 
 /** Real terrain on the map cards, drawn once the engine is there. */
-async function paintMapCards(): Promise<void> {
+async function paintMapCards(): Promise<TerrainTheme[]> {
   await engine;
   const [{ generateMap, playerStart, enemyStart }, { paintTerrain }] = await Promise.all([import('./map/MapData'), import('./map/terrainImage')]);
-  mapPreviews.forEach((canvas, i) => {
+  return mapPreviews.map((canvas, i) => {
     const map = generateMap(i as MapType);
+    const theme = map.theme ?? 'verdant';
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return theme;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(paintTerrain(map), 0, 0, canvas.width, canvas.height);
     const scale = canvas.width / map.cols;
@@ -133,6 +135,7 @@ async function paintMapCards(): Promise<void> {
       ctx.stroke();
       ctx.fill();
     }
+    return theme;
   });
 }
 
@@ -142,7 +145,14 @@ engine.catch(() => { /* reported by launch() */ });
 const mapsPainted = paintMapCards();
 mapsPainted.catch(() => { /* the cards still work without a picture */ });
 // Then the models, in the gaps, so that a match usually starts at once
-void mapsPainted.then(() => import('./render3d/entityModels')).then(({ prebuildModels }) => prebuildModels()).catch(() => { /* reported by launch() */ });
+void mapsPainted.then(async (themes) => {
+  const { prebuildModels } = await import('./render3d/entityModels');
+  // Only the chosen map's scenery is built
+  const choose = (map: number): void => { void prebuildModels(themes[map] ?? 'verdant'); };
+  document.getElementById('map-cards')?.addEventListener('click', () => choose(Number(mapInput?.value ?? 0)));
+  document.getElementById('observe-maps')?.addEventListener('click', () => choose(picked('observe-maps')));
+  choose(Number(mapInput?.value ?? 0));
+}).catch(() => { /* reported by launch() */ });
 
 /** Build the models behind a progress bar, then hand over to the match. */
 async function launch(title: string, tips: readonly string[], configure: (game: Game) => void): Promise<void> {

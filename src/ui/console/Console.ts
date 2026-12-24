@@ -28,7 +28,7 @@ import { queueSlots } from '../../systems/ProductionQueue';
 import { uiScale } from '../scale';
 import { ConsoleFrame } from './ConsoleFrame';
 import { glyphSvg } from './glyphs';
-import { PortraitStudio, type Subject } from './PortraitStudio';
+import { PORTRAIT_SIZE, type PortraitStudio, type Subject } from './PortraitStudio';
 
 const CRYSTAL = '<svg viewBox="0 0 16 16"><path d="M5 14L3 7l4-5 3 4 2-2 2 4-2 6z" fill="#4ec5ff"/></svg>';
 const GAS = '<svg viewBox="0 0 16 16"><path d="M8 1c3 4 5 6 5 9a5 5 0 01-10 0c0-3 2-5 5-9z" fill="#43d873"/></svg>';
@@ -94,7 +94,6 @@ type StatLine = (label: string, read: () => string) => void;
 
 export class Console {
   readonly element = document.createElement('div');
-  readonly studio = new PortraitStudio();
   private readonly slots: HTMLElement[] = [];
   private readonly slotKeys: string[] = [];
   private readonly tabs = el('div', 'group-tabs');
@@ -112,7 +111,7 @@ export class Console {
   private tiles: Array<{ eid: number; bar: HTMLElement }> = [];
   private live: Array<(state: ConsoleState) => void> = [];
 
-  constructor(container: HTMLElement, private owner: Faction, private readonly keymap: Keymap, private readonly hooks: ConsoleHooks) {
+  constructor(container: HTMLElement, private owner: Faction, private readonly keymap: Keymap, private readonly studio: PortraitStudio, private readonly hooks: ConsoleHooks) {
     this.element.id = 'console';
     this.element.className = owner === Faction.Zerg ? 'console zerg' : 'console';
     this.frame = new ConsoleFrame(owner);
@@ -121,7 +120,7 @@ export class Console {
     const mid = el('div', 'console-plate console-mid', this.element);
     this.body = el('div', 'sel well', mid);
     const frame = el('div', 'portrait well', mid);
-    this.portrait.width = this.portrait.height = 224;
+    this.portrait.width = this.portrait.height = PORTRAIT_SIZE;
     frame.appendChild(this.portrait);
     frame.addEventListener('pointerdown', () => hooks.onPortrait());
     const right = el('div', 'console-plate console-right', this.element);
@@ -301,8 +300,7 @@ export class Console {
       bar.style.width = `${fraction * 100}%`;
       bar.style.background = hpColor(fraction);
     }
-    const ctx = this.portrait.getContext('2d')!;
-    if (lead === 0 || (hpCurrent[lead] <= 0 && !hasComponents(world, lead, RESOURCE))) { ctx.clearRect(0, 0, this.portrait.width, this.portrait.height); return; }
+    if (lead === 0 || (hpCurrent[lead] <= 0 && !hasComponents(world, lead, RESOURCE))) { this.studio.clearPortrait(this.portrait); return; }
     const period = Math.max(0.2, atkCooldown[lead] / 1000);
     const since = state.time - atkLastTime[lead];
     this.studio.portrait(this.portrait, this.subjectOf(world, lead), faction[lead], {

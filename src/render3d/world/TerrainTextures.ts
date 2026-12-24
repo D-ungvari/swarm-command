@@ -139,17 +139,35 @@ vec4 rock(vec2 uv) {
   vec3 c = mix(uDark, uLight, clamp(strata * 0.7 + big.z * 0.35 + grit * 0.25 - 0.18, 0.0, 1.0));
   return vec4(c * (0.4 + cracks * 0.7), h);
 }
+// Puffy swellings with creases between them
+float billow(vec2 uv, float f, int octaves) {
+  float a = 0.5, s = 0.0, n = 0.0;
+  for (int i = 0; i < octaves; i++) { s += a * abs(vnoise(uv * f + float(i) * 7.0, f) * 2.0 - 1.0); n += a; a *= 0.45; f *= 2.0; }
+  return min(1.0, s / n * 1.7);
+}
 vec4 creep(vec2 uv) {
-  vec2 w = uv + (vec2(fbm(uv, 6.0, 3), fbm(uv + 0.5, 6.0, 3)) - 0.5) * 0.12;
-  vec3 veins = cells(w, 7.0);
-  vec3 pores = cells(w + 0.13, 30.0);
-  float vein = 1.0 - smoothstep(0.0, 0.11, veins.y);
-  float lump = 1.0 - pores.x;
-  float broad = fbm(uv, 4.0, 4);
-  float h = vein * 0.42 + lump * 0.34 + broad * 0.3;
-  vec3 c = mix(vec3(0.026, 0.014, 0.022), vec3(0.085, 0.042, 0.062), clamp(broad * 0.6 + lump * 0.5, 0.0, 1.0));
-  c = mix(c, vec3(0.13, 0.052, 0.082), vein * 0.6);
-  return vec4(c * (0.55 + h * 0.6), h);
+  // Living tissue: swellings of three sizes that flow round each other, sinews across them, a few warts. No net of cells
+  vec2 bend = vec2(fbm(uv, 3.0, 3), fbm(uv + 0.43, 3.0, 3)) - 0.5;
+  vec2 twist = vec2(fbm(uv + 0.21, 8.0, 2), fbm(uv + 0.77, 8.0, 2)) - 0.5;
+  vec2 w = uv + bend * 0.13;
+  float broad = fbm(uv + bend * 0.1, 3.0, 4);
+  float lobes = pow(billow(w, 5.0, 2), 0.7);
+  float folds = pow(billow(w + twist * 0.045 + 0.3, 12.0, 2), 0.75);
+  float skin = billow(uv + twist * 0.02 + 0.6, 40.0, 2);
+  float sinew = 1.0 - smoothstep(0.0, 0.16, abs(fbm(w + twist * 0.06 + 0.15, 7.0, 3) * 2.0 - 1.0));
+  sinew *= smoothstep(0.4, 0.6, fbm(uv + 0.6, 5.0, 2));
+  vec3 wart = cells(uv + twist * 0.06 + 0.13, 9.0);
+  float size = mix(0.12, 0.3, fract(wart.z * 17.0)) * step(0.84, wart.z);
+  float dome = size > 0.0 ? smoothstep(size, 0.0, wart.x) : 0.0;
+  vec3 pore = cells(uv + 0.37, 44.0);
+  float pit = step(0.62, pore.z) * smoothstep(0.34, 0.06, pore.x) * smoothstep(0.45, 0.62, fbm(uv + 0.9, 6.0, 2));
+  float h = broad * 0.16 + lobes * 0.32 + folds * (0.22 + 0.12 * broad) + skin * 0.045 + sinew * 0.13 + dome * 0.16 - pit * 0.035;
+  vec3 c = mix(vec3(0.017, 0.0085, 0.0125), vec3(0.047, 0.0235, 0.031), clamp(broad * 0.55 + lobes * 0.35 + folds * 0.3 - 0.22, 0.0, 1.0));
+  // Creases hold old blood, swellings are paler, sinews raw
+  c *= mix(0.5, 1.0, smoothstep(0.0, 0.3, lobes)) * mix(0.68, 1.0, smoothstep(0.0, 0.35, folds));
+  c = mix(c, vec3(0.062, 0.029, 0.034), sinew * 0.5);
+  c = mix(c, vec3(0.062, 0.036, 0.04), dome * 0.5) * (1.0 - pit * 0.35);
+  return vec4(c * (0.6 + h * 0.75), h);
 }
 void main() {
   vec4 v = uLayer == 0 ? soil(vUv) : uLayer == 1 ? cover(vUv) : uLayer == 2 ? rock(vUv) : creep(vUv);

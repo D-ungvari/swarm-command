@@ -54,7 +54,8 @@ export class WorldView {
     this.effects = new CombatEffects(this.particles, this.decals, this.terrain.field, EFFECT_DENSITY[this.stage.level]);
     this.entities = new EntityRenderer(this.models, this.camera);
     this.entities.attach(map, this.terrain.field, this.effects, this.decals);
-    this.scenery = new Scenery(map, this.terrain.field, theme, profile.scenery);
+    this.scenery = new Scenery(map, this.terrain.field, theme, profile.scenery, this.terrain.creepLevel);
+    this.scenery.stones((x, z, radius) => this.terrain.rest(x, z, radius));
     this.weather = new Weather(theme);
     this.camera.setField(this.terrain.field);
     scene.add(this.terrain.group, this.models.group, this.decals.mesh, this.lines.mesh, this.particles.mesh);
@@ -76,7 +77,7 @@ export class WorldView {
     this.uniforms.uTime.value = ctx.time;
     this.fog.setEnabled(ctx.fogEnabled);
     this.fog.update(frameMs / 1000);
-    this.terrain.updateCreep(ctx.dt);
+    this.terrain.updateCreep(ctx.world, ctx.dt);
     const seen = this.camera.visibleTiles();
     this.decals.begin(ctx.time);
     this.lines.begin(ctx.time);

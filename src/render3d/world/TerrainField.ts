@@ -51,7 +51,6 @@ export class TerrainField {
     const land = new Float32Array(size * size).fill(FAR);
     const groundDistance = new Float32Array(size * size).fill(FAR);
     const blockedDistance = new Float32Array(size * size).fill(FAR);
-    const ignored = new Float32Array(size * size);
 
     for (let j = 0; j < size; j++) {
       for (let i = 0; i < size; i++) {
@@ -88,20 +87,28 @@ export class TerrainField {
         }
       }
     }
-    spread(low, lowHeight, size);
-    spread(high, highHeight, size);
-    spread(land, ignored, size);
-    spread(groundDistance, ignored, size);
-    spread(blockedDistance, ignored, size);
+    spread(low, size, lowHeight);
+    spread(high, size, highHeight);
+    spread(land, size);
+    spread(groundDistance, size);
+    spread(blockedDistance, size);
     // Height fraction across a cliff band, relaxed so tile corners round off. Walkable samples stay pinned.
     const across = new Float32Array(size * size);
     for (let i = 0; i < across.length; i++) {
       across[i] = low[i] < FAR && high[i] < FAR ? low[i] / Math.max(1e-4, low[i] + high[i]) : low[i] < FAR ? 0 : 1;
     }
-    const pinned = (i: number): boolean => ground[i] === 1 || water[i] === 1 || Math.min(low[i], high[i]) > 5;
-    relaxField(across, pinned, size, 14);
+    const free = new Int32Array(size * size);
+    let count = 0;
+    for (let j = 1; j < size - 1; j++) {
+      for (let k = j * size + 1, end = k + size - 2; k < end; k++) if (ground[k] !== 1 && water[k] !== 1 && Math.min(low[k], high[k]) <= 5) free[count++] = k;
+    }
+    relaxField(across, free, count, size, 14);
     const shore = land.slice();
-    relaxField(shore, (i) => water[i] !== 1 || land[i] > 5, size, 7);
+    count = 0;
+    for (let j = 1; j < size - 1; j++) {
+      for (let k = j * size + 1, end = k + size - 2; k < end; k++) if (water[k] === 1 && land[k] <= 5) free[count++] = k;
+    }
+    relaxField(shore, free, count, size, 7);
 
     for (let j = 0; j < size; j++) {
       for (let i = 0; i < size; i++) {
@@ -247,43 +254,54 @@ function walkableHeight(x: number, y: number, kinds: Uint8Array, tileHeights: Fl
   return weight > 0 ? sum / weight : 0;
 }
 
-/** Two-pass chamfer distance transform in tiles; `carry` follows the nearest source. */
-function spread(distance: Float32Array, carry: Float32Array, size: number): void {
+/**
+ * Two-pass chamfer distance transform in tiles; `carry` follows the nearest source. Written out by hand: it runs five times over
+ * half a million samples while the match loads.
+ */
+function spread(distance: Float32Array, size: number, carry?: Float32Array): void {
   const straight = 1 / FIELD_RESOLUTION;
   const diagonal = DIAGONAL / FIELD_RESOLUTION;
-  const relax = (i: number, from: number, cost: number): void => {
-    const d = distance[from] + cost;
-    if (d < distance[i]) { distance[i] = d; carry[i] = carry[from]; }
-  };
+  const last = size - 1;
   for (let j = 0; j < size; j++) {
-    for (let i = 0; i < size; i++) {
-      const k = j * size + i;
-      if (i > 0) relax(k, k - 1, straight);
+    for (let i = 0, k = j * size; i < size; i++, k++) {
+      let best = distance[k];
+      if (best === 0) continue;
+      let from = k;
+      let d: number;
+      if (i > 0 && (d = distance[k - 1] + straight) < best) { best = Math.fround(d); from = k - 1; }
       if (j > 0) {
-        relax(k, k - size, straight);
-        if (i > 0) relax(k, k - size - 1, diagonal);
-        if (i < size - 1) relax(k, k - size + 1, diagonal);
+        const up = k - size;
+        if ((d = distance[up] + straight) < best) { best = Math.fround(d); from = up; }
+        if (i > 0 && (d = distance[up - 1] + diagonal) < best) { best = Math.fround(d); from = up - 1; }
+        if (i < last && (d = distance[up + 1] + diagonal) < best) { best = Math.fround(d); from = up + 1; }
       }
+      if (from !== k) { distance[k] = best; if (carry) carry[k] = carry[from]; }
     }
   }
-  for (let j = size - 1; j >= 0; j--) {
-    for (let i = size - 1; i >= 0; i--) {
-      const k = j * size + i;
-      if (i < size - 1) relax(k, k + 1, straight);
-      if (j < size - 1) {
-        relax(k, k + size, straight);
-        if (i < size - 1) relax(k, k + size + 1, diagonal);
-        if (i > 0) relax(k, k + size - 1, diagonal);
+  for (let j = last; j >= 0; j--) {
+    for (let i = last, k = j * size + last; i >= 0; i--, k--) {
+      let best = distance[k];
+      if (best === 0) continue;
+      let from = k;
+      let d: number;
+      if (i < last && (d = distance[k + 1] + straight) < best) { best = Math.fround(d); from = k + 1; }
+      if (j < last) {
+        const down = k + size;
+        if ((d = distance[down] + straight) < best) { best = Math.fround(d); from = down; }
+        if (i < last && (d = distance[down + 1] + diagonal) < best) { best = Math.fround(d); from = down + 1; }
+        if (i > 0 && (d = distance[down - 1] + diagonal) < best) { best = Math.fround(d); from = down - 1; }
       }
+      if (from !== k) { distance[k] = best; if (carry) carry[k] = carry[from]; }
     }
   }
 }
 
-/** Repeatedly average free samples with their neighbours. */
-function relaxField(data: Float32Array, pinned: (i: number) => boolean, size: number, passes: number): void {
-  const free: number[] = [];
-  for (let j = 1; j < size - 1; j++) for (let i = 1; i < size - 1; i++) if (!pinned(j * size + i)) free.push(j * size + i);
+/** Repeatedly average the free samples with their neighbours. `free` holds the indices of the first `count`. */
+function relaxField(data: Float32Array, free: Int32Array, count: number, size: number, passes: number): void {
   for (let pass = 0; pass < passes; pass++) {
-    for (const k of free) data[k] = data[k] * 0.2 + (data[k - 1] + data[k + 1] + data[k - size] + data[k + size]) * 0.2;
+    for (let n = 0; n < count; n++) {
+      const k = free[n];
+      data[k] = data[k] * 0.2 + (data[k - 1] + data[k + 1] + data[k - size] + data[k + size]) * 0.2;
+    }
   }
 }

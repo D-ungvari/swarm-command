@@ -1,12 +1,17 @@
 import { MAP_COLS, MAP_ROWS, TileType } from '../../constants';
 import type { MapData } from '../../map/MapData';
+import { valueNoise } from '../../map/layouts';
 import { propModel } from '../entityModels';
 import type { AnimState, Model } from '../kit';
 import type { ModelField } from '../ModelField';
 import { CLIFF_HEIGHT, TERRAIN_MARGIN, WATER_LEVEL, type TerrainField } from './TerrainField';
 import type { ThemeLook } from './themes';
 
-interface Item { model: Model; x: number; y: number; z: number; yaw: number; scale: number; seed: number }
+interface Item {
+  model: Model; x: number; y: number; z: number; yaw: number; scale: number; seed: number;
+  /** Tile it grows on when that is walkable, else -1: creep and buildings make an end of it. */
+  tile: number;
+}
 
 /** Draw scenery this far outside the map; the camera can see a little past the edge. */
 const REACH = 14;
@@ -29,18 +34,22 @@ export class Scenery {
   };
   private readonly look = { team: [0.4, 0.4, 0.4] as const };
 
-  constructor(map: MapData, field: TerrainField, theme: ThemeLook, density: number) {
+  /** `creep` is how far creep covers each tile, 0..1. */
+  constructor(private readonly map: MapData, field: TerrainField, theme: ThemeLook, density: number, private readonly creep: Float32Array) {
     const reach = Math.min(REACH, TERRAIN_MARGIN - 2);
     theme.doodads.forEach((doodad, salt) => {
       const model = propModel(doodad.model);
       if (!model) return;
+      // No light along the contour: that is for what matters in a fight
+      model.rim = 0.05;
       for (let r = -reach; r < MAP_ROWS + reach; r++) {
         for (let c = -reach; c < MAP_COLS + reach; c++) {
           const inside = c >= 0 && r >= 0 && c < MAP_COLS && r < MAP_ROWS;
           const tile = inside ? map.tiles[r * MAP_COLS + c] : TileType.Unbuildable;
           if (tile !== TileType.Ground && tile !== TileType.Unbuildable) continue;
+          const open = doodad.near === 'open';
           // Clumps look planted by nature, an even spread does not
-          const clump = hash((c / 5) | 0, (r / 5) | 0, salt + 90) * 1.6 + 0.2;
+          const clump = open ? this.meadow(field, c, r) : hash((c / 5) | 0, (r / 5) | 0, salt + 90) * 1.6 + 0.2;
           if (hash(c, r, salt * 3) > doodad.density * density * clump) continue;
           const x = c + 0.15 + hash(c, r, salt * 3 + 1) * 0.7;
           const z = r + 0.15 + hash(c, r, salt * 3 + 2) * 0.7;
@@ -50,8 +59,8 @@ export class Scenery {
           const toBlocked = field.distanceToBlocked(x, z);
           const y = field.heightAt(x, z);
           if (y < WATER_LEVEL + 0.1) continue;
-          if (doodad.near === 'open') {
-            if (tile !== TileType.Ground || toBlocked < 1 || model.meta.height * scale > 0.7) continue;
+          if (open) {
+            if (tile !== TileType.Ground || toBlocked < 0.4 || model.meta.height * scale > 0.45) continue;
           } else if (doodad.near === 'cliff') {
             if (toGround < Math.min(1.2, footprint * 0.7) || toGround > 3) continue;
           } else if (toGround < 0.8 + footprint * 0.8) continue;
@@ -59,10 +68,29 @@ export class Scenery {
           // Tall things south of a playable tile would hide it from the camera
           const height = y + model.meta.height * scale;
           if (hides(field, x, z, height)) continue;
-          this.insert({ model, x, y: y - 0.04, z, yaw: hash(c, r, salt + 60) * Math.PI * 2, scale, seed: hash(c, r, salt + 70) });
+          const yaw = (hash(c, r, salt + 60) - 0.5) * 2 * (doodad.turn ?? Math.PI);
+          this.insert({ model, x, y: y - 0.04, z, yaw, scale, seed: hash(c, r, salt + 70), tile: open ? r * MAP_COLS + c : -1 });
         }
       }
     });
+  }
+
+  /** How willingly something low grows here: in drifts and at the foot of cliffs, not on ramps and where people live and work. */
+  private meadow(field: TerrainField, c: number, r: number): number {
+    const { map } = this;
+    if (map.elevation[r * MAP_COLS + c] === 2) return 0;
+    let trodden = 1;
+    for (const base of map.bases ?? []) {
+      trodden = Math.min(trodden, Math.hypot(c - base.col, r - base.row) / 9, Math.hypot(MAP_COLS - 1 - c - base.col, MAP_ROWS - 1 - r - base.row) / 9);
+    }
+    const drift = valueNoise(c * 0.21, r * 0.21, 91) + valueNoise(c * 0.55, r * 0.55, 92) * 0.5;
+    const shelter = Math.max(0, 1 - field.distanceToBlocked(c + 0.5, r + 0.5) / 3.5);
+    return Math.max(0, drift * 1.6 + shelter * 0.8 - 0.35) * trodden * trodden;
+  }
+
+  /** Visit everything that weighs on the ground, to darken the ground under it. */
+  stones(visit: (x: number, z: number, radius: number) => void): void {
+    for (const cell of this.cells) for (const { model, x, z, scale, tile } of cell) if (tile < 0) visit(x, z, model.meta.radius * scale);
   }
 
   private insert(item: Item): void {
@@ -82,9 +110,15 @@ export class Scenery {
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         for (const item of this.cells[j * CELLS + i]) {
+          let { scale } = item;
+          if (item.tile >= 0) {
+            if (this.map.walkable[item.tile] === 0) item.scale = 0;
+            scale = item.scale * (1 - this.creep[item.tile]);
+            if (scale < 0.05) continue;
+          }
           state.seed = item.seed;
           state.time = time + item.seed * 9;
-          models.add(item.model, state, item.x, item.y, item.z, item.yaw, this.look, item.scale);
+          models.add(item.model, state, item.x, item.y, item.z, item.yaw, this.look, scale);
         }
       }
     }

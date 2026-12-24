@@ -45,6 +45,9 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
   - [x] Better weapon, impact, ability, structure and interface sounds, placed in the world and mixed so that large fights stay readable
   - [ ] Listen through the voice lines and the mix in a real match
 - [ ] Visual upgrade, by `.sdlc/model-wip/BRIEF.md`: movement and attacks that connect first, then detail on the present designs. Zergling, new materials and their tuning at game size are in, the rest waits in `.sdlc/model-wip/` Marauder and Marine: third round done (`.sdlc/PROGRESS.md`).
+- [ ] The world the units stand on
+  - [x] Rocks and plants of its own for every map theme; creep as living flesh with veins; brighter ember
+  - [ ] Ground without visible repeats, worn paths, traces round structures, cliffs and ramps, minerals and geysers
 - [x] Shift-queued structures show on the ground: green see-through models in a frame, joined in building order; sites may not overlap, and the SCV waits at a site until it can be paid for
 - [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
 - [x] AI on an equal start: real builders, timed expansions, gas, Lair and Hive, tanks and Medivacs

@@ -8,17 +8,17 @@ import {
   bank, castOut, FlyerBuilder, husk, membrane, mixPoint, painted, platePaint, rooted, scute, segment, spell, vein, webPaint,
 } from './flyerKit';
 
-/** Same lit skin, shell and horn as the overlord it grows from, stretched over a leaner frame. */
+/** Same lit skin, shell and horn as the overlord it grows from, on half the width. */
 const FILM = tint(S.membrane, 0xa84e30, { rough: 0.26, glow: 0.05 });
 const FILM_LIT = tint(FILM, 0xf09a3c, { rough: 0.22, glow: 0.3 });
 const FILM_DARK = tint(FILM, 0x3c1618, { rough: 0.32, glow: 0 });
 const VESSEL = tint(FILM, 0x5e2024, { rough: 0.3, glow: 0 });
-const LAMP = tint(FILM, 0xffa030, { rough: 0.2, glow: 0.9 });
 const RIB = tint(S.chitin, 0x4d3326, { rough: 0.42 });
 const RIB_DARK = tint(RIB, 0x2a1a16);
 const RIB_LIT = tint(RIB, 0xa07a50, { rough: 0.38 });
-const CREST = tint(S.chitinTeam, 0x74455c);
-const CREST_RIM = tint(S.chitin, 0xa58a68);
+/** The owner's colour, plain to see from above: the largest upper face. */
+const CREST = tint(S.chitinTeam, 0xb07c78, { team: 0.94 });
+const CREST_RIM = tint(CREST, 0xe6b8a4, { team: 0.7 });
 const HORN_ROOT = tint(S.bone, 0x3a2620);
 const HORN_TIP = tint(S.bone, 0x9a8468);
 const IVORY = tint(S.bone, 0xe2cda0);
@@ -33,6 +33,8 @@ const FLOATS = [0.24, -0.12, -0.42, -0.78] as const;
 const SWELLS = ['swell0', 'swell1', 'swell2', 'swell3'] as const;
 const BURSTS = [0.05, 0.32, 0.18, 0.45] as const;
 const BALLS = ['ball', 'ballUL', 'ballUR', 'ballDL', 'ballDR'] as const;
+/** Radius of the eyes on the stalks. */
+const CROWN = 0.115;
 const STALKS = [['stalkFL', 'tipFL'], ['stalkFR', 'tipFR'], ['stalkBL', 'tipBL'], ['stalkBR', 'tipBR']] as const;
 const TRAILS = [['trailL0', 'trailL1'], ['trailR0', 'trailR1'], ['trailM0', 'trailM1']] as const;
 
@@ -55,39 +57,42 @@ const IRIS_RIM = tint(IRIS, 0x7a2c10, { glow: 0.1 });
 const WET = tint(IRIS, 0x2c0c10, { glow: 0 });
 const PUPIL = tint(IRIS, 0x080304, { rough: 0.05, glow: 0 });
 
-/** Eyeball looking down +Z, coloured in rings around its pole; the pupil is a shape of its own, so it stays sharp. */
-function lens(r: number, segments: number): Sculpt {
+/**
+ * Eyeball looking down +Z, coloured in rings around its pole; the pupil is a shape of its own, so it stays sharp. `crown`: with a wide
+ * iris and a round pupil in the paint, which hold from far off.
+ */
+function lens(r: number, segments: number, crown = false): Sculpt {
   if (skeleton.on) return stubSculpt();
   const geometry = sphere(r, segments).rotateX(Math.PI / 2);
   const at = geometry.getAttribute('position');
   const surfaces: Surface[] = [];
   for (let i = 0; i < at.count; i++) {
-    const d = at.getZ(i) < 0 ? 2 : Math.hypot(at.getX(i), at.getY(i)) / r;
-    surfaces.push(d < 0.62 ? tone(IRIS, IRIS_RIM, (d - 0.38) * 3) : tone(IRIS_RIM, WET, (d - 0.62) * 5));
+    const d = at.getZ(i) < 0 ? 2 : Math.hypot(at.getX(i), at.getY(i)) / r / (crown ? 1.4 : 1);
+    surfaces.push(crown && d < 0.25 ? PUPIL : d < 0.62 ? tone(IRIS, IRIS_RIM, (d - 0.38) * 3) : tone(IRIS_RIM, WET, (d - 0.62) * 5));
   }
   return { geometry, surfaces, occlusion: new Float32Array(at.count).fill(1) };
 }
 
-/** Swift watcher: a lean gas hull behind a cluster of eyes that all look for themselves, with listening stalks swept back in flight. */
+/** Swift watcher: a slim gas hull under a crown of stalked eyes, behind a cluster of eyes that all look for themselves. */
 export function overseer(): Model {
   const b = new FlyerBuilder();
   b.part('body', [0, 0, 0]);
   SWELLS.forEach((name, i) => b.part(name, [0, 0.04, FLOATS[i]], 'body'));
   b.part('eyes', [0, -0.02, 0.48], 'body')
     .part('lid', [0, 0.03, 0.66], 'eyes')
-    .part('finL', [0.38, 0.06, 0.0], 'body')
-    .part('finR', [-0.38, 0.06, 0.0], 'body')
+    .part('finL', [0.22, 0.06, -0.2], 'body')
+    .part('finR', [-0.22, 0.06, -0.2], 'body')
     .part('clawL', [0.2, -0.22, 0.24], 'body')
     .part('clawR', [-0.2, -0.22, 0.24], 'body');
 
   // Lean hull: a waisted gas body with a keel and two rows of small float bladders
   const hull = blendAll(0.08,
-    ellipsoid(0, 0.12, 0.04, 0.38, 0.33, 0.52),
-    ellipsoid(0, 0.08, -0.5, 0.2, 0.19, 0.44),
-    mirrorX(ellipsoid(0.27, 0.02, 0.2, 0.22, 0.22, 0.2)),
-    mirrorX(ellipsoid(0.27, 0.01, -0.12, 0.21, 0.21, 0.19)),
-    mirrorX(ellipsoid(0.19, 0.0, -0.42, 0.17, 0.16, 0.18)),
-    ellipsoid(0, -0.12, 0.12, 0.2, 0.17, 0.42));
+    ellipsoid(0, 0.12, 0.04, 0.25, 0.3, 0.52),
+    ellipsoid(0, 0.08, -0.5, 0.14, 0.17, 0.46),
+    mirrorX(ellipsoid(0.17, 0.02, 0.2, 0.16, 0.2, 0.2)),
+    mirrorX(ellipsoid(0.16, 0.01, -0.12, 0.15, 0.18, 0.19)),
+    mirrorX(ellipsoid(0.11, 0.0, -0.42, 0.12, 0.14, 0.18)),
+    ellipsoid(0, -0.12, 0.12, 0.16, 0.17, 0.42));
   b.addChain(['swell0', 'body', 'swell1', 'body', 'swell2', 'body', 'swell3'], husk(hull, {
     centre: CENTRE, cap: 4, around: 26,
     rows: [0.4, 0.3, 0.2, 0.11, 0.045, -0.02, -0.12, -0.22, -0.275, -0.33, -0.42, -0.52, -0.58, -0.66, -0.76],
@@ -97,7 +102,7 @@ export function overseer(): Model {
       return tone(tone(FILM, FILM_LIT, lit), FILM_DARK, Math.exp(-((pinch / 0.055) ** 2)) * 0.8 + clamp01((y - 0.24) * 5) * 0.5);
     },
   }), (_x, _y, z) => along(z));
-  const roof = platePaint(CREST, CREST_RIM, tint(CREST, 0x3a2030, { team: 0.4 }));
+  const roof = platePaint(CREST, CREST_RIM, tint(CREST, 0x5a2a30, { team: 0.8 }));
   [0.42, 0.2, -0.02, -0.24, -0.45, -0.65].forEach((z, i) => {
     const wide = [0.98, 0.94, 0.9, 0.9, 0.95, 1.0][i];
     b.addSculpt('body', scute(hull, {
@@ -151,7 +156,6 @@ export function overseer(): Model {
   eye('eyes', 0.075, 0.185, 0.61, 0.05, true);
   eye('eyes', 0.06, -0.14, 0.62, 0.042, true);
   eye('eyes', 0.25, 0.01, 0.545, 0.044, true);
-  eye('eyes', 0.2, 0.19, 0.545, 0.036, true);
   // Brow: two shell hoods stepped back from the lenses, and a heavy lid that can close over the great eye
   for (const [front, rear, wide, lift] of [[0.63, 0.44, 1.35, 0.03], [0.5, 0.28, 1.2, 0.055]] as const) {
     b.addSculpt('eyes', scute(cowl, {
@@ -176,10 +180,10 @@ export function overseer(): Model {
     paint: (t) => tone(HORN_ROOT, IVORY, t * 2.4 - 1),
   }), {}, { mirror: true });
 
-  // Listening stalks: ringed gristle that ends in a lit capsule held by hooked sepals
+  // A crown of eyes, the sign to know it by from above: four stalks fanned round the brow, each with an eye that looks up and out
   const roots: ReadonlyArray<readonly [Vec3, Vec3, Vec3, Vec3]> = [
-    [[0.16, 0.28, 0.3], [0.28, 0.5, 0.38], [0.36, 0.62, 0.58], [0.36, 0.63, 0.8]],
-    [[0.24, 0.24, 0.0], [0.44, 0.45, 0.0], [0.6, 0.58, 0.08], [0.74, 0.63, 0.22]],
+    [[0.13, 0.3, 0.32], [0.18, 0.44, 0.46], [0.22, 0.49, 0.64], [0.26, 0.5, 0.86]],
+    [[0.2, 0.24, 0.16], [0.36, 0.36, 0.2], [0.5, 0.42, 0.3], [0.63, 0.44, 0.44]],
   ];
   STALKS.forEach((names, i) => {
     const m = i % 2 ? -1 : 1;
@@ -187,25 +191,25 @@ export function overseer(): Model {
     b.tentacle({
       names, parent: 'body', joints: [0, 1], points,
       tube: {
-        steps: 16, around: 7, radius: (t) => (0.052 * (1 - t) + 0.013) * (0.86 + 0.28 * (1 - segment(t, 8))),
+        steps: 12, around: 6, radius: (t) => (0.036 * (1 - t) + 0.03) * (0.86 + 0.28 * (1 - segment(t, 8))),
         paint: (t) => tone(MEAT, MEAT_DARK, segment(t, 8) * 1.3 - 0.1),
       },
     });
-    const base = mixPoint(points[2], points[3], 0.35);
-    const tip = mixPoint(points[2], points[3], 1.12);
-    const middle = mixPoint(base, tip, 0.5);
-    b.addSculpt(names[1], sweep([base, middle, tip], {
-      steps: 7, around: 12, radius: (t, a) => 0.056 * Math.sin(Math.PI * Math.min(0.97, 0.08 + t ** 0.8 * 0.92)) ** 0.8 * (1 - 0.1 * Math.max(0, -Math.cos(a * 3))),
-      paint: (t, a) => tone(FILM_DARK, LAMP, (Math.cos(a * 3) + 0.25) * 2.2 * clamp01(1.9 - Math.abs(t - 0.5) * 6)),
-    }));
-    for (const [dx, dy] of [[1, 0.35], [-1, 0.35], [0, -1]] as const) {
-      b.add(names[1], horn([base, [middle[0] + dx * 0.058, middle[1] + dy * 0.058, middle[2]], [tip[0] + dx * 0.03, tip[1] + dy * 0.03, tip[2] + 0.04]], 0.018, 0.001, 4, 4), S.claw);
+    const tip = points[3];
+    const yaw = Math.atan2(tip[0], tip[2] - 0.1);
+    const placed = { at: tip, rot: [-1.05, yaw, 0] as Vec3 };
+    b.addSculpt(names[1], lens(CROWN, 11, true), placed);
+    // Hooked lashes hold the ball from below
+    const out: Vec3 = [Math.sin(yaw), 0, Math.cos(yaw)];
+    for (const [across, along_] of [[1, 0.1], [-1, 0.1], [0, 1]] as const) {
+      const p = (r: number, y: number): Vec3 => [tip[0] + (out[2] * across + out[0] * along_) * r, tip[1] + y, tip[2] + (out[2] * along_ - out[0] * across) * r];
+      b.add(names[1], horn([p(CROWN * 0.3, -CROWN * 0.95), p(CROWN * 1.08, -CROWN * 0.35), p(CROWN * 1.3, CROWN * 0.5)], 0.022, 0.001, 3, 2), S.claw);
     }
   });
 
-  // Long swept gliding fins
+  // Narrow gliding fins, swept far back along the tail
   const fin = (s: number, v: number): Vec3 => {
-    const p = mixPoint(mixPoint([0.34, 0.08, 0.2], [0.18, 0.04, -0.62], v), mixPoint([1.02, 0.2, -0.26], [0.42, 0.06, -1.08], v ** 0.8), s * (1 - 0.2 * Math.abs(Math.sin(v * Math.PI * 3))));
+    const p = mixPoint(mixPoint([0.22, 0.08, -0.12], [0.12, 0.04, -0.68], v), mixPoint([0.54, 0.16, -0.68], [0.28, 0.06, -1.24], v ** 0.8), s * (1 - 0.2 * Math.abs(Math.sin(v * Math.PI * 3))));
     return [p[0], p[1] + Math.sin(s * 2.4) * 0.07 - 0.03 * s * Math.abs(Math.sin(v * Math.PI * 3)), p[2]];
   };
   const web = membrane(fin, 5, 12, webPaint(6, 0.8), 0.014);
@@ -239,7 +243,7 @@ export function overseer(): Model {
     });
   });
 
-  return b.build({ height: 0.75, radius: 0.9, hover: 2.6 }, (p, s) => {
+  return b.build({ height: 0.75, radius: 0.85, hover: 2.6 }, (p, s) => {
     const t = s.time + s.seed * 40;
     const still = (1 - s.move) * (s.death > 0 ? 0 : 1);
     // Quicker breath than the overlord's; stride keeps it from jumping when speed changes
@@ -290,10 +294,10 @@ export function overseer(): Model {
       const [root, tip] = STALKS[i];
       const sway = wave * 0.7 + i * 1.9;
       // Swept back by the wind of its own speed, tips fluttering a moment behind the roots
-      p[root].rx = Math.sin(sway) * 0.1 - (1.1 + back * 0.2) * s.move - alarm * 0.28;
-      p[root].rz = m * (Math.sin(sway * 0.8) * 0.08 - 0.3 * s.move);
+      p[root].rx = Math.sin(sway) * 0.1 - (0.3 + back * 0.12) * s.move - alarm * 0.28;
+      p[root].rz = m * (Math.sin(sway * 0.8) * 0.08 - 0.12 * s.move);
       p[root].ry = Math.sin(t * 0.8 + i) * 0.12 - lead * 0.25;
-      p[tip].rx = Math.sin(sway - 1.1) * 0.16 - 0.95 * s.move + alarm * 0.3;
+      p[tip].rx = Math.sin(sway - 1.1) * 0.16 - 0.25 * s.move + alarm * 0.3;
       p[tip].rz = m * Math.sin(sway - 0.9) * 0.1;
       p[tip].ry = Math.sin(t * 0.8 + i - 1) * 0.16 - lead * 0.35;
     }

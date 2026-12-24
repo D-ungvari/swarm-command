@@ -482,6 +482,42 @@ export function plant(
   tilt(lower, lowerAngle - Math.atan2(fv - kv, fu - ku) - first, sin, cos, 0);
 }
 
+/**
+ * Same as `plant`, for upright runners: the leg swings fore and aft and leans aside, but never turns about its own length, so the toes
+ * keep pointing ahead and do not twist on the ground when the foot passes under the hip.
+ */
+export function plantStraight(
+  upper: PartPose, lower: PartPose, rest: LegRest, ahead: number, up: number, out: number,
+  body: PartPose, bodyPivot: Vec3, inner?: PartPose, innerPivot?: Vec3,
+): void {
+  const { hip, knee, foot } = rest;
+  goal.x = foot[0] + out;
+  goal.y = foot[1] + up;
+  goal.z = foot[2] + ahead;
+  intoPart(body, bodyPivot);
+  if (inner && innerPivot) intoPart(inner, innerPivot);
+  const x = goal.x - hip[0];
+  const y = goal.y - hip[1];
+  const z = goal.z - hip[2];
+  const aside = foot[0] - hip[0];
+  const thigh = Math.hypot(knee[1] - hip[1], knee[2] - hip[2]);
+  const shin = Math.hypot(foot[1] - knee[1], foot[2] - knee[2]);
+  const thighAt = Math.atan2(knee[2] - hip[2], knee[1] - hip[1]);
+  const shinAt = Math.atan2(foot[2] - knee[2], foot[1] - knee[1]);
+  const whole = (a: number): number => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
+  // Bend of the knee from the distance hip to foot, seen from the side
+  const fold = whole(shinAt - thighAt);
+  const far = Math.max((thigh - shin) ** 2 + 1e-6, Math.min((thigh + shin) ** 2 * 0.998, x * x + y * y + z * z - aside * aside));
+  lower.rx = Math.sign(fold) * Math.acos((far - thigh * thigh - shin * shin) / (2 * thigh * shin)) - fold;
+  lower.ry = lower.rz = 0;
+  const down = thigh * Math.cos(thighAt) + shin * Math.cos(shinAt + lower.rx);
+  const front = thigh * Math.sin(thighAt) + shin * Math.sin(shinAt + lower.rx);
+  // Then lean aside, and last swing to the place
+  upper.rz = whole(-Math.acos(Math.max(-1, Math.min(1, x / Math.hypot(aside, down)))) - Math.atan2(down, aside));
+  upper.rx = whole(Math.atan2(z, y) - Math.atan2(front, aside * Math.sin(upper.rz) + down * Math.cos(upper.rz)));
+  upper.ry = 0;
+}
+
 /** Fore-and-aft step for upright legs that swing under the body. */
 export function pace(upper: PartPose, lower: PartPose, phase: number, amount: number, reach: number, bend: number, stance = 0.6): number {
   const c = stepCycle(phase, stance);

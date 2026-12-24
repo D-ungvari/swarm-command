@@ -15,8 +15,9 @@ const VESSEL = tint(FILM, 0x5e2024, { rough: 0.3, glow: 0 });
 const RIB = tint(S.chitin, 0x4d3326, { rough: 0.42 });
 const RIB_DARK = tint(RIB, 0x2a1a16);
 const RIB_LIT = tint(RIB, 0xa07a50, { rough: 0.38 });
-const CREST = tint(S.chitinTeam, 0x74455c);
-const CREST_RIM = tint(S.chitin, 0xa58a68);
+/** The owner's colour, plain to see from above: the largest upper face. */
+const CREST = tint(S.chitinTeam, 0xb07c78, { team: 0.94 });
+const CREST_RIM = tint(CREST, 0xe6b8a4, { team: 0.7 });
 const HORN_ROOT = tint(S.bone, 0x3a2620);
 const IVORY = tint(S.bone, 0xe2cda0);
 const MEAT = tint(S.flesh, 0x8a4630, { rough: 0.36 });
@@ -31,6 +32,8 @@ const SWELLS = ['swell0', 'swell1', 'swell2', 'swell3', 'swell4'] as const;
 /** Share of the death at which each bladder bursts. */
 const BURSTS = [0.04, 0.3, 0.16, 0.42, 0.53] as const;
 const CENTRE = [0, 0.12] as const;
+/** Drawn smaller than modelled: at full size a few of them hide a whole base. */
+const SIZE = 0.85;
 
 const LEGS: ReadonlyArray<readonly [number, number, number, number]> = [
   // x, z, length, forward lean
@@ -89,7 +92,7 @@ export function overlord(): Model {
   b.addChain(['swell0', 'bag', 'swell1', 'bag', 'swell2', 'bag', 'swell3', 'bag', 'swell4'], skin, (_x, _y, z) => along(z));
 
   // Roof of overlapping plates, each sliding under the one in front
-  const roof = platePaint(CREST, CREST_RIM, tint(CREST, 0x3a2030, { team: 0.4 }));
+  const roof = platePaint(CREST, CREST_RIM, tint(CREST, 0x5a2a30, { team: 0.8 }));
   const plates = [0.84, 0.6, 0.34, 0.07, -0.2, -0.46, -0.7];
   plates.forEach((z, i) => {
     const wide = [0.86, 0.78, 0.8, 0.82, 0.8, 0.76, 0.8][i];
@@ -244,7 +247,7 @@ export function overlord(): Model {
     b.add('finL', ray, v ? MEAT_DARK : CREST).add('finR', ray, v ? MEAT_DARK : CREST, { scale: [-1, 1, 1] });
   }
 
-  return b.build({ height: 0.95, radius: 0.95, hover: 2.6 }, (p, s) => {
+  return b.build({ height: 0.95 * SIZE, radius: 0.95 * SIZE, hover: 2.6 }, (p, s) => {
     const t = s.time + s.seed * 40;
     const still = (1 - s.move) * (s.death > 0 ? 0 : 1);
     // Breath runs from nose to stern; under way the same wave pushes it along. Stride keeps it from jumping when speed changes
@@ -260,6 +263,7 @@ export function overlord(): Model {
     const scratcher = 2 + (Math.floor(cycle) & 1);
 
     const full = Math.sin(wave - 1.6);
+    p.body.sx = p.body.sy = p.body.sz = SIZE;
     p.body.y = Math.sin(t * 0.8) * 0.05 + full * 0.035;
     p.body.z = Math.sin(wave) * 0.035 * s.move;
     p.body.rx = 0.07 * s.move + Math.sin(t * 0.55) * 0.03 + peer * 0.07 - yawn * 0.05;

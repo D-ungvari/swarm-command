@@ -9,12 +9,16 @@ import { carry, plant, plantedLeg, type PlantedLeg } from './plantedLeg';
 /** Wet muscle under the hood; carries the owner's colour. */
 const SINEW = tint(S.flesh, 0x7c3340, { team: 0.55, rough: 0.36 });
 const SINEW_DARK = tint(S.fleshDark, 0x3a1a22, { team: 0.3, rough: 0.42 });
-const SHELL = tint(S.chitin, 0x5f4027);
-const SHELL_DARK = tint(S.chitin, 0x2f2018);
-const SHELL_LIGHT = tint(S.chitin, 0x957049);
-const GLYPH = tint(S.chitinTeam, 0x96607c, { team: 0.85 });
-const GLYPH_DARK = tint(S.chitinTeam, 0x502c40, { team: 0.8 });
-const HORN = tint(S.chitin, 0xc6ab7e, { rough: 0.42 });
+// Dark limbs, a red back and one pale fan of horns: three tones that hold on brown ground
+const SHELL = tint(S.chitin, 0x3a2a2c);
+const SHELL_DARK = tint(S.chitin, 0x221a1e);
+const SHELL_LIGHT = tint(S.chitin, 0x66504a);
+const GLYPH = tint(S.chitinTeam, 0xd29c90, { team: 0.95 });
+const GLYPH_DARK = tint(S.chitinTeam, 0x6c3e40, { team: 0.9 });
+/** Rims of plates and roots of horns. */
+const HORN = tint(S.chitin, 0x74604f, { rough: 0.42 });
+/** The horns of the crown, its sign from above. */
+const CROWN = tint(S.chitin, 0xf0dcb4, { rough: 0.4 });
 /** Blades and teeth. */
 const KNUCKLE = tint(S.bone, 0x4c3322, { rough: 0.4 });
 const IVORY = tint(S.bone, 0xdccda8, { rough: 0.28 });
@@ -24,7 +28,7 @@ const GUM = tint(S.fleshDark, 0x5a2228, { detail: S.bone.detail, rough: 0.25 });
 /** Middle of the body, which carries every leg. */
 const BODY: Vec3 = [0, 0.42, 0];
 /** Ground covered in one full cycle of the gait, and the share of it each foot stands. */
-const STRIDE = 0.95;
+const STRIDE = 1.1;
 const STANCE = 0.56;
 /** Upper part, lower part, side, place in the gait, then the leg. Front and rear of one side step with the middle of the other. */
 const LEGS: ReadonlyArray<readonly [string, string, 1 | -1, number, PlantedLeg]> = ([
@@ -57,7 +61,7 @@ function hood(u: number, v: number): Vec3 {
   return [hoodAt(t, 2) * s, hoodAt(t, 0) - hoodAt(t, 3) * (1 - Math.cos(u * 1.35)) / (1 - Math.cos(1.35)), hoodAt(t, 1) - 0.05 * a * a * v];
 }
 /** Position of `v` within the scored bands of the hood: > 0 on a raised rib, < 0 in a coloured channel. */
-function rib(v: number): number { return Math.cos((v - 0.06) * Math.PI * 2 * 4.5) + 0.28; }
+function rib(v: number): number { return Math.cos((v - 0.06) * Math.PI * 2 * 4.5) + 0.5; }
 
 /** Siege crawler: a horned hood carried on six scythe legs. Dug in, only the hood and its crown show. */
 export function lurker(): Model {
@@ -84,17 +88,22 @@ export function lurker(): Model {
     const cycle = (s.stride / STRIDE) * Math.PI * 2;
     const sway = Math.sin(cycle - 0.4);
     const pulse = Math.cos(cycle * 2 + 0.5);
-    const dead = smooth(s.death * 1.8);
+    // The legs give way at once, then it settles over on one side
+    const dead = smooth(s.death * 9);
+    const slump = smooth((s.death - 0.08) * 2);
+    const own = calm * (1 - s.combat) * (s.death > 0 ? 0 : 1);
+    const slant = s.seed * 5.3 - Math.floor(s.seed * 5.3) - 0.5;
+    const low = s.seed * 11.9 - Math.floor(s.seed * 11.9) - 0.5;
 
     // The body drops as each set of legs takes the load and rolls towards it
-    p.body.y = (pulse * 0.02 + 0.015) * gait + breathe * 0.009 * calm - 0.02 * s.combat * calm;
+    p.body.y = (pulse * 0.02 + 0.015) * gait + breathe * 0.009 * calm - 0.02 * s.combat * calm + low * 0.06 * own;
     p.body.x = sway * 0.022 * gait;
     p.body.z = Math.sin(cycle * 2 + 0.5) * 0.016 * gait;
     p.body.rz = -sway * 0.06 * gait - s.turn * 0.025;
-    p.body.ry = Math.cos(cycle - 0.4) * 0.055 * gait;
+    p.body.ry = Math.cos(cycle - 0.4) * 0.055 * gait + slant * 0.3 * own;
     p.body.rx = (0.05 + Math.sin(cycle * 2 + 1.2) * 0.035) * gait;
     // The heavy abdomen swings after it
-    p.rear.ry = -Math.cos(cycle - 1.5) * 0.15 * gait - s.turn * 0.09 + Math.sin(s.time * 0.7 + s.seed * 5) * 0.06 * calm;
+    p.rear.ry = -Math.cos(cycle - 1.5) * 0.15 * gait - s.turn * 0.09 - slant * 0.4 * own + Math.sin(s.time * 0.7 + s.seed * 5) * 0.06 * calm;
     p.rear.rx = breathe * 0.035 - Math.sin(cycle * 2 + 0.2) * 0.06 * gait;
     p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.32 * calm - p.body.ry * 0.9 + s.turn * 0.08;
     p.head.rx = breathe * 0.03 - p.body.rx * 1.2 + Math.max(0, Math.sin(s.time * 0.5 + s.seed * 7)) * 0.1 * calm;
@@ -103,7 +112,9 @@ export function lurker(): Model {
     // The crown bristles on its own: a slow shiver when calm, a clatter on the run and in a fight
     const shiver = Math.sin(s.time * 21) * 0.018 * s.combat;
     p.crownA.rx = breathe * 0.025 - 0.05 * gait - Math.sin(cycle * 2 - 0.5) * 0.05 * gait + shiver;
-    p.crownB.rx = -breathe * 0.025 - 0.05 * gait - Math.sin(cycle * 2 - 1.1) * 0.05 * gait - shiver;
+    // Each carries its crown a little higher or flatter
+    p.crownA.rx += low * 0.24 * own;
+    p.crownB.rx = low * 0.3 * own - breathe * 0.025 - 0.05 * gait - Math.sin(cycle * 2 - 1.1) * 0.05 * gait - shiver;
 
     burrow(p, p.body, s.alt, s.time, 0.46);
     const down = smooth(s.alt);
@@ -132,13 +143,16 @@ export function lurker(): Model {
     p.mound.sx *= 1 + hit * 0.07; p.mound.sz *= 1 + hit * 0.07;
 
     if (dead > 0) {
-      p.body.y = -0.25 * dead;
-      p.body.rz = 0.32 * dead;
-      p.body.rx = 0.1 * dead;
-      p.head.rx = 0.3 * dead; p.head.ry = -0.5 * dead;
+      const way = low > 0 ? 1 : -1;
+      p.body.x = p.body.z = 0;
+      p.body.y = -0.17 * dead - 0.14 * slump;
+      p.body.rz = way * (0.08 * dead + 0.26 * slump);
+      p.body.rx = 0.16 * dead - 0.08 * slump; p.body.ry = way * 0.12 * slump;
+      p.head.rx = 0.3 * dead; p.head.ry = -0.5 * slump; p.head.rz = 0;
       p.jaw.rx = 0.5 * dead;
-      p.rear.rx = 0.2 * dead;
-      p.crownA.rx = -0.25 * dead; p.crownB.rx = 0.2 * dead;
+      p.rear.rx = -0.12 * dead + 0.3 * slump; p.rear.ry = way * 0.2 * slump;
+      // The crown falls flat
+      p.crownA.rx = -0.85 * slump; p.crownB.rx = -0.75 * slump;
     }
 
     carry(p.body, BODY);
@@ -154,11 +168,12 @@ export function lurker(): Model {
     for (let i = 0; i < LEGS.length; i++) {
       const [upper, lower, side, offset, leg] = LEGS[i];
       const [x, , z] = leg.foot;
+      const stood = (((s.seed * 7 + i * 0.618) % 1) - 0.5) * 0.16 * own;
       const ahead = footAhead(s.stride, STRIDE, offset, STANCE);
       const lift = footLift(s.stride, STRIDE, offset, STANCE);
       // Walking, the tips move along the body; turning on the spot, around it
-      let tx = x + side * lift * 0.05 * gait + z * ahead * spun;
-      let tz = z + ahead * gait - x * ahead * spun;
+      let tx = x + side * lift * 0.05 * gait + z * ahead * spun + side * stood * 0.5;
+      let tz = z + ahead * gait - x * ahead * spun + stood;
       let ty = lift * 0.2 * Math.max(gait, spin) + settle * (0.5 + 0.5 * Math.sin(offset * 12));
       if (upper === feeling) { ty += reach * taps * 0.34; tz += reach * 0.26; tx -= side * reach * 0.06; }
       // Dig in: the spears hack at the ground by turns, then follow the body down
@@ -167,9 +182,10 @@ export function lurker(): Model {
       ty += hack * 0.32 - down * 0.85 - hit * 0.1;
       tx *= tuck * (1 + hack * 0.12); tz *= tuck * (1 + hack * 0.12);
       if (dead > 0) {
-        // The legs slide apart under the body; those on the high side draw up and close, one after another
-        const curl = smooth(s.death * 2.2 - 0.4 - offset * 0.7) * (side > 0 ? 1 : 0.15);
-        const splay = 1 + dead * 0.34 - curl * 0.3;
+        // The legs slide apart under the body; those on the high side draw up one after another, then fall open and lie flat
+        const limp = smooth(s.death * 2.8 - 1.5 - offset * 0.3);
+        const curl = smooth(s.death * 3 - 0.35 - offset * 0.7) * (side > 0 ? 1 : 0.15) * (1 - limp);
+        const splay = 1 + dead * 0.2 + slump * 0.32 + limp * 0.16 - curl * 0.5;
         tx = x * splay; tz = z * splay;
         ty = curl * 0.3;
       }
@@ -213,7 +229,7 @@ function buildBody(b: ModelBuilder): void {
         return [wide * Math.sin(u * 1.45), h * Math.cos(u * 1.45) + v * v * 0.035, -v * l - (1 - Math.abs(u)) * v * 0.07 + 0.03 * Math.abs(u)];
       },
       relief: (u, v) => (Math.abs(u) < 0.07 ? 0.02 * (0.3 + v) : 0) + (v > 0.35 && v < 0.65 ? -0.008 : 0.006) + (Math.abs(Math.abs(u) - 0.62) < 0.07 ? 0.01 : 0),
-      paint: (u, v) => mix(mix(v > 0.35 && v < 0.65 && Math.abs(u) < 0.85 ? GLYPH : SHELL, SHELL_LIGHT, (v - 0.7) * 2.5 + (Math.abs(u) < 0.07 ? 0.5 : 0)), HORN, (v - 0.86) * 5),
+      paint: (u, v) => mix(mix(GLYPH, GLYPH_DARK, 0.35 + Math.abs(u) * 0.7 - v * 0.5 + (v > 0.35 && v < 0.65 ? 0.35 : 0)), SHELL_DARK, Math.max((v - 0.84) * 6, (Math.abs(u) - 0.86) * 7)),
     }), { at: [0, y, z], rot: [pitch, 0, 0] });
     b.addSculpt('rear', horned([[w * 0.9, y + h * 0.15, z - l * 0.5], [w * 1.25, y + h * 0.32, z - l * 0.85], [w * 1.42, y + h * 0.8, z - l * 1.45]], 0.03, SHELL_DARK, HORN, { segments: 6, steps: 5, rings: 2 }), {}, { mirror: true });
     b.addSculpt('rear', horned([[0, y + h * 0.9, z - l * 0.7], [0, y + h * 1.25, z - l * 0.95], [0, y + h * 1.55, z - l * 1.5]], 0.034, SHELL_DARK, HORN, { segments: 6, steps: 5, rings: 2 }));
@@ -234,9 +250,10 @@ function buildHood(b: ModelBuilder): void {
     paint: (u, v) => {
       const a = Math.abs(u);
       const r = rib(v);
-      const scored = v > 0.1 && v < 0.94 && a < 0.8;
-      const base = r < -0.1 && scored ? mix(GLYPH, GLYPH_DARK, a * 1.3 - 0.4) : mix(SHELL_DARK, mix(SHELL, SHELL_LIGHT, r * 0.6 - 0.25), 0.55 + r * 0.6 - (a > 0.5 ? 0.18 : 0));
-      return mix({ ...base, rough: 0.62 }, HORN, Math.max((a - 0.88) * 7, (0.05 - v) * 14, (v - 0.95) * 14));
+      // One red shield, scored with dark chevrons that deepen toward the flanks
+      const scored = v > 0.1 && v < 0.94;
+      const base = mix(GLYPH, r < -0.1 && scored ? SHELL_DARK : GLYPH_DARK, r < -0.1 && scored ? 0.8 : (a - 0.55) * 1.7 + (0.2 - r) * 0.12);
+      return mix({ ...base, rough: 0.62 }, SHELL_DARK, Math.max((a - 0.88) * 7, (0.05 - v) * 14, (v - 0.95) * 14));
     },
   }));
   // Studs on the hood: one boss in the middle of the brow, lesser ones on the ribs
@@ -258,14 +275,14 @@ function buildHood(b: ModelBuilder): void {
   // Crown along the rear rim: thick horns in swollen sockets
   const crown: ReadonlyArray<readonly [number, number, number, number]> = [
     // u, v, length, radius
-    [0, 0.97, 0.33, 0.06], [0.3, 0.965, 0.31, 0.056], [0.58, 0.95, 0.29, 0.052], [0.84, 0.9, 0.25, 0.046], [0.95, 0.68, 0.2, 0.04], [0.96, 0.45, 0.15, 0.032],
+    [0, 0.97, 0.4, 0.064], [0.3, 0.965, 0.38, 0.06], [0.58, 0.95, 0.36, 0.056], [0.84, 0.9, 0.31, 0.05], [0.95, 0.68, 0.2, 0.04], [0.96, 0.45, 0.15, 0.032],
   ];
   crown.forEach(([u, v, length, radius], i) => {
     for (const side of u === 0 ? [1] : [1, -1]) {
       const [x, y, z] = hood(u * side, v);
       // Fans out from upright in the middle to nearly level at the flanks
       const lean = u * 1.15;
-      const back = 0.5 * (1 - u * 0.75);
+      const back = 0.95 * (1 - u * 0.6);
       const deep = i > 3 ? 0.4 : 1;
       const dx = Math.sin(lean) * side;
       const dy = Math.cos(lean) * 0.95;
@@ -275,7 +292,7 @@ function buildHood(b: ModelBuilder): void {
       const part = i > 3 ? 'body' : i % 2 === 0 ? 'crownA' : 'crownB';
       // The root swells out of the shell; a wet coloured collar sits above its first ring
       b.addSculpt(part, loft([[x - dx * 0.07 * deep, y - 0.08 * deep, z + 0.05 * deep], from, middle, tip], [radius * 1.75, radius * 1.22, radius * 0.74, 0.001],
-        (t) => (t < 0.42 ? polished(SHELL_DARK) : t < 0.52 ? polished(GLYPH) : t < 0.56 ? polished(SHELL_DARK) : mix(polished(SHELL), polished(HORN), t * 2.6 - 1.4)), {
+        (t) => (t < 0.42 ? polished(SHELL_DARK) : t < 0.52 ? polished(GLYPH) : t < 0.56 ? polished(SHELL_DARK) : mix(polished(HORN), polished(CROWN), t * 4 - 2.1)), {
           segments: 8, steps: 12, side: [1, 0, 0.01],
           relief: (t, a) => (t > 0.4 && t < 0.52 ? -radius * 0.05 : t >= 0.52 && t < 0.8 && Math.round(t * 12) % 2 === 1 ? -radius * 0.09 : 0) + (t < 0.4 ? Math.cos(a * 3) * radius * 0.08 : 0),
         }));
@@ -339,7 +356,7 @@ function buildLeg(b: ModelBuilder, upper: string, lower: string, leg: PlantedLeg
         return thigh(f0 + (f1 - f0) * (v + (1 - Math.abs(u)) * v * 0.18), r * Math.cos(a) * 0.95 + Math.max(0, v) ** 3 * spur, r * Math.sin(a));
       },
       relief: (u, v) => (Math.abs(u) < 0.05 ? 0.014 : 0) - (Math.abs(Math.abs(u) - 0.5) < 0.05 && v > 0.1 ? 0.008 : 0),
-      paint: (u, v) => mix(mix(Math.abs(u) < 0.45 && v > 0.15 && v < 0.75 ? GLYPH : SHELL, SHELL_LIGHT, Math.abs(u) < 0.05 ? 0.5 : v * 0.3), HORN, (Math.max(u * u, v) - 0.76) * 3.4),
+      paint: (u, v) => mix(mix(SHELL, SHELL_LIGHT, Math.abs(u) < 0.05 ? 0.5 : v * 0.3), HORN, (Math.max(u * u, v) - 0.76) * 3.4),
     }));
   }
 

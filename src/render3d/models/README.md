@@ -42,6 +42,7 @@ match their density of detail and finish.
 ```bash
 node tools/model-shot.mjs unit:2 out.png idle,walk50,contact,death     # 50 % of the walk cycle; the blow as it lands; also attack@0.2
 node tools/model-shot.mjs lineup:unit:2,unit:11,structure:22 out.png   # side by side at true relative size
+node tools/world-shot.mjs "units=2,3,11,14&map=3&quality=high" out.png 1760 1100   # on open ground and on creep, near and at the normal camera
 node tools/film-strip.mjs unit:11 out.png walk frames=10               # one cycle; prints stride length and foot slide
 node tools/film-strip.mjs unit:11 out.png attack                       # contact marked, dummy where the target's body begins; prints the reach
 node tools/film-strip.mjs unit:11,unit:2 out.png                       # attacker,target: real rules, real renderer, real effects
@@ -52,4 +53,6 @@ node tools/film-strip.mjs unit:11,unit:2 out.png                       # attacke
 - *Reach at contact* is the value for `meta.strikeReach`. With it set, the strip lunges the model as far as is missing to the dummy.
 - A duel takes `which=1` (the attack that opens the fight), `form=1` (siege mode, Hellbat, landed Viking), `kill=1`, `back=1`,
   `distance=`, `unit:2*8,unit:11` (eight attackers); see `src/render3d/viewer/duel.ts`.
+- `world-shot` is the picture to judge colours by: game light, creep, all tiers. `swap=1` swaps the team colours. Fine grain and scales
+  fade out below about 100 pixels per tile, so build the forms that must be seen in play into the shape or its colour.
 - The upper row is a close-up, the lower one the in-game angle; the smallest copy is the size on a 1080p screen.

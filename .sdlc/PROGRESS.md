@@ -115,3 +115,6 @@ Zerg: army valued by price (`ArmyWorth.ts`), marches together, turns back when o
 
 ## Model viewer: motion and fights
 `tools/film-strip.mjs` shows one cycle of a pose with the unit's own speed and attack timing, marks the contact frame, and prints foot slide and weapon reach (`src/render3d/viewer/measure.ts`, tested). With `attacker,target` it fights a real duel on a real map with the game's renderer. `tools/model-shot.mjs lineup:unit:2,unit:11` compares sizes. Also fixed: white glowing dots on units, from multisampling outside thin triangles.
+
+## Materials, third pass
+Shells shine along their edges instead of across the dome; paint is broken by worn borders, differing panels, dust and dirt, with less bleaching for warm team colours; fine grain fades with distance; a rim light parts units from dark ground (`Model.rim`: units 1, structures 0.6, props 0.4). Same number of texture reads as before. `world-preview.html?units=2,3,11,14` shows a line of units on open ground and on creep, near and at the normal camera; `swap=1` swaps the team colours, `bench=9` times frames.

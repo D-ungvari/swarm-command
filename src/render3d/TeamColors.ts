@@ -6,7 +6,7 @@ const linear = (hex: number): [number, number, number] => {
   return [c.r, c.g, c.b];
 };
 
-const TERRAN = linear(0x1f5fc8);
+const TERRAN = linear(0x215dbc);
 const ZERG = linear(0xc4283c);
 const NEUTRAL = linear(0x8a8478);
 

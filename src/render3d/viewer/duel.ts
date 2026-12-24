@@ -7,7 +7,7 @@ import {
 import { bodyGap } from '../../ecs/bodies';
 import { createWorld, type World } from '../../ecs/world';
 import type { CameraView } from '../../input/CameraView';
-import { getElevation, generateMap, type MapData, type MapType } from '../../map/MapData';
+import { generateMap, type MapType } from '../../map/MapData';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../simulation/Orders';
 import { Simulation } from '../../simulation/Simulation';
 import { Spawner } from '../../simulation/Spawner';
@@ -19,6 +19,7 @@ import { isZergStructure, structureModel, unitModel } from '../entityModels';
 import { UNIT_DEFS } from '../../data/units';
 import type { QualitySetting } from '../quality';
 import { WorldView } from '../WorldView';
+import { openGround } from './openGround';
 import { factsOf, momentsOf } from './poses';
 
 /**
@@ -60,27 +61,6 @@ const modelOf = (side: Side) => (side.kind === 'unit' ? unitModel(side.id) : str
 const nature = (side: Side): Faction => (side.kind === 'unit' ? UNIT_DEFS[side.id]?.faction : isZergStructure(side.id) ? Faction.Zerg : Faction.Terran);
 const facts = factsOf(attacker.kind, String(attacker.id), secondForm);
 
-/** Open, level ground near the middle of the map. */
-function field(map: MapData): { col: number; row: number } {
-  const level = (col: number, row: number, reach: number): boolean => {
-    const height = getElevation(map, col, row);
-    for (let r = row - 5; r <= row + 5; r++) for (let c = col - reach; c <= col + reach; c++) {
-      if (r < 0 || c < 0 || r >= map.rows || c >= map.cols || map.walkable[r * map.cols + c] !== 1 || getElevation(map, c, r) !== height) return false;
-    }
-    return true;
-  };
-  for (let reach = 10; reach >= 3; reach--) {
-    let best: { col: number; row: number } | null = null;
-    let nearest = Infinity;
-    for (let row = 6; row < map.rows - 6; row++) for (let col = 6; col < map.cols - 6; col++) {
-      const away = Math.hypot(col - map.cols / 2, row - map.rows / 2);
-      if (away < nearest && level(col, row, reach)) { nearest = away; best = { col, row }; }
-    }
-    if (best) return best;
-  }
-  throw new Error('No open ground on this map');
-}
-
 class Fight {
   readonly world: World = createWorld();
   readonly map = generateMap(number('map', 6) as MapType);
@@ -101,7 +81,7 @@ class Fight {
     seedRng(7);
     setActivePlayerFaction(Faction.None);
 
-    const { col, row } = field(this.map);
+    const { col, row } = openGround(this.map);
     const own = nature(attacker);
     const other = nature(target) !== own ? nature(target) : own === Faction.Terran ? Faction.Zerg : Faction.Terran;
     for (let i = 0; i < attacker.count; i++) this.attackers.push(this.spawn(attacker, own, col, row));

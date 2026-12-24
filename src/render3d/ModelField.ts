@@ -102,7 +102,8 @@ export class ModelField {
     t[i * 4] = look.team[0];
     t[i * 4 + 1] = look.team[1];
     t[i * 4 + 2] = look.team[2];
-    t[i * 4 + 3] = look.flashTint ?? 0;
+    // Whole number: colour of the flash; the rest: half the contour light. The shader takes them apart.
+    t[i * 4 + 3] = (look.flashTint ?? 0) + Math.min(0.99, model.rim * 0.5);
     const f = batch.fx.array as Float32Array;
     f[i * 4] = look.clipY ?? NO_CLIP;
     f[i * 4 + 1] = look.fade ?? 0;

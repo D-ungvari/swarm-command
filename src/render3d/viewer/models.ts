@@ -3,6 +3,7 @@ import { Faction } from '../../constants';
 import type { AnimState, ModelFactory } from '../kit';
 import { blow } from '../kit/anim';
 import { Lod, simplifierReady } from '../kit/lod';
+import { STRUCTURE_RIM } from '../entityModels';
 import { Lighting, NEUTRAL_RIG } from '../Lighting';
 import { getModel, PROP_MODELS, STRUCTURE_MODELS, UNIT_MODELS } from '../models';
 import { ZERG_AIR } from '../models/groups/zergAir';
@@ -42,7 +43,9 @@ function find(kind: string, id: string): Subject {
     : kind === 'structure' ? STRUCTURE_MODELS[Number(id)] : PROP_MODELS[id];
   if (!factory) throw new Error(`No model for ${kind}:${id}`);
   const zerg = [ZERG_GROUND, ZERG_AIR, ZERG_STRUCTURES, ZERG_PROPS].some((group) => Object.values(group).includes(factory));
-  return { kind, id, model: getModel(factory), zerg };
+  const model = getModel(factory);
+  if (kind === 'structure') model.rim = STRUCTURE_RIM;
+  return { kind, id, model, zerg };
 }
 
 await simplifierReady;

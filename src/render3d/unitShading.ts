@@ -13,6 +13,8 @@ struct Surface {
   vec3 glow;
   /** Clear second layer: varnish, spit, polish. */
   float coat; float coatRough;
+  /** Share of the sun's broad highlight that is left; dull horn and flesh would glare otherwise. */
+  float gloss;
   /** Light bleeding past the terminator, and light shining through from behind. */
   vec3 scatter; float through;
 };
@@ -20,10 +22,11 @@ Surface surface;
 struct Layer { vec2 mask; vec3 slope; };
 vec3 triWeight;
 
-Layer readLayer(sampler2D map, vec3 p) {
-  vec4 x = texture2D(map, p.zy);
-  vec4 y = texture2D(map, p.xz);
-  vec4 z = texture2D(map, p.xy);
+/** Texture from three sides. blur skips that many mip levels, for soft patches without the fine pattern. */
+Layer readLayer(sampler2D map, vec3 p, float blur) {
+  vec4 x = texture2D(map, p.zy, blur);
+  vec4 y = texture2D(map, p.xz, blur);
+  vec4 z = texture2D(map, p.xy, blur);
   Layer l;
   l.mask = x.ba * triWeight.x + y.ba * triWeight.y + z.ba * triWeight.z;
   vec4 sx = x * 2.0 - 1.004;
@@ -61,6 +64,9 @@ void readSurface() {
   triWeight = triWeight * triWeight * triWeight;
   triWeight /= triWeight.x + triWeight.y + triWeight.z + 1e-5;
   float px = max(length(dFdx(vRest.xyz)), length(dFdy(vRest.xyz))) + 1e-5;
+  // Fine grain is for close-ups: at game size only the large forms stay, so nothing flickers
+  float close = 1.0 - smoothstep(0.004, 0.0125, px);
+  float coarse = 1.0 - close;
 
   // Multisampling reads varyings a little outside thin triangles, so nothing below may trust their range
   // Paint in the owner's colour: the base colour only sets how light it is
@@ -87,6 +93,7 @@ void readSurface() {
   surface.glow = paint * vMat.z;
   surface.coat = 0.0;
   surface.coatRough = 0.25;
+  surface.gloss = 1.0;
   surface.scatter = vec3(0.0);
   surface.through = 0.0;
 
@@ -100,25 +107,34 @@ void readSurface() {
 
   if (kind == 5 || kind == 1 || kind == 6) {
     vec3 shift = seed * vec3(3.17, 7.71, 5.33);
-    Layer fine = readLayer(uHard, vRest.xyz * 2.3 + shift);
+    // Small machines get finer wear, so chips never look like camouflage
+    float grain = clamp(abs(vRest.w) / 16.0, 0.8, 1.9);
+    Layer fine = readLayer(uHard, vRest.xyz * 2.3 * grain + shift, 0.0);
+    fine.mask = mix(fine.mask, vec2(0.5, 0.12), coarse * 0.35);
+    fine.slope *= close;
     #if SHADING > 1
-      Layer broad = readLayer(uHard, vRest.xyz * 0.37 + shift.zxy);
+      Layer broad = readLayer(uHard, vRest.xyz * 0.52 * grain + shift.zxy, 0.0);
       // Rain and oil run down the sides
       vec2 side = triWeight.xz / (triWeight.x + triWeight.z + 1e-4);
       float run = texture2D(uHard, vec2(vRest.z * 2.6 + seed, vRest.y * 0.23)).b * side.x + texture2D(uHard, vec2(vRest.x * 2.6 + seed, vRest.y * 0.23)).b * side.y;
       float streak = smoothstep(0.52, 0.86, run) * (1.0 - abs(n.y));
     #else
+      // The fine wear stands in for the broad one, held back so that dirt does not turn into speckles
       Layer broad = fine;
+      broad.mask = mix(broad.mask, vec2(0.5, 0.12), 0.65);
       float streak = 0.0;
     #endif
     float ragged = fine.mask.x * 0.72 + broad.mask.x * 0.28;
-    float rimLight = exp(-max(0.0, border) / 0.011);
+    // Worn borders never get thinner than a pixel, so plates stay apart from afar
+    float rimLight = exp(-max(0.0, border) / max(0.011, px * 1.1));
     float exposed = max(ridge, rimLight * 0.8) * mix(0.35, 1.0, surface.light);
-    surface.slope = fine.slope * (kind == 5 ? 0.6 : kind == 1 ? 0.8 : 0.6);
+    surface.slope = fine.slope * (kind == 5 ? 0.38 : kind == 1 ? 0.6 : 0.5);
 
     float groove = 0.0;
     float lip = 0.0;
     float bolt = 0.0;
+    // Panels between seams differ in shade; that still reads when the seams themselves are too fine
+    float panel = 1.0;
     #if SHADING > 1
     if (plate && narrow > 0.02 && kind != 6 && pattern != 1) {
       float inset = clamp(narrow * 0.3, 0.012, 0.055);
@@ -129,14 +145,18 @@ void readSurface() {
         // A seam parallel to the box only suits outlines that are boxes
         if (seam == 2 && vFace.z < 0.0) seam = 4;
       }
-      float width = clamp(narrow * 0.05, 0.003, 0.009);
+      float width = clamp(narrow * 0.036, 0.0022, 0.007);
       if (seam == 2 || seam == 3) {
         float d = min(gap.x, gap.y) - inset;
+        panel = mix(1.1, 0.84, smoothstep(-px, px, d));
         groove = inkLine(d, width, px);
         lip = inkLine(d - width, width, px);
       } else if (seam == 4 && extent.x < 3.9) {
         float pitch = extent.x / (1.0 + floor(extent.x / (narrow * 1.7)));
-        float d = (fract(at.x / pitch * 0.5 + fract(seed * 3.7) * 0.6) - 0.5) * pitch * 2.0;
+        float across = at.x / pitch * 0.5 + fract(seed * 3.7) * 0.6;
+        float d = (fract(across) - 0.5) * pitch * 2.0;
+        float cell = floor(across) + seed * 9.0;
+        panel = 0.8 + 0.34 * mix(fract(cell * 0.618), fract((cell + 1.0) * 0.618), smoothstep(-px, px, d));
         groove = inkLine(d, width, px);
         lip = inkLine(d - width, width, px);
       }
@@ -167,21 +187,28 @@ void readSurface() {
     }
 
     if (kind == 5) {
-      // No two plates left the paint shop alike
-      paint *= 1.0 + (fract(seed * 13.7) - 0.5) * 0.3;
+      // No two plates left the paint shop alike, and some were replaced
+      float shade = fract(seed * 13.7);
+      paint *= 0.72 + shade * 0.42 - step(0.8, fract(seed * 29.3)) * 0.3;
       paint *= 1.0 + vec3(0.1, 0.0, -0.08) * (fract(seed * 5.13) - 0.5);
-      paint *= mix(0.6, 1.06, n.y * 0.5 + 0.5) * (0.62 + broad.mask.x * 0.5 + ragged * 0.24);
-      // Bleached where the sun hits, a lighter worn band along the borders
+      paint *= mix(0.5, 1.06, n.y * 0.5 + 0.5) * (0.6 + broad.mask.x * 0.52 + ragged * 0.24);
+      // Bleached in patches where the sun hits, a lighter worn band along the borders
       float luma = dot(paint, vec3(0.3, 0.59, 0.11));
-      paint = mix(paint, vec3(luma) * 1.3 + 0.012, saturate1(n.y) * 0.05 + exposed * 0.14);
-      paint *= 1.0 + exposed * 0.45;
-      surface.rough += (broad.mask.x - 0.5) * 0.28 - exposed * 0.05;
-      surface.coat = 0.5;
+      // Warm team colours pale much sooner to the eye than blue ones
+      float keep = 1.0 - 0.65 * vPaint.a * saturate1((vTeam.r - vTeam.b) * 2.5);
+      float bleached = saturate1(n.y * 1.2) * (0.05 + 0.26 * smoothstep(0.45, 0.75, broad.mask.x));
+      // Towards a lighter, dustier shade of itself: plain grey would turn red paint pink
+      paint = mix(paint, mix(paint * 1.35, luma * vec3(1.25, 1.12, 0.92), 0.45) + 0.006, saturate1(bleached + exposed * 0.3) * keep);
+      paint *= 0.75 + 0.25 * keep;
+      paint *= panel * (1.0 + exposed * 0.75);
+      surface.rough += (broad.mask.x - 0.5) * 0.28 - exposed * 0.05 + coarse * 0.06;
+      surface.coat = 0.3;
+      surface.gloss = 0.7;
       surface.coatRough = 0.3 + broad.mask.x * 0.15;
 
-      float amount = wear * (exposed * 0.7 + 0.12);
-      float chip = smoothstep(0.9, 0.93, ragged + amount);
-      float primer = smoothstep(0.85, 0.875, ragged + amount) * (1.0 - chip);
+      float amount = wear * (exposed * 0.8 + 0.12 + 0.1 * smoothstep(0.55, 0.8, broad.mask.x));
+      float chip = smoothstep(0.86, 0.89, ragged + amount);
+      float primer = smoothstep(0.825, 0.85, ragged + amount) * (1.0 - chip);
       paint = mix(paint, vec3(0.055, 0.05, 0.048) + paint * 0.25, primer * 0.8);
       paint = mix(paint, vec3(0.3, 0.31, 0.33), chip * 0.85);
       surface.metal = mix(surface.metal, 0.9, chip);
@@ -202,20 +229,20 @@ void readSurface() {
       paint += vec3(0.03, 0.028, 0.026) * exposed;
     }
 
-    paint *= 1.0 - groove * 0.72;
-    surface.light *= 1.0 - groove * 0.5;
-    paint *= 1.0 + lip * 0.4;
+    paint *= 1.0 - groove * 0.62;
+    surface.light *= 1.0 - groove * 0.4;
+    paint *= 1.0 + lip * 0.3;
     paint = mix(paint, vec3(0.2, 0.205, 0.215), bolt * 0.7);
 
-    float grime = saturate1(shelter * 1.35 * (0.3 + ragged * 1.2) + streak * (0.35 + 0.7 * wear) * (0.5 + shelter) + smoothstep(0.55, 0.2, broad.mask.x) * 0.3 * wear - 0.08);
-    grime = max(grime, groove * 0.5);
+    float grime = saturate1(shelter * 1.35 * (0.3 + ragged * 1.2) + streak * (0.35 + 0.7 * wear) * (0.5 + shelter) + smoothstep(0.55, 0.2, broad.mask.x) * 0.95 * wear - 0.08);
+    grime = max(grime, groove * 0.4);
     paint = mix(paint, vec3(0.026, 0.021, 0.018), grime * 0.68);
     surface.rough = mix(surface.rough, 0.78, grime * 0.75);
     surface.metal *= 1.0 - grime * 0.6;
     surface.coat *= 1.0 - grime;
     // Dust kicked up from the ground
-    float dust = vRest.w * exp(-max(0.0, vRest.y) / 0.13) * (0.3 + ragged * 0.9) * (0.6 + 0.4 * abs(n.y));
-    dust += saturate1(n.y) * smoothstep(0.62, 0.9, broad.mask.x) * 0.14 * wear;
+    float dust = step(0.0, vRest.w) * exp(-max(0.0, vRest.y) / 0.2) * (0.3 + ragged * 0.9) * (0.6 + 0.4 * abs(n.y));
+    dust += saturate1(n.y) * smoothstep(0.55, 0.85, broad.mask.x) * 0.9 * wear;
     dust = saturate1(dust * 0.75);
     paint = mix(paint, vec3(0.14, 0.115, 0.085), dust * 0.62);
     surface.rough = mix(surface.rough, 0.92, dust);
@@ -226,14 +253,16 @@ void readSurface() {
     float shell = saturate1(vMat.w) * (1.0 - bone);
     float web = saturate1(-vMat.w);
     float flesh = 1.0 - max(bone, max(shell, web));
-    Layer fine = readLayer(uSoft, vRest.xyz * 1.8);
+    Layer fine = readLayer(uSoft, vRest.xyz * 1.8, 0.0);
+    fine.mask = mix(fine.mask, vec2(0.42, 0.1), coarse * 0.8);
+    fine.slope *= close;
     #if SHADING > 1
-      Layer broad = readLayer(uSoft, vRest.zxy * 0.41 + 0.37);
+      Layer broad = readLayer(uSoft, vRest.zxy * 0.41 + 0.37, 3.0);
     #else
       Layer broad = fine;
     #endif
     float mottle = broad.mask.x * 1.25;
-    surface.slope = fine.slope * (flesh * 1.7 + shell * 1.15 + web * 0.7 + bone * 0.2) + broad.slope * (0.9 - bone * 0.75);
+    surface.slope = fine.slope * (flesh * 1.5 + shell * 0.35 + web * 0.7 + bone * 0.2) + broad.slope * (0.7 - shell * 0.5 - bone * 0.55) * (0.4 + 0.6 * close);
 
     vec3 meat = mix(paint, vec3(value), 0.12) * (0.34 + 0.5 * mottle + 0.36 * fine.mask.x);
     // Blood shows in the folds and between the pores, fat on the ridges
@@ -241,10 +270,12 @@ void readSurface() {
     meat = mix(meat, meat * vec3(0.5, 0.3, 0.52), saturate1(fine.mask.y * 0.5 + broad.mask.y * 0.6));
     meat = mix(meat, meat * 1.4 + vec3(0.035, 0.022, 0.014), ridge * 0.6);
 
-    // Near black at the root, richer over the back, horn coloured where it thins out
-    vec3 horn = paint * mix(0.42, 1.25, saturate1(mottle * 0.9)) * (0.8 + 0.3 * fine.mask.x);
+    // Horn grown in layers: near black at the root, richer over the back, pale where it thins out
+    float growth = (vRest.z + vRest.y * 0.45 + abs(vRest.x) * 0.3) * 12.0 + broad.mask.x * 0.7;
+    float layerEdge = (0.5 + 0.5 * sin(growth * 6.283)) * (1.0 - smoothstep(0.012, 0.03, px));
+    vec3 horn = paint * mix(0.5, 1.2, saturate1(mottle * 0.9)) * (0.84 + 0.3 * fine.mask.x) * (1.0 - layerEdge * 0.26);
     horn = mix(horn, horn * vec3(0.6, 0.62, 0.95), smoothstep(0.35, 0.75, broad.mask.x) * 0.3);
-    horn = mix(horn, paint * 1.55 + vec3(0.055, 0.036, 0.026), ridge * (0.35 + 0.5 * fine.mask.x));
+    horn = mix(horn, paint * 1.45 + vec3(0.05, 0.03, 0.022), ridge * (0.35 + 0.4 * fine.mask.x));
     horn *= mix(vec3(1.0), vec3(0.42, 0.32, 0.38), shelter);
 
     float ring = 0.5 + 0.5 * sin((vRest.x + vRest.y * 1.3 + vRest.z) * 95.0 + broad.mask.x * 9.0);
@@ -258,18 +289,20 @@ void readSurface() {
 
     paint = meat * flesh + horn * shell + tusk * bone + skin * web;
     // Spit and slime lie in patches
-    float wet = smoothstep(0.38, 0.62, broad.mask.x + (1.0 - fine.mask.x) * 0.12);
-    surface.rough += flesh * (0.12 - wet * 0.22) + shell * (0.08 - wet * 0.14) + (0.5 - fine.mask.x) * 0.12;
-    surface.coat = flesh * (0.25 + wet * 0.7) + shell * (0.55 + wet * 0.45) + bone * 0.45 + web * 0.4;
-    surface.coatRough = 0.17 + 0.13 * (1.0 - wet) + flesh * 0.05;
-    surface.scatter = vec3(1.0, 0.3, 0.2) * (flesh * 0.42 + web * 0.6 + bone * 0.25) + vec3(0.4, 0.1, 0.2) * shell * 0.25;
-    surface.through = web + flesh * 0.06;
+    float wet = smoothstep(0.52, 0.72, broad.mask.x + (1.0 - fine.mask.x) * 0.12);
+    surface.rough += flesh * (0.16 - wet * 0.24) + shell * (0.2 - ridge * 0.1) + (0.5 - fine.mask.x) * 0.12;
+    // Shell shines along its edges, not across the dome
+    surface.coat = flesh * (0.08 + wet * 0.55) + shell * (0.06 + ridge * 0.6 + wet * 0.1) + bone * 0.35 + web * 0.3;
+    surface.gloss = 0.4 + ridge * 0.3 + (flesh * wet + bone) * 0.2;
+    surface.coatRough = 0.2 + 0.08 * (1.0 - wet) + flesh * 0.04;
+    surface.scatter = vec3(1.0, 0.3, 0.2) * (flesh * 0.42 + web * 0.6 + bone * 0.25) + vec3(0.5, 0.13, 0.16) * shell * (0.2 + ridge * 0.45);
+    surface.through = web + flesh * 0.06 + shell * ridge * 0.3;
     // Dried mud on the feet
-    float mud = vRest.w * exp(-max(0.0, vRest.y) / 0.07) * (0.4 + 0.6 * fine.mask.x);
+    float mud = step(0.0, vRest.w) * exp(-max(0.0, vRest.y) / 0.07) * (0.4 + 0.6 * fine.mask.x);
     paint = mix(paint, vec3(0.055, 0.04, 0.034), saturate1(mud) * 0.5);
     surface.coat *= 1.0 - saturate1(mud) * 0.7;
   } else if (kind == 4) {
-    Layer fine = readLayer(uHard, vRest.xyz * 0.8);
+    Layer fine = readLayer(uHard, vRest.xyz * 0.8, 0.0);
     paint *= 0.55 + fine.mask.x * 0.7 + (fine.mask.y - 0.2) * 0.12;
     paint *= mix(vec3(0.45, 0.43, 0.42), vec3(1.0), surface.light);
     paint *= 1.0 + ridge * 0.25;
@@ -311,8 +344,9 @@ vec3 surfaceGlow(float facing) {
     vec3 eye = normalize(vViewPosition);
     vec3 deep = vRest.xyz - vec3(dot(eye, vToViewX), dot(eye, vToViewY), 0.0) * 0.05;
     float bands = 0.55 + 0.45 * sin(deep.y * 160.0 + sin(deep.x * 30.0) * 1.5);
-    float lit = smoothstep(0.1, 0.95, facing) * (0.55 + 0.45 * smoothstep(-0.5, 0.8, vRestN.y));
-    return c * lit * (strength * (0.45 + 0.75 * bands * lit) + 0.02);
+    float lit = smoothstep(0.25, 1.0, facing);
+    lit *= lit * mix(1.0, 0.35, smoothstep(-0.2, 0.75, normalize(vRestN.xyz).y));
+    return mix(c * c * 0.6, c * 1.25, lit) * (strength * (0.2 + 1.1 * bands * lit) + 0.02);
   }
   if (kind == 2 || kind == 10) return surface.paint * strength * (0.7 + 0.6 * facing);
   return c * strength;
@@ -328,11 +362,13 @@ float coatHighlight(vec3 l, vec3 v, vec3 n, float rough) {
   float lh = saturate(dot(l, h));
   float d = nh * nh * (a * a - 1.0) + 1.0;
   float f = 0.04 + 0.96 * pow(1.0 - lh, 5.0);
-  return min(12.0, a * a * f / (12.566 * d * d * max(0.12, lh * lh)));
+  return min(3.0, a * a * f / (12.566 * d * d * max(0.12, lh * lh)));
 }
 
 void RE_Direct_Unit(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+  vec3 before = reflectedLight.directSpecular;
   RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  reflectedLight.directSpecular = mix(before, reflectedLight.directSpecular, surface.gloss);
   float nl = dot(geometryNormal, directLight.direction);
   float wrapped = saturate((nl + 0.5) / 1.5);
   reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseContribution) * surface.scatter * max(0.0, wrapped * wrapped - saturate(nl) * 0.55);
@@ -348,8 +384,9 @@ void addModelLight(vec3 n, vec3 v, const in PhysicalMaterial material, inout Ref
     vec3 back = normalize((viewMatrix * vec4(0.55, 0.5, -0.67, 0.0)).xyz);
     vec3 fill = normalize((viewMatrix * vec4(0.75, 0.25, 0.6, 0.0)).xyz);
     float nv = saturate(dot(n, v));
-    float grazing = pow(1.0 - nv, 3.0);
-    reflectedLight.indirectSpecular += sky * grazing * saturate(dot(n, back) * 0.8 + 0.3) * (0.12 + surface.coat * 0.3);
+    float grazing = (1.0 - nv) * (1.0 - nv);
+    // Along the contour, away from the sun: strong enough to part dark units from dark ground, the fraction of vTeam.w says how much a model may stand out
+    reflectedLight.indirectSpecular += sky * grazing * saturate(dot(n, back) * 0.8 + 0.3) * (0.1 + fract(vTeam.w) * 0.6 + surface.coat * 0.15);
     reflectedLight.indirectDiffuse += sky * material.diffuseContribution * saturate(dot(n, fill)) * 0.14;
   #endif
   #if NUM_DIR_LIGHTS > 0 && SHADING > 1

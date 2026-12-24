@@ -21,6 +21,15 @@ const ZERG_STRUCTURES = new Set<number>([
   BuildingType.SporeCrawler, BuildingType.BanelingNest, BuildingType.UltraliskCavern, BuildingType.LurkerDen,
 ]);
 
+/** Structures are large enough to be seen; their contour is lit less than that of units. */
+export const STRUCTURE_RIM = 0.6;
+const PROP_RIM = 0.4;
+
+function lit(model: Model, rim: number): Model {
+  model.rim = rim;
+  return model;
+}
+
 export function isZergStructure(type: number): boolean { return ZERG_STRUCTURES.has(type); }
 
 export function unitModel(type: number): Model | null {
@@ -30,12 +39,12 @@ export function unitModel(type: number): Model | null {
 
 export function structureModel(type: number): Model | null {
   const factory = type === BuildingType.Rock ? PROP_MODELS.rocks : STRUCTURE_MODELS[type];
-  return factory ? getModel(factory) : null;
+  return factory ? lit(getModel(factory), STRUCTURE_RIM) : null;
 }
 
 export function propModel(name: string): Model | null {
   const factory = PROP_MODELS[name];
-  return factory ? getModel(factory) : null;
+  return factory ? lit(getModel(factory), PROP_RIM) : null;
 }
 
 /** Build every model ahead of the match, yielding so the loading screen can move. */

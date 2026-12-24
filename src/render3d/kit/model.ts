@@ -86,6 +86,8 @@ export class Model {
   private readonly poseList: PartPose[] = [];
   private readonly globals: Float64Array;
   readonly partIndex = new Map<string, number>();
+  /** 0..1: how much light runs along its contour, to stand out from the ground. Units 1, structures and props less. */
+  rim = 1;
   /** Index ranges by detail level. */
   readonly lods: readonly LodRange[];
 

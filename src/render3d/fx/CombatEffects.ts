@@ -829,12 +829,22 @@ export class CombatEffects {
   }
 
   /** Smoke from a chimney: a breath of it while the works rest, a thick column while they run. */
-  chimney(x: number, y: number, z: number, busy: number, dt: number): void {
+  chimney(x: number, y: number, z: number, busy: number, dt: number, steam = false): void {
     if (random() > dt * (1.6 + busy * 9.5) * (0.35 + this.bursts.density * 0.65)) return;
     this.particles.spawn(Sprite.Smoke, {
       x, y, z, vx: 0.25 + spread(0.14), vy: 0.75 + busy * 0.45 + random() * 0.25, vz: spread(0.14), life: 1.2 + busy * 0.5 + random() * 0.4,
-      size: 0.17 + busy * 0.1, endSize: 0.55 + busy * 0.55, color: busy > 0.5 ? 0x6a645c : 0x9a948a, gain: 0.75, alpha: 0.2 + busy * 0.3, additive: 0, drag: 0.35, spin: spread(0.8),
+      size: 0.17 + busy * 0.1, endSize: 0.55 + busy * 0.55, color: steam ? 0xc8ccc4 : busy > 0.5 ? 0x6a645c : 0x9a948a, gain: 0.75, alpha: (0.2 + busy * 0.3) * (steam ? 0.42 : 1), additive: 0, drag: 0.35, spin: spread(0.8),
     });
+  }
+
+  /** Troops go in or out: light falls from the bay to the ground, and the engines blow the dust aside. From above, that shows more than the doors. */
+  loadingBay(x: number, y: number, z: number, ground: number, open: number, dt: number): void {
+    const p = this.particles;
+    p.spawn(Sprite.Beam, { x, y: y - 0.1, z: z + 0.1, toX: x, toY: ground + 0.05, toZ: z + 0.1, life: 0.025, size: 0.6 * open, color: 0x9ad0f0, gain: 0.14, alpha: 0.2 * open });
+    p.spawn(Sprite.Pool, { x, y: ground + 0.06, z, life: 0.025, size: 1.9, color: 0x9ad4ff, gain: 0.3 * open });
+    if (random() > dt * 22 * open * (0.4 + this.bursts.density * 0.6)) return;
+    const a = random() * TAU;
+    p.spawn(Sprite.Smoke, { x: x + Math.cos(a) * 0.5, y: ground + 0.12, z: z + Math.sin(a) * 0.5, vx: Math.cos(a) * 1.7, vy: 0.2, vz: Math.sin(a) * 1.7, life: 0.55 + random() * 0.25, size: 0.3, endSize: 1, color: 0x9a8d78, alpha: 0.42, additive: 0, drag: 2.4, spin: spread(1.2) });
   }
 
   /** A welder at work inside a structure. */

@@ -37,6 +37,8 @@ export interface MarkerInput {
   boxed: ReadonlySet<number>;
 }
 
+/** Pulses of a healing stream per second, as the emitter of the Medivac beats. */
+const HEAL_BEAT = 1.05;
 const OWN = 0x35ff4a;
 const ENEMY = 0xff3a2a;
 const NEUTRAL = 0xffe14a;
@@ -196,14 +198,7 @@ export class WorldMarkers {
     if (snipeEnd[eid] > time) beam(snipeTarget[eid], 0x40d0ff, 0.035);
     if (neuralEndTime[eid] > time) beam(neuralTarget[eid], 0xc060ff, 0.12);
     if (causticTarget[eid] > 0) beam(causticTarget[eid], 0x9be82a, 0.14);
-    if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0) {
-      const patient = targetEntity[eid];
-      beam(patient, 0x6dffb0, 0.1);
-      if (entities.drawn[patient] === 1 && Math.random() < dt * 9) {
-        const r = entities.radius[patient];
-        particles.spawn(Sprite.Glow, { x: entities.x[patient] + (Math.random() - 0.5) * r * 2, y: entities.y[patient] + 0.2, z: entities.z[patient] + (Math.random() - 0.5) * r * 2, vy: 0.9, life: 0.7, size: 0.14, color: 0x7dffc0, gain: 2 });
-      }
-    }
+    if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0) this.healing(eid, targetEntity[eid], time, dt);
     const drip = (color: number, rate: number, alpha: number): void => {
       if (Math.random() > dt * rate) return;
       const r = entities.radius[eid];
@@ -212,6 +207,33 @@ export class WorldMarkers {
     if (blindingCloudEndTime[eid] > time) drip(0x5a3a8a, 14, 0.45);
     if (parasiticBombEndTime[eid] > time) drip(0xd04a9a, 14, 0.5);
     if (slowEndTime[eid] > time) drip(0x4aa84a, 6, 0.35);
+  }
+
+  /** The healing stream of a Medivac: a soft thread that swells with every beat, light running down it, and motes that rise from the patient. */
+  private healing(medivac: number, patient: number, time: number, dt: number): void {
+    const { entities, particles } = this.view;
+    if (entities.drawn[patient] !== 1) return;
+    const { muzzle } = this;
+    if (!entities.muzzleOf(medivac, 0, muzzle)) muzzle.set(entities.x[medivac], entities.y[medivac] + 0.2, entities.z[medivac]);
+    const toX = entities.x[patient];
+    const toY = entities.y[patient] + entities.height[patient] * 0.55;
+    const toZ = entities.z[patient];
+    const beat = Math.sin(((time * HEAL_BEAT + medivac * 0.37) % 1) * Math.PI) ** 2;
+    const line = (size: number, gain: number, alpha: number): void => { particles.spawn(Sprite.Beam, { x: muzzle.x, y: muzzle.y, z: muzzle.z, toX, toY, toZ, life: 0.025, size, color: 0x58e89a, gain, alpha }); };
+    line(0.13 + beat * 0.05, 0.22, 0.3);
+    line(0.028 + beat * 0.014, 0.75, 0.55 + beat * 0.3);
+    for (let i = 0; i < 3; i++) {
+      const u = (time * 1.5 + medivac * 0.37 + i / 3) % 1;
+      particles.spawn(Sprite.Glow, {
+        x: muzzle.x + (toX - muzzle.x) * u, y: muzzle.y + (toY - muzzle.y) * u, z: muzzle.z + (toZ - muzzle.z) * u, life: 0.025, size: 0.13 + 0.09 * Math.sin(u * Math.PI), color: 0x9affc8, gain: 0.9,
+      });
+    }
+    const r = entities.radius[patient];
+    if (Math.random() < dt * 9) {
+      const a = Math.random() * Math.PI * 2;
+      particles.spawn(Sprite.Glow, { x: toX + Math.cos(a) * r * 0.9, y: entities.y[patient] + 0.15, z: toZ + Math.sin(a) * r * 0.9, vy: 0.9, life: 0.75, size: 0.13, color: 0x7dffc0, gain: 1.2 });
+    }
+    particles.spawn(Sprite.Pool, { x: toX, y: entities.y[patient] + 0.05, z: toZ, life: 0.025, size: r * 3, color: 0x3ad080, gain: 0.1 + beat * 0.08 });
   }
 
   /** A mine has picked its victim: a thin line between the two, seen by both sides even while the mine itself is hidden. It flickers faster towards the shot. */

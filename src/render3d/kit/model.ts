@@ -41,7 +41,7 @@ export interface AnimState {
   aloft: number;
   /** Cyclone: 0..1, Lock On holds a target; `aim` and `aloft` follow that target, also while driving. */
   lock: number;
-  /** Alternate form: siege mode, burrow, hellbat, landed viking, deployed liberator, boosting medivac, ... 0..1. */
+  /** Alternate form: siege mode, burrow, hellbat, landed viking, deployed liberator, boosting medivac, ... 0..1. MULE: tired, over its last seconds. Refinery, Extractor: the geyser is empty. */
   alt: number;
   /** Workers: 0..1 harvesting, building or repairing right now. Medivac: taking in or letting out troops. Queen: laying eggs into a hatchery. Hatchery, Lair, Hive: 0..1 how far an injection has ripened. */
   work: number;
@@ -51,10 +51,14 @@ export interface AnimState {
   death: number;
   /** Buildings: 0..1 construction progress. */
   build: number;
-  /** Buildings: 0..1 busy producing or researching. Creep Tumor: can plant another one. Queen: transfusion. */
+  /** Buildings: 0..1 busy producing or researching. Creep Tumor: can plant another one. Bunker: manned. Refinery, Extractor: workers gather from it. SCV: building or repairing, so it welds. MULE: 1 to 0 as it unfolds after its drop. Queen: transfusion. */
   busy: number;
   /** Buildings: 0..1 a finished unit is coming out: rises quickly, holds for a second, closes again. For doors, ramps and lids. */
   open: number;
+  /** Buildings: seconds since the last unit was finished, 99 or more when there was none; tells a door that opens from one that closes. */
+  sinceOpen: number;
+  /** Buildings: 0..1 how far the unit, research or upgrade in work has come; 0 when there is none. */
+  progress: number;
   /** Buildings: 0..1 researching, without training. A Tech Lab is `busy` for both and has this for its own research. */
   research: number;
   /** Orbital Command: seconds since its last scan; large otherwise. */

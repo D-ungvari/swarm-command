@@ -71,6 +71,7 @@ export function engineeringBay(): Model {
   return b.build({
     height: 1.4, radius: 1.5,
     exhausts: [{ part: 'hull', at: [0.46, 1.0, -0.7] }, { part: 'hull', at: [0.64, 1.0, -0.7] }],
+    welds: [{ part: 'spark0', at: TIP }, { part: 'spark1', at: [-TIP[0], TIP[1], TIP[2]] }],
   }, animate);
 }
 

@@ -1,0 +1,235 @@
+import { BuildingType, BuildState, CommandMode, Faction, MAX_ENTITIES, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { BUILDING_DEFS } from '../data/buildings';
+import { UNIT_DEFS } from '../data/units';
+import { bodyGap } from '../ecs/bodies';
+import {
+  ATTACK, atkDamage, atkLastTime, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, cloaked, commandMode, faction, hpCurrent, isAir, loadedInto,
+  morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, targetEntity, UNIT_TYPE, unitType,
+  WORKER, workerCarrying, workerState, workerTargetEid,
+} from '../ecs/components';
+import { hasComponents, type World } from '../ecs/world';
+import { worldToTile, type MapData } from '../map/MapData';
+import { unitOrders } from '../simulation/Orders';
+import { pendingCast } from '../systems/CastOrders';
+import { rooted } from '../systems/SpecialistSystem';
+import { weaponRange } from '../systems/weapons';
+
+/** What a unit can get wrong. */
+export type Trouble =
+  | 'stuck' | 'jitter' | 'gave-up' | 'cast' | 'wall' | 'passive' | 'no-attack' | 'idle-worker' | 'slow-worker' | 'forgotten' | 'construction' | 'production';
+
+export const TROUBLE_TEXT: Record<Trouble, string> = {
+  stuck: 'has an order but does not get anywhere',
+  jitter: 'runs back and forth on the spot',
+  'gave-up': 'stopped far from where it was sent',
+  cast: 'cannot get close enough to use its ability',
+  wall: 'stands inside something solid',
+  passive: 'stands next to an enemy without fighting',
+  'no-attack': 'has a target but does not attack it',
+  'idle-worker': 'has nothing to do',
+  'slow-worker': 'mines without bringing anything home',
+  forgotten: 'has waited far from home for a long time',
+  construction: 'is unfinished and nobody works on it',
+  production: 'has made no progress on its unit',
+};
+
+export interface Report {
+  readonly kind: Trouble;
+  readonly eid: number;
+  readonly owner: Faction;
+  readonly name: string;
+  readonly since: number;
+  readonly x: number;
+  readonly y: number;
+  /** Facts for whoever looks for the cause. */
+  readonly detail: string;
+}
+
+/** Game seconds between looks, and how long each thing may last. */
+const LOOK = 0.5;
+const PATIENCE: Record<Trouble, number> = {
+  stuck: 5, jitter: 6, 'gave-up': 0.5, cast: 12, wall: 3, passive: 4, 'no-attack': 6, 'idle-worker': 8, 'slow-worker': 40, forgotten: 60, construction: 25, production: 60,
+};
+const KINDS = Object.keys(PATIENCE) as Trouble[];
+const HOME_RADIUS = 25 * TILE_SIZE;
+const JITTER_LOOKS = 12;
+
+/** Looks over the units a few times a second and reports the ones that seem confused. It changes nothing in the match. */
+export class Watchdog {
+  readonly reports: Report[] = [];
+  /** Called for every new report. */
+  onReport?: (report: Report) => void;
+  private nextLook = 0;
+  private readonly generation = new Uint32Array(MAX_ENTITIES);
+  /** Since when each trouble has lasted, one row per kind; 0 when all is well. A reported one is negative until it ends. */
+  private readonly since = KINDS.map(() => new Float32Array(MAX_ENTITIES));
+  private readonly anchorX = new Float32Array(MAX_ENTITIES);
+  private readonly anchorY = new Float32Array(MAX_ENTITIES);
+  private readonly lastX = new Float32Array(MAX_ENTITIES);
+  private readonly lastY = new Float32Array(MAX_ENTITIES);
+  private readonly travelled = new Float32Array(MAX_ENTITIES);
+  private readonly windowX = new Float32Array(MAX_ENTITIES);
+  private readonly windowY = new Float32Array(MAX_ENTITIES);
+  private readonly looks = new Uint8Array(MAX_ENTITIES);
+  private readonly goalX = new Float32Array(MAX_ENTITIES).fill(-1);
+  private readonly goalY = new Float32Array(MAX_ENTITIES);
+  /** Progress of construction, production or a worker's round trip at the last change. */
+  private readonly progress = new Float32Array(MAX_ENTITIES);
+
+  constructor(private readonly world: World, private readonly map: MapData) {}
+
+  /** Count of reports by kind. */
+  tally(): Map<Trouble, number> {
+    const tally = new Map<Trouble, number>();
+    for (const { kind } of this.reports) tally.set(kind, (tally.get(kind) ?? 0) + 1);
+    return tally;
+  }
+
+  update(time: number): void {
+    if (time < this.nextLook) return;
+    this.nextLook = time + LOOK;
+    const { world } = this;
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (world.generation[eid] !== this.generation[eid]) this.forget(eid);
+      if (hpCurrent[eid] <= 0 || (faction[eid] !== Faction.Terran && faction[eid] !== Faction.Zerg)) continue;
+      if (hasComponents(world, eid, BUILDING)) this.lookAtStructure(eid, time);
+      else if (hasComponents(world, eid, UNIT_TYPE | MOVEMENT)) this.lookAtUnit(eid, time);
+    }
+  }
+
+  private forget(eid: number): void {
+    this.generation[eid] = this.world.generation[eid];
+    for (const row of this.since) row[eid] = 0;
+    this.anchorX[eid] = this.lastX[eid] = this.windowX[eid] = posX[eid];
+    this.anchorY[eid] = this.lastY[eid] = this.windowY[eid] = posY[eid];
+    this.travelled[eid] = this.looks[eid] = 0;
+    this.progress[eid] = 0;
+    this.goalX[eid] = -1;
+  }
+
+  private note(kind: Trouble, eid: number, bad: boolean, time: number, detail: () => string): void {
+    const row = this.since[KINDS.indexOf(kind)];
+    if (!bad) { row[eid] = 0; return; }
+    if (row[eid] < 0) return;
+    if (row[eid] === 0) row[eid] = time;
+    if (time - row[eid] < PATIENCE[kind]) return;
+    const structure = hasComponents(this.world, eid, BUILDING);
+    const report: Report = {
+      kind, eid, owner: faction[eid], since: row[eid], x: posX[eid], y: posY[eid], detail: detail(),
+      name: (structure ? BUILDING_DEFS[buildingType[eid]]?.name : UNIT_DEFS[unitType[eid]]?.name) ?? 'Unit',
+    };
+    row[eid] = -1;
+    this.reports.push(report);
+    this.onReport?.(report);
+  }
+
+  private lookAtStructure(eid: number, time: number): void {
+    const underConstruction = buildState[eid] === BuildState.UnderConstruction;
+    const value = underConstruction ? buildProgress[eid] : prodUnitType[eid] > 0 ? 1 + prodProgress[eid] : 0;
+    const still = value === this.progress[eid];
+    this.progress[eid] = value;
+    this.note('construction', eid, underConstruction && still, time, () => `${Math.round(buildProgress[eid] * 100)}% done`);
+    this.note('production', eid, !underConstruction && value > 0 && still, time, () => `${UNIT_DEFS[prodUnitType[eid]]?.name}, ${prodProgress[eid].toFixed(1)} s left`);
+  }
+
+  private lookAtUnit(eid: number, time: number): void {
+    const { world, map } = this;
+    const mode = commandMode[eid] as CommandMode;
+    const helpless = loadedInto[eid] > 0 || morphTarget[eid] !== 0 || neuralStunEndTime[eid] > time || slowEndTime[eid] > time || moveSpeed[eid] <= 0;
+    const planted = helpless || rooted(eid) || burrowed[eid] === 1 || siegeMode[eid] !== SiegeMode.Mobile;
+    const attacking = time - atkLastTime[eid] < 2.5;
+    const worker = hasComponents(world, eid, WORKER);
+    const working = worker && (workerState[eid] !== WorkerState.Idle || mode === CommandMode.Build);
+    const facts = (): string => this.describe(eid);
+
+    // Getting nowhere
+    const moved = Math.hypot(posX[eid] - this.anchorX[eid], posY[eid] - this.anchorY[eid]);
+    const still = moved < TILE_SIZE * 0.6;
+    if (!still) { this.anchorX[eid] = posX[eid]; this.anchorY[eid] = posY[eid]; }
+    this.note('stuck', eid, still && movePathIndex[eid] >= 0 && !planted && !attacking && workerState[eid] !== WorkerState.Mining && !(unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0), time, facts);
+
+    // Busy legs, no progress
+    this.travelled[eid] += Math.hypot(posX[eid] - this.lastX[eid], posY[eid] - this.lastY[eid]);
+    this.lastX[eid] = posX[eid];
+    this.lastY[eid] = posY[eid];
+    if (++this.looks[eid] >= JITTER_LOOKS) {
+      const net = Math.hypot(posX[eid] - this.windowX[eid], posY[eid] - this.windowY[eid]);
+      const restless = this.travelled[eid] > 5 * TILE_SIZE && net < TILE_SIZE && !working && !attacking && !planted && mode !== CommandMode.Patrol;
+      this.note('jitter', eid, restless, time, facts);
+      if (restless) this.note('jitter', eid, true, time + PATIENCE.jitter, facts);
+      this.windowX[eid] = posX[eid];
+      this.windowY[eid] = posY[eid];
+      this.travelled[eid] = this.looks[eid] = 0;
+    }
+
+    // An order that ended early
+    const order = unitOrders(world).active(eid);
+    if (order && (order.kind === 'Move' || order.kind === 'AttackMove') && !order.target) {
+      this.goalX[eid] = order.x;
+      this.goalY[eid] = order.y;
+      this.note('gave-up', eid, false, time, facts);
+    } else if (this.goalX[eid] >= 0) {
+      const short = Math.hypot(posX[eid] - this.goalX[eid], posY[eid] - this.goalY[eid]);
+      const abandoned = !order && mode === CommandMode.Idle && !planted && !attacking && !working && short > 6 * TILE_SIZE + moveSpeed[eid] * LOOK;
+      this.note('gave-up', eid, abandoned, time, () => `${(short / TILE_SIZE).toFixed(0)} tiles short of its goal; ${facts()}`);
+      if (!abandoned) this.goalX[eid] = -1;
+    }
+
+    this.note('cast', eid, pendingCast(world, eid) !== undefined && still, time, () => `ability ${pendingCast(world, eid)}; ${facts()}`);
+
+    const tile = worldToTile(posX[eid], posY[eid]);
+    const solid = isAir[eid] === 0 && loadedInto[eid] === 0 && map.walkable[tile.row * map.cols + tile.col] !== 1 && !working;
+    this.note('wall', eid, solid, time, facts);
+
+    if (worker) {
+      this.note('idle-worker', eid, !working && mode === CommandMode.Idle && !attacking, time, facts);
+      const load = workerCarrying[eid] > 0 ? 1 : 2;
+      const trip = workerState[eid] === WorkerState.Idle || workerState[eid] === WorkerState.Repairing ? 0 : load;
+      const same = trip !== 0 && trip === this.progress[eid];
+      this.progress[eid] = trip;
+      this.note('slow-worker', eid, same, time, () => `target ${workerTargetEid[eid]} with ${Math.round(resourceRemaining[Math.max(0, workerTargetEid[eid])])} left; ${facts()}`);
+      return;
+    }
+
+    if (!hasComponents(world, eid, ATTACK) || atkDamage[eid] <= 0 || helpless) return;
+    const target = targetEntity[eid];
+    this.note('no-attack', eid, target > 0 && hpCurrent[target] > 0 && faction[target] !== faction[eid] && still && !attacking && !planted, time,
+      () => `target ${this.nameOf(target)} ${(bodyGap(eid, target) / TILE_SIZE).toFixed(1)} tiles away, range ${(weaponRange(eid, isAir[target] === 1) / TILE_SIZE).toFixed(1)}; ${facts()}`);
+    const foe = attacking || target > 0 || planted ? 0 : this.enemyInReach(eid);
+    this.note('passive', eid, foe > 0 && still, time, () => `${this.nameOf(foe)} ${(bodyGap(eid, foe) / TILE_SIZE).toFixed(1)} tiles away; ${facts()}`);
+
+    const waiting = mode === CommandMode.Idle && !order && still && !planted && !attacking && unitType[eid] !== UnitType.Overlord && unitType[eid] !== UnitType.Overseer;
+    this.note('forgotten', eid, waiting && this.farFromHome(eid), time, facts);
+  }
+
+  private enemyInReach(eid: number): number {
+    for (let other = 1; other < this.world.nextEid; other++) {
+      if (hpCurrent[other] <= 0 || loadedInto[other] > 0 || faction[other] === faction[eid] || (faction[other] !== Faction.Terran && faction[other] !== Faction.Zerg)) continue;
+      if ((cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0) continue;
+      const air = isAir[other] === 1;
+      if (!(air ? canTargetAir : canTargetGround)[eid] || buildingType[other] === BuildingType.CreepTumor) continue;
+      if (Math.abs(posX[other] - posX[eid]) > 20 * TILE_SIZE || Math.abs(posY[other] - posY[eid]) > 20 * TILE_SIZE) continue;
+      if (hasComponents(this.world, other, UNIT_TYPE) && bodyGap(eid, other) <= weaponRange(eid, air) + TILE_SIZE * 0.5) return other;
+    }
+    return 0;
+  }
+
+  private farFromHome(eid: number): boolean {
+    for (let other = 1; other < this.world.nextEid; other++) {
+      if (hpCurrent[other] <= 0 || faction[other] !== faction[eid] || !hasComponents(this.world, other, BUILDING) || buildingType[other] === BuildingType.CreepTumor) continue;
+      if (Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]) < HOME_RADIUS) return false;
+    }
+    return true;
+  }
+
+  private nameOf(eid: number): string {
+    return (hasComponents(this.world, eid, BUILDING) ? BUILDING_DEFS[buildingType[eid]]?.name : UNIT_DEFS[unitType[eid]]?.name) ?? `entity ${eid}`;
+  }
+
+  /** State of a unit in short, for reports. */
+  describe(eid: number): string {
+    const order = unitOrders(this.world).active(eid);
+    const tile = worldToTile(posX[eid], posY[eid]);
+    return `mode ${commandMode[eid]}, path ${movePathIndex[eid]}, target ${targetEntity[eid]}, order ${order ? `${order.kind} to ${Math.floor(order.x / TILE_SIZE)},${Math.floor(order.y / TILE_SIZE)}` : 'none'}, at ${tile.col},${tile.row}${hasComponents(this.world, eid, WORKER) ? `, worker ${workerState[eid]}` : ''}`;
+  }
+}

@@ -19,6 +19,7 @@
         <p class="tagline">Drill build orders, control groups and army control against the AI, on StarCraft II timings and unit stats.</p>
         <button class="big-btn" id="skirmish-btn"><strong>Play a match</strong><span>Full game against the AI, with a build order coach</span></button>
         <button class="big-btn" id="practice-btn"><strong>Practice drills</strong><span>Short scenarios for one skill at a time</span></button>
+        <button class="big-btn" id="observe-btn"><strong>Watch AI vs AI</strong><span>Spectate two computer players and spot units that misbehave</span></button>
         <button class="big-btn" id="watch-replay-btn" disabled><strong>Watch last replay</strong><span>Save one from the end screen first</span></button>
         <div class="row"><button class="link-btn" id="options-btn">Options</button><button class="link-btn" id="achievements-counter"></button></div>
       </div>
@@ -72,6 +73,27 @@
           </div>
         </div>
         <div class="row"><button class="btn main" id="play-btn">Start</button><button class="btn" data-back>Back</button></div>
+      </section>
+
+      <section id="observer-panel" class="wide" hidden>
+        <h2>Watch AI vs AI</h2>
+        <div class="setup">
+          <div>
+            <h3>Terran difficulty</h3>
+            <div class="choices" id="observe-terran"></div>
+            <h3>Zerg difficulty</h3>
+            <div class="choices" id="observe-zerg"></div>
+            <h3>Upper left start</h3>
+            <div class="choices" id="observe-home"><button data-value="1" aria-pressed="true">Terran</button><button data-value="2" aria-pressed="false">Zerg</button></div>
+            <div class="field"><label for="observe-number">Match number</label><input id="observe-number" type="number" min="1" max="999999999" step="1"></div>
+            <p class="hint below">The same number on the same map with the same settings plays the same match again.</p>
+          </div>
+          <div>
+            <h3>Map</h3>
+            <div class="choices maps" id="observe-maps"></div>
+          </div>
+        </div>
+        <div class="row"><button class="btn main" id="observe-start-btn">Watch</button><button class="btn" data-back>Back</button></div>
       </section>
 
       <footer>Fan project, not affiliated with Blizzard Entertainment. All models and art are original. <a href="https://github.com/D-ungvari/swarm-command" target="_blank" rel="noopener">Source</a></footer>

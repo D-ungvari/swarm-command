@@ -35,6 +35,9 @@ export class MinimapRenderer {
   private scale = 1;
   private nextFog = 0;
   fogEnabled = true;
+  /** Spectators see both sides in their team colours. */
+  neutral = false;
+  viewer: number = activePlayerFaction;
 
   constructor(container: HTMLElement, private readonly camera: MinimapCamera, private readonly map: MapData) {
     this.element.id = 'minimap';
@@ -101,7 +104,7 @@ export class MinimapRenderer {
           continue;
         }
         const owner = faction[eid];
-        const own = owner === activePlayerFaction;
+        const own = owner === this.viewer;
         if (!own && owner !== Faction.None && this.fogEnabled) {
           if (!isTileVisible(posX[eid], posY[eid])) continue;
           if ((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] !== 1) continue;
@@ -111,7 +114,7 @@ export class MinimapRenderer {
           ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
           continue;
         }
-        ctx.fillStyle = selected[eid] === 1 ? '#ffffff' : own ? '#35e04a' : '#ff3326';
+        ctx.fillStyle = selected[eid] === 1 ? '#ffffff' : this.neutral ? (owner === Faction.Terran ? '#4da6ff' : '#ff8a3d') : own ? '#35e04a' : '#ff3326';
         const size = structure ? 9 : 4.5;
         ctx.fillRect(x - size / 2, y - size / 2, size, size);
       }

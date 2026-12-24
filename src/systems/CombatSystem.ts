@@ -22,7 +22,7 @@ import {
 import { findBestTarget } from '../ecs/queries';
 import { volleyDamage, volleyShots, weaponRange } from './weapons';
 import { bodyGap } from '../ecs/bodies';
-import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, Faction, UpgradeType, veterancyEnabled } from '../constants';
+import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
 import { findPath } from '../map/Pathfinder';
 import { worldToTile, tileToWorld, type MapData } from '../map/MapData';
@@ -272,10 +272,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       const still = commandMode[eid] === CommandMode.HoldPosition || fixed;
       const enemy = findBestTarget(world, eid, still ? groundRange : Math.max(groundRange + TILE_SIZE, MIN_SCAN_RANGE), still ? airRange : Math.max(airRange + TILE_SIZE, MIN_SCAN_RANGE));
       if (enemy > 0) {
-        // Terran units can't auto-acquire targets hidden in deep fog
+        // The player's units can't auto-acquire targets hidden in deep fog
         // But allow targeting enemies within weapon range even if fog hasn't refreshed yet
-        const myFac = faction[eid] as Faction;
-        if (myFac === Faction.Terran && !isTileVisible(posX[enemy], posY[enemy]) && bodyGap(eid, enemy) > (isAir[enemy] === 1 ? airRange : groundRange)) {
+        if (faction[eid] === activePlayerFaction && !isTileVisible(posX[enemy], posY[enemy]) && bodyGap(eid, enemy) > (isAir[enemy] === 1 ? airRange : groundRange)) {
           continue;
         }
         targetEntity[eid] = enemy;

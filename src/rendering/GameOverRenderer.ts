@@ -98,6 +98,13 @@ export class GameOverRenderer {
     }
   }
 
+  /** End of a match between two computer players. */
+  announce(title: string, reason: string, html: string): void {
+    this.show(true, reason);
+    this.titleEl.textContent = title;
+    this.statsEl.innerHTML = html;
+  }
+
   setStats(stats: GameStatsSnapshot, macroHtml = ''): void {
     const totalSec = Math.floor(stats.duration);
     const min = Math.floor(totalSec / 60);

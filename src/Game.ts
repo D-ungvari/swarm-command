@@ -34,7 +34,7 @@ import { MinimapRenderer } from './rendering/MinimapRenderer';
 import { GameOverRenderer } from './rendering/GameOverRenderer';
 import { AlertRenderer } from './rendering/AlertRenderer';
 import { DebugOverlay } from './rendering/DebugOverlay';
-import { findEntitiesInBox, selectionSystem, } from './systems/SelectionSystem';
+import { findEntitiesInBox, findEntityAt, selectionSystem } from './systems/SelectionSystem';
 import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue, type GameCommand } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
@@ -44,7 +44,9 @@ import { InteractionModeController, type CommandTarget, } from './input/Interact
 import type { KeyInputEvent } from './input/InputEvents';
 import type { PointerInputEvent } from './input/InputEvents';
 import { getLastTerranHit, damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
-import { aiSystem, initAI, getAIState } from './systems/AISystem';
+import { ObserverPanel, OBSERVER_SPEEDS, type ObserverSetup, type Sight } from './ui/ObserverPanel';
+import { TROUBLE_TEXT, Watchdog } from './observer/Watchdog';
+import { addAI, aiSystem, initAI, getAIState } from './systems/AISystem';
 import { resetFogSystem } from './systems/FogSystem';
 import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
 import type { PlayerResources } from './types';
@@ -162,6 +164,15 @@ export class Game {
     setActivePlayerFaction(f);
   }
 
+  /** Watch two computer players instead of playing. */
+  setObserver(setup: ObserverSetup): void {
+    this.observer = setup;
+    this.setPlayerFaction(Faction.Terran);
+    setActivePlayerFaction(Faction.None); // nobody's orders and nobody's fog
+    this.fogEnabled = false;
+    this.simulationClock = new SimulationClock(30);
+  }
+
   setScenario(scenario: Scenario): void {
     this.scenarioManager = new ScenarioManager();
     this.scenarioManager.load(scenario);
@@ -180,6 +191,14 @@ export class Game {
     this.replayFrames = data.frames;
     this.replayFrameIndex = 0;
   }
+
+  private observer: ObserverSetup | null = null;
+  private observerPanel?: ObserverPanel;
+  private watchdog?: Watchdog;
+  private sight: Sight = null;
+  private followFights = false;
+  private nextCut = 0;
+  private lastCut = { x: 0, y: 0 };
 
   // Renderers
   private overlay!: BattlefieldOverlay;
@@ -451,7 +470,7 @@ export class Game {
     this.hotkeyHelp = new HotkeyHelp(container, this.playerFaction, this.keymap);
 
     this.gameOverRenderer = new GameOverRenderer(container);
-    const order = this.coachEnabled && !this.scenarioManager ? BUILD_ORDERS.find((build) => build.faction === this.playerFaction) ?? null : null;
+    const order = this.coachEnabled && !this.scenarioManager && !this.observer ? BUILD_ORDERS.find((build) => build.faction === this.playerFaction) ?? null : null;
     this.macro = new MacroTracker(this.playerFaction, order);
     if (order) this.coachPanel = new CoachPanel(container, this.macro);
     this.scenarioResult = new ScenarioResultRenderer(container);
@@ -530,21 +549,22 @@ export class Game {
       spawnRockEntities(this.world, this.map);
     } else {
       // Normal game: spawn resource nodes + bases
-      this.spawner.setUpMatch(this.playerFaction);
+      this.spawner.setUpMatch(this.observer?.home ?? this.playerFaction, this.observer !== null);
     }
 
     // Seed RNG at game start (replayMode reuses stored seed; live game picks a new one)
     if (!this.replayMode) {
-      this.gameSeed = Date.now() & 0x7fffffff;
+      this.gameSeed = this.observer?.number ?? Date.now() & 0x7fffffff;
     }
     seedRng(this.gameSeed);
-    if (!this.replayMode) {
+    if (!this.replayMode && !this.observer) {
       this.recorder.startRecording(this.gameSeed, this.difficulty, this.playerFaction);
     }
 
     // Skip AI in scenario mode when disableAI is set
     const scenarioDisableAI = this.scenarioManager?.getScenario()?.setup.disableAI;
-    if (!scenarioDisableAI) {
+    if (this.observer) this.setUpObserver(container, this.observer);
+    else if (!scenarioDisableAI) {
       initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg, this.map);
     }
     resetFogSystem();
@@ -638,7 +658,7 @@ export class Game {
     if (!this.replayMode) {
       this.setSimulationCommandsEnabled(!this.paused);
       this.inputProcessor.processFrame(); // processes remaining raw events into queues
-      if (this.paused) this.inputProcessor.cancelAllPending(); // paused targeting stays uncommitted
+      if (this.paused || this.observer) this.inputProcessor.cancelAllPending(); // paused targeting stays uncommitted
       this.applySelectionCommands();     // frame-rate: drain selectionQueue immediately
       // Double-tap control group → center camera
       const cameraRequest = this.selectionController.getCameraCenterRequest();
@@ -649,8 +669,8 @@ export class Game {
     }
 
     this.setSimulationCommandsEnabled(!this.paused);
-    const clockAdvance = this.simulationClock.advance(frameTime / 1000, GAME_SPEEDS[this.gameSpeedIndex], this.paused);
-    if (clockAdvance.droppedTicks > 0) {
+    const clockAdvance = this.simulationClock.advance(frameTime / 1000, this.speeds[this.gameSpeedIndex], this.paused);
+    if (clockAdvance.droppedTicks > 0 && !this.observer) {
       console.warn(`Simulation clock discarded ${clockAdvance.droppedTicks} catch-up ticks (${clockAdvance.droppedSeconds.toFixed(3)}s).`);
     }
     for (let tick = 0; tick < clockAdvance.ticks; tick++) {
@@ -686,11 +706,11 @@ export class Game {
   }
 
   private setSimulationCommandsEnabled(enabled: boolean): void {
-    const canAccept = enabled && this.scenarioCountdown <= 0 && !this.backgroundSuspended;
+    const canAccept = enabled && !this.observer && this.scenarioCountdown <= 0 && !this.backgroundSuspended;
     this.inputProcessor?.setSimulationCommandsEnabled(canAccept);
   }
 
-  private acceptsOrders(): boolean { return !this.paused && this.scenarioCountdown <= 0 && !this.replayMode; }
+  private acceptsOrders(): boolean { return !this.paused && this.scenarioCountdown <= 0 && !this.replayMode && !this.observer; }
 
   /** Clicks on the unit tiles narrow the selection the way they do in SC2. */
   private pickFromConsole(eid: number, action: TileAction): void {
@@ -714,6 +734,7 @@ export class Game {
   private applySelectionCommands(): void {
     const cmds = this.selectionQueue.flushWithRecord(this.recorder, this.tickCount, this.gameTime);
     if (cmds.length > 0) {
+      if (this.observer) this.adoptSide(cmds);
       this.stats.recordAction();
       const touchExtra = isTouchDevice ? 8 / this.viewport.scale.x : 0;
       selectionSystem(this.world, cmds, this.cameraController?.viewportForInput ?? this.viewport,
@@ -753,7 +774,8 @@ export class Game {
   }
 
   private changeGameSpeed(step: number): void {
-    if (!this.turboMode) this.gameSpeedIndex = Math.max(0, Math.min(GAME_SPEEDS.length - 1, this.gameSpeedIndex + step));
+    if (!this.turboMode) this.gameSpeedIndex = Math.max(0, Math.min(this.speeds.length - 1, this.gameSpeedIndex + step));
+    this.observerPanel?.showSpeed(this.gameSpeedIndex);
   }
 
   /** Saved views, last alert and town-hall cycling. Returns true when the key belonged to the camera. */
@@ -975,8 +997,9 @@ export class Game {
       gameTime: this.gameTime,
       commands: this.simulationQueue.flushForSimulationWithRecord(this.replayMode ? null : this.recorder, this.tickCount, this.gameTime),
       viewport: this.viewport,
-      playerFaction: this.playerFaction,
+      playerFaction: this.observer ? Faction.Terran : this.playerFaction,
       fogEnabled: this.fogEnabled,
+      fogViewer: this.sight ?? undefined,
       spawnProducedUnit: (type, fac, x, y) => {
         const eid = this.spawner.spawnUnitAt(type, fac, x, y);
         if (fac === this.playerFaction) this.stats.recordUnitProduced();
@@ -1002,6 +1025,8 @@ export class Game {
     });
     this.flushCommandFeedback();
     this.flushSimulationEvents();
+    this.observerPanel?.countIncome(this.resources);
+    this.watchdog?.update(this.gameTime);
 
     // Scenario wave scripting — issue attack-move commands at scheduled times
     if (this.scenarioManager) {
@@ -1106,6 +1131,104 @@ export class Game {
     this.overlay.render(this.world, this.view, this.input.state, this.gameTime, hovered, this.playerFaction);
   }
 
+  private get speeds(): readonly number[] { return this.observer ? OBSERVER_SPEEDS : GAME_SPEEDS; }
+
+  private setUpObserver(container: HTMLElement, setup: ObserverSetup): void {
+    initAI(setup.terran, Faction.Terran, this.map, setup.home === Faction.Terran ? 'player' : 'enemy');
+    addAI(setup.zerg, Faction.Zerg, this.map, setup.home === Faction.Zerg ? 'player' : 'enemy');
+    document.body.dataset.observer = '1';
+    this.gameSpeedIndex = 1;
+    this.minimapRenderer.neutral = true;
+    this.watchdog = new Watchdog(this.world, this.map);
+    this.observerPanel = new ObserverPanel(container, this.world, this.watchdog, setup, {
+      onSight: (sight) => {
+        this.sight = sight;
+        this.fogEnabled = sight !== null;
+        resetFogSystem();
+        if (sight !== null) { this.showSide(sight); this.minimapRenderer.viewer = sight; }
+      },
+      onSpeed: (index) => { this.gameSpeedIndex = index; },
+      onFollow: (follow) => { this.followFights = follow; this.nextCut = 0; },
+      onJump: (x, y, eid, generation) => {
+        const now = ObserverPanel.at(this.world, eid, generation);
+        this.viewport.moveCenter(now?.x ?? x, now?.y ?? y);
+        if (!now) return;
+        if (this.sight === null) this.showSide(faction[eid]);
+        this.selectionController.replaceSelection([eid]);
+      },
+      onPause: () => this.setPaused(true),
+      onMark: () => {
+        const eid = this.selectionController.getSelectedEntityIds()[0] ?? 0;
+        const { x, y } = eid > 0 ? { x: posX[eid], y: posY[eid] } : this.viewport.center;
+        const tile = worldToTile(x, y);
+        return { x, y, eid, detail: eid > 0 ? this.watchdog!.describe(eid) : `camera at ${tile.col},${tile.row}` };
+      },
+    });
+  }
+
+  /** The panels, markers and selection work from the point of view of one side at a time. */
+  private showSide(side: number): void {
+    if (side === this.playerFaction || (side !== Faction.Terran && side !== Faction.Zerg)) return;
+    this.playerFaction = side;
+    this.inputProcessor.setPlayerFaction(side);
+    this.console.setOwner(side);
+  }
+
+  /** Clicking, boxing or recalling units of the other side changes the point of view. */
+  private adoptSide(commands: readonly GameCommand[]): void {
+    if (this.sight !== null) return;
+    const other = this.playerFaction === Faction.Terran ? Faction.Zerg : Faction.Terran;
+    const view = this.cameraController?.viewportForInput ?? this.viewport;
+    for (const { type, sx = 0, sy = 0, sx2 = 0, sy2 = 0, data = 0 } of commands) {
+      if (type === CommandType.Select || type === CommandType.DoubleClickSelect) this.showSide(faction[findEntityAt(this.world, view, sx, sy, 0, this.playerFaction) ?? 0]);
+      else if (type === CommandType.BoxSelect) {
+        const count = (side: Faction): number => findEntitiesInBox(this.world, view, sx, sy, sx2, sy2, side).length;
+        if (count(other) > count(this.playerFaction)) this.showSide(other);
+      } else if (type === CommandType.ControlGroupRecall || type === CommandType.ControlGroupRecallCenter) {
+        const count = (side: Faction): number => this.selectionController.getControlGroupInfo(side)[data]?.count ?? 0;
+        if (count(this.playerFaction) === 0 && count(other) > 0) this.showSide(other);
+      }
+    }
+  }
+
+  private observe(setup: ObserverSetup): void {
+    this.observerPanel!.update(this.gameTime, this.resources);
+    const { x, y } = this.viewport.center;
+    if (this.followFights) {
+      // Steering by hand takes the camera back
+      if (this.nextCut > 0 && Math.hypot(x - this.lastCut.x, y - this.lastCut.y) > TILE_SIZE) this.observerPanel!.stopFollowing();
+      else if (this.lastTime > this.nextCut) this.cutToFight();
+    }
+    if (this.gameEnded || this.gameTime < 2) return;
+    const standing = (side: Faction): boolean => {
+      for (let eid = 1; eid < this.world.nextEid; eid++) {
+        if (faction[eid] === side && hpCurrent[eid] > 0 && hasComponents(this.world, eid, BUILDING) && buildingType[eid] !== BuildingType.CreepTumor) return true;
+      }
+      return false;
+    };
+    const terran = standing(Faction.Terran);
+    if (terran && standing(Faction.Zerg)) return;
+    this.gameEnded = true;
+    const rows = [...this.watchdog!.tally()].map(([kind, times]) => `<div class="over-row"><span>${TROUBLE_TEXT[kind]}</span><b>${times}</b></div>`).join('');
+    this.gameOverRenderer.announce(`${terran ? 'Terran' : 'Zerg'} wins`, `Every ${terran ? 'Zerg' : 'Terran'} structure is down. Match ${setup.number}.`, `<div><h3>Confused units</h3>${rows || 'None.'}</div>`);
+  }
+
+  /** Show the place where the most damage was dealt in the last seconds. */
+  private cutToFight(): void {
+    this.nextCut = this.lastTime + 2500;
+    let best = { x: 0, y: 0 };
+    let most = 0;
+    for (const at of damageEvents) {
+      if (this.gameTime - at.time > 2) continue;
+      let near = 0;
+      for (const other of damageEvents) if (Math.hypot(other.x - at.x, other.y - at.y) < 6 * TILE_SIZE) near += other.amount;
+      if (near > most) { most = near; best = at; }
+    }
+    const { x, y } = this.viewport.center;
+    if (most > 0 && Math.hypot(best.x - x, best.y - y) > 5 * TILE_SIZE) this.viewport.moveCenter(best.x, best.y);
+    this.lastCut = { x: this.viewport.center.x, y: this.viewport.center.y };
+  }
+
   private boxedUnits(): ReadonlySet<number> {
     const m = this.input.state.mouse;
     const a = this.toViewportPoint(m.dragStartX, m.dragStartY);
@@ -1136,7 +1259,7 @@ export class Game {
     const macro = this.countMacro();
     this.hudRenderer.update({
       minerals: res.minerals, gas: res.gas, supplyUsed: res.supplyUsed + supplyInProduction(this.world, this.playerFaction), supplyProvided: res.supplyProvided,
-      time: this.gameTime, upgrades: res.upgrades, apm: this.stats.getCurrentAPM(this.gameTime), speed: GAME_SPEEDS[this.gameSpeedIndex],
+      time: this.gameTime, upgrades: res.upgrades, apm: this.stats.getCurrentAPM(this.gameTime), speed: this.speeds[this.gameSpeedIndex],
       mineralIncome: this.mineralIncomeRate, gasIncome: this.gasIncomeRate, workers: macro.workers,
     });
     this.updateConsole(res, macro);
@@ -1145,7 +1268,9 @@ export class Game {
     this.pauseMenu.show(menu);
     if (menu) this.modeIndicatorRenderer.showPaused();
     if (this.globalPressed('menuhelp', 'game:help')) this.hotkeyHelp.toggle();
+    this.minimapRenderer.fogEnabled = this.fogEnabled;
     this.minimapRenderer.render(this.world, this.gameTime);
+    if (this.observer) this.observe(this.observer);
 
     this.updateDrill();
 
@@ -1173,10 +1298,10 @@ export class Game {
     const wasShown = this.gameOverRenderer.isShown;
     const snapshot = this.stats.getSnapshot(this.gameTime);
     // Skip normal game-over check in scenario mode — ScenarioManager handles win/loss
-    if (!this.scenarioManager) {
+    if (!this.scenarioManager && !this.observer) {
       this.gameOverRenderer.update(this.world, this.gameTime, this.winCondition, snapshot.resourcesGathered);
     }
-    if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded) {
+    if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded && !this.observer) {
       this.gameEnded = true;
       this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime));
       this.recorder.stopRecording();
@@ -1191,7 +1316,7 @@ export class Game {
 
     // AI attack warning — jump camera to base on attack
     const aiState = getAIState();
-    if (aiState.isAttacking && !this.lastAIAttacking && this.difficulty === Difficulty.Easy) {
+    if (aiState.isAttacking && !this.lastAIAttacking && !this.observer && this.difficulty === Difficulty.Easy) {
       this.alertRenderer.show('Enemy attack on the way', 4, this.gameTime);
       soundManager.playWaveAlert();
     }
@@ -1199,7 +1324,7 @@ export class Game {
 
     // Under-attack alert (throttled to every 10 seconds)
     const hit = getLastTerranHit();
-    if (hit.time > 0 && hit.time > this.lastUnderAttackAlert + 10 && this.gameTime - hit.time < 1) {
+    if (!this.observer && hit.time > 0 && hit.time > this.lastUnderAttackAlert + 10 && this.gameTime - hit.time < 1) {
       // Check if camera is far from the attack location
       const camX = this.viewport.center.x;
       const camY = this.viewport.center.y;
@@ -1276,7 +1401,7 @@ export class Game {
   private updateConsole(res: PlayerResources, macro: { idleWorkers: number; idleProduction: number; army: number }): void {
     const controller = this.selectionController;
     this.console.update({
-      world: this.world, time: this.gameTime, card: this.inputProcessor.card(), armed: null, resources: res,
+      world: this.world, time: this.gameTime, card: this.observer ? [] : this.inputProcessor.card(), armed: null, resources: res,
       selection: controller.getSelectedEntityIds(), subgroups: controller.getSubgroups(this.playerFaction), focus: controller.getActiveSubgroupIndex(),
       groups: controller.getControlGroupInfo(this.playerFaction), activeGroup: controller.getLastActiveGroup(),
       idleWorkers: macro.idleWorkers, idleProduction: macro.idleProduction, army: macro.army,

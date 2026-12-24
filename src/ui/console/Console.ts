@@ -110,7 +110,7 @@ export class Console {
   private tiles: Array<{ eid: number; bar: HTMLElement }> = [];
   private live: Array<(state: ConsoleState) => void> = [];
 
-  constructor(container: HTMLElement, private readonly owner: Faction, private readonly keymap: Keymap, private readonly hooks: ConsoleHooks) {
+  constructor(container: HTMLElement, private owner: Faction, private readonly keymap: Keymap, private readonly hooks: ConsoleHooks) {
     this.element.id = 'console';
     this.element.className = owner === Faction.Zerg ? 'console zerg' : 'console';
     this.frame = new ConsoleFrame(owner);
@@ -262,6 +262,12 @@ export class Console {
         last = event.timeStamp;
       });
     }
+  }
+
+  /** A spectator looks at the units of either side. */
+  setOwner(owner: Faction): void {
+    this.owner = owner;
+    this.bodyKey = this.tabKey = '';
   }
 
   private subjectOf(world: World, eid: number): Subject {

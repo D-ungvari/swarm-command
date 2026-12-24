@@ -12,6 +12,9 @@ export interface ClockAdvance {
 /** Wall-time accumulator for fixed-step simulation; rendering cadence stays independent. */
 export class SimulationClock {
   private accumulator = 0;
+
+  constructor(private readonly maxTicks = MAX_CATCHUP_TICKS) {}
+
   droppedTicks = 0;
   droppedSeconds = 0;
 
@@ -25,7 +28,7 @@ export class SimulationClock {
 
     this.accumulator += wallDeltaSeconds * speed;
     const dueTicks = Math.floor(this.accumulator / SIM_DT + TICK_EPSILON);
-    const ticks = Math.min(dueTicks, MAX_CATCHUP_TICKS);
+    const ticks = Math.min(dueTicks, this.maxTicks);
     this.accumulator -= ticks * SIM_DT;
 
     const droppedTicks = Math.floor(this.accumulator / SIM_DT + TICK_EPSILON);

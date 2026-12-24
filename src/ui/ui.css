@@ -13,7 +13,7 @@ body[data-race='zerg'] {
 }
 
 /* The HUD is laid out for a 1080 px high screen and scales with the window */
-#console, #minimap, #camera-slots, #resource-hud, #match-hud, #corner-buttons, #coach, #alert-panel, #order-warning, #mode-indicator, #drill, #scenario-hud, .toast { zoom: var(--ui); }
+#console, #minimap, #camera-slots, #resource-hud, #match-hud, #corner-buttons, #coach, #observer, #observer-score, #alert-panel, #order-warning, #mode-indicator, #drill, #scenario-hud, .toast { zoom: var(--ui); }
 
 /* Cut-corner plate. The element itself is the border; ::before is the face. */
 .plate { position: relative; isolation: isolate; background: linear-gradient(180deg, var(--trim), var(--trim-dim) 45%); --cut: 10px;
@@ -83,6 +83,24 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; text-align: cent
 #coach b { font-weight: 600; text-align: right; }
 .coach-good { color: var(--ok); } .coach-late { color: var(--warn); } .coach-bad { color: var(--bad); }
 
+/* Spectator: score of both sides on top, controls and findings on the left */
+body[data-observer] :is(#resource-hud, #match-hud) { display: none; } body[data-observer] #corner-buttons { top: 10px; }
+#observer-score { --terran: #4da6ff; --zerg: #ff8a3d; position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; pointer-events: none; user-select: none; font: 600 17px/1.15 var(--font); font-variant-numeric: tabular-nums; color: #fff; background: rgba(5, 10, 17, .88); border: 1px solid var(--trim-dim); border-top: 0; }
+#observer-score > strong { min-width: 92px; padding: 9px 12px; text-align: center; font: 600 24px var(--display); background: rgba(0, 0, 0, .4); }
+#observer-score section { display: flex; gap: 15px; padding: 7px 16px 6px; border-top: 3px solid var(--terran); } #observer-score section.zerg { flex-direction: row-reverse; border-color: var(--zerg); }
+#observer-score section > b { min-width: 62px; font: 600 17px/1.15 var(--display); color: var(--terran); } #observer-score .zerg > b { color: var(--zerg); text-align: right; }
+#observer-score div { min-width: 46px; white-space: nowrap; } #observer-score small { display: block; font: 500 12px/1.25 var(--font); color: var(--dim); } #observer-score i { margin-left: 5px; font: 500 13px var(--font); color: var(--ok); }
+#observer { position: fixed; left: 12px; top: 50px; z-index: 9; width: 304px; font: 15px/1.35 var(--font); color: var(--ink); user-select: none; background: rgba(5, 10, 17, .86); border: 1px solid var(--trim-dim); border-left: 3px solid var(--trim); padding: 9px 11px; }
+#observer .line { display: grid; grid-template-columns: 76px 1fr; align-items: center; margin-bottom: 6px; color: var(--dim); } #observer .pick { display: flex; gap: 3px; }
+#observer button { flex: 1 1 auto; padding: 4px 5px; font: 500 14px var(--font); color: var(--ink); background: rgba(10, 20, 32, .9); border: 1px solid var(--trim-dim); border-radius: 2px; cursor: pointer; }
+#observer button:hover { border-color: var(--trim-hot); color: #fff; } #observer button[aria-pressed='true'] { background: var(--trim-dim); border-color: var(--trim); color: #fff; }
+#observer header { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 8px; font: 600 16px var(--display); color: #fff; border-top: 1px solid var(--trim-dim); } #observer header b { color: var(--warn); }
+#observer p { margin: 5px 0 8px; color: var(--dim); } #observer p:not(:has(+ ol:empty)) { display: none; }
+#observer ol { list-style: none; margin: 6px -11px 8px; padding: 0; max-height: min(330px, 34vh); overflow-y: auto; scrollbar-width: thin; }
+#observer li { display: grid; grid-template-columns: 38px 1fr; gap: 8px; padding: 4px 11px; cursor: pointer; border-left: 3px solid #4da6ff; } #observer li.zerg { border-color: #ff8a3d; } #observer li.note { border-color: var(--key); } #observer li:hover { background: var(--trim-dim); }
+#observer time { color: var(--dim); font-variant-numeric: tabular-nums; } #observer input { width: 100%; padding: 3px 6px; font: inherit; color: #fff; background: #060c14; border: 1px solid var(--trim-dim); user-select: text; }
+#observer footer { display: flex; gap: 6px; } #observer small { display: block; margin-top: 7px; color: var(--dim); font-size: 13px; }
+
 /* Drills */
 #scenario-hud { position: fixed; top: 0; left: 50%; transform: translateX(-50%); display: none; z-index: 30; min-width: 330px; padding: 8px 42px 11px; text-align: center; pointer-events: none; user-select: none; background: var(--trim-dim); clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 20px 100%); isolation: isolate; font: 500 15px var(--font); color: var(--ink); }
 #scenario-hud::before { content: ''; position: absolute; inset: 0 1.5px 1.5px; z-index: -1; background: linear-gradient(180deg, var(--panel), var(--panel-hi)); clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 20px 100%); }
@@ -115,5 +133,5 @@ body[data-cursor='enemy'] #game-container { cursor: url("data:image/svg+xml,%3Cs
 /* Minimap and saved views */
 #minimap { box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--trim-dim), 0 0 0 4px #000, inset 0 0 20px #000; }
 #camera-slots { position: fixed; left: 14px; bottom: 264px; width: 218px; display: flex; gap: 3px; z-index: 10; }
-#camera-slots div { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; height: 24px; text-align: center; font: 600 12px/25px var(--display); color: var(--dim); background: rgba(6, 11, 18, .88); border: 1px solid var(--trim-dim); border-bottom: 0; cursor: pointer; user-select: none; clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px); }
+#camera-slots div { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; height: 24px; text-align: center; font: 600 11px/25px var(--display); letter-spacing: -.3px; color: var(--dim); background: rgba(6, 11, 18, .88); border: 1px solid var(--trim-dim); border-bottom: 0; cursor: pointer; user-select: none; clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px); }
 #camera-slots div.saved { color: #fff; background: var(--trim-dim); border-color: var(--trim); } #camera-slots div:hover { color: #fff; border-color: var(--trim-hot); }

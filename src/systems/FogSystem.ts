@@ -50,10 +50,10 @@ const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
 };
 
 /**
- * Updates the fog-of-war visibility grid based on Terran unit/building positions.
+ * Updates the fog-of-war visibility grid from everything the viewer owns.
  * Call once per tick, but internally throttles to every FOG_UPDATE_INTERVAL ticks.
  */
-export function fogSystem(world: World, map?: MapData): void {
+export function fogSystem(world: World, map?: MapData, viewer: number = activePlayerFaction): void {
   fogTickCounter++;
   if (fogTickCounter < FOG_UPDATE_INTERVAL) return;
   fogTickCounter = 0;
@@ -73,7 +73,7 @@ export function fogSystem(world: World, map?: MapData): void {
   const posBit = POSITION;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, posBit)) continue;
-    if (faction[eid] !== activePlayerFaction) continue;
+    if (faction[eid] !== viewer) continue;
     if (hpCurrent[eid] <= 0) continue;
 
     const isBuilding = hasComponents(world, eid, BUILDING);
@@ -116,7 +116,7 @@ export function fogSystem(world: World, map?: MapData): void {
 
   // Scanner sweeps see over cliffs
   for (const scan of activeScans(world)) {
-    if (scan.faction !== activePlayerFaction) continue;
+    if (scan.faction !== viewer) continue;
     const col = Math.floor(scan.x / TILE_SIZE);
     const row = Math.floor(scan.y / TILE_SIZE);
     for (let r = Math.max(0, row - SCAN_RADIUS); r <= Math.min(MAP_ROWS - 1, row + SCAN_RADIUS); r++) {
@@ -157,7 +157,7 @@ export function fogSystem(world: World, map?: MapData): void {
       // Contested or no controller: no vision
       if (contested || controlFaction === 0) continue;
       // Only grant fog reveal for the player's faction
-      if (controlFaction !== activePlayerFaction) continue;
+      if (controlFaction !== viewer) continue;
 
       // Reveal tiles in 12-tile radius around tower
       const minCol = Math.max(0, tower.col - TOWER_SIGHT);

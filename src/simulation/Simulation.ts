@@ -43,6 +43,8 @@ export interface SimulationStep {
   viewport: CameraView;
   playerFaction: Faction;
   fogEnabled: boolean;
+  /** Whose sight fills the fog grid; the active player's unless a spectator picks a side. */
+  fogViewer?: Faction;
   spawnUnit: (type: number, faction: number, x: number, y: number) => number;
   spawnProducedUnit: (type: number, faction: number, x: number, y: number) => number;
   /** Optional in headless or non-building sessions; BuildPlace rejects when absent. */
@@ -121,7 +123,7 @@ export class Simulation {
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
     movementSystem(world, dt, map, gameTime);
-    if (input.fogEnabled) fogSystem(world, map);
+    if (input.fogEnabled) fogSystem(world, map, input.fogViewer);
 
     const playerResources = resources[input.playerFaction];
     const gasBefore = playerResources.gas;

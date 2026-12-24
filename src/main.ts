@@ -8,6 +8,7 @@ import './ui/menu.css';
 import './ui/ui.css';
 import { getKeymap } from './input/Keymap';
 import { createOptions } from './ui/OptionsPanel';
+import { LEVEL_NAMES } from './observer/levels';
 import { applyUiScale } from './ui/scale';
 import type { Game } from './Game';
 import { Difficulty, Faction } from './constants';
@@ -30,13 +31,13 @@ if (watchReplayBtn && savedReplay) {
 }
 
 // ── Menu pages and toggles ──
-const PAGES = ['main-menu', 'skirmish-panel', 'scenario-browser', 'achievements-panel', 'options-panel'] as const;
+const PAGES = ['main-menu', 'skirmish-panel', 'scenario-browser', 'achievements-panel', 'options-panel', 'observer-panel'] as const;
 function showPage(page: (typeof PAGES)[number]): void {
   for (const id of PAGES) {
     const node = document.getElementById(id);
     if (node) node.hidden = id !== page;
   }
-  startScreen?.classList.toggle('wide-page', page === 'skirmish-panel' || page === 'scenario-browser');
+  startScreen?.classList.toggle('wide-page', page === 'skirmish-panel' || page === 'observer-panel' || page === 'scenario-browser');
 }
 document.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', () => showPage('main-menu')));
 document.querySelectorAll('.choices').forEach((group) => group.addEventListener('click', (event) => {
@@ -103,7 +104,8 @@ async function paintMapCards(): Promise<void> {
 // The menu shows at once; the engine arrives while the player picks a map
 const engine = import('./Game');
 engine.catch(() => { /* reported by launch() */ });
-paintMapCards().catch(() => { /* the cards still work without a picture */ });
+const mapsPainted = paintMapCards();
+mapsPainted.catch(() => { /* the cards still work without a picture */ });
 
 /** Build the models behind a progress bar, then hand over to the match. */
 async function launch(title: string, tips: readonly string[], configure: (game: Game) => void): Promise<void> {
@@ -190,6 +192,43 @@ function configureMatch(game: Game): void {
   const zerg = document.getElementById('faction-zerg')?.getAttribute('aria-pressed') === 'true';
   game.setPlayerFaction(zerg ? Faction.Zerg : Faction.Terran);
 }
+
+// ── AI against AI ──
+const picked = (id: string): number => Number(document.querySelector<HTMLElement>(`#${id} [aria-pressed="true"]`)?.dataset.value ?? 0);
+for (const id of ['observe-terran', 'observe-zerg']) {
+  LEVEL_NAMES.forEach((level, value) => {
+    const button = document.createElement('button');
+    button.textContent = level;
+    button.dataset.value = String(value);
+    button.setAttribute('aria-pressed', String(value === Difficulty.Hard));
+    document.getElementById(id)?.appendChild(button);
+  });
+}
+document.getElementById('observe-btn')?.addEventListener('click', () => {
+  const field = document.getElementById('observe-number') as HTMLInputElement;
+  field.value ||= String(1 + Math.floor(Math.random() * 99999));
+  // The same pictures as on the match page
+  const maps = document.getElementById('observe-maps')!;
+  if (maps.childElementCount === 0) {
+    mapPreviews.forEach((preview, i) => {
+      const card = preview.parentElement!.cloneNode(true) as HTMLElement;
+      card.dataset.value = String(i);
+      card.setAttribute('aria-pressed', String(i === 0));
+      maps.appendChild(card);
+    });
+    void mapsPainted.then(() => maps.querySelectorAll('canvas').forEach((copy, i) => copy.getContext('2d')?.drawImage(mapPreviews[i], 0, 0)));
+  }
+  showPage('observer-panel');
+});
+document.getElementById('observe-start-btn')?.addEventListener('click', () => {
+  const map = picked('observe-maps');
+  const number = Math.max(1, Math.min(999999999, Math.floor(Number((document.getElementById('observe-number') as HTMLInputElement).value)) || 1));
+  const mapName = MAPS[map]?.[0] ?? 'Custom map';
+  void launch(`${mapName}: Terran vs Zerg`, tips(), (game) => {
+    game.setMapType(map as MapType);
+    game.setObserver({ terran: picked('observe-terran'), zerg: picked('observe-zerg'), home: picked('observe-home') === Faction.Zerg ? Faction.Zerg : Faction.Terran, number, mapName });
+  });
+});
 
 function watchReplay(): void {
   const json = localStorage.getItem('swarm_last_replay');

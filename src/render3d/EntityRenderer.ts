@@ -657,7 +657,8 @@ export class EntityRenderer implements Bodies {
     const { exhausts, welds } = model.meta;
     const busy = this.busy[eid];
     const { matrices } = this.models;
-    if (exhausts) {
+    const dry = (buildingType[eid] === BuildingType.Refinery || buildingType[eid] === BuildingType.Extractor) && this.alt[eid] > 0.5;
+    if (exhausts && !dry) {
       for (const e of exhausts) {
         const p = transformPoint(matrices, offset + (model.partIndex.get(e.part) ?? 0) * 12, e.at, this.point);
         this.effects.chimney(p.x, p.y, p.z, busy, dt, model.meta.exhaustColor ?? (buildingType[eid] === BuildingType.Refinery ? 0xc8ccc4 : undefined));

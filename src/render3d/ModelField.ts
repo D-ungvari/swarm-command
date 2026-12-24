@@ -1,0 +1,178 @@
+import {
+  DataTexture, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh,
+  NearestFilter, RGBAFormat, type Material,
+} from 'three';
+import type { AnimState, Model } from './kit/model';
+import type { SharedUniforms } from './UnitMaterial';
+
+const TEXELS_PER_BONE = 3;
+const FLOATS_PER_BONE = TEXELS_PER_BONE * 4;
+/** Row width in texels; a multiple of 3 so a bone never straddles two rows. */
+const TEXTURE_WIDTH = 1536;
+const NO_CLIP = 1000;
+
+export interface InstanceLook {
+  /** Linear RGB team colour. */
+  team: readonly [number, number, number];
+  /** World height above which the model is cut away (construction, burrowing). */
+  clipY?: number;
+  /** 0 = solid, 1 = gone. */
+  fade?: number;
+  /** White hit flash 0..1. */
+  flash?: number;
+  /** Blue energy shimmer 0..1 (cloak, stim). */
+  shimmer?: number;
+}
+
+interface Batch {
+  mesh: Mesh;
+  geometry: InstancedBufferGeometry;
+  base: InstancedBufferAttribute;
+  team: InstancedBufferAttribute;
+  fx: InstancedBufferAttribute;
+  count: number;
+  capacity: number;
+}
+
+/**
+ * Draws any number of animated models with one draw call per model type. Every part matrix goes
+ * into a float texture that the vertex shader reads.
+ */
+export class ModelField {
+  readonly group = new Group();
+  private readonly batches = new Map<Model, Batch>();
+  private bones: Float32Array;
+  private texture: DataTexture;
+  private boneCount = 0;
+
+  constructor(
+    private readonly uniforms: SharedUniforms,
+    private readonly material: Material,
+    private readonly depthMaterial: Material,
+    initialBones = 4096,
+  ) {
+    const rows = Math.ceil((initialBones * TEXELS_PER_BONE) / TEXTURE_WIDTH);
+    this.bones = new Float32Array(TEXTURE_WIDTH * rows * 4);
+    this.texture = this.createTexture(rows);
+  }
+
+  private createTexture(rows: number): DataTexture {
+    const texture = new DataTexture(this.bones, TEXTURE_WIDTH, rows, RGBAFormat, FloatType);
+    texture.minFilter = texture.magFilter = NearestFilter;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+    this.uniforms.uBones.value = texture;
+    return texture;
+  }
+
+  begin(): void {
+    this.boneCount = 0;
+    for (const batch of this.batches.values()) batch.count = 0;
+  }
+
+  /** Matrix storage of the instance added last; used to find muzzle positions. */
+  get matrices(): Float32Array { return this.bones; }
+
+  /** Returns the offset of the instance's first matrix in `matrices`. */
+  add(
+    model: Model, state: AnimState, x: number, y: number, z: number, yaw: number,
+    look: InstanceLook, scale = 1, pitch = 0, roll = 0,
+  ): number {
+    this.reserveBones(this.boneCount + model.partCount);
+    const base = this.boneCount;
+    const offset = base * FLOATS_PER_BONE;
+    model.write(this.bones, offset, state, x, y, z, yaw, pitch, roll, scale);
+    this.boneCount += model.partCount;
+
+    const batch = this.batchFor(model);
+    const i = batch.count++;
+    batch.base.array[i] = base;
+    const t = batch.team.array as Float32Array;
+    t[i * 4] = look.team[0];
+    t[i * 4 + 1] = look.team[1];
+    t[i * 4 + 2] = look.team[2];
+    t[i * 4 + 3] = 1;
+    const f = batch.fx.array as Float32Array;
+    f[i * 4] = look.clipY ?? NO_CLIP;
+    f[i * 4 + 1] = look.fade ?? 0;
+    f[i * 4 + 2] = look.flash ?? 0;
+    f[i * 4 + 3] = look.shimmer ?? 0;
+    return offset;
+  }
+
+  end(): void {
+    const usedRows = Math.ceil((this.boneCount * TEXELS_PER_BONE) / TEXTURE_WIDTH);
+    if (usedRows > 0) this.texture.needsUpdate = true;
+    for (const batch of this.batches.values()) {
+      batch.mesh.visible = batch.count > 0;
+      batch.geometry.instanceCount = batch.count;
+      if (batch.count === 0) continue;
+      for (const attribute of [batch.base, batch.team, batch.fx]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, batch.count * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
+    }
+  }
+
+  private reserveBones(count: number): void {
+    const needed = count * FLOATS_PER_BONE;
+    if (needed <= this.bones.length) return;
+    const rows = Math.ceil((needed * 1.5) / (TEXTURE_WIDTH * 4));
+    const next = new Float32Array(TEXTURE_WIDTH * rows * 4);
+    next.set(this.bones);
+    this.bones = next;
+    this.texture.dispose();
+    this.texture = this.createTexture(rows);
+  }
+
+  private batchFor(model: Model): Batch {
+    let batch = this.batches.get(model);
+    if (!batch) {
+      batch = this.createBatch(model, 16);
+      this.batches.set(model, batch);
+    } else if (batch.count >= batch.capacity) {
+      const grown = this.createBatch(model, batch.capacity * 2);
+      grown.base.array.set(batch.base.array);
+      grown.team.array.set(batch.team.array);
+      grown.fx.array.set(batch.fx.array);
+      grown.count = batch.count;
+      this.group.remove(batch.mesh);
+      batch.geometry.dispose();
+      batch = grown;
+      this.batches.set(model, batch);
+    }
+    return batch;
+  }
+
+  private createBatch(model: Model, capacity: number): Batch {
+    const geometry = new InstancedBufferGeometry();
+    geometry.index = model.geometry.index;
+    for (const [name, attribute] of Object.entries(model.geometry.attributes)) geometry.setAttribute(name, attribute);
+    const make = (size: number): InstancedBufferAttribute => {
+      const attribute = new InstancedBufferAttribute(new Float32Array(capacity * size), size);
+      attribute.setUsage(DynamicDrawUsage);
+      return attribute;
+    };
+    const base = make(1);
+    const team = make(4);
+    const fx = make(4);
+    geometry.setAttribute('iBase', base);
+    geometry.setAttribute('iTeam', team);
+    geometry.setAttribute('iFx', fx);
+    geometry.instanceCount = 0;
+    const mesh = new Mesh(geometry, this.material);
+    mesh.customDepthMaterial = this.depthMaterial;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    return { mesh, geometry, base, team, fx, count: 0, capacity };
+  }
+
+  dispose(): void {
+    for (const batch of this.batches.values()) batch.geometry.dispose();
+    this.batches.clear();
+    this.texture.dispose();
+  }
+}

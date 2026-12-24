@@ -19,16 +19,27 @@ import { keyLabel, type CardButton, type CardIcon } from '../../input/CommandCar
 import type { Subgroup } from '../../input/Subgroups';
 import { UPGRADE_RESEARCH_OFFSET } from '../../systems/UpgradeSystem';
 import type { PlayerResources } from '../../types';
+import { BUILDING_TEXT, UNIT_TEXT } from '../../data/descriptions';
+import { queueSlots } from '../../systems/ProductionQueue';
+import { uiScale } from '../scale';
+import { ConsoleFrame } from './ConsoleFrame';
 import { glyphSvg } from './glyphs';
 import { PortraitStudio, type Subject } from './PortraitStudio';
+
+const CRYSTAL = '<svg viewBox="0 0 16 16"><path d="M5 14L3 7l4-5 3 4 2-2 2 4-2 6z" fill="#4ec5ff"/></svg>';
+const GAS = '<svg viewBox="0 0 16 16"><path d="M8 1c3 4 5 6 5 9a5 5 0 01-10 0c0-3 2-5 5-9z" fill="#43d873"/></svg>';
 
 const GROUP_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 const CASTERS = new Set<number>([
   UnitType.Ghost, UnitType.Banshee, UnitType.Raven, UnitType.Medivac, UnitType.Queen, UnitType.Infestor, UnitType.Viper,
 ]);
-const TILES_PER_PAGE = 24;
+const TILE_ROWS = 3;
+const TILE_STEP = 50;
+const LARGE_STEP = 70;
 
 export type TileAction = 'select' | 'select-type' | 'remove' | 'remove-type';
+
+export type QuickAction = 'idle-workers' | 'army' | 'idle-production';
 
 export interface ConsoleHooks {
   onPress(button: CardButton, shift: boolean): void;
@@ -36,6 +47,7 @@ export interface ConsoleHooks {
   onGroup(index: number, center: boolean): void;
   onPortrait(): void;
   onCancelLast(): void;
+  onQuick(action: QuickAction, all: boolean): void;
 }
 
 export interface ConsoleState {
@@ -52,6 +64,9 @@ export interface ConsoleState {
   resources: PlayerResources;
   groups: ReadonlyArray<{ count: number; eids: readonly number[] }>;
   activeGroup: number;
+  idleWorkers: number;
+  idleProduction: number;
+  army: number;
 }
 
 const el = (tag: string, className: string, parent?: HTMLElement): HTMLElement => {
@@ -65,7 +80,7 @@ const hpClass = (fraction: number): string => (fraction > 0.6 ? 'bar' : fraction
 const hpColor = (fraction: number): string => (fraction > 0.6 ? '#49e05a' : fraction > 0.3 ? '#ffc53a' : '#ff4a38');
 const num = (value: number): string => String(Math.round(value * 100) / 100);
 
-interface QueueEntry { subject: Subject | null; glyph?: string; label: string; fraction: number }
+interface QueueEntry { subject: Subject | null; glyph?: string; label: string; fraction: number; left: number }
 
 /** Bottom bar: control groups, selection, live portrait and command card. The minimap sits on its left plate. */
 /** Armour tags as a list that starts with a comma. */
@@ -81,7 +96,10 @@ export class Console {
   private readonly tabs = el('div', 'group-tabs');
   private readonly body: HTMLElement;
   private readonly portrait = document.createElement('canvas');
-  private readonly tip = el('div', 'card-tip');
+  private readonly tip = el('div', 'card-tip plate');
+  private readonly frame: ConsoleFrame;
+  private readonly quick: Record<QuickAction, { node: HTMLElement; count: HTMLElement }>;
+  private tilesPerPage = 24;
   private card: readonly CardButton[] = [];
   private hovered = -1;
   private bodyKey = '';
@@ -93,6 +111,8 @@ export class Console {
   constructor(container: HTMLElement, private readonly owner: Faction, private readonly hooks: ConsoleHooks) {
     this.element.id = 'console';
     this.element.className = owner === Faction.Zerg ? 'console zerg' : 'console';
+    this.frame = new ConsoleFrame(owner);
+    this.element.appendChild(this.frame.canvas);
     el('div', 'console-plate console-left', this.element);
     const mid = el('div', 'console-plate console-mid', this.element);
     this.body = el('div', 'sel well', mid);
@@ -113,6 +133,22 @@ export class Console {
       this.slots.push(node);
       this.slotKeys.push('');
     }
+    const bar = el('div', 'quick', this.element);
+    const zerg = owner === Faction.Zerg;
+    const quick = (action: QuickAction, subject: Subject, key: string, title: string): { node: HTMLElement; count: HTMLElement } => {
+      const node = el('div', `quick-item ${action}`, bar);
+      node.title = title;
+      this.icon(node, subject, owner);
+      if (key) el('kbd', '', node).textContent = key;
+      const count = el('b', '', node);
+      node.addEventListener('pointerdown', (event) => { if (event.button === 0) hooks.onQuick(action, event.ctrlKey || event.metaKey); });
+      return { node, count };
+    };
+    this.quick = {
+      'idle-workers': quick('idle-workers', { kind: 'unit', type: zerg ? UnitType.Drone : UnitType.SCV }, 'F1', 'Idle workers. Click for the next one, Ctrl + click for all'),
+      army: quick('army', { kind: 'unit', type: zerg ? UnitType.Zergling : UnitType.Marine }, 'F2', 'Select the whole army'),
+      'idle-production': quick('idle-production', { kind: 'building', type: zerg ? BuildingType.Hatchery : BuildingType.Barracks }, '', 'Production structures with nothing to do. Click for the next one'),
+    };
     this.element.append(this.tabs, this.tip);
     this.element.addEventListener('contextmenu', (event) => event.preventDefault());
     container.appendChild(this.element);
@@ -127,10 +163,23 @@ export class Console {
 
   update(state: ConsoleState): void {
     this.studio.update();
+    this.frame.draw(window.innerWidth / uiScale(), Math.min(2, window.devicePixelRatio || 1) * uiScale());
+    this.updateQuick(state);
     this.updateCard(state);
     this.updateTabs(state);
     this.updateSelection(state);
     this.updateTip(state);
+  }
+
+  private updateQuick(state: ConsoleState): void {
+    const set = (action: QuickAction, count: number): void => {
+      const { node, count: label } = this.quick[action];
+      node.classList.toggle('none', count === 0);
+      if (label.textContent !== String(count)) label.textContent = String(count);
+    };
+    set('idle-workers', state.idleWorkers);
+    set('army', state.army);
+    set('idle-production', state.idleProduction);
   }
 
   private subject(icon: CardIcon): Subject | null { return icon.kind === 'glyph' ? null : { kind: icon.kind, type: icon.type }; }
@@ -171,12 +220,12 @@ export class Console {
     if (!button) return;
     const { resources } = state;
     const cost: string[] = [];
-    if (button.minerals) cost.push(`<span class="m ${resources.minerals < button.minerals ? 'bad' : ''}">${button.minerals} minerals</span>`);
-    if (button.gas) cost.push(`<span class="g ${resources.gas < button.gas ? 'bad' : ''}">${button.gas} gas</span>`);
+    if (button.minerals) cost.push(`<span class="m ${resources.minerals < button.minerals ? 'bad' : ''}">${CRYSTAL}${button.minerals}</span>`);
+    if (button.gas) cost.push(`<span class="g ${resources.gas < button.gas ? 'bad' : ''}">${GAS}${button.gas}</span>`);
     if (button.energy) cost.push(`<span class="e">${button.energy} energy</span>`);
     if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
     if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
-    const html = `<b>${button.label}</b> <span class="t">(${keyLabel(button.key)})</span>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
+    const html = `<header><b>${button.label}</b><kbd>${keyLabel(button.key)}</kbd></header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
     if (this.tip.innerHTML !== html) this.tip.innerHTML = html;
   }
 
@@ -257,11 +306,11 @@ export class Console {
     if (!hasComponents(world, eid, BUILDING) || faction[eid] !== this.owner || buildState[eid] !== BuildState.Complete) return [];
     const out: QueueEntry[] = [];
     const add = (type: number, left: number, total: number): void => {
-      if (type >= UPGRADE_RESEARCH_OFFSET) out.push({ subject: null, glyph: 'weapon', label: UPGRADE_NAMES[type - UPGRADE_RESEARCH_OFFSET] ?? 'Research', fraction: total > 0 ? 1 - left / total : 0 });
-      else if (type > 0) out.push({ subject: { kind: 'unit', type }, label: UNIT_DEFS[type]?.name ?? '', fraction: total > 0 ? 1 - left / total : 0 });
+      if (type >= UPGRADE_RESEARCH_OFFSET) out.push({ subject: null, glyph: 'weapon', label: UPGRADE_NAMES[type - UPGRADE_RESEARCH_OFFSET] ?? 'Research', fraction: total > 0 ? 1 - left / total : 0, left });
+      else if (type > 0) out.push({ subject: { kind: 'unit', type }, label: UNIT_DEFS[type]?.name ?? '', fraction: total > 0 ? 1 - left / total : 0, left });
     };
-    if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: 1 - addonProgress[eid] / addonTimeTotal[eid] });
-    if (upgradingTo[eid] > 0) out.push({ subject: { kind: 'building', type: upgradingTo[eid] }, label: BUILDING_DEFS[upgradingTo[eid]]?.name ?? '', fraction: upgradeTimeTotal[eid] > 0 ? 1 - upgradeProgress[eid] / upgradeTimeTotal[eid] : 0 });
+    if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: 1 - addonProgress[eid] / addonTimeTotal[eid], left: addonProgress[eid] });
+    if (upgradingTo[eid] > 0) out.push({ subject: { kind: 'building', type: upgradingTo[eid] }, label: BUILDING_DEFS[upgradingTo[eid]]?.name ?? '', fraction: upgradeTimeTotal[eid] > 0 ? 1 - upgradeProgress[eid] / upgradeTimeTotal[eid] : 0, left: upgradeProgress[eid] });
     add(prodUnitType[eid], prodProgress[eid], prodTimeTotal[eid]);
     if (labResearch[eid] > 0) add(labResearch[eid] - 1 + UPGRADE_RESEARCH_OFFSET, labProgress[eid], labTimeTotal[eid]);
     add(prodSlot2UnitType[eid], prodSlot2Progress[eid], prodSlot2TimeTotal[eid]);
@@ -326,14 +375,35 @@ export class Console {
       line('Kills', () => String(killCount[eid]));
       return;
     }
-    const list = el('div', 'queue', row);
-    queue.forEach((entry, i) => {
-      const item = el('div', 'queue-item', list);
+    if (!BUILDING_DEFS[buildingType[eid]]?.produces.length && queue.length === 0) {
+      el('p', 'sel-text', row).textContent = BUILDING_TEXT[buildingType[eid]] ?? '';
+      return;
+    }
+    const box = el('div', 'work', row);
+    const now = el('div', 'work-now', box);
+    const title = el('b', '', now);
+    const left = el('span', '', now);
+    const progress = el('i', '', el('div', 'bar work-bar', box));
+    const list = el('div', 'queue', box);
+    const slots = isHatchType(buildingType[eid]) ? Math.max(5, queue.length) : Math.max(queueSlots(eid), queue.length);
+    for (let i = 0; i < slots; i++) {
+      const entry = queue[i];
+      const item = el('div', entry ? 'queue-item' : 'queue-item empty', list);
+      if (!entry) { item.textContent = String(i + 1); continue; }
       item.title = `${entry.label} (Esc cancels the last one)`;
       if (entry.subject) this.icon(item, entry.subject, this.owner); else item.innerHTML = glyphSvg(entry.glyph ?? 'weapon');
       const fill = el('i', '', el('em', '', item));
       item.addEventListener('pointerdown', () => this.hooks.onCancelLast());
       this.live.push((state) => { fill.style.width = `${(this.queueOf(state.world, eid)[i]?.fraction ?? 0) * 100}%`; });
+    }
+    this.live.push((state) => {
+      const first = this.queueOf(state.world, eid)[0];
+      const name = first ? first.label : isHatchType(buildingType[eid]) ? 'No eggs' : 'Nothing in production';
+      if (title.textContent !== name) title.textContent = name;
+      const seconds = first ? `${Math.ceil(first.left)} s` : '';
+      if (left.textContent !== seconds) left.textContent = seconds;
+      progress.style.width = `${(first?.fraction ?? 0) * 100}%`;
+      box.classList.toggle('idle', !first);
     });
   }
 
@@ -375,10 +445,17 @@ export class Console {
     line('Speed', () => num(moveSpeed[eid] / TILE_SIZE));
     if (cargoCapacity[eid] > 0) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
     line('Kills', () => String(killCount[eid]));
+    el('p', 'sel-text', row).textContent = UNIT_TEXT[type] ?? '';
   }
 
   private buildGrid(world: World, ids: readonly number[], focused: ReadonlySet<number>): void {
-    const pages = Math.ceil(ids.length / TILES_PER_PAGE);
+    const width = this.body.clientWidth || 700;
+    // A small selection gets two rows of larger tiles
+    const large = ids.length <= Math.floor((width - 24) / LARGE_STEP) * 2;
+    const columns = Math.max(4, Math.floor((width - 24) / (large ? LARGE_STEP : TILE_STEP)));
+    const fits = columns * (large ? 2 : TILE_ROWS);
+    this.tilesPerPage = ids.length <= fits ? fits : Math.max(4, columns - 1) * TILE_ROWS; // the page buttons take a column
+    const pages = Math.ceil(ids.length / this.tilesPerPage);
     this.page = Math.min(this.page, pages - 1);
     if (pages > 1) {
       const nav = el('div', 'sel-pages', this.body);
@@ -388,8 +465,8 @@ export class Console {
         button.addEventListener('pointerdown', () => { this.page = p; });
       }
     }
-    const grid = el('div', 'sel-grid', this.body);
-    for (const eid of ids.slice(this.page * TILES_PER_PAGE, (this.page + 1) * TILES_PER_PAGE)) {
+    const grid = el('div', pages > 1 ? 'sel-grid paged' : large ? 'sel-grid large' : 'sel-grid', this.body);
+    for (const eid of ids.slice(this.page * this.tilesPerPage, (this.page + 1) * this.tilesPerPage)) {
       const tile = el('div', focused.has(eid) ? 'unit-tile focus' : 'unit-tile', grid);
       this.icon(tile, this.subjectOf(world, eid), faction[eid]);
       const bar = el('i', '', el('em', '', tile));

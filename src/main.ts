@@ -1,8 +1,14 @@
 /// <reference types="vite/client" />
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/chakra-petch/latin-600.css';
+import '@fontsource/chakra-petch/latin-700.css';
 import './ui/menu.css';
+import './ui/ui.css';
+import { createOptions } from './ui/OptionsPanel';
+import { applyUiScale } from './ui/scale';
 import type { Game } from './Game';
-import { getQualitySetting, setQualitySetting, type QualitySetting } from './render3d/quality';
-import { getHotkeyLayout, setHotkeyLayout, type HotkeyLayout } from './input/hotkeyLayout';
 import { Difficulty, Faction } from './constants';
 import type { MapType } from './map/MapData';
 import { SCENARIOS } from './scenarios/scenarios';
@@ -23,39 +29,90 @@ if (watchReplayBtn && savedReplay) {
 }
 
 // ── Menu pages and toggles ──
-const PAGES = ['main-menu', 'skirmish-panel', 'scenario-browser', 'achievements-panel'] as const;
+const PAGES = ['main-menu', 'skirmish-panel', 'scenario-browser', 'achievements-panel', 'options-panel'] as const;
 function showPage(page: (typeof PAGES)[number]): void {
   for (const id of PAGES) {
     const node = document.getElementById(id);
     if (node) node.hidden = id !== page;
   }
+  startScreen?.classList.toggle('wide-page', page === 'skirmish-panel' || page === 'scenario-browser');
 }
 document.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', () => showPage('main-menu')));
 document.querySelectorAll('.choices').forEach((group) => group.addEventListener('click', (event) => {
   const picked = (event.target as HTMLElement).closest('button');
   if (picked) group.querySelectorAll('button').forEach((button) => button.setAttribute('aria-pressed', String(button === picked)));
 }));
-const qualitySelect = document.getElementById('quality-select') as HTMLSelectElement | null;
-if (qualitySelect) {
-  qualitySelect.value = getQualitySetting();
-  qualitySelect.addEventListener('change', () => setQualitySetting(qualitySelect.value as QualitySetting));
-}
+applyUiScale();
+document.getElementById('options-slot')?.appendChild(createOptions(false));
+document.getElementById('options-btn')?.addEventListener('click', () => showPage('options-panel'));
 
-const hotkeySelect = document.getElementById('hotkey-select') as HTMLSelectElement | null;
-if (hotkeySelect) {
-  hotkeySelect.value = getHotkeyLayout();
-  hotkeySelect.addEventListener('change', () => setHotkeyLayout(hotkeySelect.value as HotkeyLayout));
+const LEVELS = ['Slow and passive, for learning the controls.', 'Expands and attacks at a steady pace.', 'Quick macro and active unit control.', 'Attacks from the start and controls every fight.'];
+const describeLevel = (): void => {
+  const level = Number(document.querySelector<HTMLElement>('#difficulty-cards [aria-pressed="true"]')?.dataset.value ?? 1);
+  const hint = document.getElementById('difficulty-hint');
+  if (hint) hint.textContent = LEVELS[level];
+};
+document.getElementById('difficulty-cards')?.addEventListener('click', describeLevel);
+describeLevel();
+
+// ── Map choice ──
+const MAPS = [
+  ['Verdant Shelf', 'Raised thirds, wide open middle'], ['Rust Canyon', 'Rock spine with three passes'], ['Shattered Strait', 'Two halves joined by bridges'],
+  ['Ember Crossing', 'Short rush distance, lava lakes'], ['Iron Bastion', 'High-ground natural, key ramps'], ['Frostbite Hollow', 'Winding lanes for flanks'],
+] as const;
+const mapInput = document.getElementById('map-select') as HTMLInputElement | null;
+const mapPreviews = MAPS.map(([name, note], i) => {
+  const card = document.createElement('button');
+  card.setAttribute('aria-pressed', String(i === 0));
+  const preview = document.createElement('canvas');
+  preview.width = preview.height = 256;
+  const title = document.createElement('strong');
+  title.textContent = name;
+  const text = document.createElement('span');
+  text.textContent = note;
+  card.append(preview, title, text);
+  card.addEventListener('click', () => { if (mapInput) mapInput.value = String(i); });
+  document.getElementById('map-cards')?.appendChild(card);
+  return preview;
+});
+
+/** Real terrain on the map cards, drawn once the engine is there. */
+async function paintMapCards(): Promise<void> {
+  await engine;
+  const [{ generateMap, playerStart, enemyStart }, { paintTerrain }] = await Promise.all([import('./map/MapData'), import('./map/terrainImage')]);
+  mapPreviews.forEach((canvas, i) => {
+    const map = generateMap(i as MapType);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(paintTerrain(map), 0, 0, canvas.width, canvas.height);
+    const scale = canvas.width / map.cols;
+    for (const [site, color] of [[playerStart(map), '#4dff6a'], [enemyStart(map), '#ff5140']] as const) {
+      ctx.beginPath();
+      ctx.arc((site.col + 0.5) * scale, (site.row + 0.5) * scale, 8, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fill();
+    }
+  });
 }
 
 // The menu shows at once; the engine arrives while the player picks a map
 const engine = import('./Game');
 engine.catch(() => { /* reported by launch() */ });
+paintMapCards().catch(() => { /* the cards still work without a picture */ });
 
 /** Build the models behind a progress bar, then hand over to the match. */
-async function launch(configure: (game: Game) => void): Promise<void> {
+async function launch(title: string, tips: readonly string[], configure: (game: Game) => void): Promise<void> {
   if (startScreen) startScreen.style.display = 'none';
   const screen = document.getElementById('loading-screen');
   const bar = document.getElementById('loading-bar');
+  const heading = document.getElementById('loading-title');
+  if (heading) heading.textContent = title;
+  const tip = document.getElementById('loading-tip');
+  if (tip) tip.textContent = tips[Math.floor(Math.random() * tips.length)] ?? '';
   if (screen) screen.style.display = 'flex';
   try {
     const { Game } = await engine;
@@ -73,8 +130,13 @@ async function launch(configure: (game: Game) => void): Promise<void> {
   }
 }
 
+const TIPS = [
+  'Ctrl + F5 to F8 saves the view, F5 to F8 returns to it.', 'Ctrl + 1 to 0 sets a control group. Tap the number twice to jump there.',
+  'F1 finds your next idle worker, F2 selects the army.', 'Hold Shift to queue orders: build, then go back to mining.', 'Rally your town hall to a mineral patch and new workers start on their own.',
+];
+
 function startGame(): void {
-  void launch(configureMatch);
+  void launch(MAPS[Number(mapInput?.value ?? 0)]?.[0] ?? 'Swarm Command', TIPS, configureMatch);
 }
 
 function configureMatch(game: Game): void {
@@ -124,7 +186,7 @@ function configureMatch(game: Game): void {
 function watchReplay(): void {
   const json = localStorage.getItem('swarm_last_replay');
   if (!json) return;
-  void launch((game) => game.prepareReplay(json));
+  void launch('Replay', TIPS, (game) => game.prepareReplay(json));
 }
 
 document.getElementById('play-btn')?.addEventListener('click', startGame);
@@ -138,17 +200,18 @@ const scenarioList = document.getElementById('scenario-list');
 for (const scenario of SCENARIOS) {
   const card = document.createElement('button');
   card.className = scenario.id === lastPlayedId ? 'scenario last' : 'scenario';
+  if (scenario.setup.playerFaction === Faction.Zerg) card.classList.add('zerg');
   const best = getScenarioBestScore(scenario.id);
   const race = scenario.setup.playerFaction === Faction.Terran ? 'Terran' : 'Zerg';
   const level = ['Easy', 'Medium', 'Hard'][scenario.difficulty - 1] ?? 'Hard';
-  card.innerHTML = `${best ? `<span class="grade">${best.grade}</span>` : ''}<strong>${scenario.title}</strong>${scenario.description}<br><em>${race}, ${level.toLowerCase()}. Skill: ${scenario.sc2Concept}.</em>`;
+  card.innerHTML = `${best ? `<span class="grade">${best.grade}</span>` : ''}<strong>${scenario.title}</strong><span>${scenario.description}</span><em>${race}, ${level.toLowerCase()}. ${scenario.sc2Concept}.</em>`;
   card.addEventListener('click', () => startScenario(scenario));
   scenarioList?.appendChild(card);
 }
 
 function startScenario(scenario: Scenario): void {
   sessionStorage.setItem('last-played-scenario', scenario.id);
-  void launch((game) => {
+  void launch(scenario.title, scenario.tips, (game) => {
     game.setPlayerFaction(scenario.setup.playerFaction === Faction.Terran ? Faction.Terran : Faction.Zerg);
     game.setMapType(scenario.setup.mapType);
     game.setScenario(scenario);

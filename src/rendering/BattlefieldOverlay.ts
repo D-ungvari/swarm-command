@@ -123,7 +123,7 @@ export class BattlefieldOverlay {
   private damageNumbers(view: WorldView, time: number): void {
     const { ctx, at } = this;
     ctx.textAlign = 'center';
-    ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+    ctx.font = '600 13px Barlow, "Segoe UI", sans-serif';
     for (const event of damageEvents) {
       // Only misses are worth a label: numbers over every hit bury the battle
       if (!event.isMiss) continue;

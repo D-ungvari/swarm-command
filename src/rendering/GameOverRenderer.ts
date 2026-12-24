@@ -25,27 +25,30 @@ export class GameOverRenderer {
   constructor(container: HTMLElement) {
     this.overlay = document.createElement('div');
     this.overlay.id = 'game-over';
+    this.overlay.className = 'layer';
+    const box = document.createElement('div');
+    box.className = 'over-box';
     this.titleEl = document.createElement('div');
     this.titleEl.className = 'over-title';
     this.subtitleEl = document.createElement('div');
     this.subtitleEl.className = 'over-subtitle';
     this.statsEl = document.createElement('div');
-    this.statsEl.className = 'over-stats';
+    this.statsEl.className = 'over-stats plate';
     this.playAgainBtn = document.createElement('button');
     this.playAgainBtn.id = 'play-again-btn';
+    this.playAgainBtn.className = 'btn main';
     this.playAgainBtn.textContent = 'Back to menu';
     this.playAgainBtn.addEventListener('click', () => { window.location.reload(); });
     this.saveReplayBtn = document.createElement('button');
     this.saveReplayBtn.id = 'save-replay-btn';
+    this.saveReplayBtn.className = 'btn';
     this.saveReplayBtn.style.display = 'none';
     const buttons = document.createElement('div');
     buttons.className = 'over-buttons';
     buttons.append(this.playAgainBtn, this.saveReplayBtn);
 
-    this.overlay.appendChild(this.titleEl);
-    this.overlay.appendChild(this.subtitleEl);
-    this.overlay.appendChild(this.statsEl);
-    this.overlay.appendChild(buttons);
+    box.append(this.titleEl, this.subtitleEl, this.statsEl, buttons);
+    this.overlay.appendChild(box);
     container.appendChild(this.overlay);
   }
 
@@ -111,7 +114,7 @@ export class GameOverRenderer {
       ['Actions per minute', stats.apm],
     ];
     const summary = rows.map(([label, value]) => `<div class="over-row"><span>${label}</span><b>${value}</b></div>`).join('');
-    this.statsEl.innerHTML = `<div>${summary}</div>${macroHtml ? `<div>${macroHtml}</div>` : ''}`;
+    this.statsEl.innerHTML = `<div><h3>Match</h3>${summary}</div>${macroHtml ? `<div><h3>Macro and control</h3>${macroHtml}</div>` : ''}`;
   }
 
   /** Called by Game when a game ends — stores replay JSON and wires Save button. */
@@ -133,6 +136,6 @@ export class GameOverRenderer {
     this.won = won;
     this.titleEl.textContent = won ? 'Victory' : 'Defeat';
     this.subtitleEl.textContent = reason;
-    this.overlay.className = won ? 'shown won' : 'shown lost';
+    this.overlay.className = won ? 'layer shown won' : 'layer shown lost';
   }
 }

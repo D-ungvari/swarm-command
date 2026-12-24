@@ -101,6 +101,8 @@ import { ScenarioManager } from './scenarios/ScenarioManager';
 import type { Scenario } from './scenarios/ScenarioTypes';
 import { ScenarioResultRenderer } from './rendering/ScenarioResultRenderer';
 import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
+import { PauseMenu } from './ui/PauseMenu';
+import { applyUiScale } from './ui/scale';
 import { checkAchievements, showAchievementToast } from './stats/Achievements';
 import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
@@ -274,6 +276,8 @@ export class Game {
   onLoadProgress?: (fraction: number) => void;
   private gameTime = 0;
   private paused = false;
+  private lastIdleProducer = 0;
+  private pauseMenu!: PauseMenu;
   private backgroundSuspended = false;
   private cameraLocations: Array<{x: number, y: number} | null> = [null, null, null, null];
   private lastAlertX = -1;
@@ -448,6 +452,7 @@ export class Game {
     };
     document.addEventListener('visibilitychange', this.visibilityHandler);
 
+    document.body.dataset.race = this.playerFaction === Faction.Zerg ? 'zerg' : 'terran';
     this.hudRenderer = new HudRenderer(container, this.playerFaction);
     this.console = new Console(container, this.playerFaction, {
       onPress: (button, shift) => { if (this.acceptsOrders()) this.inputProcessor.press(button, shift); },
@@ -457,12 +462,31 @@ export class Game {
         const eid = this.selectionController.getSelectedEntityIds()[0];
         if (eid) this.viewport.moveCenter(posX[eid], posY[eid]);
       },
+      onQuick: (action, all) => {
+        if (action === 'army') this.selectAllCombatUnits(); else if (action === 'idle-workers') this.selectIdleWorkers(all); else this.selectIdleProduction();
+      },
       onCancelLast: () => {
         if (!this.acceptsOrders()) return;
         this.inputProcessor.pushSimulation({ type: CommandType.Cancel, units: this.selectionController.getCommandableEntityIds(this.playerFaction) });
       },
     });
     this.modeIndicatorRenderer = new ModeIndicatorRenderer(container);
+    const drillId = this.scenarioManager?.getScenario()?.id;
+    this.pauseMenu = new PauseMenu(container, drillId ? 'Back to drills' : 'Leave match', {
+      onResume: () => this.setPaused(false),
+      onHotkeys: () => this.hotkeyHelp.toggle(),
+      onLeave: () => { if (drillId) sessionStorage.setItem('show-scenarios', '1'); window.location.reload(); },
+      onRestart: drillId ? () => { sessionStorage.setItem('retry-scenario', drillId); window.location.reload(); } : undefined,
+    });
+    const corner = document.createElement('div');
+    corner.id = 'corner-buttons';
+    for (const [label, key, action] of [['Menu', 'F10', () => this.setPaused(!this.paused)], ['Hotkeys', 'F11', () => this.hotkeyHelp.toggle()]] as const) {
+      const button = document.createElement('button');
+      button.innerHTML = `${label}<kbd>${key}</kbd>`;
+      button.addEventListener('click', () => { action(); button.blur(); });
+      corner.appendChild(button);
+    }
+    container.appendChild(corner);
     this.hotkeyHelp = new HotkeyHelp(container, this.playerFaction);
 
     this.gameOverRenderer = new GameOverRenderer(container);
@@ -501,7 +525,6 @@ export class Game {
 
     this.cameraSlots = new CameraSlotsRenderer(container, (slot) => this.recallCameraLocation(slot), (slot) => this.saveCameraLocation(slot));
     this.minimapRenderer = new MinimapRenderer(container, this.viewport, this.map);
-    this.minimapRenderer.setFaction(this.playerFaction);
 
     // Apply custom starting minerals (set via setStartingMinerals before init)
     this.resources[this.playerFaction].minerals = this.startingMinerals;
@@ -575,6 +598,7 @@ export class Game {
     resetFogSystem();
 
     this.resizeHandler = () => {
+      applyUiScale();
       this.view.stage.resize(window.innerWidth, window.innerHeight);
       this.overlay.resize(window.innerWidth, window.innerHeight);
       this.minimapRenderer.resize(window.innerWidth, window.innerHeight);
@@ -616,7 +640,8 @@ export class Game {
       if (this.input.state.keysJustPressed.has('Space') || this.input.state.keysJustPressed.has('Enter')) {
         this.scenarioCountdown = 0;
       } else {
-        this.scenarioCountdown -= frameTime / 1000;
+        // The first frames compile shaders; they must not eat the briefing
+        this.scenarioCountdown -= Math.min(frameTime, 100) / 1000;
       }
       if (this.scenarioCountdown <= 0) {
         this.scenarioCountdown = 0;
@@ -648,21 +673,8 @@ export class Game {
 
     // Escape backs out of targeting, build pages and queues. It never pauses by accident; it only ends a pause.
     const pressed = this.input.state.keysJustPressed;
-    if (pressed.has('F10') || pressed.has('Pause') || (pressed.has('Escape') && this.paused)) {
-      if (this.paused && this.scenarioManager && !this.backgroundSuspended) {
-        // Second Escape while paused in scenario mode → abandon to scenario browser
-        sessionStorage.setItem('show-scenarios', '1');
-        window.location.reload();
-        return;
-      }
-      this.paused = !this.paused;
-      this.backgroundSuspended = false;
-      this.simulationClock.reset();
-      this.clearTransientInput();
-      if (this.paused && this.scenarioManager) {
-        this.alertRenderer.show('ESC again to quit scenario', 3, this.gameTime);
-      }
-    }
+    if (pressed.has('Escape') && this.hotkeyHelp.open) this.hotkeyHelp.toggle();
+    else if (pressed.has('F10') || pressed.has('Pause') || (pressed.has('Escape') && this.paused)) this.setPaused(!this.paused);
 
     this.handleMinimapClick();         // runs first — consumes minimap clicks
     this.cameraController?.update(
@@ -703,6 +715,15 @@ export class Game {
 
     this.render(frameTime);
     this.input.lateUpdate();
+  }
+
+  private setPaused(paused: boolean): void {
+    // The end screens hold the match for good
+    if (this.scenarioCountdown > 0 || this.scenarioResult?.isVisible || this.gameOverRenderer.isShown) return;
+    this.paused = paused;
+    this.backgroundSuspended = false;
+    this.simulationClock.reset();
+    this.clearTransientInput();
   }
 
   private clearTransientInput(): void {
@@ -1137,16 +1158,17 @@ export class Game {
     }
     this.macro.update(this.world, res, this.gameTime);
     this.coachPanel?.update(this.gameTime);
+    const macro = this.countMacro();
     this.hudRenderer.update({
       minerals: res.minerals, gas: res.gas, supplyUsed: res.supplyUsed + supplyInProduction(this.world, this.playerFaction), supplyProvided: res.supplyProvided,
       time: this.gameTime, upgrades: res.upgrades, apm: this.stats.getCurrentAPM(this.gameTime), speed: GAME_SPEEDS[this.gameSpeedIndex],
-      mineralIncome: this.mineralIncomeRate, gasIncome: this.gasIncomeRate, ...this.countMacro(),
+      mineralIncome: this.mineralIncomeRate, gasIncome: this.gasIncomeRate, workers: macro.workers,
     });
-    this.updateConsole(res);
+    this.updateConsole(res, macro);
     this.modeIndicatorRenderer.update(this.modeHint());
-    if (this.paused && this.scenarioCountdown <= 0 && !this.scenarioResult?.isVisible) {
-      this.modeIndicatorRenderer.showPaused();
-    }
+    const menu = this.paused && this.scenarioCountdown <= 0 && !this.scenarioResult?.isVisible && !this.gameOverRenderer.isShown;
+    this.pauseMenu.show(menu);
+    if (menu) this.modeIndicatorRenderer.showPaused();
     if (this.input.state.keysJustPressed.has('F11')) this.hotkeyHelp.toggle();
     this.minimapRenderer.render(this.world, this.gameTime);
 
@@ -1276,13 +1298,14 @@ export class Game {
       : this.hoveredEid > 0 && faction[this.hoveredEid] !== this.playerFaction && faction[this.hoveredEid] !== Faction.None ? 'enemy' : '';
   }
 
-  private updateConsole(res: PlayerResources): void {
+  private updateConsole(res: PlayerResources, macro: { idleWorkers: number; idleProduction: number; army: number }): void {
     const mode = this.getInteractionModeController().current;
     const controller = this.selectionController;
     this.console.update({
       world: this.world, time: this.gameTime, card: this.inputProcessor.card(), armed: null, resources: res,
       selection: controller.getSelectedEntityIds(), subgroups: controller.getSubgroups(this.playerFaction), focus: controller.getActiveSubgroupIndex(),
       groups: controller.getControlGroupInfo(this.playerFaction), activeGroup: controller.getLastActiveGroup(),
+      idleWorkers: macro.idleWorkers, idleProduction: macro.idleProduction, army: macro.army,
     });
     // Hotkeys dip their button too
     if (mode.kind !== 'modal') {
@@ -1329,23 +1352,45 @@ export class Game {
     this.minimapRenderer.handleDrag(screen.x, screen.y, m.leftDown);
   }
 
-  /** Workers, idle workers and idle production buildings, for the match readout. */
-  private countMacro(): { workers: number; idleWorkers: number; idleProduction: number } {
+  private hasIdleProduction(eid: number): boolean {
+    if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete || queuedCount(eid) > 0) return false;
+    if ((BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0) === 0 || addonPending[eid] !== 0 || upgradingTo[eid] !== 0) return false;
+    return !isHatchType(buildingType[eid]) || larvaCount[eid] > 0;
+  }
+
+  /** Counts for the quick buttons and the match readout. */
+  private countMacro(): { workers: number; idleWorkers: number; idleProduction: number; army: number } {
     let workers = 0;
     let idleWorkers = 0;
     let idleProduction = 0;
+    let army = 0;
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (faction[eid] !== this.playerFaction || hpCurrent[eid] <= 0) continue;
       if (hasComponents(this.world, eid, WORKER | POSITION)) {
         if (unitType[eid] === UnitType.MULE) continue;
         workers++;
         if (workerState[eid] === 0 && commandMode[eid] === 0) idleWorkers++;
-      } else if (hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete) {
-        const produces = BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0;
-        if (produces > 0 && queuedCount(eid) === 0 && addonPending[eid] === 0 && upgradingTo[eid] === 0 && (!isHatchType(buildingType[eid]) || larvaCount[eid] > 0)) idleProduction++;
-      }
+      } else if (this.isArmy(eid)) army++;
+      else if (this.hasIdleProduction(eid)) idleProduction++;
     }
-    return { workers, idleWorkers, idleProduction };
+    return { workers, idleWorkers, idleProduction, army };
+  }
+
+  private isArmy(eid: number): boolean {
+    if (!hasComponents(this.world, eid, UNIT_TYPE | POSITION | SELECTABLE) || hasComponents(this.world, eid, BUILDING)) return false;
+    const type = unitType[eid] as UnitType;
+    return type !== UnitType.SCV && type !== UnitType.Drone && type !== UnitType.MULE;
+  }
+
+  /** Step through production structures that have nothing to do. */
+  private selectIdleProduction(): void {
+    const idle: number[] = [];
+    for (let eid = 1; eid < this.world.nextEid; eid++) if (faction[eid] === this.playerFaction && hpCurrent[eid] > 0 && this.hasIdleProduction(eid)) idle.push(eid);
+    if (idle.length === 0) return;
+    const next = idle.find((eid) => eid > this.lastIdleProducer) ?? idle[0];
+    this.lastIdleProducer = next;
+    this.selectionController.replaceSelection([next]);
+    this.viewport.moveCenter(posX[next], posY[next]);
   }
 
   private getSelectedCombatUnits(): number[] {
@@ -1361,15 +1406,7 @@ export class Game {
 
   private selectAllCombatUnits(): void {
     const selection: number[] = [];
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (!hasComponents(this.world, eid, UNIT_TYPE | POSITION | SELECTABLE)) continue;
-      if (hasComponents(this.world, eid, BUILDING)) continue;
-      if (faction[eid] !== this.playerFaction) continue;
-      if (hpCurrent[eid] <= 0) continue;
-      const ut = unitType[eid] as UnitType;
-      if (ut === UnitType.SCV || ut === UnitType.Drone || ut === UnitType.MULE) continue; // exclude workers
-      selection.push(eid);
-    }
+    for (let eid = 1; eid < this.world.nextEid; eid++) if (faction[eid] === this.playerFaction && hpCurrent[eid] > 0 && this.isArmy(eid)) selection.push(eid);
     if (selection.length > 0) this.selectionController.replaceSelection(selection);
   }
 

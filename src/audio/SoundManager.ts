@@ -85,7 +85,7 @@ class SoundManager {
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = SoundManager.MASTER_VOLUME;
+      this.masterGain.gain.value = SoundManager.MASTER_VOLUME * this.volume;
       this.masterGain.connect(this.ctx.destination);
     }
     // Resume if suspended (autoplay policy)
@@ -572,11 +572,15 @@ class SoundManager {
     }
   }
 
-  /** Set master volume (0.0 to 1.0) */
+  /** The player's volume, 0 to 1; saved between visits. */
+  get volume(): number {
+    const saved = Number(localStorage.getItem('swarm-volume') ?? 1);
+    return saved >= 0 && saved <= 1 ? saved : 1;
+  }
+
   setVolume(vol: number): void {
-    if (this.masterGain) {
-      this.masterGain.gain.value = Math.max(0, Math.min(1, vol));
-    }
+    localStorage.setItem('swarm-volume', String(Math.max(0, Math.min(1, vol))));
+    if (this.masterGain) this.masterGain.gain.value = SoundManager.MASTER_VOLUME * this.volume;
   }
 }
 

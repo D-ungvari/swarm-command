@@ -44,47 +44,13 @@ export function checkAchievements(stats: GameStatsSnapshot): string[] {
   return newlyUnlocked;
 }
 
-/** Show a floating achievement toast at the top of the screen */
+/** Name a new achievement at the top of the screen for a few seconds. */
 export function showAchievementToast(title: string): void {
   const toast = document.createElement('div');
-  toast.textContent = `Achievement Unlocked: ${title}`;
-  toast.style.cssText = `
-    position: fixed;
-    top: 24px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: rgba(20, 40, 80, 0.95);
-    color: #ffcc44;
-    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
-    font-size: 15px;
-    letter-spacing: 1px;
-    padding: 12px 28px;
-    border: 1px solid rgba(255, 200, 60, 0.5);
-    border-radius: 4px;
-    z-index: 300;
-    pointer-events: none;
-    animation: achievementFadeIn 0.3s ease-out;
-    text-shadow: 0 0 10px rgba(255, 200, 60, 0.4);
-  `;
-
-  // Add keyframe animation if not already present
-  if (!document.getElementById('achievement-anim-style')) {
-    const style = document.createElement('style');
-    style.id = 'achievement-anim-style';
-    style.textContent = `
-      @keyframes achievementFadeIn {
-        from { opacity: 0; transform: translateX(-50%) translateY(-20px); }
-        to { opacity: 1; transform: translateX(-50%) translateY(0); }
-      }
-    `;
-    document.head.appendChild(style);
-  }
-
+  toast.className = 'toast plate';
+  toast.textContent = `Achievement: ${title}`;
   document.body.appendChild(toast);
-
-  // Fade out after 3 seconds
   setTimeout(() => {
-    toast.style.transition = 'opacity 0.5s';
     toast.style.opacity = '0';
     setTimeout(() => toast.remove(), 500);
   }, 3000);

@@ -14,65 +14,64 @@
     <div class="backdrop"></div>
     <div class="menu">
       <h1>Swarm Command</h1>
-      <p class="tagline">Drill build orders, control groups and army control against the AI, on StarCraft II timings and unit stats.</p>
 
       <div id="main-menu">
+        <p class="tagline">Drill build orders, control groups and army control against the AI, on StarCraft II timings and unit stats.</p>
         <button class="big-btn" id="skirmish-btn"><strong>Play a match</strong><span>Full game against the AI, with a build order coach</span></button>
         <button class="big-btn" id="practice-btn"><strong>Practice drills</strong><span>Short scenarios for one skill at a time</span></button>
         <button class="big-btn" id="watch-replay-btn" disabled><strong>Watch last replay</strong><span>Save one from the end screen first</span></button>
-        <button class="link-btn" id="achievements-counter"></button>
+        <div class="row"><button class="link-btn" id="options-btn">Options</button><button class="link-btn" id="achievements-counter"></button></div>
       </div>
 
       <section id="achievements-panel" hidden>
         <h2>Achievements</h2>
         <div id="achievements-list"></div>
-        <button class="link-btn" data-back>Back</button>
+        <button class="btn" data-back>Back</button>
       </section>
 
-      <section id="scenario-browser" hidden>
+      <section id="options-panel" hidden>
+        <h2>Options</h2>
+        <div id="options-slot"></div>
+        <button class="btn" data-back>Back</button>
+      </section>
+
+      <section id="scenario-browser" class="wide" hidden>
         <h2>Practice drills</h2>
         <div id="scenario-list"></div>
-        <button class="link-btn" data-back>Back</button>
+        <button class="btn" data-back>Back</button>
       </section>
 
-      <section id="skirmish-panel" hidden>
+      <section id="skirmish-panel" class="wide" hidden>
         <h2>Match setup</h2>
-        <div class="field"><span>Race</span>
-          <div class="choices"><button id="faction-terran" aria-pressed="true">Terran</button><button id="faction-zerg" aria-pressed="false">Zerg</button></div></div>
-        <div class="field"><span>AI difficulty</span>
-          <div class="choices" id="difficulty-cards">
-            <button data-value="0" aria-pressed="false">Easy</button><button data-value="1" aria-pressed="true">Normal</button><button data-value="2" aria-pressed="false">Hard</button><button data-value="3" aria-pressed="false">Brutal</button></div></div>
-        <div class="grid2">
-          <div class="field"><label for="map-select">Map</label>
-            <select id="map-select">
-              <option value="0" selected>Verdant Shelf</option><option value="1">Rust Canyon</option><option value="2">Shattered Strait</option>
-              <option value="3">Ember Crossing</option><option value="4">Iron Bastion</option><option value="5">Frostbite Hollow</option>
-            </select></div>
-          <div class="field"><label for="coach-enabled">Build order coach</label>
-            <select id="coach-enabled"><option value="1" selected>On</option><option value="0">Off</option></select></div>
-          <div class="field"><label for="hotkey-select">Hotkeys</label>
-            <select id="hotkey-select"><option value="standard">Standard</option><option value="grid">Grid</option></select></div>
-          <div class="field"><label for="quality-select">Graphics</label>
-            <select id="quality-select"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></div>
-          <div class="field"><label for="game-speed">Game speed</label>
-            <select id="game-speed"><option value="0">0.5x</option><option value="1" selected>1x</option><option value="2">1.5x</option><option value="3">2x</option></select></div>
-        </div>
-        <details>
-          <summary>More options</summary>
-          <div class="grid2">
-            <div class="field"><label for="starting-minerals">Starting minerals</label>
-              <select id="starting-minerals"><option value="50" selected>50 (standard)</option><option value="200">200</option><option value="500">500</option><option value="1000">1000</option></select></div>
-            <div class="field"><label for="fog-enabled">Fog of war</label>
-              <select id="fog-enabled"><option value="1" selected>On</option><option value="0">Off</option></select></div>
-            <div class="field"><label for="win-condition">Victory</label>
-              <select id="win-condition"><option value="destroy" selected>Destroy every structure</option><option value="timed">Survive 10 minutes</option><option value="economy">Gather 5000 resources</option></select></div>
-            <div class="field"><label for="survival-mode">Endless waves</label>
-              <select id="survival-mode"><option value="0" selected>Off</option><option value="1">On</option></select></div>
-            <div class="field"><label for="turbo-mode">Turbo</label>
-              <select id="turbo-mode"><option value="0" selected>Off</option><option value="1">Locked to 2x</option></select></div>
+        <div class="setup">
+          <div>
+            <h3>Race</h3>
+            <div class="choices races">
+              <button id="faction-terran" aria-pressed="true"><svg viewBox="0 0 48 48"><path d="M24 4l17 7v14c0 10-8 16-17 19C15 41 7 35 7 25V11z"/><path d="M15 18l9-5 9 5v8l-9 5-9-5zM24 13v18M15 18l9 5 9-5"/></svg><strong>Terran</strong><span>Ranged armies, siege lines and drops</span></button>
+              <button id="faction-zerg" aria-pressed="false"><svg viewBox="0 0 48 48"><path d="M24 44c-4-8-15-9-15-22C9 13 13 8 17 4c-1 8 2 12 7 14 5-2 8-6 7-14 4 4 8 9 8 18 0 13-11 14-15 22z"/><path d="M15 23c3 1 5 3 6 6M33 23c-3 1-5 3-6 6M24 33v5"/></svg><strong>Zerg</strong><span>Larvae, creep and fast swarms</span></button>
+            </div>
+            <h3>AI difficulty</h3>
+            <div class="choices" id="difficulty-cards">
+              <button data-value="0" aria-pressed="false">Easy</button><button data-value="1" aria-pressed="true">Normal</button><button data-value="2" aria-pressed="false">Hard</button><button data-value="3" aria-pressed="false">Brutal</button></div>
+            <p class="hint" id="difficulty-hint"></p>
+            <h3>Rules</h3>
+            <div class="grid2">
+              <div class="field"><label for="coach-enabled">Build order coach</label><select id="coach-enabled"><option value="1" selected>On</option><option value="0">Off</option></select></div>
+              <div class="field"><label for="game-speed">Game speed</label><select id="game-speed"><option value="0">0.5x</option><option value="1" selected>1x</option><option value="2">1.5x</option><option value="3">2x</option></select></div>
+              <div class="field"><label for="win-condition">Victory</label><select id="win-condition"><option value="destroy" selected>Destroy every structure</option><option value="timed">Survive 10 minutes</option><option value="economy">Gather 5000 resources</option></select></div>
+              <div class="field"><label for="fog-enabled">Fog of war</label><select id="fog-enabled"><option value="1" selected>On</option><option value="0">Off</option></select></div>
+              <div class="field"><label for="starting-minerals">Starting minerals</label><select id="starting-minerals"><option value="50" selected>50 (standard)</option><option value="200">200</option><option value="500">500</option><option value="1000">1000</option></select></div>
+              <div class="field"><label for="survival-mode">Endless waves</label><select id="survival-mode"><option value="0" selected>Off</option><option value="1">On</option></select></div>
+              <input type="hidden" id="turbo-mode" value="0">
+            </div>
           </div>
-        </details>
-        <div class="row"><button class="primary" id="play-btn">Start</button><button class="link-btn" data-back>Back</button></div>
+          <div>
+            <h3>Map</h3>
+            <input type="hidden" id="map-select" value="0">
+            <div class="choices maps" id="map-cards"></div>
+          </div>
+        </div>
+        <div class="row"><button class="btn main" id="play-btn">Start</button><button class="btn" data-back>Back</button></div>
       </section>
 
       <footer>Fan project, not affiliated with Blizzard Entertainment. All models and art are original. <a href="https://github.com/D-ungvari/swarm-command" target="_blank" rel="noopener">Source</a></footer>
@@ -80,9 +79,10 @@
   </div>
   <div id="game-container"></div>
   <div id="loading-screen">
-    <div id="loading-message">Building models and terrain</div>
+    <h2 id="loading-title">Swarm Command</h2>
+    <div class="loading-tip" id="loading-tip"></div>
     <div class="loading-track"><div id="loading-bar"></div></div>
-    <div class="loading-tip">Ctrl+F5 to F8 saves the view, F5 to F8 returns to it. Ctrl+1 to 0 sets a control group, double-tap to jump there.</div>
+    <div id="loading-message">Building models and terrain</div>
   </div>
   <div id="portrait-overlay">Turn your device sideways to play.</div>
   <script type="module" src="/src/main.ts"></script>

@@ -1,15 +1,15 @@
 import {
-  activePlayerFaction, BuildingType, Faction, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, ResourceType, TileType,
+  activePlayerFaction, BuildingType, Faction, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, ResourceType,
 } from '../constants';
 import { BUILDING, buildingType, burrowed, cloaked, faction, HEALTH, hpCurrent, POSITION, posX, posY, RESOURCE, resourceType, revealed, selected } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import type { Point } from '../input/CameraView';
 import type { MapData } from '../map/MapData';
-import { THEMES } from '../render3d/world/themes';
+import { paintTerrain } from '../map/terrainImage';
 import { FOG_VISIBLE, fogGrid, isTileVisible } from '../systems/FogSystem';
-import { getFactionPalette } from '../ui/theme';
+import { uiScale } from '../ui/scale';
 
-const SIZE = 224;
+const SIZE = 232;
 const PADDING = 14;
 const RESOLUTION = 2;
 const PING_SECONDS = 5;
@@ -26,68 +26,36 @@ export class MinimapRenderer {
   readonly element = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly terrain = document.createElement('canvas');
+  private readonly terrain: HTMLCanvasElement;
   private readonly fog = document.createElement('canvas');
   private readonly fogImage: ImageData;
   private pings: AttackPing[] = [];
   private left = 0;
   private top = 0;
+  private scale = 1;
   private nextFog = 0;
   fogEnabled = true;
 
   constructor(container: HTMLElement, private readonly camera: MinimapCamera, private readonly map: MapData) {
     this.element.id = 'minimap';
-    this.element.style.cssText = `position:fixed;width:${SIZE}px;height:${SIZE}px;pointer-events:none;z-index:9;`;
+    this.element.style.cssText = `position:fixed;left:${PADDING}px;bottom:${PADDING}px;width:${SIZE}px;height:${SIZE}px;pointer-events:none;z-index:9;`;
     this.canvas.width = this.canvas.height = SIZE * RESOLUTION;
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;';
     this.element.appendChild(this.canvas);
     container.appendChild(this.element);
     this.ctx = this.canvas.getContext('2d')!;
-    this.terrain.width = this.fog.width = MAP_COLS;
-    this.terrain.height = this.fog.height = MAP_ROWS;
+    this.terrain = paintTerrain(map);
+    this.fog.width = MAP_COLS;
+    this.fog.height = MAP_ROWS;
     this.fogImage = this.fog.getContext('2d')!.createImageData(MAP_COLS, MAP_ROWS);
-    this.paintTerrain();
     this.resize(window.innerWidth, window.innerHeight);
-    this.setFaction(activePlayerFaction);
-  }
-
-  setFaction(owner: Faction): void {
-    const palette = getFactionPalette(owner);
-    this.element.style.boxShadow = `0 0 0 1px #000, 0 0 0 3px ${palette.border}, 0 0 0 4px #000, 0 6px 22px rgba(0,0,0,.7)`;
   }
 
   resize(_width: number, height: number): void {
-    this.left = PADDING;
-    this.top = height - SIZE - PADDING;
-    this.element.style.left = `${this.left}px`;
-    this.element.style.top = `${this.top}px`;
-  }
-
-  private paintTerrain(): void {
-    const ctx = this.terrain.getContext('2d')!;
-    const image = ctx.createImageData(MAP_COLS, MAP_ROWS);
-    const look = THEMES[this.map.theme ?? 'verdant'];
-    const rgb = (hex: number): [number, number, number] => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
-    const cover = rgb(look.cover[1]);
-    const cliff = rgb(look.rock[0]);
-    const liquid = rgb(look.liquid.kind === 'lava' ? look.liquid.shallow : look.liquid.deep);
-    const at = (c: number, r: number): number => this.map.elevation[Math.max(0, Math.min(MAP_ROWS - 1, r)) * MAP_COLS + Math.max(0, Math.min(MAP_COLS - 1, c))];
-    for (let r = 0; r < MAP_ROWS; r++) {
-      for (let c = 0; c < MAP_COLS; c++) {
-        const i = r * MAP_COLS + c;
-        const tile = this.map.tiles[i];
-        let color = cover;
-        let light = this.map.elevation[i] === 1 ? 1.05 : this.map.elevation[i] === 2 ? 0.9 : 0.68;
-        if (tile === TileType.Unbuildable) { color = cliff; light = 0.75; }
-        else if (tile === TileType.Water) { color = liquid; light = 1; }
-        // Shade cliff edges so plateaus stand out
-        light += (at(c + 1, r + 1) === 0 && at(c, r) === 1 ? -0.25 : 0) + (at(c - 1, r - 1) === 0 && at(c, r) === 1 ? 0.2 : 0);
-        const noise = ((c * 7 + r * 13) % 5) * 0.012;
-        for (let k = 0; k < 3; k++) image.data[i * 4 + k] = Math.min(255, color[k] * (light + noise));
-        image.data[i * 4 + 3] = 255;
-      }
-    }
-    ctx.putImageData(image, 0, 0);
+    // CSS places the map; these are its screen pixels for hit tests
+    this.scale = uiScale();
+    this.left = PADDING * this.scale;
+    this.top = height - (SIZE + PADDING) * this.scale;
   }
 
   private paintFog(): void {
@@ -98,7 +66,7 @@ export class MinimapRenderer {
       data[i * 4 + 1] = creep ? 34 : 0;
       data[i * 4 + 2] = creep ? 84 : 0;
       const hidden = this.fogEnabled && fogGrid[i] !== FOG_VISIBLE;
-      data[i * 4 + 3] = hidden ? 135 : creep ? 120 : 0;
+      data[i * 4 + 3] = hidden ? 110 : creep ? 120 : 0;
       if (hidden && creep) { data[i * 4] = 30; data[i * 4 + 1] = 10; data[i * 4 + 2] = 28; data[i * 4 + 3] = 170; }
     }
     this.fog.getContext('2d')!.putImageData(this.fogImage, 0, 0);
@@ -173,16 +141,16 @@ export class MinimapRenderer {
 
   containsScreenPoint(screenX: number, screenY: number): boolean {
     // The frame belongs to the map, so a near miss never lands on the battlefield behind it
-    const x = screenX - this.left;
-    const y = screenY - this.top;
+    const x = (screenX - this.left) / this.scale;
+    const y = (screenY - this.top) / this.scale;
     return x >= -PADDING && x <= SIZE + PADDING && y >= -PADDING && y <= SIZE + PADDING;
   }
 
   /** World position under a screen point on the minimap, or null when it is elsewhere. */
   handleRightClick(screenX: number, screenY: number): Point | null {
     if (!this.containsScreenPoint(screenX, screenY)) return null;
-    const across = Math.min(1, Math.max(0, (screenX - this.left) / SIZE));
-    const down = Math.min(1, Math.max(0, (screenY - this.top) / SIZE));
+    const across = Math.min(1, Math.max(0, (screenX - this.left) / (SIZE * this.scale)));
+    const down = Math.min(1, Math.max(0, (screenY - this.top) / (SIZE * this.scale)));
     return { x: across * MAP_WIDTH, y: down * MAP_HEIGHT };
   }
 

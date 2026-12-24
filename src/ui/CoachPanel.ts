@@ -1,19 +1,6 @@
 import type { ControlStats } from '../training/ControlStats';
 import { ON_TIME_MARGIN, type MacroReport, type MacroTracker } from '../training/MacroTracker';
 
-const STYLE = `
-#coach { position:fixed; left:12px; top:76px; z-index:9; width:226px; font:13px 'Segoe UI',Roboto,Arial,sans-serif; color:#cfe0f3; user-select:none; font-variant-numeric:tabular-nums;
-  background:rgba(6,12,20,.78); border:1px solid rgba(120,165,215,.28); border-radius:4px; }
-#coach header { display:flex; justify-content:space-between; padding:7px 10px; cursor:pointer; color:#fff; font-weight:600; }
-#coach header::after { content:'Hide'; font-weight:400; color:#8fa9c6; } #coach.folded header::after { content:'Show'; } #coach.folded ol { display:none; }
-#coach ol { list-style:none; margin:0; padding:0 4px 6px; }
-#coach li { display:grid; grid-template-columns:24px 1fr auto auto; gap:7px; padding:3px 6px; border-radius:3px; }
-#coach li span:first-child { color:#8fa9c6; text-align:right; } #coach li.done { color:#8197af; }
-#coach li.next { background:rgba(90,160,235,.2); color:#fff; } #coach b { font-weight:600; min-width:32px; text-align:right; }
-.coach-good { color:#6fe08a; } .coach-late { color:#ffb545; } .coach-bad { color:#ff6a55; }
-.scenario-countdown #coach { display:none; }
-`;
-
 export const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
 const tone = (late: number): string => late <= ON_TIME_MARGIN ? 'coach-good' : late <= 20 ? 'coach-late' : 'coach-bad';
 const signed = (late: number): string => `${late >= 0 ? '+' : '-'}${Math.abs(Math.round(late))}s`;
@@ -25,9 +12,6 @@ export class CoachPanel {
   private last = '';
 
   constructor(container: HTMLElement, private readonly tracker: MacroTracker) {
-    const style = document.createElement('style');
-    style.textContent = STYLE;
-    document.head.appendChild(style);
     this.root.id = 'coach';
     const header = document.createElement('header');
     header.textContent = tracker.order?.name ?? '';

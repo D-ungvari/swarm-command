@@ -1,12 +1,17 @@
-#game-over { position: fixed; inset: 0; z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #cddcec; background: radial-gradient(rgba(5, 9, 15, .78), rgba(3, 5, 9, .94)); font: 15px/1.4 'Segoe UI', Roboto, Arial, sans-serif; user-select: none; }
-#game-over.shown { display: flex; animation: over-in .5s ease-out; }
-@keyframes over-in { from { opacity: 0; } }
-.over-title { font-size: 64px; font-weight: 700; line-height: 1; } .won .over-title { color: #9bdcff; } .lost .over-title { color: #ff8a7a; }
-.over-subtitle { font-size: 17px; margin-bottom: 18px; color: #a9bfd6; }
-.over-stats { display: grid; grid-template-columns: repeat(2, minmax(270px, 330px)); gap: 0 36px; padding: 18px 26px; border-radius: 6px; border: 1px solid rgba(126, 176, 230, .28); background: rgba(10, 20, 34, .88); }
+/* End of a match and end of a drill */
+#game-over { z-index: 100; } #scenario-result { z-index: 100; }
+.over-box { width: min(980px, 94vw); max-height: 96vh; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 10px; }
+.over-title { font: 700 84px/1 var(--display); color: #a9defe; text-shadow: 0 0 60px rgba(90, 180, 255, .55); } .lost .over-title { color: #ff8f7c; text-shadow: 0 0 60px rgba(255, 70, 40, .5); }
+.over-subtitle { margin: 8px 0 26px; font-size: 19px; color: var(--ink); }
+.over-stats { align-self: stretch; display: grid; grid-template-columns: 1fr 1.25fr; gap: 0 44px; padding: 24px 32px 26px; font-variant-numeric: tabular-nums; }
+.over-stats h3 { font: 600 18px var(--display); color: var(--trim-hot); padding-bottom: 5px; margin-bottom: 6px; border-bottom: 1px solid var(--trim-dim); }
 .over-stats > div:only-child { grid-column: 1 / -1; }
-.over-row { display: flex; justify-content: space-between; padding: 4px 0; color: #a9bfd6; } .over-row b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
-.over-buttons { display: flex; gap: 12px; margin-top: 20px; }
-.over-buttons button { font: inherit; font-size: 16px; padding: 11px 26px; border-radius: 4px; cursor: pointer; color: #dcebfa; border: 1px solid rgba(126, 176, 230, .45); background: rgba(18, 38, 62, .9); }
-.over-buttons #play-again-btn { color: #fff; font-weight: 600; border-color: #7fc0ff; background: linear-gradient(#2f7bd0, #1c549a); }
-.over-buttons button:hover { border-color: #fff; }
+.over-row { display: flex; justify-content: space-between; gap: 20px; padding: 4px 0; } .over-row span { color: var(--dim); } .over-row b { font-weight: 600; text-align: right; }
+.over-row + .over-row { border-top: 1px solid rgba(140, 180, 220, .08); }
+.over-buttons { display: flex; gap: 14px; margin-top: 26px; }
+.drill-card { width: 560px; padding: 30px 38px 34px; display: grid; grid-template-columns: 150px 1fr; gap: 4px 30px; align-items: center; }
+.drill-card .grade { grid-row: span 3; font: 700 130px/1 var(--display); text-align: center; text-shadow: 0 0 50px currentColor; }
+.drill-card h2 { font: 700 30px/1.1 var(--display); color: #fff; } .drill-card .outcome { font-size: 18px; } .drill-card .detail { color: var(--dim); font-variant-numeric: tabular-nums; }
+.drill-card .tips { grid-column: 1 / -1; list-style: none; margin-top: 18px; padding: 14px 18px; background: rgba(0, 0, 0, .35); } .drill-card .tips li { padding: 3px 0; }
+.drill-card .over-buttons { grid-column: 1 / -1; justify-content: center; }
+@media (max-width: 760px) { .over-stats { grid-template-columns: 1fr; } }

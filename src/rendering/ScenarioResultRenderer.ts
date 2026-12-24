@@ -1,6 +1,7 @@
 import type { ScenarioGrade } from '../scenarios/ScenarioTypes';
 import { gradeFromScore } from '../scenarios/ScenarioTypes';
 import { isCampaignMission, saveCampaignProgress } from '../scenarios/campaign';
+import '../ui/gameover.css';
 import { saveScenarioScore, getScenarioBestScore } from '../scenarios/ScenarioProgress';
 
 export class ScenarioResultRenderer {
@@ -10,12 +11,7 @@ export class ScenarioResultRenderer {
   constructor(container: HTMLElement) {
     this.overlay = document.createElement('div');
     this.overlay.id = 'scenario-result';
-    this.overlay.style.cssText = `
-      position: fixed; inset: 0; z-index: 50;
-      display: none; align-items: center; justify-content: center;
-      background: rgba(0,0,0,0.85);
-      font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #cce0ff;
-    `;
+    this.overlay.className = 'layer';
     container.appendChild(this.overlay);
   }
 
@@ -44,52 +40,20 @@ export class ScenarioResultRenderer {
     const timeStr = `${Math.floor(result.timeElapsed)}s`;
 
     // Save score and check for new best
-    const isNewBest = saveScenarioScore(result.scenarioId, result.score, result.maxScore, grade);
     const prevBest = getScenarioBestScore(result.scenarioId);
-    const bestLabel = isNewBest && result.won
-      ? '<span style="color:#ffdd00;font-size:14px;font-weight:bold;">New best</span>'
-      : prevBest
-        ? `<span style="color:#667788;font-size:12px;">Best: ${prevBest.grade}</span>`
-        : '';
-
-    const header = result.won ? 'Victory' : 'Defeat';
-    const headerColor = result.won ? '#44ff88' : '#ff4444';
-
-    // Only show tips on C grade or below
+    const isNewBest = saveScenarioScore(result.scenarioId, result.score, result.maxScore, grade);
+    const best = isNewBest && result.won ? 'New best' : prevBest ? `Best so far: ${prevBest.grade}` : '';
     const showTips = grade === 'C' || grade === 'D' || grade === 'F';
-    const tipsHtml = showTips
-      ? `<div style="text-align:left;margin:16px 0;padding:12px;background:rgba(20,40,60,0.6);border-radius:4px;">
-          <div style="color:#88bbff;font-size:11px;margin-bottom:6px;">Tips</div>
-          ${result.tips.map(t => `<div style="color:#8899aa;font-size:11px;margin:4px 0;">\u2022 ${t}</div>`).join('')}
-        </div>`
-      : '';
-
-    this.overlay.innerHTML = `
-      <div style="text-align:center; max-width:400px;">
-        <div style="font-size:16px;color:${headerColor};letter-spacing:3px;margin-bottom:8px;font-weight:bold;">${header}</div>
-        <div style="font-size:18px;color:#eef;margin-bottom:16px;">${result.scenarioTitle}</div>
-        <div style="font-size:72px;color:${gradeColor};font-weight:bold;margin:16px 0;">${grade}</div>
-        ${bestLabel ? `<div style="margin-bottom:8px;">${bestLabel}</div>` : ''}
-        <div style="font-size:13px;color:${result.won ? '#44ff88' : '#ff6644'};margin-bottom:12px;">
-          ${result.won ? 'Objective complete' : 'Objective failed'}
-        </div>
-        <div style="font-size:12px;color:#8899aa;margin-bottom:16px;">
-          ${result.detail ?? this.getScoreContext(result.objectiveType, result.score, result.unitsLost, result.totalPlayerUnits ?? 0, timeStr)}
-        </div>
-        ${tipsHtml}
-        <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;">
-          <button id="scenario-retry" style="
-            padding:10px 24px;background:#1a3a5a;color:#cce0ff;border:1px solid #3a6a9a;
-            cursor:pointer;font-family:'Segoe UI', Roboto, Arial, sans-serif;font-size:13px;letter-spacing:1px;
-          ">Try again</button>
-          <button id="scenario-menu" style="
-            padding:10px 24px;background:#0a0a0a;color:#6688aa;border:1px solid #334;
-            cursor:pointer;font-family:'Segoe UI', Roboto, Arial, sans-serif;font-size:12px;
-          ">Back to drills</button>
-        </div>
-      </div>
-    `;
-    this.overlay.style.display = 'flex';
+    const detail = result.detail ?? this.getScoreContext(result.objectiveType, result.score, result.unitsLost, result.totalPlayerUnits ?? 0, timeStr);
+    this.overlay.innerHTML = `<div class="drill-card plate">
+      <div class="grade" style="color:${gradeColor}">${grade}</div>
+      <h2>${result.scenarioTitle}</h2>
+      <div class="outcome ${result.won ? 'coach-good' : 'coach-bad'}">${result.won ? 'Objective complete' : 'Objective failed'}${best ? `. ${best}` : ''}</div>
+      <div class="detail">${detail}</div>
+      ${showTips ? `<ul class="tips">${result.tips.map((tip) => `<li>${tip}</li>`).join('')}</ul>` : ''}
+      <div class="over-buttons"><button class="btn main" id="scenario-retry">Try again</button><button class="btn" id="scenario-menu">Back to drills</button></div>
+    </div>`;
+    this.overlay.classList.add('shown');
 
     document.getElementById('scenario-retry')?.addEventListener('click', () => {
       // Store scenario ID so it auto-starts after reload

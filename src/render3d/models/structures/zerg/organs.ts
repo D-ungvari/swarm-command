@@ -1,10 +1,13 @@
 import {
-  blendAll, carve, chain, ellipsoid, kick, lerp, limb, mirrorX, ModelBuilder, noise3, S, sculpt, smooth, sphere, TAU, type Model, type Vec3,
+  blendAll, carve, ellipsoid, lerp, limb, mirrorX, ModelBuilder, noise3, S, sculpt, TAU, type Model, type Vec3,
 } from '../../../kit';
 import {
   addRoots, addTentacle, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, muscle, polar, pool, relief, revolve, sac, scale, shell,
   shellAlong, spikePaint, squarish, step, tusk, Z,
 } from './shared';
+
+export { spineCrawler } from './spineCrawler';
+export { sporeCrawler } from './sporeCrawler';
 
 /** Living laboratory: an exposed, pulsing brain cradled in a coiled shell with steaming vents. */
 export function evolutionChamber(): Model {
@@ -260,140 +263,3 @@ export function infestationPit(): Model {
 }
 /** Bearing, root radius, height, thickness. */
 const ARMS: ReadonlyArray<readonly [number, number, number, number]> = [[2.75, 0.5, 1.28, 0.13], [-1.15, 0.52, 1.02, 0.11], [1.3, 0.5, 1.1, 0.115], [-0.25, 0.48, 0.72, 0.09]];
-
-/** Rooted trunk that ends in one long bone claw; coils back, then lashes out along the aim. */
-export function spineCrawler(): Model {
-  const b = new ModelBuilder();
-  b.part('root').part('turret', [0, 0.2, 0], 'root');
-  const spine: Vec3[] = [[0, 0.08, 0], [0, 0.42, -0.2], [0, 0.86, -0.22], [0, 1.16, 0.02]];
-  addTentacle(b, ['stalk1', 'stalk2', 'stalk3'], spine, [0.2, 0.17, 0.14, 0.12], { parent: 'turret', segments: 10, steps: 18, up: [0, 0, -1], rings: 12, ringDepth: 0.14,
-    paint: (u, x, y, z) => mix(S.fleshDark, mix(S.flesh, Z.sinew, noise3(x * 12, y * 12, z * 12) * 0.5 + 0.3), step(0, 0.25, u)) });
-  b.part('claw', [0, 1.14, 0.0], 'stalk3').part('hook', [0, 1.2, 0.2], 'claw');
-  // Armour down the back of the stalk
-  for (const [part, from, to, w] of [['stalk1', 0.04, 0.42, 0.21], ['stalk2', 0.32, 0.72, 0.19], ['stalk3', 0.62, 0.99, 0.17]] as const) {
-    b.addSculpt(part, shellAlong(spine, from, to, [0.08, 0.1, 0.08], [w * 0.7, w, w * 0.8, 0.01], { arch: 1.3, up: [0, 0, -1], steps: 9, across: 8, rings: 3, keel: 0.045, thickness: 0.04, team: 1 }));
-  }
-  for (const [part, y, z, l] of [['stalk1', 0.42, -0.34, 0.17], ['stalk2', 0.74, -0.36, 0.2], ['stalk3', 1.02, -0.24, 0.17]] as const) {
-    b.addSculpt(part, tusk([[0, y, z], [0, y + l * 0.45, z - l * 0.6], [0, y + l * 1.1, z - l * 0.7]], [0.04, 0.026, 0.002], { segments: 6, steps: 6 }));
-  }
-  // Knuckle and striking claw
-  const knuckle = blendAll(0.08, ellipsoid(0, 1.17, 0.05, 0.15, 0.13, 0.17), mirrorX(ellipsoid(0.1, 1.15, 0.1, 0.07, 0.075, 0.11)));
-  b.addSculpt('claw', sculpt(knuckle, { min: [-0.24, 0.98, -0.2], max: [0.24, 1.36, 0.3], cell: 0.028, paint: (x, y, z) => mix(S.flesh, S.chitinTeam, step(1.17, 1.21, y + noise3(x * 14, y * 14, z * 14) * 0.02)) }));
-  b.addSculpt('hook', tusk([[0, 1.18, 0.1], [0, 1.3, 0.34], [0, 1.14, 0.62], [0, 0.72, 0.74]], [0.11, 0.1, 0.07, 0.003], { segments: 8, steps: 16, flat: 1.25, rings: 5, ringDepth: 0.1, paint: spikePaint(Z.boneDark, Z.boneTip, 0.15) }));
-  b.addSculpt('hook', shell([[0, 1.25, 0.06], [0, 1.4, 0.3], [0, 1.3, 0.54]], [0.09, 0.12, 0.01], { arch: 1.2, steps: 8, across: 7, keel: 0.05, rings: 2, team: 0.6 }));
-  for (const s of [1, -1]) {
-    b.addSculpt('hook', tusk([[s * 0.1, 1.12, 0.14], [s * 0.2, 1.08, 0.32], [s * 0.1, 0.92, 0.46]], [0.045, 0.036, 0.002], { segments: 6, steps: 8, paint: spikePaint(Z.boneDark, Z.boneTip, 0.2) }));
-    b.add('claw', sphere(0.032, 8), S.eyeRed, { at: [s * 0.125, 1.215, 0.17], scale: [0.8, 0.7, 1.2] });
-  }
-  // Grounded bulb gripping the soil with hooked roots
-  const bulb = blendAll(0.12, ellipsoid(0, 0.06, 0, 0.38, 0.22, 0.38), ellipsoid(0, 0.2, 0, 0.25, 0.17, 0.25));
-  b.addSculpt('root', sculpt(relief(bulb, 0.1, (x, y, z) => (muscle(Math.atan2(x, z) + y * 1.5, 11) - 0.5) * 0.045), {
-    min: [-0.48, -0.02, -0.48], max: [0.48, 0.42, 0.48], cell: 0.034,
-    paint: (x, y, z) => mix(Z.gutDark, mix(S.flesh, S.fleshDark, step(0.12, 0, y)), step(0.1, 0.7, muscle(Math.atan2(x, z) + y * 1.5, 11))),
-  }));
-  for (let i = 0; i < 6; i++) {
-    const a = (i + 0.5) * (TAU / 6);
-    const k = squarish(a, 0.3);
-    const placed = { rot: [0, a, 0] as Vec3 };
-    b.addSculpt('root', tusk([[0, 0.14, 0.24], [0, 0.22, 0.36], [0, 0.08, 0.46 * k], [0, -0.02, 0.5 * k]], [0.075, 0.062, 0.04, 0.01], { segments: 6, steps: 8, paint: limbPaint(0.1, 0.6) }), placed);
-    b.addSculpt('root', shell([[0, 0.24, 0.2], [0, 0.27, 0.34], [0, 0.13, 0.46 * k]], [0.05, 0.095, 0.01], { arch: 1.1, steps: 6, across: 5, keel: 0.025, rings: 2, thickness: 0.025, ringDepth: 0.015, team: i % 2 ? 1 : 0.3 }), placed);
-  }
-  return b.build({ height: 1.4, radius: 0.55, muzzles: [{ part: 'hook', at: [0, 0.75, 0.74] }] }, (p, s) => {
-    growBody(p.root, s);
-    // Coil back, whip forward in the last instants before the hit, then ease up again
-    const until = s.attackPeriod - s.sinceAttack;
-    const lash = s.combat * (s.sinceAttack < 0.55 ? 1 - smooth(s.sinceAttack / 0.55) : until > 0 && until < 0.09 ? 1 - until / 0.09 : 0);
-    const wind = s.combat * (until > 0 && until < 0.5 ? Math.sin((1 - until / 0.5) ** 1.8 * Math.PI) : 0);
-    const calm = 1 - s.combat;
-    const w = s.time * (1.1 + s.busy);
-    p.turret.ry = s.aim * s.combat + Math.sin(w * 0.5 + s.seed * 6) * 0.5 * calm;
-    p.turret.sy = 1 + breath(s) * 0.02;
-    p.stalk1.rx = -0.12 * s.combat - wind * 0.25 + lash * 0.75 + Math.sin(w) * 0.06 * calm;
-    p.stalk2.rx = -0.18 * s.combat - wind * 0.35 + lash * 0.55 + Math.sin(w - 0.7) * 0.08 * calm;
-    p.stalk3.rx = -0.05 * s.combat - wind * 0.3 + lash * 0.35 + Math.sin(w - 1.4) * 0.09 * calm;
-    p.stalk1.rz = Math.sin(w * 0.8) * 0.05 * calm;
-    p.stalk2.rz = Math.sin(w * 0.8 - 0.8) * 0.07;
-    p.claw.rx = 0.15 * calm + 0.25 * s.combat - lash * 0.75;
-    p.hook.rx = Math.sin(w * 1.6) * 0.06 * calm - 0.35 * s.combat - wind * 0.3 - lash * 0.55;
-    const g = grown(s.build, -0.15, 0.95);
-    if (s.build < 1) {
-      scale(p.turret, g);
-      p.stalk2.rx += (1 - g) * 1.2;
-      p.stalk3.rx += (1 - g) * 1.3;
-    }
-    if (s.death > 0) {
-      const t = Math.min(1, s.death * 1.8);
-      p.stalk1.rx += t * 0.7;
-      p.stalk2.rx += t * 0.4;
-      p.stalk3.rx += t * 0.15;
-      p.claw.rx -= t * 0.35;
-      p.hook.rx -= t * 0.7;
-      p.stalk1.rz += t * 0.5;
-    }
-  });
-}
-
-/** Squat pod with a puckered launch tube; braces, swells and coughs spores skyward. */
-export function sporeCrawler(): Model {
-  const b = new ModelBuilder();
-  const spore = glowPair(0x3c7a10, 0xc8ff5a, 1);
-  b.part('root').part('pod', [0, 0.18, 0], 'root').part('neck', [0, 0.5, 0.0], 'pod').part('mouth', [0, 0.82, 0.12], 'neck').part('spores', [0, 0.78, 0.1], 'neck')
-    .part('sacL', [0.24, 0.32, 0.05], 'pod').part('sacR', [-0.24, 0.32, 0.05], 'pod').part('sacB', [0, 0.36, -0.24], 'pod');
-  const body = blendAll(0.13, ellipsoid(0, 0.3, 0, 0.3, 0.27, 0.32), chain([[0, 0.46, 0.0], [0, 0.66, 0.03], [0, 0.84, 0.12]], [0.21, 0.165, 0.2], 0.08), ellipsoid(0, 0.08, 0, 0.36, 0.14, 0.36));
-  const bore = limb([0, 0.7, 0.05], [0, 1.0, 0.2], 0.08, 0.17);
-  b.addSculpt('pod', sculpt(relief(carve(0.05, body, bore), 0.1, (x, y, z) => (muscle(Math.atan2(x, z) + y * 0.8, 11) - 0.5) * 0.05), {
-    min: [-0.48, -0.02, -0.48], max: [0.48, 1.04, 0.5], cell: 0.034,
-    paint: (x, y, z) => {
-      const n = noise3(x * 12, y * 12, z * 12);
-      if (bore(x, y, z) < 0.03) return mix(Z.gut, spore.hot, step(0.92, 0.72, y + n * 0.03));
-      const m = muscle(Math.atan2(x, z) + y * 0.8, 11);
-      return mix(mix(Z.gutDark, mix(S.flesh, Z.sinew, step(0.5, 0.9, y)), step(0.1, 0.7, m + n * 0.2)), S.fleshDark, step(0.12, 0, y));
-    },
-  }), {}, { skin: { part: 'neck', weight: (_x, y) => step(0.4, 0.7, y) } });
-  // Petal lips
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU;
-    b.addSculpt('mouth', shell([[0, 0, 0.17], [0, 0.13, 0.235], [0, 0.25, 0.15]], [0.08, 0.105, 0.006], { up: [0, 0, 1], arch: 1, steps: 7, across: 6, keel: 0.03, rings: 2, ringDepth: 0.015, thickness: 0.03, team: i % 2 ? 0.25 : 1 }),
-      { at: [Math.sin(a) * 0.0, 0.79, 0.11], rot: [0, a, 0] });
-  }
-  for (let i = 0; i < 5; i++) {
-    const q = polar(i * 2.4, 0.03 + i * 0.018, 0.8 + (i % 2) * 0.04);
-    b.addSculpt('spores', sac([q[0], q[1], q[2] + 0.1], 0.052, spore, i, 1, 8, 0.4));
-  }
-  b.addSculpt('sacL', sac([0.27, 0.34, 0.12], 0.15, spore, 1, 1.1, 16));
-  b.addSculpt('sacR', sac([-0.27, 0.34, 0.12], 0.15, spore, 2, 1.1, 16));
-  b.addSculpt('sacB', sac([0, 0.38, -0.27], 0.16, spore, 5, 1.1, 16));
-  // Shoulder plates between the sacs, over splayed root legs
-  for (const a of [0, 2.2, -2.2]) {
-    b.addSculpt('pod', shell([[0, 0.66, 0.16], [0, 0.56, 0.31], [0, 0.32, 0.42], [0, 0.12, 0.45]], [0.1, 0.2, 0.18, 0.02], { arch: 1.1, steps: 9, across: 7, keel: 0.05, rings: 3, thickness: 0.04, team: 1 }), { rot: [0, a, 0] });
-    b.addSculpt('pod', tusk([[0, 0.56, 0.32], [0, 0.72, 0.42], [0, 0.88, 0.4]], [0.042, 0.03, 0.002], { segments: 6, steps: 6 }), { rot: [0, a, 0] });
-  }
-  for (let i = 0; i < 8; i++) {
-    const a = (i + 0.5) * (TAU / 8);
-    b.addSculpt('root', tusk([[0, 0.1, 0.26], [0, 0.2, 0.37], [0, 0.07, 0.46], [0, -0.02, 0.5 * squarish(a, 0.25)]], [0.065, 0.055, 0.035, 0.008], { segments: 6, steps: 8, paint: limbPaint(0.1, 0.55) }), { rot: [0, a, 0] });
-  }
-  return b.build({ height: 1.1, radius: 0.55, muzzles: [{ part: 'mouth', at: [0, 1.0, 0.16] }] }, (p, s) => {
-    growBody(p.root, s);
-    const air = breath(s);
-    const puff = kick(s.sinceAttack, 0.45) * s.combat;
-    const until = s.attackPeriod - s.sinceAttack;
-    const fill = s.combat * (until > 0 && until < 0.4 ? 1 - until / 0.4 : 0);
-    p.pod.ry = s.aim * s.combat + Math.sin(s.time * 0.5 + s.seed * 6) * 0.25 * (1 - s.combat);
-    p.pod.sy = 1 + air * 0.025 - puff * 0.16 + fill * 0.05;
-    p.pod.sx = p.pod.sz = 1 + puff * 0.09;
-    p.neck.sy = 1 + fill * 0.12 - puff * 0.12;
-    p.neck.sx = p.neck.sz = 1 + fill * 0.1;
-    p.neck.rx = 0.15 * s.combat - puff * 0.3 + Math.sin(s.time * 1.1) * 0.05;
-    const open = grown(s.build, 0.4, 0.95);
-    p.mouth.sx = p.mouth.sz = open * (0.95 + air * 0.05 + 0.12 * s.combat + puff * 0.45 - fill * 0.15);
-    p.mouth.sy = open * (1 - puff * 0.25);
-    scale(p.spores, open * Math.max(0.05, 1 + air * 0.08 + fill * 0.35 - puff * 0.95));
-    p.spores.y = fill * 0.05 + puff * 0.2;
-    const g = grown(s.build, 0.1, 0.7);
-    for (const [i, name] of SPORE_SACS.entries()) {
-      scale(p[name], g * (1 + beat(s, i * 0.33) * 0.09 + fill * 0.16 - puff * 0.22 + s.busy * 0.05));
-    }
-    collapse(p.root, s);
-  });
-}
-const SPORE_SACS = ['sacL', 'sacR', 'sacB'] as const;

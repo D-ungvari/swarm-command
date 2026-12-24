@@ -3,6 +3,7 @@ import { BuildingType, CommandMode, Faction, TILE_SIZE, UnitType, UpgradeType } 
 import {
   causticTarget, cloaked, commandMode, energy, hpCurrent, hpMax, injectTimer, loadedInto, posX, posY, resetComponents,
 } from '../../src/ecs/components';
+import { BUILDING_DEFS } from '../../src/data/buildings';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import { generateMap, type MapData } from '../../src/map/MapData';
@@ -68,7 +69,7 @@ interface Case { name: string; owner: Faction; caster: UnitType; structure: Buil
 const charge = (eid: number): void => { energy[eid] = 150; };
 const CASES: Case[] = [
   ...[BuildingType.Hatchery, BuildingType.Lair, BuildingType.Hive].map((structure): Case => ({
-    name: `Queen injects ${BuildingType[structure] ?? structure}`, owner: Faction.Zerg, caster: UnitType.Queen, structure, order: CommandType.InjectLarva, prepare: charge, effect: (_, hall) => injectTimer[hall] > 0,
+    name: `Queen injects ${BUILDING_DEFS[structure].name}`, owner: Faction.Zerg, caster: UnitType.Queen, structure, order: CommandType.InjectLarva, prepare: charge, effect: (_, hall) => injectTimer[hall] > 0,
   })),
   { name: 'Queen heals a structure', owner: Faction.Zerg, caster: UnitType.Queen, structure: BuildingType.Hatchery, order: CommandType.Transfuse, prepare: (q, b) => { charge(q); hpCurrent[b] = 300; }, effect: (q) => energy[q] < 110 },
   { name: 'Viper drains a structure', owner: Faction.Zerg, caster: UnitType.Viper, structure: BuildingType.EvolutionChamber, order: CommandType.ViperConsume, prepare: (v) => { energy[v] = 10; }, effect: (_, b) => hpCurrent[b] < hpMax[b] },

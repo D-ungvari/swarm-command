@@ -2,6 +2,8 @@ import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   base: '/swarm-command/',
+  // Per checkout, not in node_modules: git worktrees share that folder and would overwrite each other's bundles
+  cacheDir: '.vite',
   server: {
     port: 3000,
     open: true,

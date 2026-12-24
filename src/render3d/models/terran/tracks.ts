@@ -1,78 +1,100 @@
-import { BoxGeometry, type BufferGeometry } from 'three';
-import { block, cylinder, ModelBuilder, S, tint, type Poses } from '../../kit';
-import { DARK, fuse, HALF_PI, hub, MECH } from './parts';
+import { BoxGeometry } from 'three';
+import { cylinder, type ModelBuilder, S, tint, type Poses } from '../../kit';
+import { DARK, fuse, HALF_PI, MECH } from './parts';
 
 /**
- * Tank track that really runs. The two end wraps are drums studded with links; the straight runs slide by
- * less than one link pitch and snap back, so the loop looks endless with four moving parts.
+ * Tank track that really runs, around two wheels of different size. The wheels are drums studded with links; the
+ * sloping top run slides by less than one link pitch and snaps back, so the loop looks endless with three moving parts.
  */
 export interface TrackSpec {
   /** Part name prefix and the part it hangs from. */
   name: string;
   parent: string;
   x: number;
-  /** Track width, wrap centres along Z, axle height and links per full wrap. */
   width: number;
-  z0: number;
-  z1: number;
-  y: number;
-  linksPerTurn: number;
   pitch: number;
-  roadWheels: number;
+  /** Wheel centres along Z and links per full turn of each. */
+  front: { z: number; links: number };
+  back: { z: number; links: number };
 }
 
-const LINK = tint(S.gunmetal, 0x474a4e, { metal: 0.6, rough: 0.55 });
+export interface TrackLayout {
+  frontR: number;
+  backR: number;
+  frontY: number;
+  backY: number;
+  /** Pitch of the top run and the length of one link on it. */
+  slope: number;
+  topPitch: number;
+}
 
-export function trackRadius(spec: TrackSpec): number {
-  return (spec.linksPerTurn * spec.pitch) / (Math.PI * 2);
+const LINK = tint(S.gunmetal, 0x8b8a88, { metal: 0.4, rough: 0.6 });
+const PAD = tint(S.rubber, 0x3c3c3e);
+/** Link centre line to the outside of the pads. */
+const THICKNESS = 0.034;
+
+export function trackLayout(t: TrackSpec): TrackLayout {
+  const frontR = (t.front.links * t.pitch) / (Math.PI * 2);
+  const backR = (t.back.links * t.pitch) / (Math.PI * 2);
+  const d = t.front.z - t.back.z;
+  const tangent = Math.asin((frontR - backR) / d);
+  const length = d * Math.cos(tangent);
+  return {
+    frontR, backR, frontY: frontR + THICKNESS, backY: backR + THICKNESS,
+    slope: tangent * 2, topPitch: length / Math.round(length / t.pitch),
+  };
 }
 
 export function declareTrack(b: ModelBuilder, t: TrackSpec): void {
-  b.part(`${t.name}Top`, [t.x, t.y, 0], t.parent)
-    .part(`${t.name}Low`, [t.x, t.y, 0], t.parent)
-    .part(`${t.name}Front`, [t.x, t.y, t.z1], t.parent)
-    .part(`${t.name}Back`, [t.x, t.y, t.z0], t.parent);
+  const l = trackLayout(t);
+  b.part(`${t.name}Top`, [t.x, l.backY + l.backR, t.back.z], t.parent)
+    .part(`${t.name}Front`, [t.x, l.frontY, t.front.z], t.parent)
+    .part(`${t.name}Back`, [t.x, l.backY, t.back.z], t.parent);
 }
 
 export function buildTrack(b: ModelBuilder, t: TrackSpec): void {
-  const r = trackRadius(t);
-  // Plate plus grouser bar; +Y is outward
-  const link = fuse([
-    [block(t.width, 0.03, t.pitch * 0.9, { bevel: 0.007 })],
-    [new BoxGeometry(t.width * 0.94, 0.022, t.pitch * 0.26), { at: [0, 0.022, 0] }],
-  ]);
-  // The lower run is only glimpsed between the wheels
-  const plain = new BoxGeometry(t.width, 0.04, t.pitch * 0.88);
-  const count = Math.round((t.z1 - t.z0) / t.pitch);
-  const run = (shape: BufferGeometry, outward: 1 | -1) => fuse(Array.from({ length: count }, (_, i) => [
-    shape, { at: [t.x, t.y + r * outward, t.z0 + (i + 0.5) * t.pitch], rot: [outward > 0 ? 0 : Math.PI, 0, 0] },
-  ] as const));
-  b.add(`${t.name}Top`, run(link, 1), LINK);
-  b.add(`${t.name}Low`, run(plain, -1), LINK);
-  for (const [end, z] of [['Front', t.z1], ['Back', t.z0]] as const) {
-    b.add(`${t.name}${end}`, fuse(Array.from({ length: t.linksPerTurn }, (_, i) => {
-      const a = ((i + 0.5) / t.linksPerTurn) * Math.PI * 2;
-      return [link, { at: [t.x, t.y + Math.cos(a) * r, z + Math.sin(a) * r], rot: [a, 0, 0] }] as const;
-    })), LINK);
-    b.add(`${t.name}${end}`, cylinder(r * 0.82, r * 0.82, t.width * 0.72, 14, 0.01).rotateZ(HALF_PI), DARK, { at: [t.x, t.y, z] });
-    b.add(`${t.name}${end}`, hub(r * 0.72, t.width * 0.8), MECH, { at: [t.x + Math.sign(t.x) * t.width * 0.06, t.y, z], rot: [0, t.x > 0 ? 0 : Math.PI, 0] });
+  const l = trackLayout(t);
+  // Steel shoe with two offset rubber pads; +Y is outward
+  const shoe = new BoxGeometry(t.width, 0.028, t.pitch * 0.88);
+  const pad = new BoxGeometry(t.width * 0.43, 0.024, t.pitch * 0.5);
+  const side = t.width * 0.25;
+  const pads = fuse([[pad, { at: [side, 0.023, t.pitch * 0.12] }], [pad, { at: [-side, 0.023, -t.pitch * 0.12] }]]);
+  for (const [end, z, y, r, links] of [
+    ['Front', t.front.z, l.frontY, l.frontR, t.front.links], ['Back', t.back.z, l.backY, l.backR, t.back.links],
+  ] as const) {
+    const part = `${t.name}${end}`;
+    const places = Array.from({ length: links }, (_, i) => {
+      const a = ((i + 0.5) / links) * Math.PI * 2;
+      return { at: [t.x, y + Math.cos(a) * r, z + Math.sin(a) * r], rot: [a, 0, 0] } as const;
+    });
+    b.add(part, fuse(places.map((p) => [shoe, p] as const)), LINK);
+    b.add(part, fuse(places.map((p) => [pads, p] as const)), PAD);
+    b.add(part, cylinder(r - 0.02, r - 0.02, t.width * 0.8, 14, 0.01).rotateZ(HALF_PI), DARK, { at: [t.x, y, z] });
+    b.add(part, cylinder(r * 0.5, r * 0.5, t.width * 0.94, 10, 0.01).rotateZ(HALF_PI), MECH, { at: [t.x, y, z] });
   }
-  // Road wheels between the wraps never need to turn visibly: they are plain drums
-  const inner = t.z1 - t.z0 - r * 1.6;
-  const wheel = r * 0.72;
-  for (let i = 0; i < t.roadWheels; i++) {
-    const z = t.z0 + r * 0.8 + (inner * (i + 0.5)) / t.roadWheels;
-    b.add(t.parent, cylinder(wheel, wheel, t.width * 0.78, 14, 0.012).rotateZ(HALF_PI), DARK, { at: [t.x, t.y - r + wheel + 0.02, z] });
-    b.add(t.parent, cylinder(wheel * 0.55, wheel * 0.55, t.width * 0.86, 10, 0.012).rotateZ(HALF_PI), MECH, { at: [t.x, t.y - r + wheel + 0.02, z] });
-  }
+  // The top run leans along the upper tangent of the two wheels
+  const cs = Math.cos(l.slope);
+  const sn = Math.sin(l.slope);
+  const count = Math.round((t.front.z - t.back.z) * Math.cos(l.slope / 2) / l.topPitch);
+  const top = Array.from({ length: count }, (_, i) => {
+    const s = (i + 0.5) * l.topPitch;
+    return { at: [t.x, l.backY + l.backR * cs + s * sn, t.back.z - l.backR * sn + s * cs], rot: [-l.slope, 0, 0] } as const;
+  });
+  b.add(`${t.name}Top`, fuse(top.map((p) => [shoe, p] as const)), LINK);
+  b.add(`${t.name}Top`, fuse(top.map((p) => [pads, p] as const)), PAD);
+  // The run on the ground is only glimpsed, so it stands still
+  b.add(t.parent, new BoxGeometry(t.width, 0.05, t.front.z - t.back.z), LINK, { at: [t.x, 0.03, (t.front.z + t.back.z) / 2] });
 }
 
-/** Advance the loop; `travel` is the distance the ground has moved past, in tiles. */
-export function runTrack(p: Poses, t: TrackSpec, names: readonly [string, string, string, string], travel: number): void {
-  const shift = travel - Math.floor(travel / t.pitch) * t.pitch;
-  p[names[0]].z = shift;
-  p[names[1]].z = -shift;
-  const spin = travel / trackRadius(t);
-  p[names[2]].rx = spin;
-  p[names[3]].rx = spin;
+/**
+ * Advance the loop; `travel` is the distance the ground has moved past, in tiles. `names`: top, front, back.
+ * The pads touch the ground, so it is their outer face that keeps its speed, not the links they sit on.
+ */
+export function runTrack(p: Poses, l: TrackLayout, names: readonly [string, string, string], travel: number): void {
+  const run = travel * (l.frontR / l.frontY);
+  const shift = run - Math.floor(run / l.topPitch) * l.topPitch;
+  p[names[0]].z = shift * Math.cos(l.slope);
+  p[names[0]].y = shift * Math.sin(l.slope);
+  p[names[1]].rx = travel / l.frontY;
+  p[names[2]].rx = travel / l.backY;
 }

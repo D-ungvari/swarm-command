@@ -1,3 +1,7 @@
+import { board, isBunker } from './CargoSystem';
+import { isTumor, plantTumor, tumorReady, tumorSpot } from './CreepTumorSystem';
+import { cargoCapacity, cargoCount, loadedInto, prodUnitType } from '../ecs/components';
+import { CREEP_TUMOR_COST } from '../constants';
 import { calldownMule, isMule } from './OrbitalSystem';
 import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
@@ -416,7 +420,7 @@ function claimNewUnits(world: World): void {
     }
     if (armySet.has(eid) || harassEids.has(eid) || scoutEids.has(eid)
         || defenseEids.has(eid) || harassSquad1.has(eid) || harassSquad2.has(eid)
-        || vanguardEids.has(eid) || terranArmyEids.has(eid) || inExpansionDefense) continue;
+        || garrisonEids.has(eid) || vanguardEids.has(eid) || terranArmyEids.has(eid) || inExpansionDefense) continue;
 
     armySet.add(eid);
   }
@@ -799,6 +803,17 @@ function isBuildingNow(world: World, type: BuildingType): boolean {
   return false;
 }
 
+function queensDue(world: World): boolean {
+  if (!hasCompletedBuilding(world, currentAIFaction, BuildingType.SpawningPool)) return false;
+  let queens = queenEids.size;
+  let idleHall = false;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !isHatchType(buildingType[eid]) || buildState[eid] !== BuildState.Complete) continue;
+    if (prodUnitType[eid] === UnitType.Queen) queens++; else idleHall = true;
+  }
+  return idleHall && queens < Math.min(4, countAIBases(world) + 1);
+}
+
 function runMacroManagement(
   world: World,
   map: MapData,
@@ -835,6 +850,14 @@ function runMacroManagement(
   }
 
   if (currentAIFaction === Faction.Terran && runOrbitals(world, res, gameTime)) return;
+
+  // Without a Spawning Pool there are no Queens and no army: once the natural is down, save for it
+  if (currentAIFaction === Faction.Zerg && gameTime > 45 && res.minerals < 200 && basesStarted(world) > 1 && countBuildings(world, BuildingType.SpawningPool) === 0) return;
+
+  // A Queen for every base and one more for creep come before anything else that costs minerals
+  if (currentAIFaction === Faction.Zerg && defenseEids.size === 0 && queensDue(world)) {
+    if (!aiQueueUnit(world, UnitType.Queen, resources) && res.minerals < UNIT_DEFS[UnitType.Queen]!.costMinerals) return;
+  }
 
   // Bases go down on a clock, and everything else waits until this one is paid for
   savingForBase = defenseEids.size === 0 && basesStarted(world) < basesDue(gameTime) && expansionCount < expansionLocations.length;
@@ -1219,6 +1242,8 @@ export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Fa
   expansionDefenseEids = new Map();
   aiBuildingsPlaced = new Set();
   terranBuildingsPlaced = new Set();
+  bunkerSites.clear();
+  garrisonEids.clear();
   harassSquad1 = new Set();
   harassSquad2 = new Set();
   vanguardEids = new Set();
@@ -1912,49 +1937,112 @@ function estimateThreatLevel(world: World): number {
 // ─────────────────────────────────────────
 // B.7 — AI Ability Usage
 // ─────────────────────────────────────────
-function manageQueens(world: World, gameTime: number, map: MapData): void {
+function manageQueens(world: World, gameTime: number, map: MapData, spawnBuildingFn: SpawnBuildingFn): void {
   if (currentAIFaction !== Faction.Zerg) return;
   if (world.nextEid >= MAX_ENTITIES - 50) return;
 
-  // Auto-produce Queens: 1 per base
-  const baseCount = countAIBases(world);
-  if (queenEids.size < baseCount && cachedResources) {
-    aiQueueUnit(world, UnitType.Queen, cachedResources);
+  // Every Queen has a hatchery of her own; spare ones double up from the main on
+  const halls: number[] = [];
+  for (let h = 1; h < world.nextEid; h++) {
+    if (hasComponents(world, h, BUILDING) && faction[h] === currentAIFaction && isHatchType(buildingType[h]) && buildState[h] === BuildState.Complete && hpCurrent[h] > 0) halls.push(h);
   }
-
-  // Inject and position Queens near Hatcheries
+  if (halls.length === 0) return;
+  let rank = -1;
   for (const eid of queenEids) {
     if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-
-    // Find nearest Hatchery that needs inject
-    let nearestHatch = 0;
-    let bestDist = Infinity;
-    for (let h = 1; h < world.nextEid; h++) {
-      if (!hasComponents(world, h, BUILDING)) continue;
-      if (faction[h] !== currentAIFaction) continue;
-      if (!isHatchType(buildingType[h])) continue;
-      if (buildState[h] !== BuildState.Complete) continue;
-      if (hpCurrent[h] <= 0) continue;
-      const d = (posX[h] - posX[eid]) ** 2 + (posY[h] - posY[eid]) ** 2;
-      if (d < bestDist) { bestDist = d; nearestHatch = h; }
-    }
-    if (nearestHatch === 0) continue;
+    rank++;
+    const home = halls[rank % halls.length];
+    const distance = Math.hypot(posX[home] - posX[eid], posY[home] - posY[eid]);
 
     // Inject if energy available and Hatchery not already injected
-    if (energy[eid] >= INJECT_LARVA_COST && injectTimer[nearestHatch] <= 0) {
+    const layer = creepLayer(world, eid);
+    if (energy[eid] >= INJECT_LARVA_COST && injectTimer[home] <= 0 && !layer && distance <= QUEEN_LEASH) {
       if (spendAPM(APM_COST_MACRO)) {
         energy[eid] -= INJECT_LARVA_COST;
-        injectTimer[nearestHatch] = gameTime + INJECT_LARVA_TIME;
+        injectTimer[home] = gameTime + INJECT_LARVA_TIME;
       }
+    } else if (energy[eid] >= CREEP_TUMOR_COST && (layer || energy[eid] >= 2 * INJECT_LARVA_COST) && countTumors(world) < MAX_STARTER_TUMORS && spendAPM(APM_COST_MACRO)) {
+      // Injects first; spare energy goes into creep
+      const spot = tumorSpot(map, posX[eid], posY[eid], ...towardsEnemy(), 3);
+      if (spot) plantTumor(world, eid, spot.x, spot.y, map, gameTime, spawnBuildingFn);
     }
 
-    // Path Queen home if too far from any Hatchery (> 8 tiles)
-    const homeDist = 8 * TILE_SIZE;
-    if (bestDist > homeDist * homeDist && movePathIndex[eid] < 0) {
+    if (distance > QUEEN_LEASH && movePathIndex[eid] < 0) {
       commandMode[eid] = CommandMode.Move;
-      pathTo(eid, posX[nearestHatch], posY[nearestHatch], map);
+      pathTo(eid, posX[home], posY[home], map);
     }
   }
+}
+
+const QUEEN_LEASH = 8 * TILE_SIZE;
+
+/** Queens lay tumors until this many stand; from there each one spreads by itself. */
+const MAX_STARTER_TUMORS = 6;
+
+/** The Queens beyond one per base look after creep, unless enough of it stands already. */
+function creepLayer(world: World, queen: number): boolean {
+  let rank = 0;
+  for (const eid of queenEids) { if (eid === queen) break; rank++; }
+  return (rank === 1 || rank >= countAIBases(world)) && queenEids.size > 1 && countTumors(world) < MAX_STARTER_TUMORS;
+}
+
+function countTumors(world: World): number {
+  let count = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) if (isTumor(eid) && faction[eid] === currentAIFaction && hpCurrent[eid] > 0 && hasComponents(world, eid, BUILDING)) count++;
+  return count;
+}
+
+function towardsEnemy(): [number, number] {
+  const at = tileToWorld(playerBaseTile.col, playerBaseTile.row);
+  return [at.x, at.y];
+}
+
+/** Chain creep towards the enemy, stopping short of their base. */
+function spreadCreep(world: World, map: MapData, gameTime: number, spawnBuildingFn: SpawnBuildingFn): void {
+  const [goalX, goalY] = towardsEnemy();
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!tumorReady(eid, gameTime) || faction[eid] !== currentAIFaction || !hasComponents(world, eid, BUILDING)) continue;
+    if (Math.hypot(posX[eid] - goalX, posY[eid] - goalY) < 30 * TILE_SIZE || !spendAPM(APM_COST_MACRO)) continue;
+    // A little sideways variety keeps the chains from running into one line
+    const spread = ((eid % 3) - 1) * 12 * TILE_SIZE;
+    const spot = tumorSpot(map, posX[eid], posY[eid], goalX + spread, goalY - spread);
+    if (spot) plantTumor(world, eid, spot.x, spot.y, map, gameTime, spawnBuildingFn);
+  }
+}
+
+/** One bunker in front of each outer base, kept full of Marines. */
+const bunkerSites = new Set<number>();
+const garrisonEids = new Set<number>();
+
+function runBunkers(world: World, map: MapData, resources: Record<number, PlayerResources>, gameTime: number, spawnBuildingFn: SpawnBuildingFn): void {
+  if (gameTime < 150) return;
+  const [goalX, goalY] = towardsEnemy();
+  for (let i = 0; i < Math.min(2, expansionCount); i++) {
+    if (bunkerSites.has(i) || terranArmyEids.size < 4) continue;
+    const loc = expansionLocations[i];
+    const at = tileToWorld(loc.col, loc.row);
+    const angle = Math.atan2(goalY - at.y, goalX - at.x);
+    if (aiBuildBuilding(world, BuildingType.Bunker, Math.round(loc.col + Math.cos(angle) * 7), Math.round(loc.row + Math.sin(angle) * 7), map, resources, spawnBuildingFn)) bunkerSites.add(i);
+  }
+  for (const eid of garrisonEids) if (!entityExists(world, eid) || hpCurrent[eid] <= 0) garrisonEids.delete(eid);
+  let free = [...garrisonEids].filter((eid) => loadedInto[eid] === 0);
+  for (let bunker = 1; bunker < world.nextEid; bunker++) {
+    if (!hasComponents(world, bunker, BUILDING) || !isBunker(bunker) || faction[bunker] !== currentAIFaction || hpCurrent[bunker] <= 0 || buildState[bunker] !== BuildState.Complete) continue;
+    const near = (a: number, b: number): number => Math.hypot(posX[a] - posX[bunker], posY[a] - posY[bunker]) - Math.hypot(posX[b] - posX[bunker], posY[b] - posY[bunker]);
+    const wanted = cargoCapacity[bunker] - cargoCount[bunker];
+    const coming = free.sort(near).slice(0, wanted);
+    if (coming.length < wanted && terranArmyEids.size > 4) {
+      const recruit = [...terranArmyEids].filter((eid) => unitType[eid] === UnitType.Marine && hpCurrent[eid] > 0).sort(near)[0];
+      if (recruit !== undefined) { terranArmyEids.delete(recruit); garrisonEids.add(recruit); coming.push(recruit); }
+    }
+    free = free.filter((eid) => !coming.includes(eid));
+    for (const eid of coming) {
+      if (Math.hypot(posX[eid] - posX[bunker], posY[eid] - posY[bunker]) <= 3 * TILE_SIZE) board(world, bunker, eid);
+      else if (movePathIndex[eid] < 0) { commandMode[eid] = CommandMode.Move; targetEntity[eid] = -1; pathTo(eid, posX[bunker], posY[bunker], map); }
+    }
+  }
+  // Nobody to guard any more: back to the army
+  for (const eid of free) garrisonEids.delete(eid);
 }
 
 function runAIAbilities(world: World, _gameTime: number): void {
@@ -2005,6 +2093,8 @@ function runTerranAI(
 
   // Macro management (worker production, supply, idle workers)
   runMacroManagement(world, map, resources, gameTime, spawnBuildingFn);
+
+  runBunkers(world, map, resources, gameTime, spawnBuildingFn);
 
   // Clean up dead army units
   for (const eid of [...terranArmyEids]) {
@@ -2117,6 +2207,12 @@ export function aiSystem(
   // Macro management (idle workers, supply, worker production, tech buildings)
   runMacroManagement(world, map, resources, gameTime, spawnBuildingFn);
 
+  // Injects and creep before the army gets to spend the action budget
+  if (currentAIFaction === Faction.Zerg) {
+    manageQueens(world, gameTime, map, spawnBuildingFn);
+    spreadCreep(world, map, gameTime, spawnBuildingFn);
+  }
+
   // Rebuild critical buildings if destroyed
   checkCriticalBuildings(world, map, resources, spawnBuildingFn);
 
@@ -2199,8 +2295,6 @@ export function aiSystem(
     runCombatAwareness(world, map, gameTime);
   }
 
-  // Queen management (inject, positioning, auto-produce)
-  manageQueens(world, gameTime, map);
 
   // B.7 — AI ability usage (APM-gated)
   runAIAbilities(world, gameTime);
@@ -2528,7 +2622,7 @@ function findAttackTarget(world: World): { x: number; y: number } {
     // Look for visible enemy buildings near this unit
     for (let other = 1; other < world.nextEid; other++) {
       if (!hasComponents(world, other, POSITION | BUILDING)) continue;
-      if (faction[other] !== enemyFaction) continue;
+      if (faction[other] !== enemyFaction || isTumor(other)) continue;
       if (hpCurrent[other] <= 0) continue;
       const dx = posX[other] - posX[eid];
       const dy = posY[other] - posY[eid];

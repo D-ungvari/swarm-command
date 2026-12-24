@@ -2,6 +2,7 @@ import {
   blendAll, clamp01, ellipsoid, Detail, horn, limb, mirrorX, noise3, ring, S, smooth, sphere, tint,
   type Model, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
+import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { barb, sleeve, sleeveStations, sweep, tone } from './broodKit';
 import {
@@ -34,7 +35,7 @@ const SWELLS = ['swell0', 'swell1', 'swell2', 'swell3'] as const;
 const BURSTS = [0.05, 0.32, 0.18, 0.45] as const;
 const BALLS = ['ball', 'ballUL', 'ballUR', 'ballDL', 'ballDR'] as const;
 /** Radius of the eyes on the stalks. */
-const CROWN = 0.115;
+const CROWN = 0.09;
 const STALKS = [['stalkFL', 'tipFL'], ['stalkFR', 'tipFR'], ['stalkBL', 'tipBL'], ['stalkBR', 'tipBR']] as const;
 const TRAILS = [['trailL0', 'trailL1'], ['trailR0', 'trailR1'], ['trailM0', 'trailM1']] as const;
 
@@ -56,21 +57,59 @@ const IRIS: Surface = { color: 0xffa026, metal: 0, rough: 0.08, glow: 0.8, detai
 const IRIS_RIM = tint(IRIS, 0x7a2c10, { glow: 0.1 });
 const WET = tint(IRIS, 0x2c0c10, { glow: 0 });
 const PUPIL = tint(IRIS, 0x080304, { rough: 0.05, glow: 0 });
+/** Hood of the eyes on the stalks. */
+const LID = tint(S.chitin, 0x2a1618, { rough: 0.4 });
 
-/**
- * Eyeball looking down +Z, coloured in rings around its pole; the pupil is a shape of its own, so it stays sharp. `crown`: with a wide
- * iris and a round pupil in the paint, which hold from far off.
- */
-function lens(r: number, segments: number, crown = false): Sculpt {
+/** Eyeball looking down +Z, coloured in rings around its pole; the pupil is a shape of its own, so it stays sharp. */
+function lens(r: number, segments: number): Sculpt {
   if (skeleton.on) return stubSculpt();
   const geometry = sphere(r, segments).rotateX(Math.PI / 2);
   const at = geometry.getAttribute('position');
   const surfaces: Surface[] = [];
   for (let i = 0; i < at.count; i++) {
-    const d = at.getZ(i) < 0 ? 2 : Math.hypot(at.getX(i), at.getY(i)) / r / (crown ? 1.4 : 1);
-    surfaces.push(crown && d < 0.25 ? PUPIL : d < 0.62 ? tone(IRIS, IRIS_RIM, (d - 0.38) * 3) : tone(IRIS_RIM, WET, (d - 0.62) * 5));
+    const d = at.getZ(i) < 0 ? 2 : Math.hypot(at.getX(i), at.getY(i)) / r;
+    surfaces.push(d < 0.62 ? tone(IRIS, IRIS_RIM, (d - 0.38) * 3) : tone(IRIS_RIM, WET, (d - 0.62) * 5));
   }
   return { geometry, surfaces, occlusion: new Float32Array(at.count).fill(1) };
+}
+
+/**
+ * Eye of the crown, looking down +Z with its slit along Y: one smooth skin whose rings follow the slit, the iris and the lid, so that
+ * these stay in the reduced models, where loose small pieces are left out.
+ */
+function crownEye(r: number): Sculpt {
+  if (skeleton.on) return stubSculpt();
+  const around = 8;
+  // Angle from the pole across and along the slit, and the colour of each ring
+  const rings: ReadonlyArray<readonly [number, number, Surface]> = [
+    [0.3, 0.8, PUPIL], [0.4, 0.92, IRIS], [1.0, 1.08, IRIS], [1.1, 1.18, LID],
+  ];
+  // Plain rings round the back: the lighter levels can save on these instead of on the slit
+  const plain = Array.from({ length: 13 }, (_, i) => [1 + (i + 1) * 0.15, 1.14 + (i + 1) * 0.14, LID] as const);
+  const points: number[] = [0, 0, 1];
+  const surfaces: Surface[] = [PUPIL];
+  const index: number[] = [];
+  const all = [...rings, ...plain];
+  all.forEach(([across, along_, surface], k) => {
+    for (let i = 0; i < around; i++) {
+      const a = (i / around) * Math.PI * 2;
+      const angle = 1 / Math.hypot(Math.cos(a) / across, Math.sin(a) / along_);
+      points.push(Math.sin(angle) * Math.cos(a), Math.sin(angle) * Math.sin(a), Math.cos(angle));
+      surfaces.push(surface);
+      const [here, next] = [1 + k * around + i, 1 + k * around + ((i + 1) % around)];
+      if (k === 0) index.push(0, here, next);
+      else index.push(here - around, here, next, here - around, next, next - around);
+    }
+  });
+  points.push(0, 0, -1);
+  surfaces.push(LID);
+  const [last, end] = [1 + (all.length - 1) * around, 1 + all.length * around];
+  for (let i = 0; i < around; i++) index.push(last + i, end, last + ((i + 1) % around));
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(points.map((v) => v * r), 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(points, 3));
+  geometry.setIndex(index);
+  return { geometry, surfaces, occlusion: new Float32Array(surfaces.length).fill(1) };
 }
 
 /** Swift watcher: a slim gas hull under a crown of stalked eyes, behind a cluster of eyes that all look for themselves. */
@@ -197,14 +236,8 @@ export function overseer(): Model {
     });
     const tip = points[3];
     const yaw = Math.atan2(tip[0], tip[2] - 0.1);
-    const placed = { at: tip, rot: [-1.05, yaw, 0] as Vec3 };
-    b.addSculpt(names[1], lens(CROWN, 11, true), placed);
-    // Hooked lashes hold the ball from below
-    const out: Vec3 = [Math.sin(yaw), 0, Math.cos(yaw)];
-    for (const [across, along_] of [[1, 0.1], [-1, 0.1], [0, 1]] as const) {
-      const p = (r: number, y: number): Vec3 => [tip[0] + (out[2] * across + out[0] * along_) * r, tip[1] + y, tip[2] + (out[2] * along_ - out[0] * across) * r];
-      b.add(names[1], horn([p(CROWN * 0.3, -CROWN * 0.95), p(CROWN * 1.08, -CROWN * 0.35), p(CROWN * 1.3, CROWN * 0.5)], 0.022, 0.001, 3, 2), S.claw);
-    }
+    const placed = { at: tip, rot: [-1.15, yaw, 0] as Vec3 };
+    b.addSculpt(names[1], crownEye(CROWN), placed);
   });
 
   // Narrow gliding fins, swept far back along the tail
@@ -333,7 +366,16 @@ export function overseer(): Model {
       p.body.ry = 0.9 * d;
       p.lid.rx = 0.85 * smooth(d * 2 - 0.8);
       for (let i = 0; i < 5; i++) { p[BALLS[i]].rx = -0.5 * smooth(d * 3); p[BALLS[i]].ry = Math.sin(i * 2.3) * 0.5; }
-      for (let i = 0; i < 4; i++) { p[STALKS[i][0]].rx = -0.9 * drop + jolt * 0.3; p[STALKS[i][1]].rx = -0.8 * drop - jolt * 0.4; }
+      // The stalks whip once, then fall limp; the hull lies on its right side, so the left ones have further to drop
+      const limp = smooth(d * 1.9 - 0.55);
+      for (let i = 0; i < 4; i++) {
+        const [root, tip] = STALKS[i];
+        const left = i % 2 === 0;
+        const back = i >> 1;
+        p[root].rx = jolt * 0.3 + (back ? 0.25 : 0.75) * limp; p[tip].rx = -jolt * 0.4 + 0.55 * limp;
+        p[root].ry = 0; p[tip].ry = 0;
+        p[root].rz = (left ? -1.25 : 0.05) * limp; p[tip].rz = (left ? -0.7 : 0.1) * limp;
+      }
       p.finL.rz = 0.9 * drop + jolt * 0.2; p.finR.rz = -0.9 * drop + jolt * 0.2;
     }
   });

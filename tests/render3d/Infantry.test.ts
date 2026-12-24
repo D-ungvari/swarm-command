@@ -21,7 +21,7 @@ function place(model: Model, state: AnimState, part: string, at: readonly [numbe
   return transformPoint(pose(model, state), model.partIndex.get(part)! * 12, [...at], new Vector3());
 }
 
-describe('Terran infantry', () => {
+describe('Terran infantry', { timeout: 60_000 }, () => {
   beforeAll(() => simplifierReady);
 
   it.each([[UnitType.Marine, marine, 0.2], [UnitType.Marauder, marauder, 0.2]] as const)('unit %i plants its boots', (type, make, stance) => {

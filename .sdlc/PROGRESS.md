@@ -146,7 +146,7 @@ Six matches of 14 minutes with the same new Watchdog, before and after: 213 repo
 Known: Drones called to arms are called and stood down in turn (`callToArms`, match 3:44 upper left at 10:49).
 
 ## Zerg models, round three
-The Zergling is one light red wedge over dark legs and runs with planted feet (slide 3 % on average, 8 % before); the Overlord is 15 % smaller; the Overseer has a narrow hull and a crown of eyes on stalks; the Lurker carries dark chevrons on red plates and a fan of pale horns.
+The Zergling carries four light red bands over a dark body, holds its pale sickles out beside the head and runs with planted feet (slide 3 % on average, 8 % before); the Overlord is 15 % smaller; the Overseer has a narrow hull and a crown of eyes on stalks; the Lurker carries dark chevrons on red plates and a fan of pale horns.
 
 ## Queen and Viper, round three
 The Queen reads as one line from a broad crown to her eggs, and her healing starts at the pouch under her jaw; the Viper has a trunk, a hooked beak under a hood with sulphur glands, and two broad wings.

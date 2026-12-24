@@ -31,6 +31,10 @@ export interface Bodies {
 }
 
 /** One attack at the moment its shot leaves or its blow lands. The renderer keeps one and fills it in anew every time. */
+const TONGUE_JOINTS = 8;
+/** Seconds a transfusion flows. */
+const STREAM = 0.5;
+
 export interface AttackShot {
   look: WeaponLook;
   attacker: number;
@@ -48,6 +52,8 @@ export interface AttackShot {
   range: number;
   x: number; y: number; z: number;
   radius: number;
+  /** Width and brightness of streaks and flashes: several shooters behind one slit would add up to a white bar. */
+  slender: number;
 }
 
 /** Something on its way to a target. Streaks are drawn by the graphics card and only wait here for their hit. */
@@ -177,11 +183,11 @@ export class CombatEffects {
       const ux = (toX - fx) / distance;
       const uy = (toY - fy) / distance;
       const uz = (toZ - fz) / distance;
-      if (!shot.veiled) this.muzzle(look, fx, fy, fz, ux, uy, uz, delay, i);
+      if (!shot.veiled) this.muzzle(look, fx, fy, fz, ux, uy, uz, delay, i, shot.slender);
       const f = this.flight(look, shot.attacker, target, fx, fy, fz, at, this.now + delay, flight, shot.damage / shots);
       f.stray = stray;
       f.arc = (look.arc ?? 0) * distance * (look.delivery === 'missile' ? 0.6 + random() * 0.8 : 1);
-      if (look.delivery === 'streak') this.streak(look, fx, fy, fz, toX, toY, toZ, flight, delay);
+      if (look.delivery === 'streak') this.streak(look, fx, fy, fz, toX, toY, toZ, flight, delay, shot.slender);
       else if (look.delivery === 'laser') {
         p.spawn(Sprite.Tracer, { x: fx, y: fy, z: fz, toX, toY, toZ, life: 0.07, flight: 0.05, length: distance * 0.75, size: look.size * 2.6, color: look.color, gain: 1.4, alpha: 0.5 });
         p.spawn(Sprite.Tracer, { x: fx, y: fy, z: fz, toX, toY, toZ, life: 0.07, flight: 0.05, length: distance * 0.7, size: look.size, color: 0xff8060, gain: 2.2 });
@@ -191,7 +197,7 @@ export class CombatEffects {
     }
   }
 
-  private streak(look: WeaponLook, x: number, y: number, z: number, toX: number, toY: number, toZ: number, flight: number, delay: number): void {
+  private streak(look: WeaponLook, x: number, y: number, z: number, toX: number, toY: number, toZ: number, flight: number, delay: number, slender = 1): void {
     const p = this.particles;
     // The faster, the longer it is drawn: at such speeds the eye sees a stroke, not a dot
     const length = Math.max(look.length ?? 1, Math.min(2.4, Math.hypot(toX - x, toY - y, toZ - z) * 0.32));
@@ -199,15 +205,15 @@ export class CombatEffects {
       p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.9, delay, size: look.size * 1.9, color: look.color, gain: 0.9, alpha: 0.5 });
       p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size, color: look.color, gain: 0.95, additive: 0 });
     } else {
-      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.15, delay, size: look.size * 3.2, color: look.color, gain: 1, alpha: 0.42 });
-      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size, color: look.color, gain: 3.2 });
+      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length: length * 1.15, delay, size: look.size * 3.2 * slender, color: look.color, gain: slender, alpha: 0.42 });
+      p.spawn(Sprite.Tracer, { x, y, z, toX, toY, toZ, life: flight, flight, length, delay, size: look.size * slender, color: look.color, gain: 3.2 * slender });
     }
     if (look.vapour) p.spawn(Sprite.Beam, { x, y, z, toX, toY, toZ, life: 0.34, delay: delay + flight * 0.6, size: look.size * 0.5, endSize: look.size * 2.4, color: look.color, gain: 0.35, alpha: 0.24, additive: 0.3 });
   }
 
-  private muzzle(look: WeaponLook, x: number, y: number, z: number, ux: number, uy: number, uz: number, delay: number, index: number): void {
+  private muzzle(look: WeaponLook, x: number, y: number, z: number, ux: number, uy: number, uz: number, delay: number, index: number, slender = 1): void {
     const p = this.particles;
-    const size = look.flash * (index === 0 ? 1 : 0.75) * (0.85 + random() * 0.3);
+    const size = look.flash * slender * (index === 0 ? 1 : 0.75) * (0.85 + random() * 0.3);
     switch (look.muzzle) {
       case 'star':
         p.spawn(Sprite.Star, { x: x + ux * 0.06, y: y + uy * 0.06, z: z + uz * 0.06, life: 0.055, delay, size: size * 1.5, endSize: size, color: look.color, gain: 1.7 });
@@ -515,6 +521,86 @@ export class CombatEffects {
     if (look.muzzle !== 'none') this.muzzle(look, x, y, z, 0, 1, 0, 0, 0);
   }
 
+  /** A living cord, such as the tongue of a Viper: wet flesh with a light edge, out to share `out` of the way. */
+  tongue(from: Point3, x: number, y: number, z: number, out: number, flesh = 0x4a1226, edge = 0xa8525e): void {
+    const dx = (x - from.x) * out;
+    const dy = (y - from.y) * out;
+    const dz = (z - from.z) * out;
+    const length = Math.hypot(dx, dz) || 1;
+    const p = this.particles;
+    // It ripples sideways as it is reeled in, least at both ends
+    const wave = (u: number): number => Math.sin(u * 11 - this.now * 34) * 0.07 * Math.sin(u * Math.PI);
+    let px = from.x;
+    let py = from.y;
+    let pz = from.z;
+    for (let i = 1; i <= TONGUE_JOINTS; i++) {
+      const u = i / TONGUE_JOINTS;
+      const side = wave(u);
+      const nx = from.x + dx * u - (dz / length) * side;
+      const ny = from.y + dy * u - Math.sin(u * Math.PI) * 0.12;
+      const nz = from.z + dz * u + (dx / length) * side;
+      const thick = 1.15 - u * 0.5 + (i === TONGUE_JOINTS ? 0.35 : 0);
+      p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: nx, toY: ny, toZ: nz, life: 0.025, size: 0.13 * thick, color: flesh, gain: 0.8, alpha: 1, additive: 0 });
+      p.spawn(Sprite.Beam, { x: px, y: py + 0.03, z: pz, toX: nx, toY: ny + 0.03, toZ: nz, life: 0.025, size: 0.045 * thick, color: edge, gain: 0.8, alpha: 0.7, additive: 0 });
+      px = nx; py = ny; pz = nz;
+    }
+  }
+
+  /** A Queen gives of her own strength: a stream of bright drops, and whoever gets it glows and gives off motes. `since` counts from the cast. */
+  transfusion(from: Point3, patient: number, since: number, dt: number): void {
+    const { bodies, particles: p } = this;
+    if (!bodies || bodies.height[patient] === 0) return;
+    const x = bodies.x[patient];
+    const y = bodies.y[patient] + bodies.height[patient] * 0.55;
+    const z = bodies.z[patient];
+    const r = bodies.radius[patient];
+    if (since < STREAM) {
+      const length = Math.hypot(x - from.x, z - from.z);
+      const drops = Math.ceil(Math.min(14, 4 + length * 2));
+      for (let i = 0; i < drops; i++) {
+        // Each drop leaves a little after the one before; all of them land within the stream's time
+        const u = (since - (i / drops) * STREAM * 0.55) / (STREAM * 0.45);
+        if (u <= 0 || u >= 1) continue;
+        const sway = Math.sin(i * 2.4 + since * 14) * 0.13 * Math.sin(u * Math.PI);
+        const at = { x: from.x + (x - from.x) * u + sway, y: from.y + (y - from.y) * u + Math.sin(u * Math.PI) * (0.35 + length * 0.07), z: from.z + (z - from.z) * u + sway, life: 0.025 };
+        p.spawn(Sprite.Drop, { ...at, size: 0.17 + (i % 3) * 0.05, color: 0xa8e83a, gain: 1, additive: 0.1 });
+        p.spawn(Sprite.Glow, { ...at, size: 0.5, color: 0x8ade30, gain: 0.45 });
+      }
+    }
+    const glow = Math.max(0, Math.min(1, (since - STREAM * 0.45) / 0.15)) * Math.max(0, 1 - (since - STREAM) / 0.7);
+    if (glow <= 0) return;
+    p.spawn(Sprite.Pool, { x, y: this.bursts.groundAt(x, z) + 0.04, z, life: 0.025, size: 1.2 + r * 2.2, color: 0x8ade30, gain: 0.35 * glow });
+    if (random() > dt * 34 * (0.4 + this.bursts.density * 0.6)) return;
+    const a = random() * TAU;
+    p.spawn(Sprite.Glow, { x: x + Math.cos(a) * r * 0.9, y: y - bodies.height[patient] * 0.3, z: z + Math.sin(a) * r * 0.9 + r * 0.3, vy: 1.1 + random() * 0.7, life: 0.55 + random() * 0.3, size: 0.15, endSize: 0.04, color: 0xc4f060, gain: 1.5, drag: 0.6 });
+  }
+
+  /** Stim: hot red vapour off the back of the suit, and an ember now and then. The suit itself keeps its colours. */
+  stimmed(x: number, y: number, z: number, r: number, dt: number): void {
+    if (random() > dt * 9 * (0.4 + this.bursts.density * 0.6)) return;
+    const p = this.particles;
+    const px = x + spread(r * 0.6);
+    const pz = z + spread(r * 0.6);
+    p.spawn(Sprite.Smoke, { x: px, y, z: pz, vx: spread(0.15), vy: 0.7 + random() * 0.4, vz: spread(0.15), life: 0.45 + random() * 0.25, size: 0.13, endSize: 0.4, color: 0xe86a48, endColor: 0x5a2a20, gain: 0.8, alpha: 0.2, additive: 0.35, drag: 0.8, spin: spread(1) });
+    if (random() < 0.4) p.spawn(Sprite.Spark, { x: px, y, z: pz, vx: spread(0.5), vy: 1.1 + random() * 0.7, vz: spread(0.5), life: 0.4, size: 0.05, color: 0xff6a40, gain: 1.8, drag: 1 });
+  }
+
+  /** A ship is torn out of space, or falls back into it: a ring of light around a short flash. */
+  warp(x: number, y: number, z: number, leaves: boolean): void {
+    const p = this.particles;
+    p.spawn(Sprite.Glow, { x, y, z, life: 0.22, size: 1.3, endSize: 2.4, color: 0x7ab8ff, gain: 0.8 });
+    p.spawn(Sprite.Ring, { x, y: y - 0.4, z, life: 0.4, size: leaves ? 3.4 : 0.6, endSize: leaves ? 0.4 : 4, color: 0x8ac4ff, gain: 0.75 });
+    for (let i = this.bursts.some(12); i > 0; i--) {
+      const a = random() * TAU;
+      const r = 0.7 + random() * 1.4;
+      const cx = Math.cos(a) * r;
+      const cz = Math.sin(a) * r;
+      const out = leaves ? -3 : 2.6;
+      p.spawn(Sprite.Spark, { x: x + cx, y: y + spread(0.5), z: z + cz, vx: cx * out, vz: cz * out, life: 0.24 + random() * 0.2, size: 0.09, color: 0xa8d4ff, gain: 2, drag: 1.5 });
+    }
+    this.bursts.dust(x, this.field.heightAt(x, z), z, 6, 0.9);
+  }
+
   /** Whether something is still on its way to this body. */
   inbound(eid: number): boolean {
     for (const f of this.flights) if (f.target === eid && !f.stray) return true;
@@ -528,10 +614,10 @@ export class CombatEffects {
   }
 
   /** Flights whose shape is a real model, drawn by the entity renderer. */
-  forEachThrown(draw: (x: number, y: number, z: number, heading: number, progress: number, seed: number) => void): void {
+  forEachThrown(draw: (x: number, y: number, z: number, heading: number, progress: number, seed: number, thrower: number) => void): void {
     for (const f of this.flights) {
       if (f.look.delivery !== 'brood' || this.now < f.start) continue;
-      draw(f.x, f.y, f.z, Math.atan2(f.tx + f.ox - f.fx, f.tz + f.oz - f.fz), (this.now - f.start) / f.duration, f.seed);
+      draw(f.x, f.y, f.z, Math.atan2(f.tx + f.ox - f.fx, f.tz + f.oz - f.fz), (this.now - f.start) / f.duration, f.seed, f.attacker);
     }
   }
 
@@ -631,10 +717,13 @@ export class CombatEffects {
       f.px = f.x; f.py = f.y; f.pz = f.z;
       return;
     }
-    const spacing = 0.24 / Math.max(0.35, this.bursts.density);
+    // A thrown body is to be seen itself; it only loses a few drops of slime
+    const brood = look.delivery === 'brood';
+    const spacing = (brood ? 0.6 : 0.24) / Math.max(0.35, this.bursts.density);
+    const size = brood ? look.size * 0.3 : look.size;
     while (f.trailed >= spacing) {
       f.trailed -= spacing;
-      p.spawn(Sprite.Drop, { x: f.x - ux * f.trailed + spread(0.05), y: f.y - uy * f.trailed, z: f.z - uz * f.trailed + spread(0.05), vx: ux * 3 + spread(0.5), vy: uy * 3 + spread(0.5), vz: uz * 3 + spread(0.5), life: 0.2 + random() * 0.14, size: look.size * (0.25 + random() * 0.25), endSize: 0.02, color: look.delivery === 'brood' ? 0x7a1c2a : look.color, gain: 0.85, additive: 0.1, gravity: 8 });
+      p.spawn(Sprite.Drop, { x: f.x - ux * f.trailed + spread(0.05), y: f.y - uy * f.trailed, z: f.z - uz * f.trailed + spread(0.05), vx: ux * 3 + spread(0.5), vy: uy * 3 + spread(0.5), vz: uz * 3 + spread(0.5), life: 0.2 + random() * 0.14, size: size * (0.25 + random() * 0.25), endSize: 0.02, color: brood ? 0x7a1c2a : look.color, gain: 0.85, additive: 0.1, gravity: 8 });
     }
   }
 
@@ -672,7 +761,7 @@ export class CombatEffects {
     const at = this.aim;
     at.x = x; at.y = y; at.z = z;
     const organic = look.tint === Tint.Acid;
-    if (look.blast > 0) bursts.explosion(at, look.blast, organic, look.color);
+    if (look.blast > 0) bursts.explosion(at, look.blast, organic || look.tint === Tint.Cold || look.mark === 'plasma' || look.mark === 'spore', look.color);
     else if (look.delivery === 'streak' && !look.solid) {
       p.spawn(Sprite.Star, { x: x - ux * 0.05, y, z: z - uz * 0.05, life: 0.07, size: 0.24 + look.weight * 0.55, color: look.color, gain: 1.9 });
     } else if (look.delivery === 'laser') {
@@ -755,16 +844,16 @@ export class CombatEffects {
         this.debris(at, 7, 0.4, 0x5a1410, true);
         this.debris(at, 3, 0.35, 0x5a6a86, false);
         this.bursts.sparks(at, 5, 0xffb060, 2.5);
-        this.splat(x, z, 0.42, 0x6a1210, 9);
+        this.bursts.gore(x, z, 0.36, 0x6a1210, 9);
       }
     } else {
       const wet = body?.wet ?? 0x7a1c2c;
       this.debris(at, Math.round(7 + size * 9), size, wet, true);
       this.debris(at, Math.round(3 + size * 4), size, body?.chips ?? 0x5a2a20, false);
       for (let i = this.bursts.some(3); i > 0; i--) {
-        this.particles.spawn(Sprite.Smoke, { ...at, vx: spread(1), vy: random(), vz: spread(1), life: 0.4, size: size * 0.6, endSize: size * 1.8, color: wet, alpha: 0.5, additive: 0, drag: 3 });
+        this.particles.spawn(Sprite.Smoke, { ...at, vx: spread(1), vy: random(), vz: spread(1), life: 0.4, size: size * 0.6, endSize: size * 1.8, color: body?.mist ?? 0x450f1c, alpha: 0.5, additive: 0, drag: 3 });
       }
-      if (onGround) this.splat(x, z, size * 1.35, wet, 11);
+      if (onGround) this.bursts.gore(x, z, size, wet, 11);
     }
   }
 
@@ -887,11 +976,11 @@ export class CombatEffects {
       }
     }
     if (!onGround) return;
-    this.splat(x, z, 1.55, 0x4f8014, 8);
+    this.splat(x, z, 1.55, 0x42680f, 8);
     for (let i = 0; i < 5; i++) {
       const a = random() * TAU;
       const r = 1.1 + random() * 0.9;
-      this.splat(x + Math.cos(a) * r, z + Math.sin(a) * r, 0.22 + random() * 0.26, 0x4f8014, 6);
+      this.splat(x + Math.cos(a) * r, z + Math.sin(a) * r, 0.22 + random() * 0.26, 0x42680f, 6);
       this.bursts.fumes(0xa8e040, x + Math.cos(a) * r * 0.6, floor + 0.1, z + Math.sin(a) * r * 0.6, 2);
     }
   }

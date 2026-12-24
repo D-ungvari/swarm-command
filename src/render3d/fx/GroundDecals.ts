@@ -89,10 +89,23 @@ export class GroundDecals {
             float n = n2(vQ * 3.0 + vParam * 40.0) * 0.6 + n2(vQ * 9.0 + vParam * 70.0) * 0.4;
             a = smoothstep(1.0, 0.2, r + (n - 0.5) * 0.7) * 0.8 * rim; c = mix(vec3(0.012), c, 0.15);
           } else if (vKind < 3.5) {
-            float n = n2(vQ * 3.4 + vParam * 40.0) * 0.7 + n2(vQ * 8.0 + vParam * 70.0) * 0.3;
-            float body = r + (n - 0.5) * 0.8 + (1.0 - rim) * 0.6;
-            a = smoothstep(0.85, 0.7, body) * 0.85;
-            c *= 0.3 + smoothstep(0.85, 0.6, body) * 0.25 + smoothstep(0.12, 0.0, abs(body - 0.62)) * 0.35;
+            // A pool with a wandering outline and droplets that ran out of it
+            float turn = vParam * 6.2832;
+            vec2 q = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * vQ;
+            q += (vec2(n2(q * 3.1 + vParam * 40.0), n2(q * 3.1 + vParam * 71.0 + 9.0)) - 0.5) * 0.36;
+            float depth = 0.64 - length(q * vec2(1.0, 1.0 + vParam * 0.35)) + (n2(q * 6.0 + vParam * 70.0) - 0.5) * 0.16;
+            for (float i = 0.0; i < 5.0; i++) {
+              float at = i * 1.2566 + h2(vec2(i, vParam)) * 1.1;
+              float far = 0.5 + h2(vec2(vParam, i + 3.0)) * 0.36;
+              float drop_ = 0.06 + h2(vec2(i + 7.0, vParam)) * 0.13 - length(q - vec2(cos(at), sin(at)) * far);
+              // Close ones flow into the pool
+              float k = clamp(0.5 + (drop_ - depth) * 4.0, 0.0, 1.0);
+              depth = mix(depth, drop_, k) + k * (1.0 - k) * 0.125;
+            }
+            a = smoothstep(-0.03, 0.13, depth) * 0.92 * rim;
+            // Thick in the middle, where the light lies on it as a dull sheen
+            float sheen = smoothstep(0.55, 0.85, n2(q * 5.0 + vParam * 23.0)) * smoothstep(0.08, 0.3, depth);
+            c *= 0.4 - smoothstep(0.0, 0.35, depth) * 0.16 + sheen * 0.22;
           } else if (vKind < 4.5) {
             // Four chevrons collapse onto the point
             float t = vParam;

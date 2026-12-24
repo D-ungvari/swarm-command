@@ -79,7 +79,7 @@ const UNITS: Partial<Record<number, WeaponLook>> = {
   [UnitType.Banshee]: { delivery: 'missile', color: 0xff8a3a, size: 0.13, speed: 21, burst: 4, gap: 0.07, muzzle: 'puff', flash: 0.38, blast: 0.27, weight: 0.45, tint: Tint.Hot, arc: 0.05 },
   [UnitType.Liberator]: { delivery: 'missile', color: 0x70f0d8, size: 0.13, speed: 19, burst: 2, gap: 0.08, muzzles: [1, 2], muzzle: 'puff', flash: 0.4, blast: 0.5, splash: 1.5, weight: 0.5, tint: Tint.Cold, arc: 0.14 },
   [UnitType.Battlecruiser]: { delivery: 'laser', color: 0xff4a30, size: 0.1, speed: 0, muzzles: [0, 6], alternate: true, muzzle: 'none', flash: 0.4, blast: 0, weight: 0.3, tint: Tint.Hot },
-  [UnitType.Raven]: { delivery: 'missile', color: 0x8fe0ff, size: 0.18, speed: 14, muzzle: 'puff', flash: 0.4, blast: 1, weight: 1, tint: Tint.Cold, arc: 0.1 },
+  [UnitType.Raven]: { delivery: 'missile', color: 0x8fe0ff, size: 0.18, speed: 14, muzzle: 'puff', flash: 0.4, blast: 0.3, weight: 0.4, tint: Tint.Cold, arc: 0.1, mark: 'ring' },
   [UnitType.AutoTurret]: { ...RIFLE, color: 0xffd070, size: 0.075, length: 1.2, burst: 4, gap: 0.045, flash: 0.5, stray: 0.06, weight: 0.32 },
   [UnitType.SCV]: { delivery: 'melee', swing: 'weld', color: 0xffc070, size: 0.3, speed: 0, muzzle: 'none', flash: 0.3, blast: 0, weight: 0.3, tint: Tint.Hot },
 
@@ -149,14 +149,18 @@ export function weaponLook(unitType: number, structureType: number, alternate: b
 /** Abilities that throw something without being an attack. */
 const YAMATO: WeaponLook = { delivery: 'glob', color: 0xff6a2a, size: 0.75, speed: 0, muzzle: 'cannon', flash: 1.5, blast: 1.7, weight: 1, tint: Tint.Hot, mark: 'crater' };
 const SNIPE: WeaponLook = { ...UNITS[UnitType.Ghost]!, color: 0x50e0ff, size: 0.09, length: 4, flash: 0.45, weight: 1 };
-const BILE: WeaponLook = { ...UNITS[UnitType.Ravager]!, size: 0.34, blast: 0.42, weight: 1 };
+const BILE: WeaponLook = { ...UNITS[UnitType.Ravager]!, size: 0.34, blast: 0.5, weight: 1 };
 
 const CHARGE: WeaponLook = { delivery: 'grenade', color: 0xff9a40, size: 0.2, speed: 0, muzzle: 'none', flash: 0, blast: 0.65, weight: 1, tint: Tint.Hot, mark: 'ring' };
+
+/** What a Viper spits: a clot of dark violet. */
+const CLOT: WeaponLook = { delivery: 'glob', color: 0xa05ae0, size: 0.26, speed: 22, muzzle: 'spit', flash: 0.4, blast: 0.5, weight: 0.3, tint: Tint.Plain, arc: 0.05, mark: 'spore' };
 
 export function abilityLook(unitType: number): WeaponLook {
   switch (unitType) {
     case UnitType.Reaper: return CHARGE;
     case UnitType.Battlecruiser: return YAMATO;
+    case UnitType.Viper: return CLOT;
     case UnitType.Ghost: return SNIPE;
     case UnitType.Ravager: return BILE;
     default: return UNITS[unitType] ?? DEFAULT;

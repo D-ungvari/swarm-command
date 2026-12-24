@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { DEFENDER_ZONE } from '../constants';
+import { DEFENDER_ZONE, NEURAL_PARASITE_DURATION } from '../constants';
 import { zoneState, zoneX, zoneY } from '../ecs/components';
 import { SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
@@ -196,7 +196,17 @@ export class WorldMarkers {
     };
     if (lockOnEndTime[eid] > time) beam(lockOnTarget[eid], 0xff5040, 0.05);
     if (snipeEnd[eid] > time) beam(snipeTarget[eid], 0x40d0ff, 0.035);
-    if (neuralEndTime[eid] > time) beam(neuralTarget[eid], 0xc060ff, 0.12);
+    const mind = neuralEndTime[eid] > time ? neuralTarget[eid] : 0;
+    if (mind > 0 && entities.drawn[mind] === 1 && entities.muzzleOf(eid, 0, muzzle)) {
+      const out = Math.min(1, (time - neuralEndTime[eid] + NEURAL_PARASITE_DURATION) / 0.15);
+      const toY = entities.y[mind] + entities.height[mind] * 0.6;
+      effects.tongue(muzzle, entities.x[mind], toY, entities.z[mind], out, 0x3a1450, 0xb868e8);
+      // What it sends runs along the cord into the mind of its victim
+      for (let i = 0; i < 3; i++) {
+        const u = (time * 1.1 + i / 3) % 1;
+        if (u < out) particles.spawn(Sprite.Glow, { x: muzzle.x + (entities.x[mind] - muzzle.x) * u, y: muzzle.y + (toY - muzzle.y) * u - Math.sin(u * Math.PI) * 0.12, z: muzzle.z + (entities.z[mind] - muzzle.z) * u, life: 0.025, size: 0.34, color: 0xc060ff, gain: 0.9 });
+      }
+    }
     if (causticTarget[eid] > 0) beam(causticTarget[eid], 0x9be82a, 0.14);
     if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0) this.healing(eid, targetEntity[eid], time, dt);
     const drip = (color: number, rate: number, alpha: number): void => {
@@ -236,15 +246,19 @@ export class WorldMarkers {
     particles.spawn(Sprite.Pool, { x: toX, y: entities.y[patient] + 0.05, z: toZ, life: 0.025, size: r * 3, color: 0x3ad080, gain: 0.1 + beat * 0.08 });
   }
 
-  /** A mine has picked its victim: a thin line between the two, seen by both sides even while the mine itself is hidden. It flickers faster towards the shot. */
+  /**
+   * A mine has picked its victim: a thin line between the two, seen by both sides even while the mine itself is hidden, and a mark
+   * around the victim: Blizzard made both easier to see for the sake of counterplay (patch 5.0.13). They flicker faster towards the shot. */
   private mineLock(mine: number, victim: number, time: number): void {
-    const { entities, particles, terrain } = this.view;
+    const { entities, particles, terrain, decals } = this.view;
     const x = entities.x[mine];
     const z = entities.z[mine];
     const charge = Math.min(1, (time - blowStart[mine]) / damagePoint(mine, false));
     const lit = 0.55 + 0.45 * Math.sin(charge * charge * 60);
     const toY = entities.y[victim] + 0.35;
-    particles.spawn(Sprite.Beam, { x, y: terrain.field.heightAt(x, z) + 0.2, z, toX: entities.x[victim], toY, toZ: entities.z[victim], life: 0.025, size: 0.028 + charge * 0.02, color: 0xff3a28, gain: 0.9 + lit * 0.9, alpha: 0.5 + lit * 0.4 });
+    const radius = (entities.radius[victim] + 0.25) * (1.5 - charge * 0.5);
+    decals.add(Decal.Hover, entities.x[victim], entities.z[victim], radius, 0xff3a28, 0.55 + lit * 0.45);
+    particles.spawn(Sprite.Beam, { x, y: terrain.field.heightAt(x, z) + 0.2, z, toX: entities.x[victim], toY, toZ: entities.z[victim], life: 0.025, size: 0.036 + charge * 0.024, color: 0xff3a28, gain: 0.9 + lit * 0.9, alpha: 0.5 + lit * 0.4 });
     particles.spawn(Sprite.Glow, { x: entities.x[victim], y: toY, z: entities.z[victim], life: 0.025, size: 0.12 + lit * 0.08, color: 0xff3a28, gain: 1.2 });
   }
 

@@ -1129,6 +1129,9 @@ export class Game {
   /** Ability projectiles; weapon attacks are drawn from the attacker's own muzzle. */
   private showProjectile(event: { fromX: number; fromY: number; toX: number; toY: number; unitType: number; speed: number; attacker?: number }): void {
     if (event.attacker !== undefined) return;
+    const tiles = 1 / TILE_SIZE;
+    if ((event.unitType === UnitType.Raven || event.unitType === UnitType.Battlecruiser)
+      && this.view.entities.castBolt(event.unitType, event.fromX * tiles, event.fromY * tiles, event.toX * tiles, event.toY * tiles, event.speed * tiles)) return;
     const { field } = this.view.terrain;
     const point = (px: number, py: number): { x: number; y: number; z: number } =>
       ({ x: px / TILE_SIZE, y: field.heightAtPx(px, py) + 0.8, z: py / TILE_SIZE });

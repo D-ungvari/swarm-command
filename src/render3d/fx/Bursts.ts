@@ -13,10 +13,25 @@ const random = Math.random;
 export const spread = (amount: number): number => (random() - 0.5) * 2 * amount;
 
 /** Small splashes under a fight; bigger marks have a limit of their own. */
-const MAX_DROPS = 48;
+const MAX_DROPS = 72;
 const MAX_MARKS = 160;
 /** A splash this close to an older one feeds it instead. */
-const DROP_MERGE = 0.32;
+const DROP_MERGE = 0.2;
+
+/** From one colour towards another. */
+function blend(a: number, b: number, k: number): number {
+  const mix = (shift: number): number => Math.round(((a >> shift) & 255) * (1 - k) + ((b >> shift) & 255) * k) << shift;
+  return mix(16) | mix(8) | mix(0);
+}
+
+/** A bright liquid turns dark as it soaks into the soil. */
+export function soaked(color: number): number {
+  const r = color >> 16;
+  const g = (color >> 8) & 255;
+  const b = color & 255;
+  const k = Math.min(1, 116 / Math.max(r, g, b, 1)) * 0.78;
+  return (Math.round(r * k + 9) << 16) | (Math.round(g * k + 6) << 8) | Math.round(b * k + 4);
+}
 
 /** The vocabulary of effects: sparks, chips, spray, dust, fire, marks on the ground. */
 export class Bursts {
@@ -67,29 +82,31 @@ export class Bursts {
     }
   }
 
-  explosion(at: Point3, scale: number, organic = false, color = organic ? 0x9dff3a : 0xffa040): void {
+  /** `wet`: a blister bursts and splashes in shades of its own colour, instead of burning. */
+  explosion(at: Point3, scale: number, wet = false, color = wet ? 0x9dff3a : 0xffa040): void {
     const p = this.particles;
     const { x, y, z } = at;
     const floor = this.groundAt(x, z);
     // Towards the camera, so that the ground does not cut the flash in half
     const lift = y - floor < 1.9 ? scale * 0.7 : 0;
-    p.spawn(Sprite.Glow, { x, y: y + lift, z: z + lift * 0.6, life: 0.16, size: 0.4 + scale * 1.7, endSize: 0.2 + scale, color: organic ? 0xd0ff90 : 0xffe0a8, gain: 1.3 });
-    p.spawn(Sprite.Star, { x, y: y + lift, z: z + lift * 0.6, life: 0.09, size: 0.35 + scale * 1.9, endSize: 0.4 + scale * 2.4, color: organic ? color : 0xffd890, gain: 1.6 });
+    p.spawn(Sprite.Glow, { x, y: y + lift, z: z + lift * 0.6, life: 0.16, size: 0.4 + scale * 1.7, endSize: 0.2 + scale, color: wet ? blend(color, 0xffffff, 0.35) : 0xffe0a8, gain: wet ? 1 : 1.3 });
+    p.spawn(Sprite.Star, { x, y: y + lift, z: z + lift * 0.6, life: 0.09, size: 0.35 + scale * 1.9, endSize: 0.4 + scale * 2.4, color: wet ? color : 0xffd890, gain: wet ? 1 : 1.6 });
     if (y - floor < 1.9) {
       if (scale > 0.3) p.spawn(Sprite.Ring, { x, y: Math.max(floor + 0.05, y - 0.1), z, life: 0.26, size: scale * 0.8, endSize: 0.6 + scale * 2.4, color, gain: 0.8, alpha: 0.32 });
       p.spawn(Sprite.Pool, { x, y: floor + 0.06, z, life: 0.22, size: 1 + scale * 2.6, color, gain: 0.22 });
-      if (!organic && scale > 0.5) this.dirt(x, z, 6 + scale * 8, 2.5 + scale * 2.2);
+      if (!wet && scale > 0.5) this.dirt(x, z, 6 + scale * 8, 2.5 + scale * 2.2);
     }
+    const dark = blend(color, 0, 0.66);
     const puffs = this.some(4 + scale * 6);
     for (let i = 0; i < puffs; i++) {
       const a = random() * Math.PI * 2;
       const s = scale * (0.6 + random() * 1.6);
-      p.spawn(organic ? Sprite.Smoke : Sprite.Flame, {
+      p.spawn(wet ? Sprite.Smoke : Sprite.Flame, {
         x, y, z, vx: Math.cos(a) * s, vy: random() * scale * 1.8, vz: Math.sin(a) * s, life: 0.26 + random() * 0.36, size: scale * 0.5, endSize: scale * (1 + random() * 0.7),
-        color: organic ? color : 0xffc860, endColor: organic ? 0x3a5a10 : 0xa02404, gain: organic ? 0.9 : 1.6, additive: organic ? 0.3 : 0.6, alpha: 0.9, drag: 2.5, spin: spread(2),
+        color: wet ? color : 0xffc860, endColor: wet ? dark : 0xa02404, gain: wet ? 0.9 : 1.6, additive: wet ? 0.3 : 0.6, alpha: 0.9, drag: 2.5, spin: spread(2),
       });
     }
-    if (!organic) {
+    if (!wet) {
       // Thin, and thrown outwards: whoever stands in it stays visible
       for (let i = this.some(puffs * 0.6); i > 0; i--) {
         const a = random() * Math.PI * 2;
@@ -131,9 +148,9 @@ export class Bursts {
         this.puff(of.mist, x, y, z, 0.12 + power * 0.3, 0.42);
       }
     }
-    if (of.matter !== Matter.Steel && of.matter !== Matter.Masonry && of.matter !== Matter.Rock && y - floor < 2.2 && random() < (0.08 + power * 0.5) * (0.4 + this.density * 0.6)) {
+    if (of.matter !== Matter.Steel && of.matter !== Matter.Masonry && of.matter !== Matter.Rock && y - floor < 2.2 && random() < (0.12 + power * 0.7) * (0.4 + this.density * 0.6)) {
       const reach = size * (0.5 + random() * 0.7);
-      this.drop(x + dx * reach + spread(size * 0.6), z + dz * reach + spread(size * 0.6), 0.12 + power * 0.22 + size * 0.08, of.wet);
+      this.drop(x + dx * reach + spread(size * 0.6), z + dz * reach + spread(size * 0.6), (0.1 + power * 0.16 + size * 0.06) * (0.6 + random() * 0.8), of.wet);
     }
   }
 
@@ -190,7 +207,7 @@ export class Bursts {
         this.spray(look.color, x, y, z, dx, 0, dz, 4 + power * 12, 0.08 + power * 0.07, floor, 0.4);
         p.spawn(Sprite.Glow, { x, y, z, life: 0.16, size: 0.5 + power * 0.7, color: look.color, gain: 1.1 });
         this.fumes(look.color, x, y, z, 1 + power * 2);
-        if (low) this.drop(x, z, 0.2 + power * 0.28, 0x6a9418, 3.5);
+        if (low) for (let i = 0; i < 2; i++) this.drop(x + spread(0.28), z + spread(0.28), (0.13 + power * 0.16) * (0.6 + random() * 0.8), 0x567a16, 3.5);
         break;
       case 'plasma':
         for (let i = this.some(5); i > 0; i--) p.spawn(Sprite.Flame, { x, y, z, vx: spread(1.4), vy: 0.4 + random() * 1.3, vz: spread(1.4), life: 0.3 + random() * 0.25, size: 0.3, endSize: 0.12, color: 0xffb050, endColor: 0xc02a08, gain: 1.8, additive: 0.7, drag: 2 });
@@ -219,15 +236,27 @@ export class Bursts {
 
   splat(x: number, z: number, radius: number, color: number, life = 9): void { this.mark(Decal.Splat, x, z, radius, color, life); }
 
+  /** What runs out of a dead body: a pool, and spatter around it. */
+  gore(x: number, z: number, size: number, wet: number, life: number): void {
+    const color = soaked(wet);
+    this.splat(x + spread(size * 0.2), z + spread(size * 0.2), size * 0.95, color, life);
+    for (let i = Math.max(1, this.some(2 + size * 2.5)); i > 0; i--) {
+      const a = random() * Math.PI * 2;
+      const r = size * (0.7 + random() * 0.8);
+      this.splat(x + Math.cos(a) * r, z + Math.sin(a) * r, size * (0.2 + random() * 0.3), color, life * (0.6 + random() * 0.3));
+    }
+  }
+
   /** A small splash under a body that is being hit. Few of them exist at a time; close ones run together. */
-  drop(x: number, z: number, radius: number, color: number, life = 6): void {
+  drop(x: number, z: number, radius: number, wet: number, life = 6): void {
+    const color = soaked(wet);
     let oldest = -1;
     for (let i = 0; i < this.marks.length; i++) {
       const m = this.marks[i];
       if (!m.wet) continue;
       if (oldest < 0) oldest = i;
       if (m.color !== color || Math.abs(m.x - x) > DROP_MERGE || Math.abs(m.z - z) > DROP_MERGE) continue;
-      m.radius = Math.min(0.55, m.radius + radius * 0.16);
+      m.radius = Math.min(0.42, m.radius + radius * 0.16);
       m.life = this.now - m.start + life;
       return;
     }

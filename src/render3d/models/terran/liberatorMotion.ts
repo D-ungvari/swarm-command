@@ -15,8 +15,10 @@ const DOWN = -1.46;
 const DEPLOY_SECONDS = 2.45;
 const PACK_SECONDS = 1.05;
 const POSED = 1.3;
-/** Rails are modelled extended; this far they slide home. */
-const EXTENSION = 0.56;
+/** How far the blades swing out, radians, and how far the gun slides ahead and its rails out of it. */
+const SPREAD = 0.95;
+const SLIDE = 0.68;
+const EXTENSION = 0.42;
 /** Seconds between the left and the right launcher, as in fx/weapons.ts. */
 const GAP = 0.08;
 
@@ -136,110 +138,106 @@ export const animateLiberator: Animator = (p, s) => {
   const air = 1 - smooth(d * 4);
   const calm = (1 - smooth(s.move * 2)) * (1 - s.combat) * alive;
 
-  // Stages of the change: thrust down, outriggers out and locked, snout open, cannon down, rails out, jets on
-  const tilt = latch(d, 0, 0.26, 0.05);
-  const spread = latch(d, 0.14, 0.44, 0.12);
-  const open = latch(d, 0.34, 0.58, 0.1);
-  const swing = latch(d, 0.46, 0.76, 0.06);
-  const extend = latch(d, 0.72, 0.95, 0.03);
-  const live = smooth((d - 0.93) / 0.07);
+  // One movement flows into the next: engines turn down, blades swing out, the prow parts, the gun slides out, its rails follow
+  const tilt = latch(d, 0, 0.32, 0.05);
+  const spread = latch(d, 0.12, 0.6, 0.07);
+  const open = latch(d, 0.36, 0.62, 0.08);
+  const slide = latch(d, 0.44, 0.84, 0.03);
+  const extend = latch(d, 0.66, 0.95, 0.03);
+  const live = smooth((d - 0.9) / 0.1);
   const settling = d > 0 && d < 1 ? 1 : 0;
-  const jolt = settling * (hump(d, 0.41, 0.5) + 0.7 * hump(d, 0.55, 0.62) + 1.2 * hump(d, 0.72, 0.8) + 1.4 * hump(d, 0.91, 0.99));
-  const flare = hump(d, 0, 0.34);
+  const jolt = settling * (1.2 * hump(d, 0.5, 0.62) + 0.8 * hump(d, 0.78, 0.86) + 1.2 * hump(d, 0.9, 0.99));
+  const flare = hump(d, 0, 0.36);
 
-  // --- Weapons. Hatches open, both drums wind back, then each throws its missile and kicks
+  // --- Weapons. The racks push forward, then each throws its missile and kicks
   const contact = Math.min(s.contactAt, s.attackPeriod * 0.7);
   const since = s.sinceAttack - contact;
   const ready = coil(s, 0.34);
   const kickL = air * thrown(since, 0.55);
   const kickR = air * thrown(since - GAP, 0.55);
   const buck = air * (ring(gone(since), 0.9, 15) + 0.8 * ring(gone(since - GAP), 0.9, 15));
-  // The long gun: rails slam home, the ship is thrown back, swings and is caught by its jets
+  // The long gun: rails slam home, the ship is thrown back, swings and is caught by its engines
   const slam = live * thrown(since, 0.95);
   const sway = live * ring(gone(since), 1, 9.5);
   const hum = live * ready;
 
-  // --- Idle life, each ship at its own time: looks left and right, tries its flaps, turns its drums over
+  // --- Idle life, each ship at its own time: looks left and right, tries its flaps, stretches its blades
   const t = s.time + s.seed * 40;
   const beat = t / 10 - Math.floor(t / 10);
   const look = calm * (hump(beat, 0.04, 0.24) - hump(beat, 0.22, 0.44));
   const testL = calm * air * (hump(beat, 0.5, 0.56) + hump(beat, 0.63, 0.7));
   const testR = calm * air * (hump(beat, 0.56, 0.62) + hump(beat, 0.63, 0.7));
-  const reelL = calm * air * hump(beat, 0.74, 0.86);
-  const reelR = calm * air * hump(beat, 0.82, 0.95);
+  const stretch = calm * air * hump(beat, 0.74, 0.93);
   // A slow swell under the hull in flight; over its zone the ship stands still
   const swell = Math.sin(t * 1.25) * air * alive;
   const swellLate = Math.sin(t * 1.25 - 0.8) * air * alive;
   const roam = Math.sin(t * 0.8 + 1) * air * alive;
+  const trim = Math.sin(s.time * 5.3 + s.seed * 9) * Math.sin(s.time * 2.1);
+  const guard = live * calm * (hump(beat, 0.06, 0.42) - hump(beat, 0.46, 0.86));
 
   const { body } = p;
   body.x = 0.018 * roam * (1 - s.move);
-  body.y = swell * 0.045 * (1 - s.move * 0.6) + f.lift * air + 0.05 * flare - 0.018 * jolt + 0.05 * swing;
-  body.z = f.surge * air - 0.12 * swing - 0.09 * (kickL + kickR) - 0.17 * slam + 0.02 * hum;
-  body.rx = f.pitch * (1 - tilt) + 0.022 * swellLate * (1 - s.move) - 0.16 * flare + 0.016 * jolt + 0.05 * ready * air - 0.085 * (kickL + kickR) + 0.05 * buck
-    - 0.1 * slam - 0.05 * sway + 0.015 * hum;
-  body.rz = f.roll * (1 - tilt) + 0.03 * roam * (1 - s.move) + 0.13 * (kickL - kickR) - 0.012 * sway;
-  body.ry = 0.05 * look + 0.07 * (kickR - kickL);
+  body.y = swell * 0.045 * (1 - s.move * 0.6) + f.lift * air + 0.05 * flare - 0.02 * jolt + 0.05 * slide;
+  body.z = f.surge * air - 0.1 * slide - 0.07 * (kickL + kickR) - 0.15 * slam + 0.02 * hum;
+  body.rx = f.pitch * (1 - tilt) + 0.022 * swellLate * (1 - s.move) - 0.16 * flare + 0.018 * jolt + 0.05 * ready * air - 0.07 * (kickL + kickR) + 0.05 * buck
+    - 0.09 * slam - 0.05 * sway + 0.015 * hum + 0.05 * live;
+  body.rz = f.roll * (1 - tilt) + 0.03 * roam * (1 - s.move) + 0.1 * (kickL - kickR) - 0.012 * sway + 0.008 * trim * live;
+  body.ry = 0.05 * look + 0.06 * (kickR - kickL);
 
-  p.sensor.ry = look * 0.95 + limit(s.aim, 0.9) * s.combat + limit(f.split, 0.4) * s.move;
-  p.sensor.rx = 0.05 * hum;
+  p.sensor.ry = look * 0.95 + limit(s.aim, 0.9) * s.combat + limit(f.split, 0.4) * s.move + guard;
+
+  // --- Blades: closed at full speed, a little loose when it hangs still, wide open over the zone
+  const loose = 0.02 * (1 - clamp01(f.speed)) + 0.14 * stretch + limit(f.fin * 0.5, 0.1) + 0.015 * swellLate;
+  const swept = lerp(Math.max(0, loose), SPREAD, spread) - 0.05 * slam + 0.02 * sway;
+  const bend = limit(f.roll * 0.18, 0.07) * air;
+  p.wingL.ry = -swept; p.wingR.ry = swept;
+  const droop = lerp(0.13, 0.09, spread) - 0.035 * swellLate - 0.06 * slam - 0.05 * sway - 0.05 * jolt - 0.1 * stretch;
+  p.wingL.rz = -droop + bend + 0.1 * kickL; p.wingR.rz = droop + bend - 0.1 * kickR;
+  p.wingL.rx = p.wingR.rx = 0.05 * jolt;
 
   // --- Engines swing with speed, against each other in turns, and take the strain of every shot
   const engine = lerp(f.engine, DOWN, tilt) - 0.04 * swellLate - 0.1 * (kickL + kickR);
   p.engL.rx = Math.max(-2.1, engine - f.split * (1 - tilt) + 0.3 * slam + 0.05 * sway);
   p.engR.rx = Math.max(-2.1, engine + f.split * (1 - tilt) + 0.3 * slam + 0.05 * sway);
-  p.engL.rz = -0.05 * tilt; p.engR.rz = 0.05 * tilt;
+  // Turned down they stand upright, whatever the blades do
+  p.engL.rz = droop * tilt; p.engR.rz = -droop * tilt;
 
-  // --- Snout: the halves part on the cannon's line and nod with it
-  const nod = open * 0.37 + 0.05 * slam - 0.03 * buck + 0.012 * swell;
-  p.jawL.rx = p.jawR.rx = nod;
-  p.jawL.x = open * 0.035; p.jawR.x = -p.jawL.x;
-  p.jawL.ry = open * 0.06 + 0.05 * slam; p.jawR.ry = -p.jawL.ry;
+  // --- Prow: the halves part on the line of the gun
+  p.jawL.ry = open * 0.2 + 0.05 * slam + 0.012 * hum; p.jawR.ry = -p.jawL.ry;
+  p.jawL.x = open * 0.05; p.jawR.x = -p.jawL.x;
+  p.jawL.rx = p.jawR.rx = open * 0.06 - 0.03 * buck;
 
-  // --- Drums, hatches, outriggers, flaps
-  p.drumL.rx = -tilt * 0.55 - 0.16 * ready * air - 0.42 * kickL - 0.5 * reelL;
-  p.drumR.rx = -tilt * 0.55 - 0.16 * ready * air - 0.42 * kickR - 0.5 * reelR;
-  const hatch = air * Math.max(ready, smooth((0.42 - since) / 0.2) * (since > -1e-4 ? 1 : 0) * s.combat);
-  p.lidL.rx = -1.45 * Math.max(hatch, reelL * 0.35);
-  p.lidR.rx = -1.45 * Math.max(hatch, reelR * 0.35);
-  const trail = 0.2 * clamp01(f.speed) * (1 - spread) + f.fin * (1 - spread);
-  p.finL.rx = trail; p.finR.rx = trail;
-  const flex = 0.05 * slam + 0.04 * sway + 0.03 * jolt;
-  p.finL.rz = spread * 1.08 + 0.05 * swellLate - 0.25 * f.roll * air + 0.2 * testL + flex;
-  p.finR.rz = -(spread * 1.08 + 0.05 * swellLate + 0.25 * f.roll * air + 0.2 * testR + flex);
+  // --- Racks: they reach out for a shot and are drawn in under the hull over the zone
+  p.podL.z = 0.05 * ready * air - 0.13 * kickL - 0.2 * tilt;
+  p.podR.z = 0.05 * ready * air - 0.13 * kickR - 0.2 * tilt;
+  p.podL.x = 0.02 * ready * air - 0.13 * tilt; p.podR.x = -0.02 * ready * air + 0.13 * tilt;
+  p.podL.y = p.podR.y = -0.06 * tilt;
+  p.podL.rx = -0.07 * kickL; p.podR.rx = -0.07 * kickR;
+
   const brake = clamp01(-f.engineV * 0.25) * air + 0.5 * flare;
   const elevator = limit(f.split * 1.5, 0.45) * air;
-  p.flapL.rx = 0.5 * testL + 0.7 * brake + elevator + 0.3 * tilt - 0.15 * slam;
-  p.flapR.rx = 0.5 * testR + 0.7 * brake - elevator + 0.3 * tilt - 0.15 * slam;
+  p.flapL.rx = 0.5 * testL + 0.7 * brake + elevator + 0.35 * tilt - 0.15 * slam;
+  p.flapR.rx = 0.5 * testR + 0.7 * brake - elevator + 0.35 * tilt - 0.15 * slam;
 
-  // --- Cannon: folded against the belly, swung out, rails run out; every shot drives them deep into their housings
-  p.arm.rx = (1 - swing) * 1.55 + 0.06 * slam;
-  p.gun.rx = (swing - 1) * 1.55 + swing * 0.07 - 0.05 * slam + 0.025 * sway;
-  p.gun.ry = limit(s.aim, 0.35) * s.combat * live;
-  p.gun.z = -0.09 * slam;
-  p.rails.z = (extend - 1) * EXTENSION - 0.44 * slam + 0.03 * hum;
-  // Tip coils light up once the rails are out; before a shot the arc between them grows, with it it breaks
-  p.charge.sx = p.charge.sy = Math.max(0.02, live * (1 + 0.12 * hum));
-  const jump = Math.floor(s.time * 14);
-  const arc = live * (1 - smooth(slam * 2.5));
-  p.arc.sx = arc > 0.5 ? 1 : 0.02;
-  p.arc.sy = (jump % 2 === 0 ? 1 : -1) * (0.4 + (jump % 5) * 0.25 + hum * 2) * arc + 0.02;
-  p.arc.sz = p.arc.sx * (0.6 + (jump % 3) * 0.3 + hum);
-  p.arc.z = Math.sin(jump * 2.4) * 0.05;
+  // --- Gun: slides out through the prow, then its rails; every shot drives them back
+  p.gun.z = slide * SLIDE - 0.1 * slam;
+  p.gun.rx = 0.06 * slide - 0.03 * slam + 0.02 * sway;
+  p.gun.ry = limit(s.aim, 0.16) * s.combat * live + 0.07 * guard;
+  p.rails.z = extend * EXTENSION - 0.3 * slam + 0.02 * hum;
+  // Coils and cooling fins light up once it is ready; they swell before a shot and dim with it
+  p.charge.sx = p.charge.sy = Math.max(0.02, live * (1 + 0.1 * hum));
+  // Drawn into the hull until the blades have cleared them
+  p.core.sx = 0.35 + 0.65 * smooth((spread - 0.3) / 0.5);
+  p.core.sy = 1 + 0.5 * hum + 0.15 * trim * live;
+  p.ringL.sx = p.ringL.sy = p.ringR.sx = p.ringR.sy = Math.max(0.02, smooth((tilt - 0.7) / 0.3) * (1 - 0.1 * slam));
 
-  // --- Fire: main thrust by speed; outrigger jets hold the ship over its zone and answer the gun
+  // --- Fire: main thrust by speed; turned down it holds the ship over its zone and answers the gun
   const flicker = 1 + Math.sin(s.time * 47) * 0.09 + Math.sin(s.time * 31 + 2) * 0.07;
-  const burn = (0.45 + 0.6 * f.thrust + 0.35 * flare + 0.7 * slam + 0.25 * (kickL + kickR)) * (1 - 0.15 * live);
-  const turnPush = limit(f.turn * 0.09, 0.25) * air;
-  p.fireL.sz = Math.max(0.05, burn - turnPush) * flicker;
-  p.fireR.sz = Math.max(0.05, burn + turnPush) * flicker;
+  const burn = lerp(0.45 + 0.6 * f.thrust + 0.25 * (kickL + kickR), 0.62 + 0.8 * slam + 0.4 * jolt, tilt) + 0.35 * flare;
+  const lean = limit(f.turn * 0.09, 0.25) * air + 0.12 * trim * live;
+  p.fireL.sz = Math.max(0.05, burn - lean) * flicker;
+  p.fireR.sz = Math.max(0.05, burn + lean) * flicker;
   p.fireL.sx = p.fireL.sy = p.fireR.sx = p.fireR.sy = 0.85 + 0.12 * f.thrust;
-  const hold = smooth((spread - 0.7) / 0.3);
-  const trim = Math.sin(s.time * 5.3 + s.seed * 9) * Math.sin(s.time * 2.1);
-  p.jetL.rz = -p.finL.rz; p.jetR.rz = -p.finR.rz;
-  p.jetL.sy = Math.max(0.03, hold * (0.75 + 0.25 * trim + 1.1 * slam + 0.5 * jolt) * flicker);
-  p.jetR.sy = Math.max(0.03, hold * (0.75 - 0.25 * trim + 1.1 * slam + 0.5 * jolt) * flicker);
-  p.jetL.sx = p.jetL.sz = p.jetR.sx = p.jetR.sz = 0.35 + 0.65 * hold;
 
   const flash = s.time / 1.2 + s.seed;
   p.strobe.sx = p.strobe.sy = p.strobe.sz = flash - Math.floor(flash) < 0.2 ? 1 : 0.01;
@@ -247,35 +245,39 @@ export const animateLiberator: Animator = (p, s) => {
 };
 
 /** Ground under a crashed hull, measured from the hover height. */
-const CRASH = -2.3;
+const CRASH = -2.45;
 
-/** One engine dies first: the ship rolls over it, goes down nose first, tumbling, and lands on its back. */
+/** One engine dies at once: the ship drops over that side, goes down nose first, tumbling, and lies broken with its blades torn open. */
 function fall(p: Poses, s: AnimState): void {
   const { death } = s;
   const side = s.seed > 0.5 ? 1 : -1;
-  const drop = clamp01(death / 0.82);
-  const hit = clamp01((death - 0.82) / 0.18);
-  const bounce = Math.sin(hit * Math.PI) * 0.09;
+  const drop = clamp01(death / 0.8);
+  const hit = clamp01((death - 0.8) / 0.2);
+  const bounce = Math.sin(hit * Math.PI) * 0.08;
+  // The first tenth of a second: the blow, before gravity takes over
+  const blow = 1 - (1 - clamp01(death / 0.1)) ** 2;
   const { body } = p;
-  body.y += CRASH * drop * drop + bounce;
+  body.y += CRASH * drop * drop - 0.06 * blow * (1 - drop) + bounce;
   body.x += side * 0.25 * drop;
-  body.rz += -side * (0.4 * smooth(death * 3) + 2.5 * drop * drop + 0.12 * smooth(hit));
-  body.rx += 0.62 * smooth(death * 1.6) - 0.7 * smooth(hit);
+  body.rz += -side * (0.32 * blow + 0.2 * smooth(death * 3) + 2.62 * drop * drop) * (1 - hit) - side * Math.PI * hit;
+  body.rx += 0.55 * smooth(death * 1.6) * (1 - smooth(hit)) + 0.04 * hit;
   body.ry += side * 1.4 * drop * drop;
   const [dead, last] = side > 0 ? [p.engR, p.engL] : [p.engL, p.engR];
   const [cold, choke] = side > 0 ? [p.fireR, p.fireL] : [p.fireL, p.fireR];
-  dead.rx += 0.7 * smooth(death * 2.4);
-  dead.rz += side * 0.3 * smooth(death * 2);
-  last.rx -= 0.5 * drop;
+  dead.rx += 0.8 * smooth(death * 2.4) * (1 - hit);
+  last.rx -= 0.5 * drop * (1 - hit);
   cold.sz *= 1 - smooth(death * 8);
   choke.sz *= (0.5 + 0.9 * Math.abs(Math.sin(s.time * 23))) * (1 - drop);
-  p.jetL.sy *= 1 - drop; p.jetR.sy *= 1 - drop;
-  p.jawL.rx += 0.16 * hit; p.jawR.rx += 0.3 * hit;
-  p.jawL.ry += 0.12 * hit; p.jawR.ry -= 0.18 * hit;
-  p.finL.rz += 0.5 * hit; p.finR.rz -= 0.7 * hit;
-  p.flapL.rx += 0.6 * drop; p.flapR.rx -= 0.4 * drop;
+  // Blades: the one on the dying side folds open in the wind, the other follows on the ground
+  const [torn, held] = side > 0 ? [p.wingR, p.wingL] : [p.wingL, p.wingR];
+  torn.ry += side * (0.5 * smooth(death * 2) + 0.25 * hit);
+  held.ry -= side * 0.4 * hit;
+  p.wingL.rz *= 1 - hit; p.wingR.rz *= 1 - hit;
+  p.jawL.ry += 0.16 * hit; p.jawR.ry -= 0.3 * hit;
+  p.flapL.rx += 0.6 * drop * (1 - hit); p.flapR.rx -= 0.4 * drop * (1 - hit);
   p.sensor.ry += side * 1.2 * drop;
-  p.charge.sx = p.charge.sy *= 1 - drop;
-  p.arc.sx = 0.02;
+  p.charge.sx = p.charge.sy *= 1 - smooth(death * 6);
+  p.core.sx = lerp(p.core.sx, 0.35, smooth(death * 6));
+  p.ringL.sx = p.ringL.sy = p.ringR.sx = p.ringR.sy = Math.max(0.02, p.ringL.sx * (1 - smooth(death * 6)));
   if (death > 0.4) p.strobe.sx = p.strobe.sy = p.strobe.sz = 0.01;
 }

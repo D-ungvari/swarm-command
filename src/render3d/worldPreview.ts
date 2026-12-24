@@ -1,5 +1,6 @@
-import { Faction, setActivePlayerFaction, TILE_SIZE, UpgradeType } from '../constants';
+import { Faction, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { UNIT_DEFS } from '../data/units';
+import { cloaked, zoneState } from '../ecs/components';
 import { createWorld } from '../ecs/world';
 import { generateMap, playerStart, type MapType } from '../map/MapData';
 import { Spawner } from '../simulation/Spawner';
@@ -13,11 +14,14 @@ import { WorldView } from './WorldView';
  *   units   2,3,11,14: a line of units on open ground and the same line on creep below it; the picture shows them close (zoom,
  *           default 2.1) and, underneath, as at the start of a match
  *   swap    1 = in the other side's colour
+ *   cloak   1 = Ghosts and Banshees are cloaked, as their owner sees them
+ *   form    1 = Liberators stand over a zone; 2 = every second one
  *   bench   number of frames to draw and time; the result is in the page title
  */
 const params = new URLSearchParams(location.search);
 const map = generateMap(Number(params.get('map') ?? 0) as MapType);
 const units = params.get('units')?.split(',').map(Number) ?? [];
+const form = Number(params.get('form') ?? 0);
 const place = units.length > 0 ? openGround(map) : playerStart(map);
 const world = createWorld();
 const t0 = performance.now();
@@ -40,7 +44,9 @@ if (units.length > 0) {
       const owner = params.get('swap') !== '1' ? own : own === Faction.Terran ? Faction.Zerg : Faction.Terran;
       // Flyers hang above their shadow; bring them down into the line
       const drop = UNIT_DEFS[type].isAir ? 1.6 : 0;
-      spawner.spawnUnitAt(type, owner, (x + rooms[i] / 2) * TILE_SIZE, (place.row + 0.5 + line * LINE_GAP + drop) * TILE_SIZE);
+      const eid = spawner.spawnUnitAt(type, owner, (x + rooms[i] / 2) * TILE_SIZE, (place.row + 0.5 + line * LINE_GAP + drop) * TILE_SIZE);
+      if (params.get('cloak') === '1' && (type === UnitType.Ghost || type === UnitType.Banshee)) cloaked[eid] = 1;
+      if (type === UnitType.Liberator && (form === 1 || (form === 2 && i % 2 === 1))) zoneState[eid] = 2;
       x += rooms[i];
     });
   }
@@ -58,8 +64,10 @@ function draw(width: number, height: number, zoom: number, frames: number): void
   view.camera.snapTo((Number(params.get('x') ?? place.col) + 0.5) * TILE_SIZE, (Number(params.get('y') ?? place.row) + 0.5) * TILE_SIZE);
   view.camera.update(1);
   for (let i = 0; i < frames; i++) {
-    clock += 1 / 60;
-    view.render({ world, playerFaction: Faction.Terran, time: clock, alpha: 1, dt: 1 / 60, fogEnabled: params.get('fog') === '1' }, 1000);
+    // The first step is a long one, so that a second form is complete
+    const dt = i === 0 && form > 0 ? 1 : 1 / 60;
+    clock += dt;
+    view.render({ world, playerFaction: Faction.Terran, time: clock, alpha: 1, dt, fogEnabled: params.get('fog') === '1' }, 1000);
   }
 }
 

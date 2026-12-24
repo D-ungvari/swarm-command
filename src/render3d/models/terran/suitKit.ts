@@ -7,8 +7,8 @@ import { fuse, HALF_PI, turned, type LegSolver } from './parts';
 
 /** Shapes for the slim suits of the Reaper and the Ghost: curved plates, ribbed joints, hands, lenses. */
 
-/** Ring of a curved plate: [height, half width, half depth, half angle covered, shift along Z]. */
-export type ShellRing = readonly [y: number, rx: number, rz: number, half: number, dz?: number];
+/** Ring of a curved plate, from the bottom up: [height, half width, half depth, half angle covered, shift along Z, turn of this ring]. */
+export type ShellRing = readonly [y: number, rx: number, rz: number, half: number, dz?: number, twist?: number];
 
 export interface ShellOptions {
   /** Direction the middle of the plate faces, radians from +Z toward +X. */
@@ -34,10 +34,10 @@ export function shell(rings: readonly ShellRing[], options: ShellOptions = {}): 
   const rows = rings.length;
   const p: Vector3[][] = [];
   const n: Vector3[][] = [];
-  for (const [y, rx, rz, half, dz = 0] of rings) {
+  for (const [y, rx, rz, half, dz = 0, twist = 0] of rings) {
     const row: Vector3[] = [];
     for (let j = 0; j <= across; j++) {
-      const a = turn + (-1 + (2 * j) / across) * half;
+      const a = turn + twist + (-1 + (2 * j) / across) * half;
       row.push(new Vector3(soften(Math.sin(a)) * rx, y, soften(Math.cos(a)) * rz + dz));
     }
     p.push(row);

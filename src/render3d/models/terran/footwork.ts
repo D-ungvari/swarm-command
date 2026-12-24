@@ -168,9 +168,9 @@ const step: Step = { ahead: 0, up: 0, pitch: 0 };
 
 /**
  * One foot of a walking, standing or turning trooper, `forward` and `wide` tiles from its place at rest and turned by `out`. Turning on
- * the spot, a planted foot stays put while the body comes round over it.
+ * the spot, a planted foot stays put while the body comes round over it. `heel` raises the heel for a kneeling leg, radians.
  */
-export function tread(p: Poses, leg: Leg, gait: Gait, cycle: number, { walk, pivot, edge }: Stance, forward: number, wide: number, out: number): void {
+export function tread(p: Poses, leg: Leg, gait: Gait, cycle: number, { walk, pivot, edge }: Stance, forward: number, wide: number, out: number, heel = 0): void {
   stepAt(step, cycle, gait);
   const march = Math.max(walk, Math.abs(pivot) * 0.7);
   const yaw = (pivot * (step.ahead - gait.front + (gait.length * gait.stance) / 2)) / edge;
@@ -178,7 +178,7 @@ export function tread(p: Poses, leg: Leg, gait: Gait, cycle: number, { walk, piv
   const z = leg.ankle[2] + forward + step.ahead * walk;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
-  leg.place(p, p.hips, x * cos + z * sin, z * cos - x * sin, step.up * march, yaw + out, step.pitch * march);
+  leg.place(p, p.hips, x * cos + z * sin, z * cos - x * sin, step.up * march, yaw + out, step.pitch * march + heel);
 }
 
 const joint = matrix();

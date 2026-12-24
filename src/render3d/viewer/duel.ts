@@ -2,7 +2,7 @@ import type { BufferAttribute, InstancedBufferAttribute } from 'three';
 import { BuildingType, type CommandMode as Mode, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../../constants';
 import {
   atkCooldown, atkDamage, atkLastTime, atkMinRange, atkRange, bodyRadius, buildingType, burrowed, canTargetAir, canTargetGround, commandMode, hellbatMode, hpCurrent,
-  hpMax, isAir, moveSpeed, posX, posY, resetComponents, revealed, targetEntity, vanished,
+  hpMax, isAir, moveSpeed, posX, posY, resetComponents, revealed, targetEntity, vanished, zoneX, zoneY,
 } from '../../ecs/components';
 import { bodyGap } from '../../ecs/bodies';
 import { createWorld, type World } from '../../ecs/world';
@@ -12,6 +12,7 @@ import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../simulation/Orders';
 import { Simulation } from '../../simulation/Simulation';
 import { Spawner } from '../../simulation/Spawner';
 import { toggleSiegeMode, vikingTransform } from '../../systems/CommandSystem';
+import { deployZone } from '../../systems/SpecialistSystem';
 import { weaponCooldown, weaponRange } from '../../systems/weapons';
 import type { PlayerResources } from '../../types';
 import { seedRng } from '../../utils/SeededRng';
@@ -30,7 +31,7 @@ import { factsOf, momentsOf } from './poses';
  *   which    2 (default): an attack that follows another; 1: the one that opens the fight
  *   distance tiles between the two bodies (default: as far as the weapon reaches)
  *   after    seconds shown after contact (default: long enough for the shot to arrive)
- *   form     1 = attacker in its second form: siege mode, Hellbat, landed Viking
+ *   form     1 = attacker in its second form: siege mode, Hellbat, landed Viking, Liberator over its zone
  *   kill     1 = the target has its true health and may die; otherwise it stands and takes it
  *   back     1 = the target fights back
  *   angle    direction of the attack in degrees, 0 = to the right, 90 = towards the camera (default 15)
@@ -107,13 +108,15 @@ class Fight {
       const side = (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * ((bodyRadius[eid] * 2.1) / between);
       this.move(eid, aim.x - Math.cos(angle + side) * between, aim.y - Math.sin(angle + side) * between);
     });
+    if (secondForm && attacker.id === UnitType.Liberator) for (const eid of this.attackers) { zoneX[eid] = aim.x; zoneY[eid] = aim.y; }
     hpMax[this.target] = number('kill', 0) === 1 ? hpMax[this.target] : 1e6;
     hpCurrent[this.target] = hpMax[this.target];
     if (number('back', 0) !== 1) atkDamage[this.target] = 0;
     commandMode[this.target] = CommandMode.HoldPosition;
     for (const eid of this.attackers) this.order(eid, CommandMode.AttackTarget);
     if (atkDamage[lead] === 0) throw new Error('This attacker has no weapon');
-    if (isAir[this.target] === 1 ? !canTargetAir[lead] : !canTargetGround[lead]) throw new Error(`This attacker cannot hit ${isAir[this.target] === 1 ? 'flyers' : 'ground targets'}`);
+    const intoZone = secondForm && attacker.id === UnitType.Liberator && isAir[this.target] !== 1;
+    if (!intoZone && (isAir[this.target] === 1 ? !canTargetAir[lead] : !canTargetGround[lead])) throw new Error(`This attacker cannot hit ${isAir[this.target] === 1 ? 'flyers' : 'ground targets'}`);
     this.sheathed = atkDamage[lead];
     for (const eid of this.attackers) atkDamage[eid] = 0;
   }
@@ -139,7 +142,8 @@ class Fight {
     else if (attacker.id === UnitType.Hellion) {
       hellbatMode[eid] = 1;
       atkDamage[eid] = 18; atkRange[eid] = facts.range * TILE_SIZE; atkCooldown[eid] = facts.attackPeriod * 1000; moveSpeed[eid] = facts.speed * TILE_SIZE;
-    } else throw new Error('No second form to fight in for this attacker');
+    } else if (attacker.id === UnitType.Liberator) deployZone(this.world, eid, posX[eid], posY[eid], this.time);
+    else throw new Error('No second form to fight in for this attacker');
   }
 
   step(): void {

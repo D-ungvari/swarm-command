@@ -4,6 +4,7 @@ import { UnitType } from '../../src/constants';
 import type { AnimState, Model } from '../../src/render3d/kit';
 import { simplifierReady } from '../../src/render3d/kit/lod';
 import { transformPoint } from '../../src/render3d/kit/model';
+import { ghost } from '../../src/render3d/models/terran/ghost';
 import { marauder } from '../../src/render3d/models/terran/marauder';
 import { marine } from '../../src/render3d/models/terran/marine';
 import { measureGait } from '../../src/render3d/viewer/measure';
@@ -24,7 +25,7 @@ function place(model: Model, state: AnimState, part: string, at: readonly [numbe
 describe('Terran infantry', { timeout: 60_000 }, () => {
   beforeAll(() => simplifierReady);
 
-  it.each([[UnitType.Marine, marine, 0.2], [UnitType.Marauder, marauder, 0.2]] as const)('unit %i plants its boots', (type, make, stance) => {
+  it.each([[UnitType.Marine, marine, 0.2], [UnitType.Marauder, marauder, 0.2], [UnitType.Ghost, ghost, 0.2]] as const)('unit %i plants its boots', (type, make, stance) => {
     const { feet } = measureGait(make(), factsOf('unit', String(type)));
     expect(feet.map((foot) => foot.part).sort()).toEqual(['footL', 'footR']);
     for (const foot of feet) {
@@ -60,7 +61,7 @@ describe('Terran infantry', { timeout: 60_000 }, () => {
     }
   });
 
-  it.each([[UnitType.Marine, marine], [UnitType.Marauder, marauder]] as const)('unit %i sinks within 100 ms of its death, whichever way it falls', (type, make) => {
+  it.each([[UnitType.Marine, marine], [UnitType.Marauder, marauder], [UnitType.Ghost, ghost]] as const)('unit %i sinks within 100 ms of its death, whichever way it falls', (type, make) => {
     const model = make();
     const facts = factsOf('unit', String(type));
     for (const seed of [0.02, 0.08, 0.3, 0.5, 0.94]) {

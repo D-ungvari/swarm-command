@@ -1,57 +1,56 @@
-# Brief for the modelling agents
+# Brief: motion, impact, then detail
 
-Project: a browser RTS modelled on StarCraft II (Three.js, strict TypeScript, models are code, no binary assets).
-The owner's request, verbatim: "visually improving every single unit and structure adding little details and
-improving in general the accuracy of the 3D models compared to their inspiration. work on shading them as well.
-I want high quality 3d models. spend a lot of compute on this."
+Models are code (Three.js, strict TypeScript, no binary assets). Everything stays our own design.
 
-You own the models listed in your prompt and rework EVERY one of them. You are in your own git worktree.
+## What the owner wants, in order
+1. **Movement that carries weight.** Above all the legs of the Zerg while they run.
+2. **Attacks you can see and feel.** Marine bullets that are visible on the way and visibly hit. Melee blows that connect with the target and do the damage at that moment.
+3. **More detail and better materials**, on the designs we have. They are distinct and recognisable already: keep each silhouette, proportions and character. Do not redesign towards StarCraft's models.
 
-## What good looks like
-1. **Accuracy to the inspiration.** A StarCraft II player must name the unit at a glance from the game camera, and see the
-   signature features when zoomed in. Before touching a model, write down for yourself what players know it by: overall
-   silhouette, proportions of head/torso/limbs/weapon, stance, number and kind of limbs, weapon type and where it sits, colours of
-   the unpainted parts, glow colours, and typical movement. Use what you know; you may look at official screenshots, unit
-   pages and wikis on the web as reference for those traits (do not use liquipedia.net). Then correct proportions first, details second.
-   All geometry is our own work: do not download, extract, trace or port game models or textures; no logos or insignia of the
-   game. Similar role, silhouette and signature features; own shapes.
-2. **Three scales of form.** Strong primary masses; secondary forms (layered plates with gaps and visible thickness, joints,
-   pistons, vents, muscles, ribs, spines); small details (bolts, hoses, grab handles, lights, seams, stripes, warts, teeth,
-   veins). Details sit where they make sense: joints have joints, guns have breeches, feeds and muzzle brakes, wings have flaps.
-   Break up big flat or evenly rounded surfaces. No floating or intersecting-by-accident parts, no visible primitive balls.
-3. **Material separation.** Team-coloured plates, dark mechanics, bare metal, rubber, glass, light accents; on Zerg shell, flesh, membrane,
-   bone, wet and glowing parts. About a third of the area seen from above carries team colour (`armor`/`chitinTeam`); not one uniform coat.
-4. **Animation stays right or gets better**: weight, overlap, anticipation, idle life, recoil, feet that do not slide. Every pose must still
-   work (idle, walk, attack, alt, work, cargo, death, build, busy where they apply). Keep `meta` (muzzles, exhausts, hover, radius,
-   height) true to the new shape, and keep part names that `EntityRenderer.ts` or others rely on (grep before renaming).
-5. **Readable at 60-100 px.** Check the lower row (game angle) every time; detail must not turn into noise there.
+If 1 or 2 suffers from 3, leave 3 out.
+
+## Why it feels weak today
+- Damage falls at the first moment of the swing. `strike()` jumps straight to its peak when `sinceAttack` is 0, and the first blow has no windup at all.
+- A Zergling moves about 0.08 tiles towards its target when it bites, whatever the distance: nothing makes the blade arrive at the other body.
+- A Marine's bullet is a spark 0.09 tiles wide at 45 tiles per second: about 0.1 s on the screen at full range. Its muzzle flash lasts 0.07 s.
+- The target flashes white for 0.11 s when it loses health, before the bullet arrives. It never moves, and flesh, shell and steel answer alike.
+- Every leg cycle has a stride constant set by hand. Nothing measures whether feet stay planted, and legs stand still while a unit turns on the spot.
+
+## Stage 1: shared work, by one agent, before any model
+Owns `kit/anim.ts`, `kit/model.ts` (AnimState), `EntityRenderer.ts`, `fx/`, the viewer and its tools.
+- **Contact moment.** Every attack has a windup, a contact and a recovery. Blade, damage flash, impact effect and sound meet at contact. Models get the time to and since contact, and how far away the target's body is.
+- **Reach.** A melee attacker lunges so that its weapon meets the target's surface at contact, then returns. Drawing only: the simulation's positions never change.
+- **Being hit.** New state `hit` (0..1) and its direction: small units rock back, big ones only shudder, structures shake off dust. Many hits in a row must not turn into trembling.
+- **Impacts by what is hit**: flesh sprays, shell chips, steel sparks, structures give dust and splinters. Direction follows the shot.
+- **Bullets**: a bright streak with a visible length, ejected cases, a hit on the body that matches the flight time, now and then a miss into the ground. Forty Marines must still read as separate shots and must not white out the target.
+- **Feet**: a shared gait helper that takes stride length and leg length so that a planted foot stays planted; steps while turning; footfall moments for dust; weight by size.
+- **Tools**: a `duel` mode in the viewer (attacker, target at true range, real effects) and a film strip of 8 to 12 frames around contact; a measurement of how far planted feet slide.
+
+## Stage 2: pilots, approved by the owner before the rest starts
+Marine, Zergling, Roach, Ultralisk. Together they cover bullets, light melee, spit and heavy melee, and feet from quick to heavy. Delivered as short clips of a real fight, not only stills.
+
+## Stage 3: everything else, 8 to 10 agents at a time
+Order: units that fight in melee, then massed ranged units, then vehicles and flyers, workers and casters, structures last.
+Start from the matching patch in this folder where its added detail keeps the design; leave out any part that redesigns it.
+
+## Every unit: a motion sheet first
+Six lines, written before touching code: weight and gait (which feet move together, stride length) · idle habit · windup, contact, recovery in seconds and which part strikes · what the target shows · how it takes a hit · how it dies.
+
+## Done means
+- Planted feet slide under 5% of the stride at full speed. Legs also work at half speed, when starting, stopping and turning.
+- The film strip shows windup, a blade or shot that touches the target's body in the contact frame, follow-through and recovery, all inside the attack period. Attack speed itself never changes.
+- At game size (60-100 px) somebody can tell who hits whom, and with what.
+- Detail: layered plates, joints that are joints, no visible balls or floating parts; about a third of the area seen from above in team colour. Limits: 14,000 triangles small, 22,000 medium, 40,000 huge and structures; built within 200 ms.
+- Every pose still works: idle, walk, attack, alt, work, cargo, death, build, busy. `meta` (muzzles, hover, radius, height) matches the shape. Part names used elsewhere stay.
+- Reviewed by somebody other than its author, on film strip, still and a line-up beside its neighbours for scale, colour and detail.
+- After each group: frame rate in a fight of 100 against 100.
 
 ## Rules
-- Read CLAUDE.md, src/render3d/models/README.md, the kit (src/render3d/kit/*) and your models first.
-- New triangle budgets (they replace the README's): massed small units about 14k, medium 22k, huge units and structures 40k, tiny things 4k.
-  There are automatic LODs. Build time of a model stays under about 200 ms.
-- Edit only the files you own (your prompt lists them). Do NOT edit the kit, UnitMaterial.ts, viewer, README, groups/, or files owned by others:
-  somebody else is reworking shading, materials and the kit in parallel. If you need a shared helper, put it in a new file next to your
-  models. If a shared file you do not own has a real bug, mention it in your report.
-- TypeScript strict; comments only where they help; no allocation-heavy animators (they run for every visible unit each frame).
-- The shading you see now will be improved while you work. Judge form, layout and material assignment, not the final gloss. When told that
-  the new shading is ready, merge the given commit (`git merge <commit>`) and do a final look and tuning pass on every model with it.
-
-## Working
-- Run everything from the root of your own worktree. Render with
-  `/tmp/claude-0/s/666843797605/scratchpad/shot.sh unit:2 <out.png> idle,walk,attack 0.35 [width height]` (structure:22 for structures; ids in
-  src/constants.ts). It links node_modules, starts and stops its own server and waits for a free render slot; do NOT start a dev server yourself.
-  Around thirty agents share 4 cores: one shell command at a time, each under 100 s, no test suites or builds.
-  Upper row: close-up. Lower row: game angle. Fewer poses and a larger size show more detail.
-- You own one or a few models. Files may hold models of others too: then change only your model's function; if the file holds several models,
-  first move yours into its own file and re-export or import it from the old place, so that merges stay clean.
-- Never commit node_modules (a link appears in your worktree).
-- Save images in /tmp/claude-0/s/666843797605/scratchpad/models/<your-name>/ : first `<model>-before.png`, at the end `<model>-after.png`.
-- LOOK at each image with the Read tool and be a harsh art director: compare with your list of signature features, list three
-  worst flaws, fix them, render again. At least five such rounds per model: you have plenty of budget and only this to do. Do not stop at "fine".
-- Commit after each finished model, only your files (`git add <files>`, never `git add -A`), subject like "Rework the Marine model"; end every message with:
-  Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
-  Claude-Session: https://claude.ai/code/session_01UwKMK2qy6Nij6Wo7aVthcJ
-  Do not push. No model names of AI anywhere else.
-- Before you report: `npx tsc -p tsconfig.tests.json --noEmit` clean.
-- Report (short): branch, worktree path, last commit id, one line per model (what changed, triangles, what is still weak), after-image folder.
+- Read CLAUDE.md, `src/render3d/models/README.md` and the kit first. Edit only your own files; shared helpers for your models go in a new file beside them. A fault in a shared file goes in your report.
+- The new materials are in (`unitShading.ts`); see the advice in README.md here.
+- Animators run for every visible unit in every frame: no allocation.
+- No unit stats, no game rules. No downloaded models, textures or logos.
+- Render with `shot.sh` from this folder, run from the root of your worktree. One command at a time. No test suites or builds.
+- LOOK at every image and film strip, name the three worst flaws, fix them, repeat: at least five rounds.
+- Commit only your files, one commit per model. Do not push. `npx tsc -p tsconfig.tests.json --noEmit` clean before you report.
+- Report: branch, commit, per model what changed, triangles, foot slide, what is still weak.

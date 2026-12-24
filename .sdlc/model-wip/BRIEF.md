@@ -5,7 +5,7 @@ Models are code (Three.js, strict TypeScript, no binary assets). Everything stay
 ## What the owner wants, in order
 1. **Movement that carries weight.** Above all the legs of the Zerg while they run.
 2. **Attacks you can see and feel.** Marine bullets that are visible on the way and visibly hit. Melee blows that connect with the target and do the damage at that moment.
-3. **More detail and better materials**, on the designs we have. They are distinct and recognisable already: keep each silhouette, proportions and character. Do not redesign towards StarCraft's models. The Roach and the Ravager are the exceptions, see below.
+3. **More detail and better materials**, on the designs we have. They are distinct and recognisable already: keep each silhouette, proportions and character. Do not redesign towards StarCraft's models. The Roach and the Ravager get a new shape; the owner has seen the paused rework of both and likes it. That is how bold a rework may be where a present design is weak or hard to recognise.
 
 If 1 or 2 suffers from 3, leave 3 out.
 
@@ -43,6 +43,15 @@ Roach and Ravager first, then Marine, Zergling and Ultralisk. Together they cove
 ## Stage 3: everything else, 8 to 10 agents at a time
 Order: units that fight in melee, then massed ranged units, then vehicles and flyers, workers and casters, structures last.
 Start from the matching patch in this folder where its added detail keeps the design; leave out any part that redesigns it.
+
+## Every unit and every structure is somebody's favourite
+The owner wants each of them unique, alive and good to use. Find what is weak in shape, movement, attack and impact, and fix all of it; nothing is "fine already". Give every unit one habit no other has, in idle and in motion, and every structure something that lives while it stands idle and works harder while it is busy.
+
+## The shared contract (in `kit/anim.ts`, `kit/model.ts`; do not change it)
+- `coil(s)` draws back, `blow(s)` is exactly 1 at contact, rests 0.03 s and recovers; `recoil(s, seconds)` starts when the shot leaves. They replace `strike()` and `kick(s.sinceAttack, …)` everywhere.
+- Melee: animate the weapon to full extension at `blow` = 1 and set `meta.strikeReach` to the distance from the model's origin to the weapon's tip in that pose. The renderer adds the lunge to the target's body, so do not add a large one yourself.
+- Feet: `footAhead` and `footLift` give a planted foot, `stepLeg` bends the leg to it. Choose a stride length that suits size and speed. The renderer turns `stride` while a unit turns on the spot.
+- Hit flash, impacts, bullets and lunge belong to the renderer and `fx/`, not to models.
 
 ## Every unit: a motion sheet first
 Six lines, written before touching code: weight and gait (which feet move together, stride length) · idle habit · windup, contact, recovery in seconds and which part strikes · what the target shows on impact · turning and stopping · how it dies.

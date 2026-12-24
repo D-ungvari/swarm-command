@@ -25,10 +25,14 @@ export interface AnimState {
   stride: number;
   /** Turn rate in radians per second (positive = turning toward +X/right). */
   turn: number;
-  /** Seconds since the last shot or strike; large when not fighting. */
+  /** Seconds since the last attack began; large when not fighting. */
   sinceAttack: number;
   /** Seconds between attacks. */
   attackPeriod: number;
+  /** Seconds from the start of an attack until the blow lands or the shot leaves; see coil, blow and recoil in anim.ts. */
+  contactAt: number;
+  /** 1 when this attack followed right after another, 0 when it opens the fight: the arm starts from rest then. */
+  chained: number;
   /** 0..1: engaged with a target right now (weapon raised). */
   combat: number;
   /** Yaw of the target relative to the body, radians; for turrets and heads. */
@@ -60,6 +64,8 @@ export interface ModelMeta {
   hover?: number;
   /** Points shots leave from: part name plus rest position in model space. */
   muzzles?: ReadonlyArray<{ part: string; at: Vec3 }>;
+  /** Melee: tiles from the model's origin to the tip of its weapon when `blow` is 1. The renderer lunges by what is missing to the target's body. */
+  strikeReach?: number;
   /** Engine glow points for exhaust effects. */
   exhausts?: ReadonlyArray<{ part: string; at: Vec3 }>;
 }

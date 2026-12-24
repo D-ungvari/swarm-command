@@ -90,7 +90,7 @@ export class EntityRenderer {
   private sparkClock = 0;
 
   private readonly state: AnimState = {
-    time: 0, seed: 0, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, combat: 0, aim: 0, alt: 0, work: 0, cargo: 0,
+    time: 0, seed: 0, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, alt: 0, work: 0, cargo: 0,
     death: 0, build: 1, busy: 0, health: 1,
   };
   private readonly look: { -readonly [K in keyof InstanceLook]: InstanceLook[K] } = { team: teamColor(0) };
@@ -134,7 +134,7 @@ export class EntityRenderer {
     const s = this.state;
     s.seed = ((eid * 73) % 97) / 97;
     s.time = time + s.seed * 7;
-    s.move = 0; s.stride = 0; s.turn = 0; s.sinceAttack = 99; s.attackPeriod = 1; s.combat = 0; s.aim = 0; s.alt = 0; s.work = 0; s.cargo = 0;
+    s.move = 0; s.stride = 0; s.turn = 0; s.sinceAttack = 99; s.attackPeriod = 1; s.contactAt = 0.119; s.chained = 1; s.combat = 0; s.aim = 0; s.alt = 0; s.work = 0; s.cargo = 0;
     s.death = 0; s.build = 1; s.busy = 0; s.health = 1;
     return s;
   }

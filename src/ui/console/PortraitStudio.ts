@@ -33,7 +33,7 @@ export class PortraitStudio {
   private readonly icons = new Map<string, HTMLCanvasElement>();
   private readonly waiting = new Map<string, { subject: Subject; owner: number; targets: HTMLCanvasElement[] }>();
   private readonly state: AnimState = {
-    time: 0, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, combat: 0, aim: 0, alt: 0, work: 0, cargo: 0, death: 0, build: 1, busy: 0, health: 1,
+    time: 0, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, alt: 0, work: 0, cargo: 0, death: 0, build: 1, busy: 0, health: 1,
   };
 
   constructor() {

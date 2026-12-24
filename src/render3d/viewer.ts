@@ -42,7 +42,7 @@ const isZerg = kind === 'unit' ? zergIds.has(Number(id)) : kind === 'structure' 
 const team = teamColor(isZerg ? Faction.Zerg : Faction.Terran);
 
 const base = (time: number): AnimState => ({
-  time, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, combat: 0, aim: 0, alt: 0, work: 0, cargo: 0,
+  time, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, alt: 0, work: 0, cargo: 0,
   death: 0, build: 1, busy: 0, health: 1,
 });
 function stateFor(pose: string, time: number): AnimState {

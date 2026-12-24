@@ -920,8 +920,10 @@ function runMacroManagement(
   // Every extra base and gas building needs its own workers
   const wanted = Math.min(50, workerCap + (baseCount - 1) * 14 + countGasBuildings(world) * 3);
   // Past the opening, workers and troops grow together
-  const armyLags = gameTime > 120 && workerCount > 18 + baseCount * 3 && armyEids.size + terranArmyEids.size < workerCount * 0.6;
-  if (workerCount < wanted && res.minerals >= 50 && !armyLags) {
+  // Zerg leans on Queens and larvae for safety, so its Drones run further ahead of the army
+  const zerg = currentAIFaction === Faction.Zerg;
+  const armyLags = gameTime > 120 && workerCount > 18 + baseCount * (zerg ? 7 : 3) && armyEids.size + terranArmyEids.size < workerCount * (zerg ? 0.4 : 0.6);
+  if (workerCount < wanted && res.minerals >= 50 && (!armyLags || res.minerals >= 400)) {
     if (currentAIFaction === Faction.Zerg) {
       aiQueueUnit(world, UnitType.Drone, resources);
     } else {
@@ -940,11 +942,13 @@ function runMacroManagement(
     }
   }
 
-  // Terran: gas for tanks, Medivacs and upgrades keeps pace with the bases
-  if (currentAIFaction === Faction.Terran && gameTime > 200 && res.gas < 75 && res.minerals >= 75 && countGasBuildings(world) < baseCount + 1 && !isBuildingNow(world, BuildingType.Refinery)) {
+  // Gas for the better units and upgrades keeps pace with the bases
+  const gasBuilding = zerg ? BuildingType.Extractor : BuildingType.Refinery;
+  const gasWanted = Math.min(zerg ? Math.ceil(baseCount * 1.5) : baseCount + 1, Math.floor(workerCount / 8));
+  if (gameTime > 200 && res.gas < 150 && res.minerals >= 75 && countGasBuildings(world) < gasWanted && !isBuildingNow(world, gasBuilding)) {
     for (const base of findMiningBases(world)) {
       const at = worldToTile(posX[base.eid], posY[base.eid]);
-      if (aiBuildBuilding(world, BuildingType.Refinery, at.col, at.row, map, resources, spawnBuildingFn)) break;
+      if (aiBuildBuilding(world, gasBuilding, at.col, at.row, map, resources, spawnBuildingFn)) break;
     }
   }
 
@@ -3035,7 +3039,9 @@ function trySpawnUnit(world: World, resources: Record<number, PlayerResources>):
   }
 
   // aiQueueUnit handles resource check, deduction, larva, and production queue
-  aiQueueUnit(world, chosen.type, resources);
+  if (!aiQueueUnit(world, chosen.type, resources) && currentAIFaction === Faction.Zerg && (resources[currentAIFaction]?.minerals ?? 0) >= 250) {
+    aiQueueUnit(world, UnitType.Zergling, resources);
+  }
 }
 
 function decideAttack(world: World, map: MapData, gameTime: number, diffConfig: { waveIntervalBase: number; armySizeCapMultiplier: number }): void {

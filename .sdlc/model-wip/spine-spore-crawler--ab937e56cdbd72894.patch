@@ -1,0 +1,776 @@
+diff --git a/src/render3d/models/structures/zerg/crawlerKit.ts b/src/render3d/models/structures/zerg/crawlerKit.ts
+new file mode 100644
+index 0000000..1a5d6bd
+--- /dev/null
++++ b/src/render3d/models/structures/zerg/crawlerKit.ts
+@@ -0,0 +1,208 @@
++import { Detail, ModelBuilder, noise3, S, TAU, tint, type PartPose, type Poses, type Sdf, type Sculpt, type Surface, type Vec3 } from '../../../kit';
++import { loft, mix, polar, step, tusk } from './shared';
++
++/** What the two crawlers have in common: a squat wet body with a thorny shell cap, carried on five clawed legs dug into the creep. */
++
++export const C = {
++  /** Brown carapace, its deep seams and its worn edge. */
++  shell: tint(S.chitin, 0x5b3b29, { rough: 0.36 }),
++  shellDeep: tint(S.chitin, 0x2a1a16, { rough: 0.5 }),
++  rim: tint(S.chitin, 0xa57c4e, { rough: 0.4 }),
++  thornBase: tint(S.chitin, 0x4a2e1e, { rough: 0.34 }),
++  thornTip: tint(S.bone, 0xe0b880, { detail: Detail.Chitin, rough: 0.34 }),
++  /** Taut wet hide in the owner's colour, and the same hide in the folds. */
++  hide: { color: 0x7a3a68, metal: 0, rough: 0.26, team: 0.74, detail: Detail.Flesh },
++  hideDeep: { color: 0x3a1a30, metal: 0, rough: 0.34, team: 0.3, detail: Detail.Flesh },
++  /** Bare muscle of the tentacle. */
++  arm: tint(S.flesh, 0x6e3440, { rough: 0.3 }),
++  armDeep: tint(S.fleshDark, 0x351521, { rough: 0.34 }),
++  sinew: tint(S.flesh, 0x74373a, { rough: 0.32 }),
++  gullet: tint(S.fleshDark, 0x23090f, { rough: 0.26 }),
++} satisfies Record<string, Surface>;
++
++/** Bearings of the legs: one in front, two at the sides, two behind. */
++export const LEG_BEARINGS: ReadonlyArray<number> = [0, 1.22, -1.22, 2.46, -2.46];
++const LEG_SIN = LEG_BEARINGS.map(Math.sin);
++const LEG_COS = LEG_BEARINGS.map(Math.cos);
++const HIP: readonly [number, number] = [0.3, 0.2];
++const KNEE: readonly [number, number] = [0.43, 0.33];
++
++/** Angular distance to the nearest leg. */
++export function toLeg(a: number): number {
++  let best = Infinity;
++  for (const bearing of LEG_BEARINGS) best = Math.min(best, Math.abs(Math.atan2(Math.sin(a - bearing), Math.cos(a - bearing))));
++  return best;
++}
++
++/** Curved thorn growing out of a wide root. `dir` need not be normalised; the point bends toward `bend`. */
++export function thorn(at: Vec3, dir: Vec3, length: number, radius: number, bend: Vec3 = [0, 0.25, 0], segments = 6): Sculpt {
++  const n = Math.hypot(...dir);
++  const along = (t: number, b: number): Vec3 => [
++    at[0] + (dir[0] / n * t + bend[0] * b) * length, at[1] + (dir[1] / n * t + bend[1] * b) * length, at[2] + (dir[2] / n * t + bend[2] * b) * length,
++  ];
++  return tusk([along(-0.25, 0), along(0.3, 0.05), along(1, 1)], [radius * 1.3, radius * 0.95, radius * 0.5, 0.001], {
++    segments, steps: 6, paint: (u) => mix(C.thornBase, C.thornTip, step(0.3, 0.8, u)),
++  });
++}
++
++/** Ring of thorns leaning outward and up. */
++export function thornRing(
++  b: ModelBuilder, part: string, count: number, r: number, y: number, lift: number, length: number, radius: number, turn = 0,
++): void {
++  for (let i = 0; i < count; i++) {
++    const n = noise3(i * 2.7 + r * 31, y * 17, 4.4);
++    const a = turn + ((i + n * 0.18) / count) * TAU;
++    const [x, h, z] = polar(a, r, y + n * 0.008);
++    b.addSculpt(part, thorn([x, h, z], [Math.sin(a) * Math.cos(lift), Math.sin(lift), Math.cos(a) * Math.cos(lift)], length * (1 + n * 0.3), radius * (1 + n * 0.15)));
++  }
++}
++
++/** Place within one of `count` overlapping scutes around the axis, 0..1. */
++export function scute(a: number, count: number, offset = 0): number {
++  const f = (a / TAU) * count + offset;
++  return f - Math.floor(f);
++}
++
++/** Height profile of a scute: rises toward its free edge, then steps down onto the next one. */
++export function overlap(f: number): number {
++  return f < 0.78 ? (f / 0.78) ** 1.5 : 1 - step(0.78, 1, f);
++}
++
++/** Lower rim of the shell cap: a rounded tab per scute, lifted where a leg passes under it. */
++export function capRim(a: number, base: number): number {
++  return base + 0.018 * Math.cos(toLeg(a) * 5) - 0.03 * Math.sin(scute(a, 10, 0.25) * Math.PI) ** 0.7;
++}
++
++/** Relief of the cap: overlapping scutes with a raised welt along the rim. */
++export function capRelief(a: number, y: number, rim: number): number {
++  return 0.012 + 0.024 * overlap(scute(a, 10, 0.25)) + 0.008 * Math.max(0, 1 - Math.abs(y - rim - 0.02) / 0.018);
++}
++
++/** Paint of a shell with `edge` 0 in the seams and 1 on the worn lip; long growth streaks run down it. */
++export function shellPaint(edge: number, x: number, y: number, z: number, streak = 0): Surface {
++  const v = edge + noise3(x * 16, y * 16, z * 16) * 0.12;
++  if (v < 0.24) return mix(C.shellDeep, C.shell, step(-0.02, 0.24, v));
++  return mix(mix(C.shell, C.shellDeep, streak), C.rim, step(0.72, 1, v));
++}
++
++/** Streaks and rim wear of the cap. */
++export function capPaint(a: number, x: number, y: number, z: number, rim: number): Surface {
++  const f = scute(a, 10, 0.25);
++  const streak = step(0, 0.55, noise3(a * 13, y * 3, 2)) * 0.6;
++  const edge = Math.max(f > 0.88 ? 0.9 - 7 * (f - 0.88) : 0.06 + 0.34 * step(0, 0.2, f) + 0.5 * step(0.62, 0.8, f), 1.05 * step(0.04, 0.008, y - rim));
++  return shellPaint(edge, x, y, z, streak);
++}
++
++/** Diamond cross-section with rounded flats: keeled armour and blades. */
++export function keeled(a: number, sharp: number): number {
++  return 1 / (Math.abs(Math.cos(a)) ** sharp + Math.abs(Math.sin(a)) ** sharp) ** (1 / sharp);
++}
++
++interface SpikeOptions { segments?: number; steps?: number; up?: Vec3; flat?: number; sharp?: number; paint: (u: number, a: number, x: number, y: number, z: number) => Surface }
++
++/** Tapering keeled spike or sleeve; `radius` gives the half width at `u`. */
++export function keeledSpike(points: ReadonlyArray<Vec3>, radius: (u: number) => number, o: SpikeOptions): Sculpt {
++  const segments = o.segments ?? 8;
++  const flat = o.flat ?? 1;
++  const sharp = o.sharp ?? 1.35;
++  return loft(points, {
++    segments, steps: o.steps ?? 12, up: o.up ?? [0, 0, 1],
++    section: (u, j) => {
++      const a = (j / segments) * TAU;
++      const r = Math.max(0.001, radius(u)) * keeled(a, sharp);
++      return [Math.cos(a) * r * flat, Math.sin(a) * r];
++    },
++    paint: (u, j, x, y, z) => o.paint(u, (j / segments) * TAU, x, y, z),
++  });
++}
++
++/** Declares and models the five legs. Each is `leg<i>` (thigh, turns at the hip) with a child `claw<i>` (turns at the knee). */
++export function addLegs(b: ModelBuilder, parent: string): void {
++  const thigh = tusk([[0, HIP[1] - 0.04, HIP[0] - 0.07], [0, HIP[1] + 0.06, HIP[0] + 0.03], [0, KNEE[1], KNEE[0] + 0.02]], [0.066, 0.056, 0.05, 0.036], {
++    segments: 9, steps: 14, rings: 5, ringDepth: 0.16, paint: (u, x, y, z) => mix(C.sinew, C.hideDeep, step(0.1, 0.7, u) + noise3(x * 20, y * 20, z * 20) * 0.3),
++  });
++  // Two cuffs of shell around the thigh, open underneath
++  const cuff = (from: Vec3, to: Vec3, r: number): Sculpt => keeledSpike([from, [0, (from[1] + to[1]) / 2 + 0.012, (from[2] + to[2]) / 2 - 0.006], to],
++    (u) => r * (0.72 + 0.4 * Math.sin(Math.min(1, u * 1.25) * 2.2)), { segments: 10, steps: 6, up: [0, 1, -0.6], sharp: 1.6, paint: (u, _a, x, y, z) => shellPaint(0.2 + u * 0.8, x, y, z) });
++  const cuffs = [cuff([0, HIP[1] + 0.0, HIP[0] - 0.05], [0, HIP[1] + 0.065, HIP[0] + 0.04], 0.07), cuff([0, HIP[1] + 0.065, HIP[0] + 0.045], [0, KNEE[1] + 0.0, KNEE[0] - 0.005], 0.055)];
++  // The claw: a leaf-shaped guard that peaks above the knee, a barbed head below it, all one keeled point
++  const guard = keeledSpike([[0, 0.55, 0.385], [0, 0.43, 0.452], [0, 0.33, 0.492], [0, 0.245, 0.508]], (u) => (u < 0.72 ? 0.092 * Math.sin((u / 0.72) * Math.PI * 0.5) ** 1.15 : 0.092 - 0.03 * ((u - 0.72) / 0.28) ** 2), {
++    segments: 12, steps: 13, flat: 0.64, sharp: 1.12,
++    paint: (u, a, x, y, z) => (u < 0.3 ? mix(C.thornTip, C.shell, step(0.08, 0.3, u))
++      : shellPaint(0.34 + 0.66 * Math.max(step(0.74, 0.95, u), Math.abs(Math.sin(a)) ** 8), x, y, z, step(0, 0.6, noise3(a * 5, u * 2, 7)) * 0.7)),
++  });
++  const spike = keeledSpike([[0, 0.275, 0.506], [0, 0.17, 0.524], [0, 0.07, 0.522], [0, -0.05, 0.498]],
++    (u) => (u < 0.34 ? 0.04 + 0.036 * (u / 0.34) ** 1.6 : 0.076 * ((1 - u) / 0.66) ** 0.95), {
++      segments: 12, steps: 14, flat: 0.72, sharp: 1.12,
++      paint: (u, a, x, y, z) => (u < 0.5 ? shellPaint(0.12 + 0.9 * step(0.12, 0.36, u) * (0.45 + 0.55 * Math.abs(Math.sin(a)) ** 6), x, y, z) : mix(C.shell, C.thornTip, step(0.46, 0.8, u))),
++    });
++  const collar = tusk([[0, 0.28, 0.504], [0, 0.225, 0.512]], [0.046, 0.054, 0.046], { segments: 9, steps: 3, paint: () => C.hideDeep });
++  const spur = thorn([0, 0.36, 0.52], [0, 0.35, 1], 0.05, 0.022);
++  const barb = thorn([0.066, 0.165, 0.52], [1, 0.75, 0], 0.045, 0.016, [0, 0.2, 0], 5);
++  LEG_BEARINGS.forEach((a, i) => {
++    const long = i === 0 ? 1 : 1.04;
++    const placed = { rot: [0, a, 0] as Vec3, scale: [i > 2 ? 0.95 : 1, 1 + 0.05 * Math.sin(i * 2.1), long] as Vec3 };
++    const at = (r: number, y: number): Vec3 => polar(a, r * long, y);
++    b.part(`leg${i}`, at(HIP[0], HIP[1]), parent).part(`claw${i}`, at(KNEE[0], KNEE[1]), `leg${i}`);
++    for (const s of [thigh, ...cuffs]) b.addSculpt(`leg${i}`, s, placed);
++    for (const s of [guard, spike, collar, spur]) b.addSculpt(`claw${i}`, s, placed);
++    b.addSculpt(`claw${i}`, barb, placed).addSculpt(`claw${i}`, barb, { ...placed, scale: [-placed.scale[0], placed.scale[1], placed.scale[2]] });
++  });
++}
++
++/** Turn a part about the sideways axis of leg `i`; positive tips the leg outward and down. */
++function tip(p: PartPose, i: number, angle: number): void {
++  const s = LEG_SIN[i];
++  const c = LEG_COS[i];
++  const sin = Math.sin(angle);
++  const cos = Math.cos(angle);
++  p.rx = Math.asin(c * sin);
++  p.ry = Math.atan2(-(1 - cos) * c * s, cos + (1 - cos) * s * s);
++  p.rz = Math.atan2(-s * sin, cos);
++}
++
++const LEGS = LEG_BEARINGS.map((_, i) => [`leg${i}`, `claw${i}`] as const);
++
++/** `fold` 1 = drawn up against the body; `flex` presses the claws into the ground; `curl` is the death cramp. */
++export function poseLegs(p: Poses, time: number, seed: number, fold: number, flex: number, curl: number): void {
++  for (let i = 0; i < LEGS.length; i++) {
++    const [leg, claw] = LEGS[i];
++    // Now and then a leg lets go and digs in again
++    const f = time * 0.11 + seed + i * 0.37;
++    const u = (f - Math.floor(f)) * 14;
++    const lift = u < 1 ? Math.sin(u * Math.PI) * (1 - 0.35 * u) : 0;
++    const beat = Math.sin(time * 1.3 + i * 2.4) * 0.012;
++    tip(p[leg], i, -0.3 * lift - 1.05 * fold - 0.1 * flex - 0.75 * curl + beat);
++    tip(p[claw], i, 0.12 * lift + 1.5 * fold + 0.13 * flex + 1.35 * curl - beat);
++  }
++}
++
++/** Distance field pieces of the shared body: belly lobes between the legs and a shoulder over every hip. */
++export function belly(radius: number, height: number): Sdf {
++  return (x, y, z) => {
++    const a = Math.atan2(x, z);
++    const near = toLeg(a);
++    // Bulging bags between the legs, pinched where a leg leaves the body
++    const r = radius * (0.93 + 0.1 * step(0.1, 0.55, near));
++    const px = Math.hypot(x, z) / r;
++    const py = (y - height * 0.38) / (height * 0.62);
++    const k = Math.sqrt(px * px + py * py);
++    return (k - 1) * Math.min(r, height * 0.62) * (k > 1 ? 1 : 0.9);
++  };
++}
++
++/** Swollen veins over the bags, forking down from under the shell. */
++export function addVeins(b: ModelBuilder, part: string, radius: number, height: number): void {
++  for (let i = 0; i < 10; i++) {
++    const n = noise3(i * 4.3, 2, 5);
++    const start = (Math.floor(i / 2) + 0.5) * (TAU / 5) + (i % 2 ? 0.05 : -0.05);
++    const points: Vec3[] = [];
++    for (let k = 0; k < 5; k++) {
++      const y = 0.215 - k * 0.043;
++      const a = start + (i % 2 ? 1 : -1) * (0.03 + k * 0.07) + Math.sin(k * 2.3 + i) * 0.035 + n * 0.05;
++      const q = (y - height * 0.38) / (height * 0.62);
++      points.push(polar(a, radius * (0.93 + 0.1 * step(0.1, 0.55, toLeg(a))) * Math.sqrt(1 - q * q) + 0.002, y));
++    }
++    b.addSculpt(part, tusk(points, [0.012, 0.015, 0.012, 0.009, 0.003], { segments: 5, steps: 9, paint: () => C.hideDeep }));
++  }
++}
+diff --git a/src/render3d/models/structures/zerg/organs.ts b/src/render3d/models/structures/zerg/organs.ts
+index f7832a9..4272428 100644
+--- a/src/render3d/models/structures/zerg/organs.ts
++++ b/src/render3d/models/structures/zerg/organs.ts
+@@ -1,11 +1,14 @@
+ import {
+-  blendAll, carve, chain, ellipsoid, kick, lerp, limb, mirrorX, ModelBuilder, noise3, S, sculpt, smooth, sphere, TAU, type Model, type Vec3,
++  blendAll, carve, ellipsoid, lerp, limb, mirrorX, ModelBuilder, noise3, S, sculpt, TAU, type Model, type Vec3,
+ } from '../../../kit';
+ import {
+   addRoots, addTentacle, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, muscle, polar, pool, relief, revolve, sac, scale, shell,
+   shellAlong, spikePaint, squarish, step, tusk, Z,
+ } from './shared';
+ 
++export { spineCrawler } from './spineCrawler';
++export { sporeCrawler } from './sporeCrawler';
++
+ /** Living laboratory: an exposed, pulsing brain cradled in a coiled shell with steaming vents. */
+ export function evolutionChamber(): Model {
+   const b = new ModelBuilder();
+@@ -260,140 +263,3 @@ export function infestationPit(): Model {
+ }
+ /** Bearing, root radius, height, thickness. */
+ const ARMS: ReadonlyArray<readonly [number, number, number, number]> = [[2.75, 0.5, 1.28, 0.13], [-1.15, 0.52, 1.02, 0.11], [1.3, 0.5, 1.1, 0.115], [-0.25, 0.48, 0.72, 0.09]];
+-
+-/** Rooted trunk that ends in one long bone claw; coils back, then lashes out along the aim. */
+-export function spineCrawler(): Model {
+-  const b = new ModelBuilder();
+-  b.part('root').part('turret', [0, 0.2, 0], 'root');
+-  const spine: Vec3[] = [[0, 0.08, 0], [0, 0.42, -0.2], [0, 0.86, -0.22], [0, 1.16, 0.02]];
+-  addTentacle(b, ['stalk1', 'stalk2', 'stalk3'], spine, [0.2, 0.17, 0.14, 0.12], { parent: 'turret', segments: 10, steps: 18, up: [0, 0, -1], rings: 12, ringDepth: 0.14,
+-    paint: (u, x, y, z) => mix(S.fleshDark, mix(S.flesh, Z.sinew, noise3(x * 12, y * 12, z * 12) * 0.5 + 0.3), step(0, 0.25, u)) });
+-  b.part('claw', [0, 1.14, 0.0], 'stalk3').part('hook', [0, 1.2, 0.2], 'claw');
+-  // Armour down the back of the stalk
+-  for (const [part, from, to, w] of [['stalk1', 0.04, 0.42, 0.21], ['stalk2', 0.32, 0.72, 0.19], ['stalk3', 0.62, 0.99, 0.17]] as const) {
+-    b.addSculpt(part, shellAlong(spine, from, to, [0.08, 0.1, 0.08], [w * 0.7, w, w * 0.8, 0.01], { arch: 1.3, up: [0, 0, -1], steps: 9, across: 8, rings: 3, keel: 0.045, thickness: 0.04, team: 1 }));
+-  }
+-  for (const [part, y, z, l] of [['stalk1', 0.42, -0.34, 0.17], ['stalk2', 0.74, -0.36, 0.2], ['stalk3', 1.02, -0.24, 0.17]] as const) {
+-    b.addSculpt(part, tusk([[0, y, z], [0, y + l * 0.45, z - l * 0.6], [0, y + l * 1.1, z - l * 0.7]], [0.04, 0.026, 0.002], { segments: 6, steps: 6 }));
+-  }
+-  // Knuckle and striking claw
+-  const knuckle = blendAll(0.08, ellipsoid(0, 1.17, 0.05, 0.15, 0.13, 0.17), mirrorX(ellipsoid(0.1, 1.15, 0.1, 0.07, 0.075, 0.11)));
+-  b.addSculpt('claw', sculpt(knuckle, { min: [-0.24, 0.98, -0.2], max: [0.24, 1.36, 0.3], cell: 0.028, paint: (x, y, z) => mix(S.flesh, S.chitinTeam, step(1.17, 1.21, y + noise3(x * 14, y * 14, z * 14) * 0.02)) }));
+-  b.addSculpt('hook', tusk([[0, 1.18, 0.1], [0, 1.3, 0.34], [0, 1.14, 0.62], [0, 0.72, 0.74]], [0.11, 0.1, 0.07, 0.003], { segments: 8, steps: 16, flat: 1.25, rings: 5, ringDepth: 0.1, paint: spikePaint(Z.boneDark, Z.boneTip, 0.15) }));
+-  b.addSculpt('hook', shell([[0, 1.25, 0.06], [0, 1.4, 0.3], [0, 1.3, 0.54]], [0.09, 0.12, 0.01], { arch: 1.2, steps: 8, across: 7, keel: 0.05, rings: 2, team: 0.6 }));
+-  for (const s of [1, -1]) {
+-    b.addSculpt('hook', tusk([[s * 0.1, 1.12, 0.14], [s * 0.2, 1.08, 0.32], [s * 0.1, 0.92, 0.46]], [0.045, 0.036, 0.002], { segments: 6, steps: 8, paint: spikePaint(Z.boneDark, Z.boneTip, 0.2) }));
+-    b.add('claw', sphere(0.032, 8), S.eyeRed, { at: [s * 0.125, 1.215, 0.17], scale: [0.8, 0.7, 1.2] });
+-  }
+-  // Grounded bulb gripping the soil with hooked roots
+-  const bulb = blendAll(0.12, ellipsoid(0, 0.06, 0, 0.38, 0.22, 0.38), ellipsoid(0, 0.2, 0, 0.25, 0.17, 0.25));
+-  b.addSculpt('root', sculpt(relief(bulb, 0.1, (x, y, z) => (muscle(Math.atan2(x, z) + y * 1.5, 11) - 0.5) * 0.045), {
+-    min: [-0.48, -0.02, -0.48], max: [0.48, 0.42, 0.48], cell: 0.034,
+-    paint: (x, y, z) => mix(Z.gutDark, mix(S.flesh, S.fleshDark, step(0.12, 0, y)), step(0.1, 0.7, muscle(Math.atan2(x, z) + y * 1.5, 11))),
+-  }));
+-  for (let i = 0; i < 6; i++) {
+-    const a = (i + 0.5) * (TAU / 6);
+-    const k = squarish(a, 0.3);
+-    const placed = { rot: [0, a, 0] as Vec3 };
+-    b.addSculpt('root', tusk([[0, 0.14, 0.24], [0, 0.22, 0.36], [0, 0.08, 0.46 * k], [0, -0.02, 0.5 * k]], [0.075, 0.062, 0.04, 0.01], { segments: 6, steps: 8, paint: limbPaint(0.1, 0.6) }), placed);
+-    b.addSculpt('root', shell([[0, 0.24, 0.2], [0, 0.27, 0.34], [0, 0.13, 0.46 * k]], [0.05, 0.095, 0.01], { arch: 1.1, steps: 6, across: 5, keel: 0.025, rings: 2, thickness: 0.025, ringDepth: 0.015, team: i % 2 ? 1 : 0.3 }), placed);
+-  }
+-  return b.build({ height: 1.4, radius: 0.55, muzzles: [{ part: 'hook', at: [0, 0.75, 0.74] }] }, (p, s) => {
+-    growBody(p.root, s);
+-    // Coil back, whip forward in the last instants before the hit, then ease up again
+-    const until = s.attackPeriod - s.sinceAttack;
+-    const lash = s.combat * (s.sinceAttack < 0.55 ? 1 - smooth(s.sinceAttack / 0.55) : until > 0 && until < 0.09 ? 1 - until / 0.09 : 0);
+-    const wind = s.combat * (until > 0 && until < 0.5 ? Math.sin((1 - until / 0.5) ** 1.8 * Math.PI) : 0);
+-    const calm = 1 - s.combat;
+-    const w = s.time * (1.1 + s.busy);
+-    p.turret.ry = s.aim * s.combat + Math.sin(w * 0.5 + s.seed * 6) * 0.5 * calm;
+-    p.turret.sy = 1 + breath(s) * 0.02;
+-    p.stalk1.rx = -0.12 * s.combat - wind * 0.25 + lash * 0.75 + Math.sin(w) * 0.06 * calm;
+-    p.stalk2.rx = -0.18 * s.combat - wind * 0.35 + lash * 0.55 + Math.sin(w - 0.7) * 0.08 * calm;
+-    p.stalk3.rx = -0.05 * s.combat - wind * 0.3 + lash * 0.35 + Math.sin(w - 1.4) * 0.09 * calm;
+-    p.stalk1.rz = Math.sin(w * 0.8) * 0.05 * calm;
+-    p.stalk2.rz = Math.sin(w * 0.8 - 0.8) * 0.07;
+-    p.claw.rx = 0.15 * calm + 0.25 * s.combat - lash * 0.75;
+-    p.hook.rx = Math.sin(w * 1.6) * 0.06 * calm - 0.35 * s.combat - wind * 0.3 - lash * 0.55;
+-    const g = grown(s.build, -0.15, 0.95);
+-    if (s.build < 1) {
+-      scale(p.turret, g);
+-      p.stalk2.rx += (1 - g) * 1.2;
+-      p.stalk3.rx += (1 - g) * 1.3;
+-    }
+-    if (s.death > 0) {
+-      const t = Math.min(1, s.death * 1.8);
+-      p.stalk1.rx += t * 0.7;
+-      p.stalk2.rx += t * 0.4;
+-      p.stalk3.rx += t * 0.15;
+-      p.claw.rx -= t * 0.35;
+-      p.hook.rx -= t * 0.7;
+-      p.stalk1.rz += t * 0.5;
+-    }
+-  });
+-}
+-
+-/** Squat pod with a puckered launch tube; braces, swells and coughs spores skyward. */
+-export function sporeCrawler(): Model {
+-  const b = new ModelBuilder();
+-  const spore = glowPair(0x3c7a10, 0xc8ff5a, 1);
+-  b.part('root').part('pod', [0, 0.18, 0], 'root').part('neck', [0, 0.5, 0.0], 'pod').part('mouth', [0, 0.82, 0.12], 'neck').part('spores', [0, 0.78, 0.1], 'neck')
+-    .part('sacL', [0.24, 0.32, 0.05], 'pod').part('sacR', [-0.24, 0.32, 0.05], 'pod').part('sacB', [0, 0.36, -0.24], 'pod');
+-  const body = blendAll(0.13, ellipsoid(0, 0.3, 0, 0.3, 0.27, 0.32), chain([[0, 0.46, 0.0], [0, 0.66, 0.03], [0, 0.84, 0.12]], [0.21, 0.165, 0.2], 0.08), ellipsoid(0, 0.08, 0, 0.36, 0.14, 0.36));
+-  const bore = limb([0, 0.7, 0.05], [0, 1.0, 0.2], 0.08, 0.17);
+-  b.addSculpt('pod', sculpt(relief(carve(0.05, body, bore), 0.1, (x, y, z) => (muscle(Math.atan2(x, z) + y * 0.8, 11) - 0.5) * 0.05), {
+-    min: [-0.48, -0.02, -0.48], max: [0.48, 1.04, 0.5], cell: 0.034,
+-    paint: (x, y, z) => {
+-      const n = noise3(x * 12, y * 12, z * 12);
+-      if (bore(x, y, z) < 0.03) return mix(Z.gut, spore.hot, step(0.92, 0.72, y + n * 0.03));
+-      const m = muscle(Math.atan2(x, z) + y * 0.8, 11);
+-      return mix(mix(Z.gutDark, mix(S.flesh, Z.sinew, step(0.5, 0.9, y)), step(0.1, 0.7, m + n * 0.2)), S.fleshDark, step(0.12, 0, y));
+-    },
+-  }), {}, { skin: { part: 'neck', weight: (_x, y) => step(0.4, 0.7, y) } });
+-  // Petal lips
+-  for (let i = 0; i < 6; i++) {
+-    const a = (i / 6) * TAU;
+-    b.addSculpt('mouth', shell([[0, 0, 0.17], [0, 0.13, 0.235], [0, 0.25, 0.15]], [0.08, 0.105, 0.006], { up: [0, 0, 1], arch: 1, steps: 7, across: 6, keel: 0.03, rings: 2, ringDepth: 0.015, thickness: 0.03, team: i % 2 ? 0.25 : 1 }),
+-      { at: [Math.sin(a) * 0.0, 0.79, 0.11], rot: [0, a, 0] });
+-  }
+-  for (let i = 0; i < 5; i++) {
+-    const q = polar(i * 2.4, 0.03 + i * 0.018, 0.8 + (i % 2) * 0.04);
+-    b.addSculpt('spores', sac([q[0], q[1], q[2] + 0.1], 0.052, spore, i, 1, 8, 0.4));
+-  }
+-  b.addSculpt('sacL', sac([0.27, 0.34, 0.12], 0.15, spore, 1, 1.1, 16));
+-  b.addSculpt('sacR', sac([-0.27, 0.34, 0.12], 0.15, spore, 2, 1.1, 16));
+-  b.addSculpt('sacB', sac([0, 0.38, -0.27], 0.16, spore, 5, 1.1, 16));
+-  // Shoulder plates between the sacs, over splayed root legs
+-  for (const a of [0, 2.2, -2.2]) {
+-    b.addSculpt('pod', shell([[0, 0.66, 0.16], [0, 0.56, 0.31], [0, 0.32, 0.42], [0, 0.12, 0.45]], [0.1, 0.2, 0.18, 0.02], { arch: 1.1, steps: 9, across: 7, keel: 0.05, rings: 3, thickness: 0.04, team: 1 }), { rot: [0, a, 0] });
+-    b.addSculpt('pod', tusk([[0, 0.56, 0.32], [0, 0.72, 0.42], [0, 0.88, 0.4]], [0.042, 0.03, 0.002], { segments: 6, steps: 6 }), { rot: [0, a, 0] });
+-  }
+-  for (let i = 0; i < 8; i++) {
+-    const a = (i + 0.5) * (TAU / 8);
+-    b.addSculpt('root', tusk([[0, 0.1, 0.26], [0, 0.2, 0.37], [0, 0.07, 0.46], [0, -0.02, 0.5 * squarish(a, 0.25)]], [0.065, 0.055, 0.035, 0.008], { segments: 6, steps: 8, paint: limbPaint(0.1, 0.55) }), { rot: [0, a, 0] });
+-  }
+-  return b.build({ height: 1.1, radius: 0.55, muzzles: [{ part: 'mouth', at: [0, 1.0, 0.16] }] }, (p, s) => {
+-    growBody(p.root, s);
+-    const air = breath(s);
+-    const puff = kick(s.sinceAttack, 0.45) * s.combat;
+-    const until = s.attackPeriod - s.sinceAttack;
+-    const fill = s.combat * (until > 0 && until < 0.4 ? 1 - until / 0.4 : 0);
+-    p.pod.ry = s.aim * s.combat + Math.sin(s.time * 0.5 + s.seed * 6) * 0.25 * (1 - s.combat);
+-    p.pod.sy = 1 + air * 0.025 - puff * 0.16 + fill * 0.05;
+-    p.pod.sx = p.pod.sz = 1 + puff * 0.09;
+-    p.neck.sy = 1 + fill * 0.12 - puff * 0.12;
+-    p.neck.sx = p.neck.sz = 1 + fill * 0.1;
+-    p.neck.rx = 0.15 * s.combat - puff * 0.3 + Math.sin(s.time * 1.1) * 0.05;
+-    const open = grown(s.build, 0.4, 0.95);
+-    p.mouth.sx = p.mouth.sz = open * (0.95 + air * 0.05 + 0.12 * s.combat + puff * 0.45 - fill * 0.15);
+-    p.mouth.sy = open * (1 - puff * 0.25);
+-    scale(p.spores, open * Math.max(0.05, 1 + air * 0.08 + fill * 0.35 - puff * 0.95));
+-    p.spores.y = fill * 0.05 + puff * 0.2;
+-    const g = grown(s.build, 0.1, 0.7);
+-    for (const [i, name] of SPORE_SACS.entries()) {
+-      scale(p[name], g * (1 + beat(s, i * 0.33) * 0.09 + fill * 0.16 - puff * 0.22 + s.busy * 0.05));
+-    }
+-    collapse(p.root, s);
+-  });
+-}
+-const SPORE_SACS = ['sacL', 'sacR', 'sacB'] as const;
+diff --git a/src/render3d/models/structures/zerg/spineCrawler.ts b/src/render3d/models/structures/zerg/spineCrawler.ts
+new file mode 100644
+index 0000000..003b6d9
+--- /dev/null
++++ b/src/render3d/models/structures/zerg/spineCrawler.ts
+@@ -0,0 +1,233 @@
++import { CatmullRomCurve3, Vector3 } from 'three';
++import { blend, carve, ellipsoid, ModelBuilder, noise3, S, sculpt, smooth, TAU, type Model, type PartPose, type Sdf, type Vec3 } from '../../../kit';
++import { addLegs, addVeins, belly, C, capPaint, capRelief, capRim, keeledSpike, poseLegs, shellPaint, thorn, thornRing, toLeg } from './crawlerKit';
++import { addRoots, breath, growBody, grown, loft, mix, muscle, relief, shell, step } from './shared';
++
++const JOINTS = ['arm0', 'arm1', 'arm2', 'arm3', 'arm4', 'arm5'] as const;
++const COUNT = JOINTS.length;
++const SEGMENT = 0.245;
++const DEG = Math.PI / 180;
++
++/** Pitch of every tentacle segment and of the spear, in degrees from upright, positive leaning forward. */
++type Curl = ReadonlyArray<number>;
++const REST: Curl = [-34, -30, -4, 34, 72, 100, 128];
++const COIL: Curl = [-52, -62, -40, 8, 62, 104, 108];
++const LASH: Curl = [30, 72, 98, 108, 108, 104, 101];
++const FURLED: Curl = [-20, 30, 95, 165, 235, 300, 350];
++const REAR: Curl = [-20, -8, 12, -6, 18, -14, 20];
++const LIMP: Curl = [38, 78, 104, 104, 97, 92, 88];
++/** How far each segment stretches in a full lash. */
++const STRETCH = 0.13;
++
++const BASE: Vec3 = [0, 0.17, 0.0];
++
++/** Rest line of the tentacle and the pivot of each joint; the last one carries the spear. */
++function restLine(): Vec3[] {
++  const points: Vec3[] = [BASE];
++  for (let i = 0; i < COUNT; i++) {
++    const [x, y, z] = points[i];
++    points.push([x, y + Math.cos(REST[i] * DEG) * SEGMENT, z + Math.sin(REST[i] * DEG) * SEGMENT]);
++  }
++  return points;
++}
++
++/** Rooted trunk with one long armoured tentacle that ends in a barbed spear; it coils back, then whips out along the aim. */
++export function spineCrawler(): Model {
++  const b = new ModelBuilder();
++  b.part('root').part('body', [0, 0, 0], 'root').part('turret', BASE, 'root');
++
++  // ---- Body: glossy belly bags under a thorny shell ring around the socket ----
++  const bags = belly(0.4, 0.33);
++  const shoulder = ellipsoid(0, 0.19, 0.3, 0.075, 0.075, 0.085);
++  const socket = ellipsoid(0, 0.38, 0.01, 0.17, 0.2, 0.175);
++  const solid: Sdf = (x, y, z) => {
++    const r = Math.hypot(x, z);
++    const near = toLeg(Math.atan2(x, z));
++    return shoulder(r * Math.sin(near), y, r * Math.cos(near));
++  };
++  const cap: Sdf = (x, y, z) => Math.hypot((Math.hypot(x, z) - 0.225) * 0.85, y - 0.265) - 0.088;
++  const body = relief(carve(0.035, blend(0.05, blend(0.07, bags, solid), cap), socket), 0.08, (x, y, z) => {
++    const a = Math.atan2(x, z);
++    const r = Math.hypot(x, z);
++    const rim = capRim(a, 0.225);
++    const over = step(-0.008, 0.008, y - rim);
++    if (r < 0.19 && y > 0.1) return (muscle(a + y * 3, 16) - 0.5) * 0.014;
++    return over * capRelief(a, y, rim) + (1 - over) * (noise3(x * 9, y * 5, z * 9) * 0.012 + (Math.abs(noise3(x * 6 + 4, y * 14, z * 6)) < 0.08 ? -0.006 : 0));
++  });
++  b.addSculpt('body', sculpt(body, {
++    min: [-0.47, -0.02, -0.47], max: [0.47, 0.4, 0.47], cell: 0.0195,
++    paint: (x, y, z, _nx, ny) => {
++      const a = Math.atan2(x, z);
++      const r = Math.hypot(x, z);
++      const inside = step(0.215, 0.18, r + (y - 0.3) * 0.2);
++      if (inside > 0 && y > 0.05) return mix(shellPaint(0.6, x, y, z), mix(C.gullet, C.sinew, muscle(a + y * 3, 16) * step(0.2, 0.33, y)), inside);
++      const rim = capRim(a, 0.225);
++      if (y > rim) return capPaint(a, x, y, z, rim);
++      const fold = step(0.1, -0.35, ny) * 0.7 + step(0.35, 0.05, toLeg(a)) * 0.4;
++      return mix(mix(C.hide, C.hideDeep, fold + noise3(x * 11, y * 11, z * 11) * 0.3), S.fleshDark, step(0.07, 0, y));
++    },
++  }));
++  thornRing(b, 'body', 10, 0.262, 0.335, 0.95, 0.105, 0.026, TAU / 20);
++  for (let i = 0; i < 10; i++) {
++    const a = (i / 10) * TAU;
++    const n = noise3(i * 3.1, 1, 6);
++    b.addSculpt('body', thorn([Math.sin(a) * 0.345, 0.255 + n * 0.012, Math.cos(a) * 0.345], [Math.sin(a), 0.35, Math.cos(a)], 0.075 + n * 0.02, 0.024));
++  }
++  addRoots(b, 'body', 10, 0.33, 0.47, 0.022, 3.1, 0.2);
++  addVeins(b, 'body', 0.4, 0.33);
++  addLegs(b, 'root');
++
++  // ---- Tentacle ----
++  const line = restLine();
++  JOINTS.forEach((name, i) => b.part(name, line[i], i === 0 ? 'turret' : JOINTS[i - 1]));
++  b.part('spear', line[COUNT], JOINTS[COUNT - 1]);
++  const thickness = (u: number): number => 0.128 - 0.05 * u + 0.012 * Math.sin(u * 3.1);
++  const curve = new CatmullRomCurve3(line.map((p) => new Vector3(...p)), false, 'centripetal');
++  const STEPS = COUNT * 11;
++  for (let i = 0; i < COUNT; i++) {
++    const p = curve.getPointAt(i / COUNT);
++    const q = curve.getPointAt((i + 1) / COUNT);
++    const d = curve.getTangentAt(i / COUNT);
++    const e = curve.getTangentAt((i + 1) / COUNT);
++    b.addSculpt(JOINTS[i], loft(line, {
++      segments: 14, steps: STEPS, up: [0, 0, -1], from: i / COUNT, to: (i + 1) / COUNT,
++      section: (u, j) => {
++        const a = (j / 14) * TAU;
++        const c = Math.cos(a);
++        const f = u * 18 - Math.floor(u * 18);
++        // Round back, two cords along the flanks, ringed belly
++        const r = thickness(u) * (1 + 0.13 * Math.sin(a) ** 6 + (c < 0.2 ? 0.13 * (0.4 - Math.abs(f - 0.5)) : 0));
++        return [c * r, Math.sin(a) * r];
++      },
++      paint: (u, j, x, y, z) => {
++        const c = Math.cos((j / 14) * TAU);
++        const f = Math.abs(u * 18 - Math.floor(u * 18) - 0.5) * 2;
++        const flank = Math.abs(Math.sin((j / 14) * TAU)) ** 4;
++        const n = noise3(x * 18, y * 18, z * 18) * 0.3;
++        const front = mix(C.sinew, C.armDeep, f * 0.9 + n);
++        return mix(mix(C.armDeep, front, step(0.5, 0.1, c)), C.arm, flank * 0.9 + n * 0.5);
++      },
++    }), {}, { skin: { part: i + 1 < COUNT ? JOINTS[i + 1] : 'spear', weight: (x, y, z) => {
++      // Share of the way between the two end rings, so that neighbouring segments agree on their common ring
++      const since = Math.max(0, (y - p.y) * d.y + (z - p.z) * d.z);
++      const left = Math.max(0, (q.y - y) * e.y + (q.z - z) * e.z);
++      return since / Math.max(1e-6, since + left);
++    } } });
++  }
++  // One saddle of shell per joint, each tucked under the one below
++  const tangent = new Vector3();
++  const at = new Vector3();
++  const back = (u: number, out: number): Vec3 => {
++    curve.getPointAt(Math.max(0, Math.min(1, u)), at);
++    curve.getTangentAt(Math.max(0, Math.min(1, u)), tangent);
++    return [at.x, at.y + tangent.z * out, at.z - tangent.y * out];
++  };
++  for (let i = 0; i < COUNT; i++) {
++    const u0 = (i + 0.02) / COUNT;
++    const u1 = (i + (i === COUNT - 1 ? 0.84 : 1.12)) / COUNT;
++    const w = thickness((u0 + u1) / 2);
++    const up = back(u0, 1);
++    const c = curve.getPointAt(u0);
++    b.addSculpt(JOINTS[i], shell([back(u0, w * 0.02), back(u0 + (u1 - u0) * 0.35, w * 0.16), back(u0 + (u1 - u0) * 0.7, w * 0.38), back(u1, w * 1.12)],
++      [w * 1.02, w * 1.2, w * 1.1, w * 0.12], {
++        up: [up[0] - c.x, up[1] - c.y, up[2] - c.z], arch: 1.5, steps: 10, across: 10, keel: 0.035, rings: i === COUNT - 1 ? 0 : 2, ringDepth: 0.014, thickness: 0.035, team: 0.9, base: C.shell, rim: C.rim,
++      }));
++    if (i > 0 && i < 5) {
++      const root = back(u1 - 0.035, w * 1.2);
++      const out = back(u1 - 0.035, w * 1.2 + 1);
++      b.addSculpt(JOINTS[i], thorn(root, [0, out[1] - root[1] + tangent.y * 0.5, out[2] - root[2] + tangent.z * 0.5], 0.13 - i * 0.012, 0.027, [0, tangent.y * 0.3, tangent.z * 0.3]));
++    }
++  }
++
++  // ---- Spear: two flared sleeves of shell and a long bone point ----
++  const s0 = line[COUNT];
++  const pitch = REST[COUNT] * DEG;
++  /** Point `f` along the spear and `o` toward its outer edge. */
++  const S3 = (f: number, o: number, x = 0): Vec3 => [s0[0] + x, s0[1] + Math.cos(pitch) * f + Math.sin(pitch) * o, s0[2] + Math.sin(pitch) * f - Math.cos(pitch) * o];
++  const outer: Vec3 = [0, Math.sin(pitch), -Math.cos(pitch)];
++  const sleeve = (from: number, to: number, r0: number, r1: number): void => {
++    b.addSculpt('spear', keeledSpike([S3(from, 0), S3((from + to) / 2, 0.012), S3(to, 0.012)],
++      (u) => (u < 0.18 ? r0 * (0.7 + (u / 0.18) * 0.3) : r0 + (r1 - r0) * ((u - 0.18) / 0.82)) * (1 + 0.055 * (1 - (u * 4 - Math.floor(u * 4)))), {
++        segments: 14, steps: 16, up: outer, flat: 1.22, sharp: 1.45,
++        paint: (u, a, x, y, z) => shellPaint(0.95 - 0.75 * step(0, 0.35, u) + 0.5 * Math.abs(Math.cos(a)) ** 8 + (u > 0.9 ? -0.3 : 0), x, y, z, step(0, 0.5, noise3(a * 5, u * 1.5, from * 9)) * 0.75),
++      }));
++  };
++  sleeve(-0.05, 0.17, 0.118, 0.07);
++  sleeve(0.12, 0.31, 0.1, 0.06);
++  b.addSculpt('spear', keeledSpike([S3(0.26, 0.012), S3(0.42, 0.014), S3(0.56, -0.004), S3(0.72, -0.05)], (u) => 0.068 * (1 - u) ** 0.75 * (0.82 + 0.5 * u), {
++    segments: 12, steps: 16, up: outer, flat: 1.35, sharp: 1.15,
++    paint: (u, a, x, y, z) => mix(mix(C.thornBase, C.rim, step(0, 0.25, u)), C.thornTip, step(0.12, 0.6, u + noise3(x * 14, y * 14, z * 14) * 0.12 + Math.abs(Math.cos(a)) * 0.15)),
++  }));
++  for (const [f, l] of [[0.34, 0.07], [0.43, 0.055]] as const) {
++    const r = S3(f, -0.03);
++    const e = S3(f - 0.4, -0.5);
++    b.addSculpt('spear', thorn(r, [0, e[1] - r[1], e[2] - r[2]], l, 0.02, [0, 0, 0]));
++  }
++  // Hooks that keep the wound open
++  for (const [f, side, l] of [[0.03, 0.085, 0.13], [0.17, 0.07, 0.115]] as const) {
++    for (const s of [1, -1]) {
++      const r = S3(f + 0.02, -0.03, s * side);
++      const e = S3(f + 0.6, -0.55, s * (side + 0.62));
++      b.addSculpt('spear', thorn(r, [e[0] - r[0], e[1] - r[1], e[2] - r[2]], l, 0.028, [0, -0.1, 0]));
++    }
++    const r = S3(f + 0.03, -side * 1.15);
++    const e = S3(f + 0.55, -side * 1.15 - 0.8);
++    b.addSculpt('spear', thorn(r, [0, e[1] - r[1], e[2] - r[2]], l * 1.15, 0.03, [0, -0.05, -0.12]));
++    const q = S3(f + 0.02, side * 1.25);
++    const g = S3(f - 0.55, side * 1.25 + 0.8);
++    b.addSculpt('spear', thorn(q, [0, g[1] - q[1], g[2] - q[2]], l * 0.75, 0.026));
++  }
++
++  const directions = REST.map((d) => [Math.cos(d * DEG), Math.sin(d * DEG)] as const);
++  return b.build({ height: 1.45, radius: 0.55, muzzles: [{ part: 'spear', at: S3(0.72, -0.05) }] }, (p, s) => {
++    growBody(p.root, s);
++    // Coil back before the hit, be fully out on it, hang in the wound for a moment, then draw in
++    const { sinceAttack } = s;
++    const until = s.attackPeriod - sinceAttack;
++    const coil = until > 0 && until < 0.55 ? s.combat * Math.sin(Math.min(1, (0.55 - until) / 0.42) * Math.PI * 0.5) * (until < 0.09 ? until / 0.09 : 1) : 0;
++    let lash = until > 0 && until < 0.09 ? s.combat * (1 - until / 0.09) * 0.7 : 0;
++    if (sinceAttack < 0.05) lash = 0.7 * s.combat + (1 - 0.7 * s.combat) * (sinceAttack / 0.05);
++    else if (sinceAttack < 0.14) lash = 1;
++    else if (sinceAttack < 0.62) lash = 1 - smooth((sinceAttack - 0.14) / 0.48);
++    const calm = (1 - s.combat) * (1 - s.death);
++    const w = s.time * 1.05 + s.seed * 6;
++    const furl = s.build < 1 ? 1 - smooth((s.build - 0.35) / 0.6) : 0;
++    const rear = s.death > 0 ? smooth(s.death / 0.18) * (1 - smooth((s.death - 0.22) / 0.33)) : 0;
++    const limp = smooth((s.death - 0.22) / 0.38);
++    const guard = s.combat * 0.35 * (1 - lash);
++
++    p.turret.ry = s.aim * Math.max(s.combat, Math.min(1, lash * 3)) + (Math.sin(w * 0.45) * 0.55 + Math.sin(w * 1.1) * 0.12) * calm + limp * 0.5;
++    p.arm0.sx = 1 - 0.16 * lash;
++    let before = 0;
++    for (let i = 0; i <= COUNT; i++) {
++      const pose: PartPose = i < COUNT ? p[JOINTS[i]] : p.spear;
++      // The whip travels from the root to the tip, the retreat too
++      const late = Math.max(0, Math.min(1, lash * (1 + 0.05 * i) - 0.05 * i));
++      let angle = REST[i];
++      angle += (COIL[i] - angle) * Math.min(1, coil + guard);
++      angle += (LASH[i] - angle) * late;
++      angle += (FURLED[i] - angle) * furl;
++      angle += (REAR[i] - angle) * rear;
++      angle += (LIMP[i] - angle) * limp;
++      angle += (Math.sin(w - i * 0.62) * (3 + i * 1.6) + (i === COUNT ? Math.max(0, Math.sin(w * 0.7) - 0.8) * 60 : 0)) * (calm + 0.25 * s.combat * (1 - lash));
++      angle += Math.sin(s.death * 46 - i) * 10 * rear;
++      const offset = (angle - REST[i]) * DEG;
++      pose.rx = offset - before;
++      before = offset;
++      pose.rz = Math.sin(w * 0.8 - i * 0.7) * 0.055 * calm + limp * (i % 2 ? 0.16 : -0.1);
++      if (i > 0) {
++        pose.y = directions[i - 1][0] * (STRETCH * late - 0.02 * coil);
++        pose.z = directions[i - 1][1] * (STRETCH * late - 0.02 * coil);
++      }
++    }
++    if (s.build < 1) {
++      const g = grown(s.build, 0, 0.9);
++      p.turret.sx = p.turret.sy = p.turret.sz = g;
++    }
++    const swell = 1 + breath(s) * 0.018 + lash * 0.03;
++    p.body.sx = p.body.sz = swell + limp * 0.08;
++    p.body.sy = (2 - swell + coil * 0.05) * (1 - 0.5 * limp);
++    p.turret.y = -0.1 * limp;
++    poseLegs(p, s.time, s.seed, s.build < 1 ? 1 - smooth((s.build - 0.3) / 0.6) : 0, Math.max(lash, coil * 0.6), smooth((s.death - 0.3) / 0.6));
++  });
++}
+diff --git a/src/render3d/models/structures/zerg/sporeCrawler.ts b/src/render3d/models/structures/zerg/sporeCrawler.ts
+new file mode 100644
+index 0000000..12bf7d9
+--- /dev/null
++++ b/src/render3d/models/structures/zerg/sporeCrawler.ts
+@@ -0,0 +1,156 @@
++import { blend, ellipsoid, kick, ModelBuilder, noise3, S, sculpt, smooth, TAU, type Model, type Sdf, type Vec3 } from '../../../kit';
++import { addLegs, addVeins, belly, C, capPaint, capRelief, capRim, overlap, poseLegs, scute, shellPaint, thorn, thornRing, toLeg } from './crawlerKit';
++import { addRoots, breath, glowPair, growBody, grown, mix, muscle, polar, pool, relief, revolve, step, tusk } from './shared';
++
++/** A section of the launch tube: hollow, waisted, with a fat puckered lip. All radii and heights in tiles. */
++interface Tube { part: string; bottom: number; top: number; foot: number; waist: number; lip: number; bore: number; cords: number }
++const TUBES: ReadonlyArray<Tube> = [
++  { part: 'tubeA', bottom: 0.3, top: 0.77, foot: 0.17, waist: 0.15, lip: 0.2, bore: 0.128, cords: 13 },
++  { part: 'tubeB', bottom: 0.6, top: 1.12, foot: 0.115, waist: 0.106, lip: 0.158, bore: 0.086, cords: 11 },
++];
++
++/** Squat thorny body with a telescoping launch tube; sinks into itself, then coughs acid spores skyward. */
++export function sporeCrawler(): Model {
++  const b = new ModelBuilder();
++  const acid = glowPair(0x35700e, 0xb4f04a, 1.15);
++  b.part('root').part('body', [0, 0, 0], 'root').part('turret', [0, 0.2, 0], 'root').part('collar', [0, 0.3, 0], 'turret')
++    .part('tubeA', [0, 0.34, 0], 'collar').part('tubeB', [0, 0.66, 0], 'tubeA').part('lip', [0, 1.02, 0], 'tubeB').part('throat', [0, 0.96, 0], 'tubeB');
++
++  // ---- Body: glossy bags under a dome of shell ----
++  const bags = belly(0.41, 0.36);
++  const shoulder = ellipsoid(0, 0.19, 0.3, 0.075, 0.075, 0.085);
++  const dome: Sdf = (x, y, z) => {
++    const r = Math.hypot(x, z);
++    return Math.hypot((r - 0.2) * 0.8, y - 0.275) - 0.105;
++  };
++  const shoulders: Sdf = (x, y, z) => {
++    const r = Math.hypot(x, z);
++    const near = toLeg(Math.atan2(x, z));
++    return shoulder(r * Math.sin(near), y, r * Math.cos(near));
++  };
++  const body = relief(blend(0.06, blend(0.07, bags, shoulders), dome), 0.08, (x, y, z) => {
++    const a = Math.atan2(x, z);
++    const rim = capRim(a, 0.215);
++    const over = step(-0.008, 0.008, y - rim);
++    return over * capRelief(a, y, rim) + (1 - over) * (noise3(x * 9, y * 5, z * 9) * 0.012 + (Math.abs(noise3(x * 6 + 9, y * 14, z * 6)) < 0.08 ? -0.006 : 0));
++  });
++  b.addSculpt('body', sculpt(body, {
++    min: [-0.48, -0.02, -0.48], max: [0.48, 0.42, 0.48], cell: 0.0228,
++    paint: (x, y, z, _nx, ny) => {
++      const a = Math.atan2(x, z);
++      const rim = capRim(a, 0.215);
++      if (y > rim) return capPaint(a, x, y, z, rim);
++      const fold = step(0.1, -0.35, ny) * 0.7 + step(0.35, 0.05, toLeg(a)) * 0.4;
++      return mix(mix(C.hide, C.hideDeep, fold + noise3(x * 11, y * 11, z * 11) * 0.3), S.fleshDark, step(0.07, 0, y));
++    },
++  }));
++  for (let i = 0; i < 10; i++) {
++    const a = (i / 10) * TAU;
++    const n = noise3(i * 3.1, 1, 9);
++    b.addSculpt('body', thorn([Math.sin(a) * 0.35, 0.25 + n * 0.012, Math.cos(a) * 0.35], [Math.sin(a), 0.3, Math.cos(a)], 0.095 + n * 0.02, 0.027));
++  }
++  addRoots(b, 'body', 10, 0.33, 0.47, 0.022, 7.7, 0.2);
++  addVeins(b, 'body', 0.41, 0.36);
++  addLegs(b, 'root');
++
++  // ---- Collar: a cup of thick shell that holds the tube ----
++  const cup = revolve([[0.27, 0.28], [0.3, 0.36], [0.255, 0.44], [0.262, 0.5], [0.235, 0.525], [0.205, 0.5], [0.185, 0.4], [0.18, 0.28]], (a) => 1 + 0.025 * Math.cos(a * 5));
++  b.addSculpt('collar', sculpt(relief(cup, 0.05, (x, y, z) => {
++    const a = Math.atan2(x, z);
++    const r = Math.hypot(x, z);
++    return r < 0.215 ? (muscle(a, 18) - 0.5) * 0.014 : 0.022 * overlap(scute(a, 10, 0.25)) + (Math.abs(y - 0.405) < 0.014 ? -0.012 : 0);
++  }), {
++    min: [-0.34, 0.26, -0.34], max: [0.34, 0.56, 0.34], cell: 0.024,
++    paint: (x, y, z) => {
++      const a = Math.atan2(x, z);
++      const r = Math.hypot(x, z);
++      if (r < 0.222) return mix(C.gullet, mix(C.sinew, C.hideDeep, muscle(a, 18)), step(0.36, 0.52, y));
++      return shellPaint(Math.max(0.1 + 0.75 * overlap(scute(a, 10, 0.25)), step(0.495, 0.53, y) * 0.95) * (0.4 + 0.6 * step(0.004, 0.022, Math.abs(y - 0.405))), x, y, z);
++    },
++  }));
++  thornRing(b, 'collar', 10, 0.262, 0.485, 0.62, 0.13, 0.032, TAU / 20);
++  thornRing(b, 'collar', 10, 0.29, 0.37, 0.1, 0.085, 0.026);
++
++  // ---- Launch tube ----
++  for (const t of TUBES) {
++    const h = t.top - t.bottom;
++    const outline: Array<readonly [number, number]> = [
++      [t.foot, t.bottom], [t.waist, t.bottom + h * 0.45], [t.waist * 1.04, t.top - 0.13], [t.lip, t.top - 0.075], [t.lip, t.top - 0.028],
++      [t.lip * 0.9, t.top], [t.bore * 1.16, t.top - 0.004], [t.bore, t.top - 0.05], [t.bore * 0.8, t.top - 0.2], [0, t.top - 0.23], [0, t.bottom],
++    ];
++    const cord = (x: number, y: number, z: number): number => muscle(Math.atan2(x, z) + Math.sin(y * 7) * 0.12, t.cords);
++    const wall = relief(revolve(outline, (a, y) => 1 + 0.03 * Math.cos(a * 3 + y * 5) * step(t.top - 0.02, t.top - 0.2, y)), 0.05, (x, y, z) => {
++      const r = Math.hypot(x, z);
++      if (r < t.bore + 0.008 && y > t.top - 0.26) return (cord(x, y, z) - 0.5) * 0.008;
++      const lipped = step(t.top - 0.12, t.top - 0.07, y);
++      return (cord(x, y, z) - 0.5) * (0.026 - 0.016 * lipped) + noise3(x * 14, y * 10, z * 14) * 0.006;
++    });
++    const reach = t.lip + 0.045;
++    b.addSculpt(t.part, sculpt(wall, {
++      min: [-reach, t.bottom - 0.02, -reach], max: [reach, t.top + 0.03, reach], cell: 0.0215,
++      paint: (x, y, z) => {
++        const r = Math.hypot(x, z);
++        const m = cord(x, y, z) + noise3(x * 14, y * 14, z * 14) * 0.25;
++        if (r < t.bore * 1.12 && y > t.top - 0.26) return mix(C.gullet, C.sinew, step(t.top - 0.09, t.top, y) * 0.8);
++        const skin = mix(C.hideDeep, C.hide, step(0.15, 0.7, m));
++        // Lips darken to raw flesh inside; the foot fades into the cup below
++        return mix(mix(skin, C.sinew, step(t.lip * 0.97, t.lip * 0.8, r) * step(t.top - 0.03, t.top - 0.005, y)), C.gullet, step(t.bottom + h * 0.42, t.bottom + h * 0.2, y) * 0.8);
++      },
++    }));
++    // Veins that climb the outside
++    for (let i = 0; i < 5; i++) {
++      const a = i * 1.31 + t.top * 4;
++      const points: Vec3[] = [];
++      for (let k = 0; k <= 4; k++) {
++        const y = t.bottom + h * (0.3 + 0.13 * k);
++        points.push(polar(a + Math.sin(k * 1.7 + i) * 0.16, t.waist * 1.03 + (k === 4 ? 0.02 : 0.004), y));
++      }
++      b.addSculpt(t.part, tusk(points, [0.007, 0.012, 0.011, 0.012, 0.004], { segments: 5, steps: 12, paint: () => C.hideDeep }));
++    }
++  }
++  thornRing(b, 'tubeA', 8, 0.196, 0.72, 0.35, 0.09, 0.028, 0.2);
++  thornRing(b, 'lip', 6, 0.142, 1.09, 1.15, 0.15, 0.03, TAU / 12);
++  thornRing(b, 'lip', 6, 0.155, 1.05, 0.3, 0.085, 0.026);
++  b.addSculpt('throat', pool([0, 0.96, 0], 0.074, acid, 5, 16, 0.03, 16));
++
++  return b.build({ height: 1.25, radius: 0.55, muzzles: [{ part: 'throat', at: [0, 1.12, 0] }] }, (p, s) => {
++    growBody(p.root, s);
++    const air = breath(s);
++    const until = s.attackPeriod - s.sinceAttack;
++    const fill = until > 0 && until < 0.3 ? s.combat * smooth(1 - until / 0.3) : 0;
++    const puff = kick(s.sinceAttack, 0.32);
++    const calm = 1 - s.combat;
++    const w = s.time + s.seed * 6;
++    const dying = smooth((s.death - 0.15) / 0.6);
++    const gag = s.death > 0 && s.death < 0.45 ? Math.sin(s.death * 50) * (1 - s.death / 0.45) : 0;
++
++    p.turret.ry = s.aim * s.combat + Math.sin(w * 0.4) * 0.6 * calm;
++    p.body.sx = p.body.sz = 1 + air * 0.014 + fill * 0.035 - puff * 0.02 + dying * 0.1;
++    p.body.sy = (1 - air * 0.01 + fill * 0.03 - puff * 0.05) * (1 - 0.55 * dying);
++    // Each section slides into the one below on the breath in and is thrown out by the shot
++    const sunk = fill * 0.75 - puff * 0.35 + air * 0.08;
++    p.collar.y = -0.02 * fill - 0.12 * dying;
++    p.collar.sx = p.collar.sz = 1 + fill * 0.05 + air * 0.01;
++    p.tubeA.y = -0.11 * sunk - 0.14 * dying;
++    p.tubeB.y = -0.15 * sunk - 0.2 * dying;
++    // The mouth searches the sky, and leans at the target when it fires
++    p.collar.rx = 0.04 * s.combat - puff * 0.05;
++    p.tubeA.rx = Math.sin(w * 0.9) * 0.05 * calm + 0.13 * s.combat - puff * 0.16 + dying * 0.55 + gag * 0.12;
++    p.tubeA.rz = Math.cos(w * 0.7) * 0.045 * calm + dying * 0.35;
++    p.tubeB.rx = Math.sin(w * 0.9 - 0.9) * 0.07 * calm + 0.16 * s.combat - puff * 0.2 + dying * 0.75 + gag * 0.2;
++    p.tubeB.rz = Math.cos(w * 0.7 - 0.9) * 0.06 * calm + dying * 0.4;
++    // A swelling runs up the tube with every shot
++    p.tubeA.sx = p.tubeA.sz = 1 + fill * 0.1 - puff * 0.04;
++    p.tubeB.sx = p.tubeB.sz = 1 - fill * 0.06 + puff * 0.13 + air * 0.012 - dying * 0.12;
++    p.lip.sx = p.lip.sz = 1 - fill * 0.1 + puff * 0.2;
++    p.throat.y = 0.08 * fill + 0.05 * puff + air * 0.012 - 0.05 * dying;
++    if (s.build < 1) {
++      const a = grown(s.build, 0.1, 0.6);
++      p.collar.sx = p.collar.sy = p.collar.sz = a;
++      const rise = 1 - smooth((s.build - 0.3) / 0.65);
++      p.tubeA.y -= 0.3 * rise;
++      p.tubeB.y -= 0.34 * rise;
++    }
++    poseLegs(p, s.time, s.seed, s.build < 1 ? 1 - smooth((s.build - 0.3) / 0.6) : 0, puff * 0.5 + fill * 0.4, smooth((s.death - 0.3) / 0.6));
++  });
++}

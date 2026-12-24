@@ -1,0 +1,1245 @@
+diff --git a/src/render3d/models/structures/terran/armory.ts b/src/render3d/models/structures/terran/armory.ts
+index a56af87..1940d4d 100644
+--- a/src/render3d/models/structures/terran/armory.ts
++++ b/src/render3d/models/structures/terran/armory.ts
+@@ -1,104 +1,306 @@
+-import { block, cylinder, lathe, ModelBuilder, plate, S, type Model } from '../../../kit';
+-import { bayDoor, blink, chip, hazard, lamp, loft, radial, Rig, rod, slab, T, vent } from './parts';
++import { block, cylinder, lathe, ModelBuilder, plate, S, smooth, type Model, type Vec3 } from '../../../kit';
++import { arcBlock, arcSweep, footing, jointedPipe, L, lightBar, roundLamp, slotCap } from './labParts';
++import { antenna, blink, bolts, chip, hazard, loft, radial, Rig, rod, slab, T, vent } from './parts';
+ 
+-/** Squat bunker under overlapping armour shingles, flanked by shell racks and a pair of drop hammers. */
++/** Yaw of the entrance hall. */
++const NOSE = -0.36;
++const SLOPE = 0.56;
++
++/**
++ * Weapons laboratory: a wide-mouthed cooling turbine with a sloping entrance hall in front, surrounded by free-standing
++ * test towers of different heights that are plumbed to it.
++ */
+ export function armory(): Model {
+   const b = new ModelBuilder();
+-  b.part('body')
+-    .part('cap', [0, 1.36, 0]).part('hamL', [1.12, 0.9, 0.42]).part('hamR', [-1.12, 0.9, 0.42])
+-    .part('glow', [0, 0.4, 0]).part('lamps', [0, 0.7, 0]).part('petalN', [0, 1.22, -0.42]).part('petalS', [0, 1.22, 0.42]).part('petalE', [0.42, 1.22, 0]).part('petalW', [-0.42, 1.22, 0]);
++  b.part('body').part('fan', [0, 0.7, -0.02]).part('fanBack', [0.2, 0.7, -1.02])
++    .part('ramA', [-0.93, 1, -0.62]).part('ramB', [-0.3, 1, -1.08]).part('ramC', [1.08, 0.7, 0.62])
++    .part('hatch', [-1.06, 0.2, 0.8]).part('glow', [0, 0.5, -0.02]).part('lamps', [0, 0.5, 0]);
+   const r = new Rig(b, 'body');
+ 
+-  r.add(loft([[0, 2.74, 2.74, 0.62], [0.12, 2.74, 2.74, 0.62], [0.18, 2.62, 2.62, 0.6]]), S.gunmetal);
+-  r.add(loft([[0.12, 2.3, 2.3, 0.56], [0.62, 2.14, 2.14, 0.52]]), T.pale);
++  turbine(r.frame([0, 0, -0.02]));
++  entrance(r.frame([0, 0, -0.02], NOSE));
++  towerLeft(r.frame([-0.93, 0, -0.62]));
++  towerRight(r.frame([0.93, 0, -0.6]));
++  backYard(r);
++
++  // Front right: short test column on an arm that comes out of the core
++  const c = r.frame([1.08, 0, 0.62]);
++  footing(c, 0.28, 0.17, T.pale, 20);
++  c.add(lathe([[0.19, 0.16], [0.19, 0.3], [0.165, 0.33], [0.165, 0.6], [0.18, 0.63], [0.18, 0.7]], 16, true), L.casing);
++  c.add(lathe([[0.17, 0.4], [0.176, 0.41], [0.176, 0.5], [0.17, 0.51]], 16, true), S.armor);
++  c.on('ramC').add(cylinder(0.13, 0.13, 0.3, 14), S.steel, [0, 0.64, 0]);
++  slotCap(c.on('ramC'), 0.74, 0.17, 0.16);
++  const arm = r.frame([0, 0, -0.02], 1.03);
++  arm.add(plate([[0.7, 0.34], [0.98, 0.3], [1.1, 0.36], [1.1, 0.66], [0.98, 0.72], [0.7, 0.6]], 0.2, 0.03), L.casing, [0, 0, 0], [0, -Math.PI / 2, 0]);
++  arm.add(plate([[0.78, 0.58], [0.98, 0.7], [1.06, 0.67], [1.06, 0.72], [0.97, 0.76], [0.76, 0.64]], 0.24, 0.014), S.armor, [0, 0, 0], [0, -Math.PI / 2, 0]);
++  for (const s of [1, -1]) arm.add(chip(0.012, 0.1, 0.18), T.black, [0.102 * s, 0.48, 0.9]);
++
++  // Front left: warhead lift with a turning hatch
++  const h = r.frame([-1.06, 0, 0.8]);
++  footing(h, 0.29, 0.22, L.orange, 20);
++  h.add(lathe([[0.235, 0.2], [0.235, 0.25], [0.21, 0.27], [0.185, 0.27], [0.18, 0.2]], 20, true), T.pale);
++  h.add(rod(0.185, 0.01, 20), T.black, [0, 0.212, 0]);
++  const hatch = h.on('hatch');
++  hatch.add(cylinder(0.16, 0.17, 0.05, 16, 0.012), S.steel, [0, 0.24, 0]);
++  hatch.add(block(0.13, 0.05, 0.2, { bevel: 0.014 }), T.pale, [0, 0.275, 0]);
++  for (const s of [1, -1]) hatch.add(chip(0.04, 0.02, 0.22), S.gunmetal, [0.095 * s, 0.27, 0]);
++
++  // Coolant plant feeding the hall and the test column
++  const g = r.frame([0.55, 0, 0.92], 0.5);
++  g.add(block(0.4, 0.1, 0.4, { bevel: 0.02 }), S.gunmetal, [0, 0.05, 0]);
++  g.add(slab(0.38, 0.3, 0.38, 0.09, 0.03, 0.94), L.orange, [0, 0.23, 0]);
++  g.add(slab(0.28, 0.08, 0.28, 0.06, 0.02, 0.9), S.gunmetal, [0, 0.4, 0]);
++  roundLamp(g, [0, 0.455, 0], 0.052);
++  for (const s of [1, -1]) {
++    g.add(block(0.05, 0.27, 0.12, { bevel: 0.012, taper: [0.7, 0.9] }), L.casing, [0.195 * s, 0.22, 0.05]);
++    g.add(chip(0.09, 0.02, 0.05), T.black, [0.13 * s, 0.388, 0.15], [0.2, 0, 0]);
++  }
++  g.add(block(0.2, 0.17, 0.03, { bevel: 0.01 }), T.pale, [0, 0.23, 0.192], [-0.06, 0, 0]);
++  g.add(chip(0.13, 0.02, 0.01), T.black, [0, 0.26, 0.21]).add(chip(0.09, 0.02, 0.01), T.black, [0, 0.22, 0.212]);
++  g.add(chip(0.05, 0.025, 0.012), L.green, [0.05, 0.18, 0.214]);
+ 
+-  // Three shingled tiers; straight sides in team colour, corners in bare plate
+-  const tiers = [[1.0, 0.6, 1.36, 0.46, 0.62], [0.74, 0.86, 1.0, 0.42, 0.6], [0.48, 1.1, 0.66, 0.36, 0.52]] as const;
+-  r.add(loft([[0.5, 2.0, 2.0, 0.5], [1.12, 0.9, 0.9, 0.24]]), S.gunmetal);
+-  radial(4, 0, (a) => {
++  const hose = { fill: 0.7, depth: 0.13, segments: 10 } as const;
++  jointedPipe(r, [[-0.1, 0.17, 1.02], [0.08, 0.17, 1.17], [0.3, 0.17, 1.15], [0.43, 0.18, 1.0]], 0.09, 12, hose);
++  jointedPipe(r, [[0.72, 0.18, 0.88], [0.83, 0.18, 0.86], [0.93, 0.16, 0.74]], 0.09, 6, { ...hose, surface: T.pale });
++  jointedPipe(r, [[-0.9, 0.14, 0.66], [-0.72, 0.16, 0.42], [-0.58, 0.2, 0.3]], 0.095, 9, hose);
++  // Collars where the hoses plug in
++  r.add(cylinder(0.12, 0.12, 0.05, 12), S.hazard, [-0.06, 0.17, 1.07], [Math.PI / 2, 0.85, 0]);
++  r.add(cylinder(0.12, 0.12, 0.05, 12), S.hazard, [0.4, 0.17, 1.06], [Math.PI / 2, -0.6, 0]);
++
++  // Racked shells waiting for the test range
++  const rack = r.frame([-1.14, 0, 0.12]);
++  rack.add(block(0.4, 0.07, 0.62, { bevel: 0.018 }), S.gunmetal, [0, 0.035, 0]);
++  for (const z of [-0.24, 0.24]) rack.add(block(0.38, 0.14, 0.05, { bevel: 0.012 }), S.steel, [0, 0.13, z]);
++  for (const [x, y] of [[-0.125, 0.18], [0, 0.18], [0.125, 0.18], [-0.063, 0.285], [0.063, 0.285]] as const) {
++    rack.add(cylinder(0.052, 0.052, 0.4, 10, 0.006), T.pale, [x, y, -0.04], [Math.PI / 2, 0, 0]);
++    rack.add(cylinder(0.008, 0.052, 0.13, 10, 0.003), L.orange, [x, y, 0.225], [Math.PI / 2, 0, 0]);
++    rack.add(rod(0.055, 0.03, 10), S.armor, [x, y, 0.08], [Math.PI / 2, 0, 0]);
++  }
++
++  return b.build({ height: 1.95, radius: 1.6 }, (p, s) => {
++    const w = s.busy;
++    p.fan.ry = -s.time * (0.7 + w * 7);
++    p.fanBack.ry = s.time * (0.4 + w * 5);
++    // The test rams stay down until something is being researched, then pump out of step
++    p.ramA.y = ram(s.time * 0.42) * 0.2 * w;
++    p.ramB.y = ram(s.time * 0.42 + 0.36) * 0.17 * w;
++    p.ramC.y = ram(s.time * 0.42 + 0.7) * 0.15 * w;
++    p.ramA.ry = s.time * 0.5 * w;
++    p.hatch.ry = Math.sin(s.time * 0.35) * 0.8 + s.time * 0.6 * w;
++    p.hatch.y = w * 0.06;
++    p.glow.y = (0.5 + 0.5 * Math.sin(s.time * (1.1 + w * 3))) * (0.03 + 0.05 * w);
++    p.lamps.y = blink(s.time, 1.8, 0.5, s.seed) ? 0 : -0.05;
++  });
++}
++
++/** Slow lift, short hold, fast drop. */
++function ram(phase: number): number {
++  const u = phase - Math.floor(phase);
++  if (u < 0.5) return smooth(u * 2);
++  return u < 0.68 ? 1 : u < 0.76 ? 1 - ((u - 0.68) / 0.08) ** 2 : 0;
++}
++
++function turbine(r: Rig): void {
++  r.add(lathe([[0.74, 0], [0.74, 0.2], [0.7, 0.24]], 28, true), L.casingDark);
++  r.add(lathe([[0.71, 0.22], [0.72, 0.24], [0.72, 0.29], [0.7, 0.31], [0.62, 0.31]], 28, true), L.orange);
++  r.add(lathe([[0.6, 0.3], [0.6, 0.72]], 28, true), S.frame);
++  // Lit windows and struts in the waist
++  radial(16, 0.1, (a, i) => {
++    const f = r.frame([0, 0, 0], a);
++    f.add(block(0.06, 0.4, 0.08, { bevel: 0.014 }), S.steel, [0.09, 0.5, 0.61]);
++    if (i % 2 === 0) f.add(chip(0.12, 0.09, 0.015), L.greenSoft, [0, 0.55, 0.602]);
++    else f.add(chip(0.12, 0.2, 0.02), L.casing, [0, 0.5, 0.602]);
++  });
++
++  // Turbine cowl: fat rounded lip round a deep throat
++  r.add(lathe([[0.58, 0.68], [0.65, 0.72], [0.665, 0.78], [0.665, 0.94], [0.63, 1.0]], 32, true), T.pale);
++  r.add(lathe([[0.63, 1.0], [0.6, 1.035], [0.53, 1.055]], 32, true), S.hull);
++  r.add(lathe([[0.53, 1.055], [0.5, 1.03], [0.47, 1.03], [0.45, 1.065], [0.41, 1.07], [0.375, 1.04], [0.36, 0.97]], 32, true), T.pale);
++  r.add(lathe([[0.36, 0.97], [0.35, 0.88], [0.35, 0.48]], 32, true), L.casing);
++  radial(16, 0, (a) => {
+     const f = r.frame([0, 0, 0], a);
+-    tiers.forEach(([z, y, w, d, pitch], i) => {
+-      const shingle = plate([[-w / 2, -d / 2], [w / 2, -d / 2], [w * 0.4, d / 2], [-w * 0.4, d / 2]], 0.085, 0.022);
+-      f.add(shingle, S.armor, [0, y + 0.06, z], [-Math.PI / 2 + pitch, 0, 0]);
+-      f.add(chip(w * 0.86, 0.035, 0.05), T.pale, [0, y - 0.02, z + d * 0.4], [pitch, 0, 0]);
+-      for (const x of [-0.36, 0.36]) f.add(rod(0.026, 0.03, 6), T.pale, [x * w, y + 0.02, z + d * 0.26], [pitch, 0, 0]);
+-      if (i === 0) f.add(chip(w * 0.3, 0.02, 0.06), S.gunmetal, [0, y + 0.115, z], [pitch, 0, 0]);
+-    });
++    // Raked cooling ribs down the outside, guide vanes down the throat
++    f.add(block(0.06, 0.2, 0.04, { bevel: 0.012 }), S.steel, [0, 0.855, 0.668], [0, 0, 0.25]);
++    f.add(chip(0.022, 0.42, 0.035), T.pale, [0, 0.74, 0.338]);
++    f.frame([0, 0, 0], Math.PI / 16).add(chip(0.008, 0.17, 0.01), T.black, [0, 0.86, 0.663]);
+   });
+-  radial(4, Math.PI / 4, (a) => {
++  // Eight clamps over the lip, team-coloured inlays between them
++  radial(8, Math.PI / 8, (a) => {
+     const f = r.frame([0, 0, 0], a);
+-    f.add(block(0.5, 0.1, 0.62, { bevel: 0.035, taper: [0.7, 1] }), T.pale, [0, 0.66, 1.12], [0.62, 0, 0]);
+-    f.add(block(0.34, 0.1, 0.5, { bevel: 0.03 }), S.hull, [0, 0.92, 0.78], [0.6, 0, 0]);
+-    f.add(block(0.62, 0.52, 0.24, { bevel: 0.05, taper: [0.9, 0.5] }), S.armor, [0, 0.36, 1.38]);
+-    f.add(chip(0.26, 0.05, 0.03), T.windowBlue, [0, 0.42, 1.458], [-0.12, 0, 0]);
++    f.add(block(0.17, 0.05, 0.13, { bevel: 0.014 }), S.gunmetal, [0, 1.05, 0.545], [0.2, 0, 0]);
++    for (const x of [-0.045, 0, 0.045]) f.add(chip(0.02, 0.025, 0.09), L.casing, [x, 1.075, 0.55], [0.2, 0, 0]);
++    r.add(arcSweep([[0.638, 0.985], [0.645, 1.0], [0.61, 1.05], [0.56, 1.068], [0.56, 1.05]], a + 0.19, a + Math.PI / 4 - 0.19, 3), S.armor);
+   });
+-  // Crown: missile silo hatch, four petals over a lit core
+-  r.add(loft([[1.04, 1.0, 1.0, 0.3], [1.14, 1.0, 1.0, 0.3], [1.18, 0.92, 0.92, 0.28]]), S.steel);
+-  r.add(rod(0.36, 0.03, 20), T.black, [0, 1.18, 0]);
+-  r.on('glow').add(rod(0.3, 0.03, 20), T.furnace, [0, 1.19, 0]);
+-  const cap = r.on('cap');
+-  for (const x of [-0.12, 0.12]) for (const z of [-0.12, 0.12]) {
+-    cap.add(cylinder(0.075, 0.075, 0.3, 12), T.mark, [x, 1.08, z]);
+-    cap.add(cylinder(0.012, 0.075, 0.14, 12, 0.004), S.hazard, [x, 1.3, z]);
+-  }
+-  for (const [part, a] of [['petalS', 0], ['petalE', Math.PI / 2], ['petalN', Math.PI], ['petalW', -Math.PI / 2]] as const) {
+-    const f = r.on(part).frame([0, 0, 0], a);
+-    f.add(plate([[-0.38, 0], [0.38, 0], [0.03, 0.36], [-0.03, 0.36]], 0.06, 0.016), S.armor, [0, 1.24, 0.38], [-Math.PI / 2 + 0.18, 0, 0]);
+-    f.add(chip(0.24, 0.012, 0.04), S.hazard, [0, 1.285, 0.28], [0.18, 0, 0]);
+-    r.frame([0, 0, 0], a).add(cylinder(0.04, 0.04, 0.6, 8), S.gunmetal, [0, 1.22, 0.42], [0, 0, Math.PI / 2]);
++
++  // Fan over the lit shaft
++  r.on('glow').add(rod(0.35, 0.02, 24), L.greenSoft, [0, 0.52, 0]);
++  r.on('glow').add(lathe([[0.2, 0.535], [0.29, 0.535], [0.29, 0.55], [0.2, 0.55]], 24, true), L.green);
++  const fan = r.on('fan');
++  fan.add(lathe([[0.09, 0.62], [0.1, 0.66], [0.1, 0.74], [0.06, 0.8], [0, 0.81]], 14, true), S.steel);
++  radial(9, 0, (a) => fan.frame([0, 0, 0], a).add(block(0.13, 0.014, 0.25, { bevel: 0.004, taper: [0.9, 1] }), S.gunmetal, [0, 0.7, 0.215], [0, 0, 0.6]));
++
++  // Shoulder armour: four overlapping two-piece shields, gapped where the hall and the bridges join
++  for (const [a, half] of [[-1.18, 0.27], [0.36, 0.3], [2.62, 0.3], [-2.62, 0.3]] as const) {
++    r.add(arcSweep([[0.86, 0.3], [0.9, 0.33], [0.9, 0.5], [0.73, 0.76], [0.69, 0.76], [0.69, 0.7], [0.83, 0.48], [0.83, 0.3]], a - half, a + half, 4), S.armor);
++    r.add(arcSweep([[0.905, 0.36], [0.915, 0.37], [0.915, 0.46], [0.905, 0.47]], a - half * 0.8, a + half * 0.8, 3), S.gunmetal);
++    r.add(arcSweep([[0.92, 0.2], [0.94, 0.22], [0.94, 0.3], [0.9, 0.34], [0.8, 0.34], [0.8, 0.2]], a - half * 0.86, a + half * 0.86, 4), T.pale);
++    const f = r.frame([0, 0, 0], a);
++    f.add(block(0.16, 0.03, 0.17, { bevel: 0.01 }), S.armorDark, [0, 0.645, 0.825], [0.99, 0, 0]);
++    for (let k = 0; k < 3; k++) f.add(chip(0.12, 0.014, 0.018), S.gunmetal, [0, 0.685 - k * 0.045, 0.818 + k * 0.03], [0.99, 0, 0]);
++    for (const s of [1, -1]) f.add(chip(0.01, 0.014, 0.25), T.black, [0.115 * s, 0.633, 0.822], [0.99, 0.08 * s, 0]);
++    f.add(block(0.26, 0.05, 0.03, { bevel: 0.01 }), L.casing, [0, 0.27, 0.945]);
++    f.add(chip(0.05, 0.025, 0.02), L.amber, [0.07, 0.272, 0.957]);
++    for (const s of [1, -1]) f.add(rod(0.016, 0.02, 6), T.pale, [0.15 * s, 0.7, 0.782], [0.99, 0, 0]);
+   }
+ 
+-  // Front gate and rear vents
+-  r.add(loft([[0.1, 1.24, 0.5, 0.1], [0.66, 1.16, 0.42, 0.1], [0.8, 0.96, 0.24, 0.06, 0, -0.08]]), S.hull, [0, 0, 1.04]);
+-  bayDoor(r, [0, 0.12, 1.36], 0.72, 0.42, { segments: 3, frame: S.gunmetal, shutter: T.mid });
+-  hazard(r, [0, 0.13, 1.42], 0.7, 0.08);
+-  r.add(block(0.9, 0.4, 0.2, { bevel: 0.05, taper: [0.9, 0.6] }), S.gunmetal, [0, 0.36, -1.24]);
+-  vent(r, [0, 0.58, -1.2], 0.7, 0.14, 4);
++  // Bridges to the rear towers
++  for (const a of [2.13, -2.13]) {
++    const f = r.frame([0, 0, 0], a);
++    f.add(loft([[0.1, 0.4, 0.62, 0.05], [0.44, 0.34, 0.6, 0.05]]), a > 0 ? L.orange : T.pale, [0, 0, 0.86]);
++    f.add(slab(0.38, 0.12, 0.5, 0.07, 0.03, 0.9), S.armor, [0, 0.5, 0.84]);
++    f.add(chip(0.2, 0.02, 0.2), S.gunmetal, [0, 0.561, 0.82]);
++    roundLamp(f, [0, 0.58, 0.82], 0.045);
++    for (const s of [1, -1]) f.add(chip(0.012, 0.13, 0.3), T.black, [0.193 * s, 0.26, 0.9]);
++  }
++}
+ 
+-  // Flanks: shell racks at the back, drop hammers at the front
++/** Entrance hall: pale side walls, a team-coloured roof running down to the door, an equipment spine on the ridge. */
++function entrance(r: Rig): void {
++  const profile = (outline: ReadonlyArray<readonly [number, number]>, w: number): ReturnType<typeof plate> => plate(outline, w, 0.022);
++  const flat: Vec3 = [0, -Math.PI / 2, 0];
++  r.add(profile([[0.5, 0], [1.33, 0], [1.38, 0.12], [1.34, 0.27], [0.66, 0.7], [0.5, 0.7]], 0.46), T.pale, [0, 0, 0], flat);
++  r.add(profile([[0.52, 0.58], [1.3, 0.2], [1.37, 0.24], [1.335, 0.37], [1.27, 0.4], [0.68, 0.8], [0.52, 0.82]], 0.36), S.armor, [0, 0, 0], flat);
+   for (const s of [1, -1]) {
+-    r.add(block(0.34, 0.1, 1.0, { bevel: 0.025 }), S.steel, [1.2 * s, 0.2, -0.28]);
+-    r.add(block(0.08, 0.5, 0.08, { bevel: 0.015 }), S.steel, [1.32 * s, 0.4, -0.76]).add(block(0.08, 0.5, 0.08, { bevel: 0.015 }), S.steel, [1.32 * s, 0.4, 0.18]);
+-    r.add(block(0.07, 0.07, 1.02, { bevel: 0.015 }), S.hazard, [1.3 * s, 0.52, -0.29]);
+-    for (let i = 0; i < 4; i++) {
+-      const z = -0.64 + i * 0.235;
+-      r.add(cylinder(0.085, 0.09, 0.4, 12), i % 2 ? S.brass : T.pale, [1.17 * s, 0.44, z]);
+-      r.add(cylinder(0.02, 0.085, 0.2, 12, 0.01), i % 2 ? S.hazard : S.armor, [1.17 * s, 0.74, z]);
+-      r.add(cylinder(0.094, 0.094, 0.04, 12), S.gunmetal, [1.17 * s, 0.34, z]);
+-    }
+-    // Hammer frame
+-    for (const z of [0.42, 0.82]) r.add(block(0.12, 0.8, 0.1, { bevel: 0.02 }), S.gunmetal, [1.16 * s, 0.5, z]);
+-    r.add(block(0.32, 0.14, 0.56, { bevel: 0.035 }), S.armor, [1.16 * s, 0.94, 0.62]);
+-    r.add(cylinder(0.08, 0.09, 0.14, 12), S.gunmetal, [1.16 * s, 1.06, 0.62]);
+-    r.add(block(0.26, 0.12, 0.26, { bevel: 0.03 }), S.steel, [1.16 * s, 0.22, 0.62]);
+-    r.add(chip(0.14, 0.03, 0.14), T.furnace, [1.16 * s, 0.29, 0.62]);
+-    const ham = r.on(s > 0 ? 'hamL' : 'hamR');
+-    ham.add(cylinder(0.045, 0.045, 0.34, 10), T.pale, [1.16 * s, 0.78, 0.62]);
+-    ham.add(block(0.22, 0.15, 0.24, { bevel: 0.03 }), S.hazard, [1.16 * s, 0.58, 0.62]);
++    // Side skirts: dark plinth, stepped wall panels and buttress fins
++    r.add(profile([[0.6, 0], [1.3, 0], [1.34, 0.08], [1.3, 0.14], [0.6, 0.18]], 0.05), L.casingDark, [0.25 * s, 0, 0], flat);
++    r.add(profile([[0.82, 0.2], [1.24, 0.17], [1.25, 0.25], [0.84, 0.5]], 0.035), S.hull, [0.24 * s, 0, 0], flat);
++    r.add(profile([[0.9, 0.24], [1.14, 0.215], [1.14, 0.26], [0.9, 0.41]], 0.05), T.black, [0.236 * s, 0, 0], flat);
++    for (const z of [0.95, 1.02, 1.09]) r.add(chip(0.02, 0.17, 0.02), S.steel, [0.258 * s, 0.3 - (z - 0.95) * 0.4, z], [0.3, 0, 0]);
++    // Raised lip along each edge of the roof
++    r.add(profile([[0.62, 0.8], [1.24, 0.385], [1.3, 0.385], [1.3, 0.43], [0.66, 0.875]], 0.06), S.armor, [0.2 * s, 0, 0], flat);
++    r.add(profile([[0.72, 0.765], [1.18, 0.455], [1.18, 0.47], [0.74, 0.78]], 0.018), S.gunmetal, [0.135 * s, 0.012, 0], flat);
+   }
+-  for (const s of [1, -1]) {
+-    r.add(lathe([[0.05, 0.12], [0.07, 0.14], [0.06, 0.34], [0.045, 0.36]], 10, true), S.gunmetal, [0.62 * s, 0, 1.28]);
+-    r.on('lamps').add(rod(0.035, 0.06, 8, 0.026), S.lightRed, [0.62 * s, 0.38, 1.28]);
+-    lamp(r, [0.3 * s, 1.17, 0.42], T.windowBlue, 0.02);
++  // Ridge spine with a louvred slit
++  const on = (d: number, up: number): Vec3 => [0, 0.606 + d * -Math.sin(SLOPE) + up * Math.cos(SLOPE), 0.97 + d * Math.cos(SLOPE) + up * Math.sin(SLOPE)];
++  r.add(block(0.17, 0.09, 0.62, { bevel: 0.026, taper: [0.75, 0.94] }), L.casing, on(-0.03, 0.03), [SLOPE, 0, 0]);
++  r.add(chip(0.055, 0.02, 0.38), T.black, on(-0.12, 0.073), [SLOPE, 0, 0]);
++  for (let i = 0; i < 7; i++) r.add(chip(0.05, 0.016, 0.018), S.steel, on(-0.28 + i * 0.055, 0.08), [SLOPE + 0.5, 0, 0]);
++  r.add(chip(0.07, 0.016, 0.03), L.green, on(0.17, 0.077), [SLOPE, 0, 0]);
++  // Hood over the door: seam, grab bar and bolts
++  r.add(chip(0.3, 0.012, 0.012), T.black, on(0.33, 0.062), [SLOPE, 0, 0]);
++  r.add(chip(0.14, 0.014, 0.05), S.gunmetal, [0, 0.33, 1.35], [1.2, 0, 0]);
++  for (const s of [1, -1]) r.add(rod(0.014, 0.02, 6), T.pale, [0.13 * s, 0.33, 1.352], [1.2, 0, 0]);
++
++  // Blast door on the nose
++  r.add(block(0.32, 0.24, 0.06, { bevel: 0.02 }), S.gunmetal, [0, 0.13, 1.36], [-0.16, 0, 0]);
++  r.add(block(0.24, 0.17, 0.04, { bevel: 0.012 }), L.casing, [0, 0.105, 1.385], [-0.16, 0, 0]);
++  for (const y of [0.07, 0.13]) r.add(chip(0.22, 0.012, 0.01), T.black, [0, y, 1.405 - y * 0.08], [-0.16, 0, 0]);
++  r.add(chip(0.12, 0.024, 0.02), L.amber, [0, 0.222, 1.385]);
++  hazard(r, [0, 0.012, 1.42], 0.3, 0.07);
++}
++
++/** Tall tower: a flask-shaped casing with a ram on top, and the big signal slab leaning away from the core. */
++function towerLeft(r: Rig): void {
++  footing(r, 0.44, 0.24);
++  r.add(lathe([[0.31, 0.22], [0.31, 0.32], [0.27, 0.36], [0.27, 0.42]], 20, true), T.pale);
++  r.add(lathe([[0.27, 0.4], [0.36, 0.47], [0.375, 0.5], [0.375, 0.74], [0.35, 0.79], [0.28, 0.81]], 20, true), L.casingDark);
++  radial(10, 0, (a, i) => {
++    const f = r.frame([0, 0, 0], a);
++    f.add(block(i % 2 ? 0.16 : 0.05, 0.25, i % 2 ? 0.05 : 0.03, { bevel: 0.014 }), i % 2 ? S.armor : L.casing, [0, 0.62, 0.372]);
++    f.add(block(i % 2 ? 0.13 : 0.05, 0.03, 0.1, { bevel: 0.008 }), i % 2 ? S.armor : L.casing, [0, 0.805, 0.31], [0.25, 0, 0]);
++    if (i % 2) f.add(chip(0.1, 0.016, 0.012), S.gunmetal, [0, 0.69, 0.397]).add(chip(0.04, 0.05, 0.012), S.gunmetal, [0, 0.58, 0.397]);
++  });
++  r.add(lathe([[0.26, 0.8], [0.26, 1.0], [0.25, 1.02], [0.2, 1.02]], 20, true), T.pale);
++  r.add(lathe([[0.262, 0.9], [0.27, 0.91], [0.27, 0.94], [0.262, 0.95]], 20, true), L.orange);
++  const ram = r.on('ramA');
++  ram.add(cylinder(0.17, 0.17, 0.34, 16), S.steel, [0, 0.95, 0]);
++  ram.add(lathe([[0.2, 1.06], [0.215, 1.08], [0.215, 1.15], [0.18, 1.19], [0.15, 1.2]], 18, true), L.casing);
++  ram.add(rod(0.155, 0.02, 18), T.pale, [0, 1.196, 0]);
++  ram.add(block(0.3, 0.03, 0.09, { bevel: 0.008 }), S.gunmetal, [0, 1.205, 0], [0, 0.8, 0]);
++
++  // Signal slab: kinked blade with a lit side, standing on its own shoe between the tower and the core
++  const s = r.frame([0.4, 0, -0.02], 0.35);
++  s.add(block(0.3, 0.34, 0.34, { bevel: 0.04, taper: [0.8, 0.75] }), L.casingDark, [0, 0.38, 0]);
++  s.add(plate([[-0.14, 0.4], [0.13, 0.4], [0.13, 0.74], [0.03, 0.98], [-0.04, 1.9], [-0.33, 2.12], [-0.31, 1.36], [-0.24, 1.26], [-0.19, 0.96], [-0.14, 0.86]], 0.1, 0.018), L.casingDark);
++  s.add(plate([[-0.055, 1.0], [-0.075, 1.55], [-0.275, 1.62], [-0.27, 1.38], [-0.195, 1.27], [-0.15, 1.0]], 0.15, 0.014), S.armor);
++  s.add(plate([[-0.08, 1.6], [-0.095, 1.86], [-0.285, 2.0], [-0.28, 1.67]], 0.14, 0.014), T.pale);
++  s.add(block(0.05, 0.62, 0.13, { bevel: 0.015 }), L.casing, [-0.32, 1.72, 0], [0, 0, 0.02]);
++  for (const side of [1, -1]) {
++    for (let i = 0; i < 3; i++) s.add(chip(0.1, 0.028, 0.012), T.mark, [-0.17 + i * 0.004, 1.5 - i * 0.055, 0.077 * side], [0, 0, 0.32]);
++    s.add(chip(0.1, 0.06, 0.012), T.black, [-0.185, 1.78, 0.071 * side], [0, 0, -0.6]);
++    s.add(chip(0.08, 0.2, 0.03), S.armor, [0.03, 0.6, 0.05 * side]);
++    s.add(cylinder(0.04, 0.04, 0.03, 10, 0.008), S.steel, [0.02, 0.86, 0.055 * side], [Math.PI / 2, 0, 0]);
+   }
++  s.add(chip(0.014, 0.6, 0.045), L.green, [-0.012, 1.42, 0], [0, 0, 0.075]);
++  s.add(rod(0.009, 0.3, 5, 0.004), S.steel, [-0.3, 2.2, 0]);
++  s.add(rod(0.026, 0.62, 6), S.steel, [0.12, 0.86, 0], [0, 0, 0.28]);
++}
+ 
+-  return b.build({ height: 1.4, radius: 1.62 }, (p, s) => {
+-    const w = s.busy;
+-    const slam = (phase: number): number => {
+-      const t = s.time * 1.1 + phase;
+-      const u = t - Math.floor(t);
+-      return u < 0.12 ? 1 - (u / 0.12) ** 2 : u < 0.3 ? 0 : (u - 0.3) / 0.7;
+-    };
+-    p.hamL.y = -0.14 + 0.18 * slam(0) * w + 0.06 * (1 - w);
+-    p.hamR.y = -0.14 + 0.18 * slam(0.5) * w + 0.06 * (1 - w);
+-    // Idle: petals breathe slightly; busy: they fold open and the warheads rise
+-    const open = w * 2.05 + (1 - w) * 0.05 * (1 + Math.sin(s.time * 0.8));
+-    p.petalS.rx = open;
+-    p.petalN.rx = -open;
+-    p.petalE.rz = -open;
+-    p.petalW.rz = open;
+-    p.cap.y = -0.3 + w * (0.26 + 0.05 * Math.sin(s.time * 1.2));
+-    p.cap.ry = s.time * 0.6 * w;
+-    p.lamps.y = blink(s.time, 1.4, 0.4, s.seed) ? 0 : -0.06;
++/** Exhaust column held by a leaning strut. */
++function towerRight(r: Rig): void {
++  footing(r, 0.45, 0.24);
++  r.add(lathe([[0.35, 0.22], [0.36, 0.26], [0.33, 0.58], [0.3, 0.62]], 20, true), L.casingDark);
++  r.add(lathe([[0.325, 0.56], [0.34, 0.58], [0.33, 0.65], [0.25, 0.73], [0.19, 0.74]], 20, true), T.pale);
++  radial(12, 0.13, (a, i) => {
++    const f = r.frame([0, 0, 0], a);
++    f.add(block(0.05, 0.3, 0.03, { bevel: 0.01 }), S.steel, [0, 0.41, 0.35], [-0.09, 0, 0]);
++    f.add(block(i % 3 ? 0.07 : 0.12, 0.03, 0.09, { bevel: 0.01 }), i % 3 ? L.casing : S.armor, [0, 0.7, 0.285], [0.66, 0, 0]);
++    if (i % 3 === 0) f.add(chip(0.05, 0.02, 0.02), L.green, [0, 0.5, 0.357], [-0.09, 0, 0]);
+   });
++  ladder(r.frame([0, 0, 0], 0.35), 0.8, 1.4, 0.2);
++  r.add(lathe([[0.18, 0.7], [0.18, 1.02], [0.195, 1.03], [0.195, 1.09], [0.175, 1.1], [0.175, 1.3], [0.19, 1.31], [0.19, 1.42], [0.17, 1.44]], 18, true), L.casing);
++  r.add(lathe([[0.178, 1.13], [0.186, 1.14], [0.186, 1.26], [0.178, 1.27]], 18, true), S.armor);
++  r.add(lathe([[0.183, 0.8], [0.19, 0.81], [0.19, 0.84], [0.183, 0.85]], 18, true), L.orange);
++  slotCap(r, 1.44, 0.2, 0.17);
++  radial(4, 0.4, (a) => r.frame([0, 0, 0], a).add(chip(0.035, 0.28, 0.02), T.black, [0, 0.92, 0.181]));
++
++  // Strut: shoe on the bridge side, blade leaning in to clasp the column under its cap
++  const s = r.frame([0, 0, 0], -Math.PI / 2 + 0.55);
++  s.add(plate([[0.28, 0.28], [0.52, 0.28], [0.54, 0.66], [0.4, 0.9], [0.24, 1.36], [0.14, 1.42], [0.14, 1.24], [0.26, 0.82], [0.28, 0.7]], 0.17, 0.025), L.casing, [0, 0, 0], [0, -Math.PI / 2, 0]);
++  s.add(plate([[0.435, 0.9], [0.285, 1.32], [0.245, 1.34], [0.4, 0.88]], 0.13, 0.01), S.armor, [0, 0, 0.012], [0, -Math.PI / 2, 0]);
++  s.add(chip(0.05, 0.2, 0.012), L.green, [0, 0.5, 0.546], [-0.05, 0, 0]);
++  s.add(cylinder(0.05, 0.05, 0.2, 10), S.steel, [0, 0.72, 0.4], [0, 0, Math.PI / 2]);
++  s.add(rod(0.022, 0.5, 6), S.steel, [0, 0.55, 0.28], [0.35, 0, 0]);
++}
++
++/** Rungs between two rails on a wall facing local +Z at distance `z`. */
++function ladder(r: Rig, y0: number, y1: number, z: number): void {
++  for (const s of [1, -1]) r.add(chip(0.012, y1 - y0, 0.014), S.steel, [0.04 * s, (y0 + y1) / 2, z + 0.02]);
++  for (let y = y0 + 0.03; y < y1; y += 0.055) r.add(chip(0.08, 0.01, 0.012), S.steel, [0, y, z + 0.02]);
++}
++
++/** Second, smaller turbine and the relay mast at the back. */
++function backYard(r: Rig): void {
++  const d = r.frame([0.2, 0, -1.02]);
++  footing(d, 0.36, 0.14, L.casing);
++  d.add(lathe([[0.31, 0.12], [0.31, 0.5], [0.29, 0.52]], 20, true), L.casingDark);
++  radial(10, 0, (a) => d.frame([0, 0, 0], a).add(block(0.06, 0.32, 0.03, { bevel: 0.01 }), L.casing, [0, 0.32, 0.312]));
++  d.add(lathe([[0.29, 0.5], [0.34, 0.54], [0.345, 0.62], [0.31, 0.71], [0.24, 0.74], [0.21, 0.72], [0.2, 0.62], [0.2, 0.5]], 20, true), T.pale);
++  d.add(lathe([[0.345, 0.56], [0.353, 0.57], [0.353, 0.6], [0.345, 0.61]], 20, true), S.armor);
++  d.add(rod(0.2, 0.01, 20), T.black, [0, 0.55, 0]);
++  const f = d.on('fanBack');
++  f.add(cylinder(0.05, 0.06, 0.08, 10), S.steel, [0, 0.66, 0]);
++  radial(5, 0, (a) => f.frame([0, 0, 0], a).add(chip(0.09, 0.01, 0.14), S.steel, [0, 0.65, 0.115], [0, 0, 0.5]));
++
++  const m = r.frame([-0.3, 0, -1.08]);
++  footing(m, 0.2, 0.14, L.casing, 16);
++  m.add(lathe([[0.12, 0.12], [0.12, 0.4], [0.09, 0.46], [0.09, 0.98]], 14, true), T.pale);
++  m.add(lathe([[0.095, 0.62], [0.105, 0.63], [0.105, 0.68], [0.095, 0.69]], 14, true), L.orange);
++  const ram = m.on('ramB');
++  ram.add(lathe([[0.1, 0.9], [0.165, 0.94], [0.165, 1.17], [0.15, 1.2]], 16, true), L.casingDark);
++  ram.add(lathe([[0.168, 1.0], [0.174, 1.01], [0.174, 1.1], [0.168, 1.11]], 16, true), S.armor);
++  slotCap(ram, 1.18, 0.17, 0.15);
++
++  // Feed lines between the back towers, small plant on the ground
++  jointedPipe(r, [[0.52, 0.2, -1.04], [0.66, 0.2, -1.0], [0.76, 0.24, -0.84]], 0.08, 5);
++  jointedPipe(r, [[-0.14, 0.22, -1.05], [-0.06, 0.3, -1.0], [-0.04, 0.42, -0.74]], 0.06, 5, { surface: S.steel });
++  r.add(block(0.3, 0.12, 0.3, { bevel: 0.03 }), L.casing, [0.62, 0.1, -1.12]);
++  vent(r, [0.62, 0.17, -1.12], 0.24, 0.22, 4, [0, 0, 0], S.gunmetal);
++  antenna(r, [0.98, 0.28, -0.98], 0.6, L.green);
++  bolts(r, [0.62, 0.165, -1.12], 0.25, 0.25, 0.016);
++  // Crates in the yard between the column and the right tower, with a warning lamp on top
++  r.add(block(0.2, 0.14, 0.26, { bevel: 0.02 }), S.armorDark, [1.12, 0.07, 0.16], [0, 0.2, 0]);
++  r.add(block(0.16, 0.12, 0.14, { bevel: 0.02 }), T.pale, [1.1, 0.2, 0.18], [0, -0.15, 0]);
++  lightBar(r, [1.1, 0.21, 0.256], 0.07, 0.03, L.green, [0, -0.15, 0]);
++  r.on('lamps').add(rod(0.03, 0.06, 8, 0.02), S.lightRed, [1.1, 0.28, 0.18]);
+ }
+diff --git a/src/render3d/models/structures/terran/fusionCore.ts b/src/render3d/models/structures/terran/fusionCore.ts
+index 6839ef7..74cfacc 100644
+--- a/src/render3d/models/structures/terran/fusionCore.ts
++++ b/src/render3d/models/structures/terran/fusionCore.ts
+@@ -1,105 +1,232 @@
+-import { block, cylinder, horn, lathe, ModelBuilder, plate, ring, S, sphere, tint, type Model } from '../../../kit';
+-import { bayDoor, blink, chip, loft, radial, railing, Rig, rod, slab, T, vent } from './parts';
++import { block, cylinder, lathe, ModelBuilder, plate, S, TAU, tint, type Model, type Surface, type Vec3 } from '../../../kit';
++import { addPainted, arcBlock, arcSweep, footing, jointedPipe, L, painted, slantBand } from './labParts';
++import { antenna, blink, bolts, chip, loft, radial, Rig, rod, slab, T } from './parts';
+ 
+-const PLASMA = tint(S.lightBlue, 0x22b4ff, { glow: 2.2 });
+-const PLASMA_SOFT = tint(S.lightBlue, 0x1c86e8, { glow: 1.2 });
++/** Cooler to hotter; the column is mottled with these. */
++const FIRE: readonly Surface[] = [
++  tint(S.lightWarm, 0xa82c04, { glow: 0.75, rough: 0.12 }), tint(S.lightWarm, 0xe05008, { glow: 0.9, rough: 0.12 }), tint(S.lightWarm, 0xff7a10, { glow: 1.05, rough: 0.12 }),
++  tint(S.lightWarm, 0xffa41e, { glow: 1.2, rough: 0.12 }), tint(S.lightWarm, 0xffd45a, { glow: 1.45, rough: 0.12 }),
++];
++const FLAT: Vec3 = [0, -Math.PI / 2, 0];
+ 
+-/** Containment reactor: a segmented torus on pylons, gimbal rings and a burning core between four coil towers. */
++/** Four plasma vessels round a containment dome: two large ones on a diagonal deck, two smaller on their own pedestals. */
+ export function fusionCore(): Model {
+   const b = new ModelBuilder();
+-  b.part('body').part('core', [0, 0.92, 0]).part('gimbalA', [0, 0.92, 0]).part('gimbalB', [0, 0.92, 0])
+-    .part('rotor', [0, 0.78, 0]).part('arcA', [0, 0.92, 0]).part('arcB', [0, 0.92, 0]).part('lamps', [0, 0.4, 0]);
++  const D = 0.63;
++  const E = 0.72;
++  const vessels = [
++    { at: [-D, 0, D], r: 0.36, y0: 0.44, y1: 1.0 }, { at: [D, 0, -D], r: 0.36, y0: 0.44, y1: 1.0 },
++    { at: [E, 0, E], r: 0.28, y0: 0.52, y1: 0.98 }, { at: [-E, 0, -E], r: 0.28, y0: 0.52, y1: 0.98 },
++  ] as const;
++  b.part('body');
++  vessels.forEach((v, i) => { b.part(`plasma${i}`, [v.at[0], v.y0, v.at[2]]).part(`lock${i}`, [v.at[0], v.y1 + 0.2, v.at[2]]); });
++  b.part('trefoil', [0, 0.9, 0]).part('lamps', [0, 0.5, 0]);
+   const r = new Rig(b, 'body');
+ 
+-  r.add(loft([[0, 2.74, 2.74, 0.5], [0.12, 2.74, 2.74, 0.5], [0.18, 2.6, 2.6, 0.46]]), S.gunmetal);
+-  r.add(loft([[0.16, 2.3, 2.3, 0.62], [0.32, 2.2, 2.2, 0.6], [0.36, 2.1, 2.1, 0.57]]), T.pale);
++  deck(r.frame([0, 0, 0], -Math.PI / 4));
++  for (const s of [1, -1]) pedestal(r.frame([E * s, 0, E * s], Math.PI / 4));
++  vessels.forEach((v, i) => vessel(r.frame(v.at, i * 1.1), v.r, v.y0, v.y1, i));
++  dome(r);
++  plumbing(r);
+ 
+-  // Reactor bowl
+-  r.add(lathe([[0.96, 0.34], [0.86, 0.5], [0.74, 0.54], [0.6, 0.5], [0.3, 0.42], [0, 0.4]], 32, true), S.hull);
+-  r.add(lathe([[0.6, 0.51], [0.64, 0.535], [0.7, 0.55], [0.72, 0.545]], 32, true), PLASMA_SOFT);
+-  radial(8, 0, (a) => r.frame([0, 0, 0], a).add(block(0.07, 0.05, 0.4, { bevel: 0.012 }), S.steel, [0, 0.475, 0.42], [-0.22, 0, 0]));
+-  r.add(cylinder(0.14, 0.24, 0.2, 14), S.steel, [0, 0.5, 0]);
++  return b.build({ height: 1.4, radius: 1.65 }, (p, s) => {
++    const w = s.busy;
++    const t = s.time;
++    const turn = t * (0.22 + w * 1.5);
++    p.plasma0.ry = turn;
++    p.plasma1.ry = -turn * 0.9;
++    p.plasma2.ry = -turn * 1.2;
++    p.plasma3.ry = turn * 1.1;
++    // The columns swell a little; much more so when the reactor is driven hard
++    const swell = 0.008 + w * 0.018;
++    const rate = 1.6 + w * 5;
++    p.plasma0.sx = p.plasma0.sz = 1 + swell * Math.sin(t * rate);
++    p.plasma1.sx = p.plasma1.sz = 1 + swell * Math.sin(t * rate + 1.6);
++    p.plasma2.sx = p.plasma2.sz = 1 + swell * Math.sin(t * rate + 3.1);
++    p.plasma3.sx = p.plasma3.sz = 1 + swell * Math.sin(t * rate + 4.7);
++    p.lock0.ry = t * 0.9 * w;
++    p.lock1.ry = -t * 0.8 * w;
++    p.lock2.ry = -t * 1.1 * w;
++    p.lock3.ry = t * w;
++    p.trefoil.ry = t * (0.35 + w * 2.6);
++    p.lamps.y = blink(t, w > 0.5 ? 0.7 : 1.9, 0.45, s.seed) ? 0 : -0.05;
++  });
++}
+ 
+-  // Torus: dark tube, eight armoured sleeves, glowing seams between them
+-  r.add(ring(0.96, 0.17, 40, 10), S.frame, [0, 0.78, 0]);
+-  r.add(ring(0.96, 0.178, 40, 8), PLASMA_SOFT, [0, 0.78, 0], [0, 0, 0], false, [1, 0.55, 1]);
+-  radial(8, Math.PI / 8, (a) => {
++/** Low armoured hull running from the front left to the back right corner. */
++function deck(r: Rig): void {
++  r.add(loft([[0, 1.2, 2.66, 0.3], [0.16, 1.24, 2.7, 0.31]]), L.casingDark);
++  r.add(loft([[0.16, 1.24, 2.7, 0.31], [0.19, 1.27, 2.73, 0.32], [0.27, 1.27, 2.73, 0.32], [0.33, 1.14, 2.6, 0.28]]), L.orange);
++  r.add(loft([[0.31, 1.12, 2.58, 0.27], [0.345, 1.12, 2.58, 0.27]]), S.gunmetal);
++  for (const s of [1, -1]) {
++    const f = r.frame([0, 0, 0], s > 0 ? 0 : Math.PI);
++    f.add(loft([[0.34, 1.08, 0.86, 0.25], [0.365, 1.08, 0.86, 0.25], [0.385, 1.04, 0.82, 0.24]]), S.armor, [0, 0, 0.84]);
++    f.add(slab(0.5, 0.05, 0.3, 0.05, 0.015), S.armor, [0, 0.36, 0.22]);
++    bolts(f, [0, 0.39, 1.19], 0.62, 0.02, 0.022, T.pale);
++    // Seams and grab rails on the shoulders of the deck
++    for (const x of [-0.44, 0.44]) {
++      f.add(chip(0.1, 0.02, 0.24), S.gunmetal, [x, 0.386, 0.56]);
++      f.add(chip(0.05, 0.03, 0.14), T.pale, [x, 0.39, 0.56]);
++    }
++    // End wall: green status bar between ribs
++    f.add(block(0.44, 0.11, 0.05, { bevel: 0.014 }), S.gunmetal, [0, 0.09, 1.345]);
++    f.add(chip(0.3, 0.045, 0.02), L.green, [0, 0.095, 1.373]);
++    for (const x of [-0.27, 0.27]) f.add(block(0.05, 0.16, 0.05, { bevel: 0.012 }), L.casing, [x, 0.09, 1.35]);
++    for (const c of [1, -1]) {
++      const k = f.frame([0.48 * c, 0, 1.2], (Math.PI / 4) * c);
++      k.add(block(0.24, 0.12, 0.05, { bevel: 0.014 }), L.casing, [0, 0.08, 0.005]);
++      k.add(chip(0.2, 0.014, 0.02), T.black, [0, 0.1, 0.028]).add(chip(0.2, 0.014, 0.02), T.black, [0, 0.065, 0.028]);
++    }
++  }
++  // Long sides: ribs, louvres, the crew door and more status lights
++  for (const s of [1, -1]) {
++    const f = r.frame([0, 0, 0], (Math.PI / 2) * s);
++    for (const x of [-0.92, -0.62, 0.62, 0.92]) f.add(block(0.06, 0.17, 0.05, { bevel: 0.014 }), L.casing, [x, 0.085, 0.62]);
++    for (const x of [-0.77, 0.77]) {
++      f.add(block(0.22, 0.12, 0.03, { bevel: 0.01 }), S.gunmetal, [x, 0.085, 0.62]);
++      if (x * s < 0) f.add(chip(0.17, 0.05, 0.02), L.green, [x, 0.085, 0.636]);
++      else for (const y of [0.055, 0.085, 0.115]) f.add(chip(0.18, 0.012, 0.02), T.mid, [x, y, 0.636], [0.4, 0, 0]);
++    }
++  }
++}
++
++/** Round stand for a small vessel. */
++function pedestal(r: Rig): void {
++  r.add(lathe([[0.44, 0], [0.44, 0.06], [0.42, 0.08], [0.41, 0.34]], 28, true), L.casingDark);
++  r.add(lathe([[0.41, 0.33], [0.44, 0.35], [0.44, 0.42], [0.4, 0.47], [0.36, 0.48]], 28, true), L.orange);
++  for (let i = 0; i < 6; i++) {
++    const a = (i / 6) * TAU;
++    r.add(arcBlock(0.4, 0.445, 0.09, 0.32, a - 0.4, a + 0.4, 4, 0.016), i % 2 ? T.pale : S.armor);
+     const f = r.frame([0, 0, 0], a);
+-    // Sleeve of three chamfered plates wrapping the tube
+-    f.add(plate([[-0.33, -0.2], [0.33, -0.2], [0.24, 0.2], [-0.24, 0.2]], 0.09, 0.022), S.armor, [0, 0.95, 0.98], [-Math.PI / 2, Math.PI, 0]);
+-    f.add(block(0.62, 0.24, 0.09, { bevel: 0.025, taper: [0.94, 0.9] }), T.pale, [0, 0.77, 1.17]);
+-    f.add(block(0.42, 0.2, 0.07, { bevel: 0.02 }), S.steel, [0, 0.78, 0.765]);
+-    f.add(chip(0.24, 0.02, 0.08), S.gunmetal, [0, 1.0, 1.04]);
+-    f.add(chip(0.05, 0.02, 0.2), T.mark, [0.17, 1.0, 0.98], [0, 0, 0], true);
+-    f.add(chip(0.2, 0.05, 0.02), T.windowBlue, [0, 0.77, 1.22]);
+-    f.add(block(0.22, 0.5, 0.16, { bevel: 0.035, taper: [0.8, 0.9], shear: [0, -0.06] }), S.gunmetal, [0, 0.45, 1.14]);
++    if (i === 3) {
++      f.add(chip(0.1, 0.1, 0.012), T.black, [0, 0.21, 0.446]);
++      for (const x of [-0.03, 0, 0.03]) f.add(chip(0.012, 0.1, 0.012), S.steel, [x, 0.21, 0.452]);
++    } else if (i % 2 === 0) {
++      f.add(chip(0.16, 0.02, 0.012), S.gunmetal, [0, 0.27, 0.446]);
++      f.add(chip(0.05, 0.05, 0.012), T.pale, [0.07, 0.15, 0.443]);
++    }
++    f.add(block(0.09, 0.05, 0.06, { bevel: 0.012 }), S.gunmetal, [0, 0.43, 0.425], [0.6, 0, 0]);
++  }
++  // Crew door and a rung ladder up to the collar
++  const door = r.frame([0, 0, 0], -TAU / 6);
++  door.add(block(0.19, 0.26, 0.05, { bevel: 0.016 }), S.gunmetal, [0, 0.14, 0.447]);
++  door.add(block(0.13, 0.19, 0.03, { bevel: 0.01 }), T.mid, [0, 0.115, 0.467]);
++  door.add(chip(0.08, 0.018, 0.012), L.amber, [0, 0.24, 0.474]);
++  const ladder = r.frame([0, 0, 0], TAU / 6);
++  for (const s of [1, -1]) ladder.add(chip(0.012, 0.42, 0.012), T.pale, [0.045 * s, 0.24, 0.475]);
++  for (let i = 0; i < 7; i++) ladder.add(chip(0.09, 0.01, 0.012), T.pale, [0, 0.06 + i * 0.058, 0.475]);
++}
++
++/** Glass column of burning plasma between a toothed collar and a heavy screwed lid. */
++function vessel(rig: Rig, r: number, y0: number, y1: number, index: number): void {
++  // Collar
++  rig.add(lathe([[r * 1.37, y0 - 0.08], [r * 1.39, y0 - 0.05], [r * 1.34, y0 - 0.01], [r * 1.29, y0]], 28, true), S.armor);
++  rig.add(lathe([[r * 1.3, y0 - 0.02], [r * 1.29, y0 + 0.02], [r * 1.1, y0 + 0.03], [r * 1.1, y0 + 0.06], [r * 1.0, y0 + 0.06], [r, y0]], 28, true), T.pale);
++  radial(18, 0, (a) => rig.frame([0, 0, 0], a).add(chip(r * 0.2, 0.02, r * 0.13), T.black, [0, y0 + 0.022, r * 1.195]));
++
++  // Plasma
++  const h = y1 - y0;
++  const seed = index * 1.7;
++  const column = painted(lathe([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => [r * 0.97, y0 + (h * i) / 10] as const), 30), (x, y, z) => {
++    const a = Math.atan2(x, z);
++    const v = (y - y0) / h * 5;
++    const heat = Math.sin(3 * a + 1.9 * v + seed) + Math.sin(5 * a - 2.6 * v + seed * 2.1) * 0.9 + Math.sin(2 * a + 3.7 * v - seed) * 0.8 + Math.sin(9 * a + 1.3 * v + seed) * 0.6;
++    return FIRE[Math.max(0, Math.min(4, Math.round(heat * 0.72 + 2)))];
+   });
++  addPainted(rig.on(`plasma${index}`), column);
++  // Stays and retaining hoops
++  radial(6, 0.3, (a, i) => rig.frame([0, 0, 0], a).add(chip(i % 2 ? 0.014 : 0.035, h, 0.022), i % 2 ? L.casing : S.gunmetal, [0, y0 + h / 2, r * 1.0]));
++  rig.add(lathe([[r * 1.0, y1 - 0.05], [r * 1.05, y1 - 0.045], [r * 1.05, y1]], 28, true), L.casing);
+ 
+-  // Rotor ring spinning inside the torus mouth
+-  const rotor = r.on('rotor');
+-  rotor.add(lathe([[0.6, 0.72], [0.67, 0.73], [0.67, 0.8], [0.6, 0.82]], 32, true), S.steel);
+-  radial(6, 0, (a, i) => rotor.frame([0, 0, 0], a).add(block(0.18, 0.12, 0.12, { bevel: 0.025 }), i % 2 ? S.hazard : S.gunmetal, [0, 0.79, 0.62]));
++  // Lid: striped band, worn shoulder with team inlays, screw plate
++  rig.add(lathe([[r, y1 - 0.02], [r * 1.24, y1 - 0.01], [r * 1.27, y1 + 0.01]], 28, true), S.gunmetal);
++  rig.add(lathe([[r * 1.27, y1 + 0.005], [r * 1.27, y1 + 0.1]], 28, true), S.hazard);
++  rig.add(slantBand(r * 1.288, y1 + 0.008, y1 + 0.097, Math.round(r * 72), 1.2), T.black);
++  rig.add(lathe([[r * 1.27, y1 + 0.095], [r * 1.31, y1 + 0.11], [r * 1.31, y1 + 0.15], [r * 1.24, y1 + 0.22], [r * 1.08, y1 + 0.27], [r * 0.9, y1 + 0.28], [r * 0.76, y1 + 0.25], [r * 0.72, y1 + 0.2]], 28, true), L.casing);
++  for (let i = 0; i < 4; i++) {
++    const a = 0.4 + (i / 4) * TAU;
++    rig.add(arcSweep([[r * 1.3, y1 + 0.158], [r * 1.3, y1 + 0.18], [r * 1.255, y1 + 0.23], [r * 1.09, y1 + 0.284], [r * 0.97, y1 + 0.292], [r * 0.96, y1 + 0.24], [r * 1.2, y1 + 0.15]], a - 0.46, a + 0.46, 6), S.armor);
++    rig.frame([0, 0, 0], a).add(chip(r * 0.4, 0.012, r * 0.1), S.gunmetal, [0, y1 + 0.262, r * 1.17], [0.33, 0, 0]);
++    const f = rig.frame([0, 0, 0], a + TAU / 8);
++    f.add(block(r * 0.3, 0.09, 0.05, { bevel: 0.014 }), S.gunmetal, [0, y1 + 0.15, r * 1.3], [-0.2, 0, 0]);
++    f.add(block(r * 0.2, 0.05, r * 0.3, { bevel: 0.012 }), S.gunmetal, [0, y1 + 0.265, r * 1.03], [0.15, 0, 0]);
++  }
++  rig.add(lathe([[r * 0.74, y1 + 0.2], [r * 0.7, y1 + 0.225], [r * 0.62, y1 + 0.225], [r * 0.6, y1 + 0.19], [0, y1 + 0.19]], 24, true), S.steel);
++  const lock = rig.on(`lock${index}`);
++  lock.add(cylinder(r * 0.57, r * 0.57, 0.05, 20, 0.012), T.pale, [0, y1 + 0.21, 0]);
++  lock.add(chip(r * 1.04, 0.012, r * 0.28), S.gunmetal, [0, y1 + 0.236, 0]);
++  lock.add(chip(r * 0.9, 0.012, r * 0.1), L.casing, [0, y1 + 0.242, 0]);
++  for (const s of [1, -1]) lock.add(rod(0.016, 0.02, 6), S.gunmetal, [0, y1 + 0.24, r * 0.38 * s]);
++}
+ 
+-  // Core with two gimbal rings
+-  const core = r.on('core');
+-  core.add(sphere(0.25, 20), PLASMA, [0, 0.92, 0]);
+-  radial(4, Math.PI / 4, (a) => core.frame([0, 0, 0], a).add(block(0.09, 0.2, 0.05, { bevel: 0.015 }), S.gunmetal, [0, 0.92, 0.25]));
+-  core.add(cylinder(0.05, 0.17, 0.1, 16), S.gunmetal, [0, 1.15, 0]).add(cylinder(0.17, 0.05, 0.1, 16), S.gunmetal, [0, 0.69, 0]);
+-  const hoop = lathe([[0.4, -0.03], [0.46, -0.035], [0.46, 0.035], [0.4, 0.03]], 32, true);
+-  const a1 = r.on('gimbalA');
+-  a1.add(hoop, T.pale, [0, 0.92, 0]);
+-  radial(2, 0, (a) => a1.frame([0, 0, 0], a).add(block(0.12, 0.12, 0.1, { bevel: 0.025 }), S.hazard, [0, 0.92, 0.44]));
+-  const a2 = r.on('gimbalB');
+-  a2.add(hoop, S.brass, [0, 0.92, 0], [0, 0, 0], false, 0.82);
+-  radial(3, 0.5, (a) => a2.frame([0, 0, 0], a).add(chip(0.07, 0.07, 0.05), PLASMA, [0, 0.92, 0.36]));
++/** Containment dome in the middle, held by four buttresses. */
++function dome(r: Rig): void {
++  r.add(lathe([[0.56, 0.3], [0.56, 0.42], [0.5, 0.46]], 24, true), L.casingDark);
++  r.add(lathe([[0.5, 0.44], [0.5, 0.52], [0.47, 0.54]], 24, true), L.orange);
++  r.add(lathe([[0.47, 0.52], [0.465, 0.64], [0.41, 0.76], [0.31, 0.85], [0.27, 0.86]], 24), T.pale);
++  r.add(lathe([[0.3, 0.84], [0.3, 0.885], [0.27, 0.905], [0.23, 0.905], [0.22, 0.87], [0, 0.87]], 24, true), S.gunmetal);
++  const t = r.on('trefoil');
++  t.add(cylinder(0.2, 0.2, 0.03, 20, 0.008), T.pale, [0, 0.885, 0]);
++  for (let i = 0; i < 3; i++) t.add(arcBlock(0.07, 0.17, 0.895, 0.912, (i / 3) * TAU - 0.5, (i / 3) * TAU + 0.5, 4, 0.004), L.amber);
++  t.add(cylinder(0.04, 0.045, 0.035, 10, 0.008), S.gunmetal, [0, 0.905, 0]);
++  // Shell panels on the open quarters
++  radial(4, TAU / 8, (a) => {
++    const f = r.frame([0, 0, 0], a);
++    r.add(arcSweep([[0.482, 0.55], [0.484, 0.63], [0.432, 0.745], [0.42, 0.74], [0.455, 0.64], [0.46, 0.55]], a - 0.3, a + 0.3, 5), T.mid);
++    r.add(arcSweep([[0.412, 0.775], [0.33, 0.845], [0.315, 0.835], [0.39, 0.765]], a - 0.42, a + 0.42, 6), S.armor);
++    f.add(block(0.12, 0.06, 0.03, { bevel: 0.01 }), S.gunmetal, [0, 0.6, 0.482], [-0.1, 0, 0]);
++    f.add(chip(0.08, 0.022, 0.012), L.amber, [0, 0.6, 0.499], [-0.1, 0, 0]);
++  });
+ 
+-  // Coil towers leaning over the corners
+-  radial(4, Math.PI / 4, (a) => {
++  radial(4, 0, (a, i) => {
+     const f = r.frame([0, 0, 0], a);
+-    f.add(slab(0.5, 0.34, 0.42, 0.1, 0.04, 0.85), S.armor, [0, 0.32, 1.5]);
+-    f.add(cylinder(0.08, 0.12, 0.85, 12), S.gunmetal, [0, 0.86, 1.47], [-0.14, 0, 0]);
+-    for (let i = 0; i < 4; i++) f.add(cylinder(0.15 - i * 0.012, 0.15 - i * 0.012, 0.055, 14), i % 2 ? S.brass : T.pale, [0, 0.64 + i * 0.125, 1.5 - i * 0.018], [-0.14, 0, 0]);
+-    f.add(horn([[0, 1.18, 1.44], [0, 1.36, 1.38], [0, 1.44, 1.2], [0, 1.4, 1.04]], 0.075, 0.03, 8, 10), S.steel);
+-    f.add(block(0.2, 0.14, 0.26, { bevel: 0.035, taper: [0.8, 0.7] }), S.armor, [0, 1.38, 1.37], [0.5, 0, 0]);
+-    r.frame([0, 0, 0], a).add(sphere(0.055, 10), PLASMA, [0, 1.39, 1.0]);
++    const long = i === 0 ? 0.12 : 0;
++    f.add(plate([[0.44, 0.1], [0.88 + long, 0.1], [0.92 + long, 0.2], [0.84 + long, 0.54], [0.6, 0.94], [0.4, 0.98], [0.34, 0.92], [0.44, 0.7]], 0.25, 0.035), S.armor, [0, 0, 0], FLAT);
++    f.add(plate([[0.32, 0.86], [0.42, 0.84], [0.6, 0.86], [0.64, 0.92], [0.56, 1.0], [0.38, 1.04], [0.31, 0.98]], 0.21, 0.025), L.casing, [0, 0, 0], FLAT);
++    // Equipment spine down the outer face
++    const slope = Math.atan2(0.4, 0.24 + long);
++    const mid: Vec3 = [0, 0.72, 0.735 + long / 2];
++    f.add(block(0.13, 0.08, 0.36, { bevel: 0.02, taper: [0.8, 0.94] }), L.casing, mid, [slope, 0, 0]);
++    f.add(chip(0.06, 0.02, 0.13), T.black, [0, mid[1] - 0.06, mid[2] + 0.075], [slope, 0, 0]);
++    f.add(chip(0.05, 0.02, 0.03), L.green, [0, mid[1] + 0.12, mid[2] - 0.03], [slope, 0, 0]);
++    f.add(block(0.17, 0.26, 0.06, { bevel: 0.02 }), S.gunmetal, [0, 0.3, 0.885 + long], [-0.24, 0, 0]);
++    for (let k = 0; k < 4; k++) f.add(chip(0.12, 0.016, 0.02), T.mid, [0, 0.22 + k * 0.05, 0.935 + long - k * 0.012], [0.4, 0, 0]);
++    for (const s of [1, -1]) {
++      f.add(plate([[0.52, 0.42], [0.76 + long, 0.4], [0.74 + long, 0.52], [0.58, 0.76], [0.52, 0.76]], 0.02, 0.004), S.armorDark, [0.13 * s, 0, 0], FLAT);
++      f.add(rod(0.02, 0.02, 6), T.pale, [0.132 * s, 0.86, 0.48], [0, 0, Math.PI / 2]);
++    }
+   });
+-  // Arcs from the towers to the core, only while busy
+-  for (const [part, offset] of [['arcA', Math.PI / 4], ['arcB', Math.PI * 0.75]] as const) {
+-    radial(2, offset, (a) => r.on(part).frame([0, 0, 0], a).add(horn([[0, 1.39, 0.98], [0.07, 1.36, 0.8], [-0.06, 1.2, 0.64], [0.05, 1.16, 0.46], [0, 1.02, 0.2]], 0.018, 0.012, 4, 10), T.weld));
+-  }
++}
+ 
+-  // Control block at the front, plumbing at the back
+-  r.add(loft([[0.12, 1.0, 0.36, 0.08], [0.5, 0.92, 0.28, 0.07], [0.56, 0.82, 0.18, 0.04]]), S.hull, [0, 0, 1.12]);
+-  bayDoor(r, [0, 0.13, 1.32], 0.34, 0.28, { segments: 2, depth: 0.1, frame: S.gunmetal });
+-  for (const s of [1, -1]) r.add(chip(0.16, 0.07, 0.02), T.window, [0.31 * s, 0.36, 1.285], [-0.1, 0, 0]);
+-  const back = r.frame([0, 0, 0], Math.PI);
+-  for (const x of [-0.3, 0, 0.3]) back.pipe([[x, 0.3, 1.3], [x, 0.62, 1.33], [x * 0.9, 0.82, 1.14]], 0.06, x === 0 ? S.brass : S.steel);
+-  for (const s of [1, -1]) {
+-    const f = r.frame([0, 0, 0], (Math.PI / 2) * s);
+-    f.add(block(0.8, 0.26, 0.2, { bevel: 0.04, taper: [0.9, 0.6] }), S.steel, [0, 0.3, 1.24]);
+-    vent(f, [0, 0.45, 1.23], 0.56, 0.11, 3);
+-    railing(f, [0, 0.18, 1.33], 0.7, 4, 0, 0.12);
+-  }
+-  for (const [x, z] of [[1.24, 0.72], [-1.24, 0.72], [1.24, -0.72], [-1.24, -0.72]] as const) {
+-    r.add(cylinder(0.045, 0.06, 0.14, 8), S.gunmetal, [x, 0.24, z]);
+-    r.on('lamps').add(rod(0.032, 0.05, 8, 0.024), S.lightRed, [x, 0.325, z]);
++/** Fat return pipes, coolant tanks and the control cabin. */
++function plumbing(r: Rig): void {
++  const flange = (x: number, z: number, R: number): void => {
++    r.add(lathe([[R * 1.45, 0], [R * 1.45, 0.05], [R * 1.3, 0.09], [R * 1.05, 0.1]], 18, true), L.casingDark, [x, 0, z]);
++    radial(8, 0, (a) => r.add(rod(0.016, 0.03, 6), T.pale, [x + Math.sin(a) * R * 1.33, 0.09, z + Math.cos(a) * R * 1.33]));
++    r.add(block(0.07, 0.16, 0.07, { bevel: 0.015 }), S.gunmetal, [x, 0.08, z + R * 1.5]);
++    r.on('lamps').add(rod(0.026, 0.05, 8, 0.018), S.lightRed, [x, 0.18, z + R * 1.5]);
++  };
++  const pipe = { fill: 0.15, depth: 0.11, segments: 14, surface: T.pale, seam: L.casing, between: 4 } as const;
++  jointedPipe(r, [[0.42, 0.24, 0.86], [0.24, 0.3, 1.0], [0.1, 0.24, 1.12], [0.06, 0.04, 1.16]], 0.15, 4, pipe);
++  flange(0.06, 1.16, 0.15);
++  jointedPipe(r, [[0.98, 0.3, -0.36], [1.14, 0.42, -0.14], [1.2, 0.34, 0.04], [1.2, 0.04, 0.1]], 0.13, 4, pipe);
++  flange(1.2, 0.1, 0.13);
++  jointedPipe(r, [[-0.94, 0.26, -0.4], [-1.12, 0.38, -0.24], [-1.19, 0.3, -0.08], [-1.2, 0.04, -0.04]], 0.13, 4, pipe);
++  flange(-1.2, -0.04, 0.13);
++  jointedPipe(r, [[0.62, 0.1, 0.24], [0.8, 0.12, 0.12], [0.96, 0.1, 0.2]], 0.06, 7, { fill: 0.6 });
++
++  // White coolant tanks at the back
++  for (const [x, z, R, h] of [[-0.18, -1.12, 0.2, 0.86], [0.2, -1.2, 0.16, 0.66]] as const) {
++    const f = r.frame([x, 0, z]);
++    footing(f, R * 1.12, 0.12, L.casing, 18);
++    f.add(lathe([[R * 0.86, 0.1], [R * 0.86, h * 0.55], [R * 0.7, h * 0.62], [R * 0.7, h * 0.7]], 18, true), L.casing);
++    f.add(lathe([[R * 0.7, h * 0.6], [R * 0.98, h * 0.64], [R, h * 0.68], [R, h * 0.86], [R * 0.92, h * 0.95], [R * 0.72, h * 0.99], [0, h]], 20, true), T.pale);
++    f.add(lathe([[R * 1.0, h * 0.71], [R * 1.05, h * 0.72], [R * 1.05, h * 0.78], [R * 1.0, h * 0.79]], 20, true), L.casing);
++    radial(6, 0.3, (a) => f.frame([0, 0, 0], a).add(chip(0.03, h * 0.2, 0.02), L.casing, [0, h * 0.77, R * 1.0]));
++    f.add(lathe([[R * 0.87, h * 0.3], [R * 0.93, h * 0.32], [R * 0.93, h * 0.42], [R * 0.87, h * 0.44]], 18, true), S.armor);
++    f.add(chip(R * 1.0, 0.014, R * 0.36), T.black, [0, h, 0], [0, 0.5, 0]).add(chip(R * 0.86, 0.016, R * 0.18), L.green, [0, h + 0.006, 0], [0, 0.5, 0]);
+   }
++  jointedPipe(r, [[-0.18, 0.3, -1.0], [-0.14, 0.34, -0.86], [-0.1, 0.3, -0.7]], 0.05, 5);
+ 
+-  return b.build({ height: 1.5, radius: 1.65 }, (p, s) => {
+-    const w = s.busy;
+-    const pulse = 1 + Math.sin(s.time * (2 + w * 5)) * (0.04 + w * 0.05) + w * 0.12;
+-    p.core.sx = p.core.sy = p.core.sz = pulse;
+-    p.core.y = Math.sin(s.time * 1.1) * 0.02;
+-    p.core.ry = s.time * 0.4;
+-    const spin = s.time * (0.5 + w * 2.6);
+-    p.gimbalA.rx = 0.5 + spin;
+-    p.gimbalA.ry = s.time * 0.3;
+-    p.gimbalB.rz = 0.9 - spin * 1.2;
+-    p.gimbalB.ry = -s.time * 0.4;
+-    p.rotor.ry = -s.time * (0.25 + w * 2.2);
+-    const strobe = Math.sin(s.time * 37) * Math.sin(s.time * 5.3);
+-    p.arcA.sx = p.arcA.sy = p.arcA.sz = w > 0.4 && strobe > 0 ? 1 : 0.001;
+-    p.arcB.sx = p.arcB.sy = p.arcB.sz = w > 0.4 && strobe < -0.15 ? 1 : 0.001;
+-    p.lamps.y = blink(s.time, w > 0.5 ? 0.7 : 1.9, 0.45, s.seed) ? 0 : -0.05;
+-  });
++  antenna(r, [-1.12, 0, -0.98], 0.7, L.green);
+ }
+diff --git a/src/render3d/models/structures/terran/ghostAcademy.ts b/src/render3d/models/structures/terran/ghostAcademy.ts
+index 024154f..c7fd1b0 100644
+--- a/src/render3d/models/structures/terran/ghostAcademy.ts
++++ b/src/render3d/models/structures/terran/ghostAcademy.ts
+@@ -1,123 +1,211 @@
+-import { block, cylinder, horn, lathe, ModelBuilder, plate, S, sphere, tint, type Model } from '../../../kit';
+-import { antenna, blink, chip, digits, dish, loft, radial, Rig, rod, slab, T, vent } from './parts';
++import { block, cylinder, lathe, ModelBuilder, plate, ring, S, TAU, type Model, type Vec3 } from '../../../kit';
++import { arcBlock, arcSweep, footing, jointedPipe, L, lightBar, slotCap } from './labParts';
++import { antenna, blink, chip, dish, hazard, radial, Rig, rod, slab, T, vent } from './parts';
+ 
+-const VIOLET = tint(S.biolume, 0x7a2cff, { glow: 1.9 });
+-const VIOLET_SOFT = tint(S.biolume, 0x6a34e0, { glow: 1.1 });
+-const DARK_GLASS = tint(S.glass, 0x1a1030, { metal: 0.7, rough: 0.06 });
++/** Yaw of the first pylon; the others follow at thirds of a turn. */
++const FIRST = 0.6;
++const THIRD = TAU / 3;
++const FLAT: Vec3 = [0, -Math.PI / 2, 0];
+ 
+-/** Covert training site: faceted stealth hall with a swept fin and listening dish, curled round a black glass dome. */
++/** Three converging pylons round a missile silo, with field hoops hanging between their tips. */
+ export function ghostAcademy(): Model {
+   const b = new ModelBuilder();
+-  b.part('body')
+-    .part('dish', [-0.86, 1.5, -0.86])
+-    .part('scan', [0.12, 0.34, 0.52]).part('iris', [0.12, 0.9, 0.52])
+-    .part('lamps', [0, 0.5, 0]).part('probeL', [1.16, 0.7, 0.96]).part('probeR', [-1.02, 0.7, 0.96]);
++  b.part('body').part('hoopA', [0, 1.5, 0]).part('hoopB', [0, 1.86, 0]).part('missile', [0, 0.8, 0])
++    .part('dish', [1.12, 0.62, -0.5]).part('lamps', [0, 2.4, 0]);
+   const r = new Rig(b, 'body');
+ 
+-  r.add(loft([[0, 2.74, 2.74, 0.74], [0.08, 2.74, 2.74, 0.74], [0.13, 2.64, 2.64, 0.71]]), S.gunmetal);
+-  r.add(loft([[0.12, 2.4, 2.4, 0.64], [0.16, 2.36, 2.36, 0.63]]), T.mid);
++  base(r);
++  silo(r);
++  for (let i = 0; i < 3; i++) {
++    pylon(r.frame([0, 0, 0], FIRST + i * THIRD));
++    ramp(r.frame([0, 0, 0], FIRST + (i + 0.5) * THIRD));
++  }
+ 
+-  // Faceted hall across the back: low, wide and undercut like a stealth hull
+-  const hall = r.frame([0.1, 0, -0.68]);
+-  hall.add(loft([[0.12, 2.0, 1.0, 0.26], [0.36, 2.34, 1.24, 0.4]]), S.frame);
+-  hall.add(loft([[0.36, 2.34, 1.24, 0.4], [0.42, 2.36, 1.26, 0.41], [0.84, 1.62, 0.62, 0.2, 0, -0.08], [0.88, 1.52, 0.52, 0.17, 0, -0.08]]), S.armor);
+-  hall.add(loft([[0.33, 2.38, 1.28, 0.415], [0.35, 2.4, 1.3, 0.42], [0.39, 2.4, 1.3, 0.42], [0.41, 2.38, 1.28, 0.415]]), T.pale);
+-  hall.add(slab(1.2, 0.08, 0.34, 0.1, 0.025), S.gunmetal, [0.1, 0.9, -0.08]);
+-  digits(hall, [0.02, 0.945, -0.08], '09', 0.16);
+-  // Swept panels breaking up the sloped faces
+-  const swept = plate([[-0.34, -0.17], [0.3, -0.17], [0.2, 0.17], [-0.24, 0.17]], 0.045, 0.014);
+-  for (const x of [-0.62, 0.02, 0.62]) {
+-    hall.add(swept, x === 0.02 ? T.pale : S.armorDark, [x, 0.665, 0.415], [-0.76, 0, 0]);
+-    r.frame([0.1, 0, -0.68]).add(chip(0.36, 0.03, 0.02), VIOLET, [x, 0.7, 0.42], [-0.76, 0, 0]);
++  // Field hoops: dark casing outside, lit lining inside
++  for (const [part, y, k] of [['hoopA', 1.5, 1], ['hoopB', 1.86, 0.92]] as const) {
++    const h = r.on(part);
++    h.add(lathe([[0.27 * k, y - 0.06], [0.33 * k, y - 0.06], [0.355 * k, y - 0.035], [0.355 * k, y + 0.035], [0.33 * k, y + 0.06], [0.27 * k, y + 0.06]], 24, true), T.pale);
++    h.add(lathe([[0.268 * k, y + 0.055], [0.262 * k, y + 0.04], [0.262 * k, y - 0.04], [0.268 * k, y - 0.055]], 24, true), L.amber);
++    radial(6, 0.2, (a, i) => {
++      const f = h.frame([0, 0, 0], a);
++      f.add(block(i % 2 ? 0.1 : 0.15, 0.145, 0.07, { bevel: 0.015 }), i % 2 ? L.casing : S.armor, [0, y, 0.335 * k]);
++    });
++    radial(12, 0, (a) => h.frame([0, 0, 0], a).add(chip(0.012, 0.1, 0.016), L.casing, [0, y, 0.262 * k]));
+   }
+-  for (const s of [1, -1]) hall.add(plate([[-0.26, -0.2], [0.26, -0.2], [0.14, 0.2], [-0.14, 0.2]], 0.045, 0.014), T.pale, [0.985 * s, 0.63, -0.04], [-0.86, (Math.PI / 2) * s, 0]);
+ 
+-  // Swept fin along the roof line
+-  const fin = plate([[-0.55, 0], [0.5, 0], [0.34, 0.22], [-0.1, 0.42], [-0.42, 1.0], [-0.62, 1.04]], 0.1, 0.03);
+-  r.add(fin, S.armor, [0.72, 0.84, -0.82], [0, -Math.PI / 2, 0]);
+-  r.add(plate([[-0.42, 0.12], [0.06, 0.12], [-0.14, 0.3], [-0.4, 0.66]], 0.115, 0.01), S.gunmetal, [0.72, 0.84, -0.82], [0, -Math.PI / 2, 0]);
+-  for (const s of [1, -1]) r.add(chip(0.02, 0.03, 0.4), VIOLET, [0.72 + 0.07 * s, 1.0, -0.74]);
+-  r.add(block(0.24, 0.1, 1.0, { bevel: 0.03 }), T.pale, [0.72, 0.9, -0.76]);
++  // Listening dish on its own mast behind the ring
++  const m = r.frame([1.12, 0, -0.5]);
++  footing(m, 0.17, 0.12, L.casing, 14);
++  m.add(cylinder(0.05, 0.075, 0.46, 10), L.casing, [0, 0.33, 0]);
++  m.add(lathe([[0.075, 0.4], [0.085, 0.41], [0.085, 0.46], [0.075, 0.47]], 10, true), S.armor);
++  const d = r.on('dish').frame([1.12, 0, -0.5]);
++  d.add(cylinder(0.07, 0.07, 0.07, 10), S.gunmetal, [0, 0.59, 0]);
++  d.add(block(0.04, 0.14, 0.07, { bevel: 0.01 }), S.steel, [0.07, 0.66, -0.01], [0, 0, 0], true);
++  dish(d, [0, 0.76, 0.01], 0.23, 0.6, T.pale, 16);
+ 
+-  // Listening dish on a slim mast at the rear left
+-  const mast = r.frame([-0.86, 0, -0.86]);
+-  mast.add(loft([[0.1, 0.62, 0.62, 0.18], [0.9, 0.42, 0.42, 0.12], [1.3, 0.3, 0.3, 0.09]]), T.pale);
+-  mast.add(loft([[1.02, 0.4, 0.4, 0.12], [1.06, 0.44, 0.44, 0.13], [1.12, 0.44, 0.44, 0.13], [1.16, 0.36, 0.36, 0.1]]), S.gunmetal);
+-  for (const yaw of [0, Math.PI / 2, -Math.PI / 2]) mast.frame([0, 0, 0], yaw).add(chip(0.04, 0.3, 0.02), VIOLET, [0, 1.0 - 0.28, 0.255], [-0.12, 0, 0]);
+-  const d = r.on('dish').frame([-0.86, 0, -0.86]);
+-  d.add(cylinder(0.1, 0.14, 0.12, 12), S.gunmetal, [0, 1.36, 0]);
+-  d.add(block(0.06, 0.24, 0.1, { bevel: 0.015 }), S.steel, [0.1, 1.48, -0.02], [0, 0, 0], true);
+-  dish(d, [0, 1.62, 0.02], 0.46, 0.62, S.armor);
+-  radial(8, 0, (a) => d.add(chip(0.02, 0.02, 0.02), T.pale, [Math.sin(a) * 0.12, 1.36, Math.cos(a) * 0.12]));
++  // Gas flasks on the front left, aerials on the galleries
++  for (const [x, z, h] of [[-1.22, 0.55, 0.52], [-1.07, 0.77, 0.38]] as const) {
++    const f = r.frame([x, 0, z]);
++    f.add(cylinder(0.11, 0.12, h, 14), L.casing, [0, h / 2, 0]);
++    f.add(lathe([[0.112, h * 0.5], [0.12, h * 0.52], [0.12, h * 0.68], [0.112, h * 0.7]], 14, true), T.pale);
++    slotCap(f, h - 0.01, 0.105, 0.1);
++    f.add(chip(0.05, h * 0.3, 0.012), S.armor, [0, h * 0.26, 0.118]);
++  }
++  antenna(r, [-0.66, 0.6, -0.92], 0.5, L.green);
++  antenna(r, [1.0, 0.44, 0.34], 0.4);
+ 
+-  // Training dome: black glass in a claw setting, ringed by a horseshoe wall
+-  const dome = r.frame([0.12, 0, 0.52]);
+-  dome.add(cylinder(0.66, 0.72, 0.14, 32), S.steel, [0, 0.21, 0]);
+-  dome.add(lathe([[0.57, 0.26], [0.565, 0.4], [0.51, 0.58], [0.4, 0.74], [0.24, 0.84], [0, 0.88]], 32), DARK_GLASS);
+-  dome.add(lathe([[0.57, 0.27], [0.62, 0.28], [0.62, 0.32], [0.57, 0.33]], 32, true), VIOLET_SOFT);
+-  radial(6, Math.PI / 6, (a) => {
+-    const f = dome.frame([0, 0, 0], a);
+-    f.add(horn([[0, 0.24, 0.68], [0, 0.48, 0.62], [0, 0.7, 0.48], [0, 0.86, 0.26]], 0.05, 0.022, 6, 8), T.pale);
+-    f.add(block(0.16, 0.16, 0.14, { bevel: 0.03 }), S.gunmetal, [0, 0.3, 0.68]);
++  return b.build({ height: 2.5, radius: 1.6 }, (p, s) => {
++    const w = s.busy;
++    const t = s.time;
++    p.hoopA.y = Math.sin(t * 0.9) * 0.025 + w * Math.sin(t * 2.4) * 0.12;
++    p.hoopB.y = Math.sin(t * 0.9 + 1.2) * 0.025 + w * Math.sin(t * 2.4 + 1.3) * 0.12;
++    p.hoopA.ry = t * (0.15 + w * 1.7);
++    p.hoopB.ry = -t * (0.2 + w * 2.2);
++    p.hoopA.rx = Math.sin(t * 0.7) * 0.03;
++    p.hoopB.rz = Math.sin(t * 0.6 + 2) * 0.03;
++    // The warhead waits with only its nose showing and is raised into the hoops during research
++    p.missile.y = w * (0.3 + 0.03 * Math.sin(t * 1.6));
++    p.missile.ry = t * 0.25 * w;
++    p.dish.ry = Math.sin(t * 0.32) * 1.4 + 0.35;
++    p.lamps.y = blink(t, w > 0.5 ? 0.9 : 2.2, 0.55, s.seed) ? 0 : -0.06;
+   });
+-  const iris = r.on('iris').frame([0.12, 0, 0.52]);
+-  iris.add(cylinder(0.17, 0.22, 0.06, 18), S.gunmetal, [0, 0.89, 0]);
+-  iris.add(rod(0.09, 0.03, 12), VIOLET, [0, 0.925, 0]);
+-  radial(3, 0, (a) => iris.add(block(0.08, 0.04, 0.12, { bevel: 0.012 }), S.steel, [Math.sin(a) * 0.17, 0.92, Math.cos(a) * 0.17], [0, a, 0]));
+-  r.on('scan').frame([0.12, 0, 0.52]).add(lathe([[0.585, 0.32], [0.61, 0.325], [0.61, 0.35], [0.585, 0.355]], 32, true), VIOLET);
++}
+ 
+-  // Horseshoe wall, open at the front where the entry gate stands
+-  for (let i = 0; i < 7; i++) {
+-    const a = -Math.PI * 0.5 - 0.62 + ((i + 0.5) / 7 - 0.5) * 1.25;
+-    for (const m of [a, -a]) {
+-      const f = dome.frame([0, 0, 0], m);
+-      f.add(block(0.215, 0.3 + i * 0.035, 0.18, { bevel: 0.03, taper: [0.96, 0.5], shear: [0, -0.03] }), i % 3 === 1 ? T.pale : S.armor, [0, 0.29 + i * 0.017, 0.98]);
++/** Segmented ring main standing on three pads, over a grated floor. */
++function base(r: Rig): void {
++  r.add(rod(0.98, 0.05, 28), S.frame, [0, 0.025, 0]);
++  radial(18, 0, (a) => r.frame([0, 0, 0], a).add(chip(0.03, 0.03, 0.44), L.casing, [0, 0.06, 0.7]));
++  r.add(lathe([[1.12, 0.2], [1.12, 0.42], [1.05, 0.47], [0.95, 0.47], [0.89, 0.42], [0.89, 0.2]], 48, true), S.frame);
++  // Eighteen sleeves; every third one is a raised coupling
++  const pitch = TAU / 18;
++  radial(18, FIRST, (a, i) => {
++    const wide = i % 3 === 0;
++    const half = pitch * (wide ? 0.28 : 0.44);
++    const o = wide ? 0.03 : 0;
++    r.add(arcSweep([[1.1 + o, 0.15 - o], [1.16 + o, 0.22], [1.16 + o, 0.38], [1.08 + o * 0.6, 0.49 + o], [0.94 - o * 0.6, 0.49 + o], [0.87 - o, 0.4], [0.87 - o, 0.2], [0.92, 0.15 - o]], a - half, a + half, wide ? 2 : 3), wide ? L.casing : i % 3 === 1 ? S.armor : L.casingDark);
++    if (!wide) {
++      const f = r.frame([0, 0, 0], a);
++      f.add(chip(0.2, 0.018, 0.055), i % 3 === 1 ? S.gunmetal : L.casing, [0, 0.492, 1.01]);
++      f.add(chip(0.24, 0.05, 0.012), i % 3 === 1 ? T.pale : T.black, [0, 0.3, 1.158]);
+     }
++  });
++  // Warm strip lights in the outer wall, toward the player
++  for (const a of [-0.02, 0.98, -1.08, 2.0]) {
++    r.add(arcBlock(1.13, 1.19, 0.24, 0.35, a - 0.15, a + 0.15, 3, 0.012), S.gunmetal);
++    r.add(arcBlock(1.17, 1.2, 0.27, 0.32, a - 0.12, a + 0.12, 3, 0.004), L.amber);
++  }
++  for (let i = 0; i < 3; i++) {
++    const a = FIRST + (i + 0.5) * THIRD;
++    footing(r.frame([Math.sin(a) * 1.06, 0, Math.cos(a) * 1.06]), 0.26, 0.16, L.casing, 18);
+   }
+-  // Entry gate and approach
+-  r.add(block(0.62, 0.06, 0.4, { bevel: 0.02 }), S.gunmetal, [0.12, 0.16, 1.22]);
++}
++
++function silo(r: Rig): void {
++  r.add(lathe([[0.52, 0], [0.52, 0.12], [0.46, 0.18], [0.44, 0.18], [0.44, 0.5]], 24, true), L.casing);
++  r.add(lathe([[0.46, 0.48], [0.5, 0.52], [0.5, 0.66], [0.47, 0.7]], 24, true), T.pale);
++  r.add(lathe([[0.47, 0.7], [0.47, 0.76], [0.44, 0.8], [0.36, 0.82], [0.32, 0.8], [0.3, 0.7], [0.3, 0.5]], 24, true), L.casingDark);
++  r.add(rod(0.3, 0.02, 20), L.amber, [0, 0.64, 0]);
++  radial(12, 0.13, (a, i) => {
++    const f = r.frame([0, 0, 0], a);
++    f.add(block(0.1, 0.05, 0.13, { bevel: 0.014 }), i % 2 ? T.pale : L.casing, [0, 0.805, 0.4], [0.1, 0, 0]);
++    f.add(chip(0.05, 0.24, 0.02), T.black, [0, 0.34, 0.442]);
++    if (i % 2) f.add(chip(0.12, 0.08, 0.014), S.hazard, [0, 0.59, 0.496]);
++  });
++  // Warhead: pale body, painted band, dark seeker tip
++  const m = r.on('missile');
++  m.add(lathe([[0.17, 0.3], [0.17, 0.78], [0.165, 0.84]], 18, true), T.pale);
++  m.add(lathe([[0.166, 0.84], [0.15, 0.94], [0.115, 1.04]], 18), S.armor);
++  m.add(lathe([[0.116, 1.036], [0.07, 1.12], [0.03, 1.165], [0, 1.18]], 18), L.casingDark);
++  m.add(lathe([[0.172, 0.7], [0.178, 0.71], [0.178, 0.77], [0.172, 0.78]], 18, true), L.orange);
++  radial(4, 0.4, (a) => m.frame([0, 0, 0], a).add(chip(0.02, 0.3, 0.06), L.casing, [0, 0.62, 0.19]));
++}
++
++/** One pylon: a boot on the ground, a slanted shank and a tall blade whose inner edge carries the field emitter. */
++function pylon(r: Rig): void {
++  const side = (outline: ReadonlyArray<readonly [number, number]>, w: number, bevel = 0.02): ReturnType<typeof plate> => plate(outline, w, bevel);
++  // Boot and shank
++  r.add(side([[0.98, 0], [1.34, 0], [1.37, 0.05], [1.36, 0.26], [1.29, 0.4], [0.9, 0.92], [0.72, 0.98], [0.62, 0.92], [0.62, 0.7], [0.88, 0.42]], 0.27, 0.028), L.casing, [0, 0, 0], FLAT);
++  r.add(side([[1.1, 0], [1.375, 0], [1.38, 0.13], [1.3, 0.17], [1.1, 0.17]], 0.35, 0.025), L.casingDark, [0, 0, 0], FLAT);
++  // Team plate down the front of the shank, framed by a dark lip
++  const shank: Vec3 = [Math.atan2(0.52, 0.39), 0, 0];
++  r.add(slab(0.21, 0.05, 0.56, 0.04, 0.018), S.armor, [0, 0.672, 1.112], shank);
++  r.add(chip(0.08, 0.02, 0.3), S.gunmetal, [0, 0.665, 1.144], shank);
++  for (const y of [-0.08, 0, 0.08]) r.add(chip(0.075, 0.016, 0.02), T.pale, [0, 0.66 - y, 1.15 + y * 0.75], shank);
+   for (const s of [1, -1]) {
+-    r.add(plate([[-0.16, 0], [0.16, 0], [0.06, 0.5], [-0.06, 0.5]], 0.1, 0.025), S.armor, [0.12 + 0.38 * s, 0.14, 1.2], [0, (Math.PI / 2) * s, 0]);
+-    r.add(chip(0.02, 0.26, 0.03), VIOLET, [0.12 + 0.318 * s, 0.36, 1.2]);
++    r.add(side([[0.8, 0.62], [1.1, 0.28], [1.16, 0.32], [0.88, 0.7]], 0.02, 0.004), S.hazard, [0.137 * s, 0, 0], FLAT);
++    for (let i = 0; i < 4; i++) r.add(chip(0.008, 0.075, 0.03), T.black, [0.149 * s, 0.61 - i * 0.082, 0.88 + i * 0.075], [-0.1, 0, 0]);
++    r.add(cylinder(0.055, 0.055, 0.03, 10, 0.008), S.steel, [0.145 * s, 0.83, 0.76], [0, 0, Math.PI / 2]);
++    r.add(chip(0.012, 0.09, 0.035), L.green, [0.14 * s, 0.86, 0.645]);
++    r.add(chip(0.02, 0.11, 0.05), T.pale, [0.18 * s, 0.085, 1.2]);
+   }
+-  for (let i = 0; i < 3; i++) r.add(chip(0.3, 0.012, 0.04), T.mark, [0.12, 0.197, 1.1 + i * 0.1]);
+-  // Hovering target probes on the front corners
+-  for (const [part, x] of [['probeL', 1.16], ['probeR', -1.02]] as const) {
+-    r.add(cylinder(0.12, 0.16, 0.12, 12), S.gunmetal, [x, 0.18, 0.96]);
+-    r.add(rod(0.07, 0.02, 12), VIOLET_SOFT, [x, 0.245, 0.96]);
+-    const probe = r.on(part);
+-    probe.add(sphere(0.095, 12), T.pale, [x, 0.7, 0.96]);
+-    probe.add(lathe([[0.1, 0.68], [0.14, 0.685], [0.14, 0.715], [0.1, 0.72]], 14, true), S.armor, [x, 0, 0.96]);
+-    probe.add(rod(0.035, 0.02, 10), VIOLET, [x, 0.7, 1.055], [Math.PI / 2, 0, 0]);
+-    probe.add(rod(0.012, 0.16, 5, 0.004), S.steel, [x, 0.85, 0.96]);
++  lightBar(r, [0, 0.1, 1.383], 0.12, 0.03, L.greenSoft);
++
++  // Blade: pale skin over a dark emitter rail that runs on up past it to a thin hooked tip
++  r.add(side([[0.6, 0.84], [0.94, 0.84], [0.95, 0.93], [0.672, 2.02], [0.6, 2.1], [0.5, 2.1], [0.47, 2.04], [0.47, 1.04]], 0.24, 0.03), T.pale, [0, 0, 0], FLAT);
++  r.add(side([[0.52, 0.96], [0.52, 2.2], [0.41, 2.2], [0.4, 1.1]], 0.15, 0.015), L.casingDark, [0, 0, 0], FLAT);
++  r.add(side([[0.375, 2.04], [0.46, 2.0], [0.655, 1.98], [0.68, 2.03], [0.625, 2.26], [0.55, 2.4], [0.44, 2.46], [0.385, 2.42]], 0.17, 0.028), L.casing, [0, 0, 0], FLAT);
++  r.add(side([[0.45, 2.1], [0.61, 2.08], [0.575, 2.24], [0.5, 2.34], [0.45, 2.34]], 0.2, 0.012), S.armor, [0, 0, 0], FLAT);
++  r.add(side([[0.46, 1.99], [0.69, 1.96], [0.672, 2.04], [0.46, 2.07]], 0.27, 0.018), L.casingDark, [0, 0, 0], FLAT);
++  r.add(block(0.08, 0.62, 0.02, { bevel: 0.008 }), S.gunmetal, [0, 1.76, 0.405]);
++  r.add(chip(0.045, 0.54, 0.016), L.amber, [0, 1.76, 0.396]);
++  for (const y of [1.52, 1.64, 1.88, 2.0]) r.add(chip(0.1, 0.014, 0.03), S.steel, [0, y, 0.398]);
++  // Team-coloured cheek armour with an equipment pod on each side
++  r.add(side([[0.54, 0.98], [0.88, 0.98], [0.9, 1.03], [0.79, 1.44], [0.72, 1.5], [0.56, 1.52]], 0.31, 0.02), S.armor, [0, 0, 0], FLAT);
++  for (const s of [1, -1]) {
++    r.add(side([[0.62, 1.08], [0.76, 1.06], [0.73, 1.36], [0.64, 1.38]], 0.05, 0.015), L.casing, [0.165 * s, 0, 0], FLAT);
++    r.add(chip(0.012, 0.16, 0.03), T.black, [0.19 * s, 1.2, 0.69], [-0.1, 0, 0]);
++    r.add(side([[0.55, 1.62], [0.69, 1.62], [0.62, 1.92], [0.55, 1.94]], 0.018, 0.004), S.hull, [0.124 * s, 0, 0], FLAT);
++    r.add(chip(0.008, 0.012, 0.18), T.black, [0.122 * s, 1.56, 0.6]);
++  }
++  // Outer spine: seams, a recessed ladder slot and a sight aperture under the crown
++  const lean = -0.252;
++  const spine = (y: number, out = 0): Vec3 => [0, y, 0.95 - (y - 0.93) * 0.2568 + out];
++  r.add(block(0.09, 0.42, 0.03, { bevel: 0.01 }), S.gunmetal, spine(1.27, 0.002), [lean, 0, 0]);
++  for (let i = 0; i < 6; i++) r.add(chip(0.075, 0.014, 0.02), S.steel, spine(1.12 + i * 0.06, 0.02), [lean, 0, 0]);
++  r.add(block(0.15, 0.3, 0.02, { bevel: 0.008 }), S.armor, spine(1.7, 0), [lean, 0, 0]);
++  r.add(chip(0.05, 0.18, 0.014), T.black, spine(1.7, 0.012), [lean, 0, 0]);
++  r.add(cylinder(0.045, 0.045, 0.03, 10, 0.008), S.gunmetal, spine(1.96, -0.01), [Math.PI / 2 + lean, 0, 0]);
++  r.add(rod(0.026, 0.02, 8), L.green, spine(1.96, 0.008), [Math.PI / 2 + lean, 0, 0]);
++  // Crown lamp
++  r.add(cylinder(0.03, 0.04, 0.05, 8), S.gunmetal, [0, 2.465, 0.46]);
++  r.on('lamps').add(rod(0.024, 0.055, 8, 0.014), L.green, [0, 2.505, 0.46]);
++  // Struts that tilt the blade: a ram from the silo wall to the knee, cables beside it
++  r.add(cylinder(0.05, 0.05, 0.28, 10), S.steel, [0, 0.5, 0.56], [0.55, 0, 0]);
++  r.add(cylinder(0.032, 0.032, 0.32, 10), T.pale, [0, 0.72, 0.68], [0.55, 0, 0]);
++  for (const s of [1, -1]) jointedPipe(r, [[0.1 * s, 0.16, 0.96], [0.12 * s, 0.32, 0.72], [0.09 * s, 0.3, 0.48]], 0.03, 7, { segments: 7 });
++}
++
++/** Armoured gallery from the ring up to the silo head, with a door block at its foot. */
++function ramp(r: Rig): void {
++  const tilt = 0.52;
++  const on = (d: number, up: number): Vec3 => [0, 0.61 - d * Math.sin(tilt) + up * Math.cos(tilt), 0.74 + d * Math.cos(tilt) + up * Math.sin(tilt)];
++  r.add(plate([[-0.25, -0.27], [0.25, -0.27], [0.18, 0.3], [-0.18, 0.3]], 0.16, 0.02), L.casingDark, on(0, -0.07), [-Math.PI / 2 + tilt, 0, 0]);
++  r.add(plate([[-0.235, -0.24], [0.235, -0.24], [0.235, -0.16], [0.155, 0.27], [-0.155, 0.27], [-0.235, -0.16]], 0.06, 0.018), S.armor, on(0, 0.03), [-Math.PI / 2 + tilt, 0, 0]);
++  for (const s of [1, -1]) {
++    r.add(block(0.055, 0.1, 0.52, { bevel: 0.016 }), T.pale, [0.232 * s, on(0, 0.0)[1], on(0, 0.0)[2]], [tilt, -0.13 * s, 0]);
++    r.add(rod(0.014, 0.02, 6), T.pale, [0.18 * s, on(-0.16, 0.065)[1] - 0.17, on(0.17, 0.065)[2]], [tilt, 0, 0]);
+   }
+-  vent(r, [0.0, 0.62, -1.22], 0.7, 0.2, 4, [-1.0, 0, 0]);
+-  antenna(r, [0.36, 0.92, -0.86], 0.5);
+-  antenna(r, [1.06, 0.62, -0.9], 0.36);
+-  for (const [x, z] of [[1.22, 0.1], [1.22, -0.2], [-1.22, -0.1], [-1.22, 0.3]] as const) {
+-    r.add(cylinder(0.04, 0.05, 0.16, 8), S.gunmetal, [x, 0.2, z]);
+-    r.on('lamps').add(rod(0.03, 0.05, 8, 0.022), VIOLET, [x, 0.295, z]);
++  // Target marking: ring and four ticks
++  r.add(ring(0.085, 0.009, 18, 4), T.mark, on(0.02, 0.062), [tilt, 0, 0], false, [1, 0.6, 1]);
++  for (const s of [1, -1]) {
++    r.add(chip(0.05, 0.01, 0.014), T.mark, [0.085 * s, ...on(0.02, 0.064).slice(1)] as unknown as Vec3, [tilt, 0, 0]);
++    r.add(chip(0.014, 0.01, 0.05), T.mark, on(0.02 + 0.085 * s, 0.064), [tilt, 0, 0]);
+   }
++  r.add(block(0.4, 0.05, 0.1, { bevel: 0.015 }), T.pale, on(-0.27, 0.05), [tilt, 0, 0]);
+ 
+-  return b.build({ height: 1.95, radius: 1.62 }, (p, s) => {
+-    const w = s.busy;
+-    p.dish.ry = Math.sin(s.time * 0.32) * 1.5 + 0.35;
+-    // The scan ring climbs the dome, shrinking to follow its curve
+-    const t = 0.5 - 0.5 * Math.cos(s.time * (0.5 + w * 1.6));
+-    const climb = t * (0.12 + 0.38 * w);
+-    p.scan.y = climb;
+-    p.scan.sx = p.scan.sz = Math.sqrt(Math.max(0.05, 1 - (climb / 0.6) ** 2)) * 1.02;
+-    p.iris.ry = s.time * (0.25 + w * 2.5);
+-    p.probeL.y = Math.sin(s.time * 1.3) * 0.05;
+-    p.probeR.y = Math.sin(s.time * 1.1 + 2) * 0.05;
+-    p.probeL.ry = Math.sin(s.time * 0.7) * 1.2 - 0.5;
+-    p.probeR.ry = Math.sin(s.time * 0.6 + 1) * 1.2 + 0.5;
+-    p.probeL.x = Math.sin(s.time * 1.9) * 0.1 * w;
+-    p.probeR.x = Math.sin(s.time * 2.1) * 0.1 * w;
+-    if (s.build < 1) {
+-      // Overhanging pieces would be printed in mid-air, so they arrive with the finished building
+-      p.probeL.sx = p.probeL.sy = p.probeL.sz = p.probeR.sx = p.probeR.sy = p.probeR.sz = 0.001;
+-    }
+-    p.lamps.y = blink(s.time, 2.2, 0.55, s.seed) ? 0 : -0.05;
+-  });
++  // Door block over the ring
++  r.add(block(0.46, 0.5, 0.36, { bevel: 0.05, taper: [0.84, 0.7], shear: [0, -0.04] }), L.casing, [0, 0.35, 1.12]);
++  r.add(block(0.3, 0.05, 0.18, { bevel: 0.015 }), L.casingDark, [0, 0.605, 1.08]);
++  r.add(chip(0.24, 0.03, 0.02), L.green, on(0.27, 0.08), [tilt, 0, 0]);
++  r.add(block(0.26, 0.3, 0.05, { bevel: 0.016 }), S.gunmetal, [0, 0.27, 1.3], [-0.12, 0, 0]);
++  r.add(block(0.2, 0.22, 0.03, { bevel: 0.01 }), T.mid, [0, 0.25, 1.325], [-0.12, 0, 0]);
++  r.add(chip(0.012, 0.2, 0.01), T.black, [0, 0.25, 1.342], [-0.12, 0, 0]);
++  r.add(chip(0.12, 0.022, 0.02), L.amber, [0, 0.445, 1.298], [-0.12, 0, 0]);
++  hazard(r, [0, 0.115, 1.33], 0.26, 0.06);
++  for (const s of [1, -1]) vent(r, [0.13 * s, 0.632, 1.08], 0.08, 0.12, 3, [0, 0, 0], S.gunmetal);
++  // Side buttresses with a status light
++  for (const s of [1, -1]) {
++    r.add(block(0.05, 0.36, 0.12, { bevel: 0.016, taper: [0.8, 0.7] }), L.casingDark, [0.225 * s, 0.3, 1.17]);
++    r.add(chip(0.012, 0.05, 0.04), L.green, [0.245 * s, 0.4, 1.17]);
++  }
+ }
+diff --git a/src/render3d/models/structures/terran/labParts.ts b/src/render3d/models/structures/terran/labParts.ts
+new file mode 100644
+index 0000000..d7b7f72
+--- /dev/null
++++ b/src/render3d/models/structures/terran/labParts.ts
+@@ -0,0 +1,202 @@
++import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Quaternion, Vector3 } from 'three';
++import { block, cylinder, lathe, S, tint, type Sculpt, type Surface, type Vec3 } from '../../../kit';
++import { chip, radial, rod, T, type Rig } from './parts';
++
++/** Shapes shared by the three research structures: armory, ghost academy and fusion core. */
++
++export const L = {
++  /** Safety-orange trim around decks and footings. */
++  orange: tint(S.hazard, 0xc2701a, { metal: 0.35 }),
++  /** Dark, slightly warm casing metal: lighter than gunmetal, so black gaps still show against it. */
++  casing: tint(S.steel, 0x5d6168, { metal: 0.45, rough: 0.5 }),
++  casingDark: tint(S.gunmetal, 0x3c4047, { metal: 0.45, rough: 0.55 }),
++  green: tint(S.lightGreen, 0x1ee84a, { glow: 0.6 }),
++  greenSoft: tint(S.lightGreen, 0x12a03a, { glow: 0.5 }),
++  amber: tint(S.lightWarm, 0xff9a2c, { glow: 0.85 }),
++} as const;
++
++/** Colour a shape point by point. `paint` gets the vertex in the shape's own space. */
++export function painted(geometry: BufferGeometry, paint: (x: number, y: number, z: number) => Surface): Sculpt {
++  const p = geometry.getAttribute('position');
++  const surfaces: Surface[] = [];
++  for (let i = 0; i < p.count; i++) surfaces.push(paint(p.getX(i), p.getY(i), p.getZ(i)));
++  return { geometry, surfaces, occlusion: new Float32Array(p.count).fill(1) };
++}
++
++/** Add a shape painted with `painted` in the rig's frame (no tilt). */
++export function addPainted(rig: Rig, shape: Sculpt, at: Vec3 = [0, 0, 0]): void {
++  rig.b.addSculpt(rig.part, shape, { at: rig.place(at), rot: [0, rig.yaw, 0] });
++}
++
++/**
++ * Sweep a closed convex outline of [radius, y] points around Y from angle `a0` to `a1` (0 = +Z, growing toward +X)
++ * and close both ends. Outline runs counter-clockwise: outer side upward, inner side downward.
++ */
++export function arcSweep(profile: ReadonlyArray<readonly [number, number]>, a0: number, a1: number, steps: number): BufferGeometry {
++  const out: number[] = [];
++  const normals: number[] = [];
++  const edge: number[] = [];
++  let longest = 0;
++  const n = profile.length;
++  for (let i = 0; i < n; i++) {
++    const q = profile[(i + 1) % n];
++    longest = Math.max(longest, Math.hypot(q[0] - profile[i][0], q[1] - profile[i][1]));
++  }
++  for (let i = 0; i < n; i++) {
++    const [r0, y0] = profile[i];
++    const [r1, y1] = profile[(i + 1) % n];
++    const length = Math.hypot(r1 - r0, y1 - y0) || 1;
++    const nr = (y1 - y0) / length;
++    const ny = (r0 - r1) / length;
++    const chamfer = length < longest * 0.3 && Math.abs(nr) > 0.25 && Math.abs(ny) > 0.25 ? 1 : 0;
++    for (let s = 0; s < steps; s++) {
++      const b0 = a0 + ((a1 - a0) * s) / steps;
++      const b1 = a0 + ((a1 - a0) * (s + 1)) / steps;
++      const corner = (r: number, y: number, a: number): void => {
++        out.push(Math.sin(a) * r, y, Math.cos(a) * r);
++        normals.push(Math.sin(a) * nr, ny, Math.cos(a) * nr);
++        edge.push(chamfer);
++      };
++      corner(r0, y0, b0); corner(r0, y0, b1); corner(r1, y1, b1);
++      corner(r0, y0, b0); corner(r1, y1, b1); corner(r1, y1, b0);
++    }
++  }
++  for (const [a, side] of [[a0, -1], [a1, 1]] as const) {
++    for (let i = 1; i < n - 1; i++) {
++      for (const k of side < 0 ? [0, i, i + 1] : [0, i + 1, i]) {
++        out.push(Math.sin(a) * profile[k][0], profile[k][1], Math.cos(a) * profile[k][0]);
++        normals.push(Math.cos(a) * side, 0, -Math.sin(a) * side);
++        edge.push(0);
++      }
++    }
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
++  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
++  geometry.setAttribute('edge', new BufferAttribute(new Float32Array(edge), 1));
++  return geometry;
++}
++
++/** Box-section arc with chamfered long edges: `r0..r1` by `y0..y1`. */
++export function arcBlock(r0: number, r1: number, y0: number, y1: number, a0: number, a1: number, steps = 4, bevel = 0.02): BufferGeometry {
++  const c = Math.min(bevel, (r1 - r0) * 0.4, (y1 - y0) * 0.4);
++  return arcSweep([[r1 - c, y0], [r1, y0 + c], [r1, y1 - c], [r1 - c, y1], [r0 + c, y1], [r0, y1 - c], [r0, y0 + c], [r0 + c, y0]], a0, a1, steps);
++}
++
++/**
++ * Jointed pipe through `points`: `count` sleeves with sunk seams between them. `fill` is the share of the pitch a sleeve
++ * takes: near 0.6 reads as a corrugated hose, near 0.15 as smooth pipe with collars (give those `between` extra rings to
++ * follow the bend, and a light `seam`).
++ */
++export function jointedPipe(rig: Rig, points: ReadonlyArray<Vec3>, r: number, count: number, options: { fill?: number; depth?: number; surface?: Surface; seam?: Surface; segments?: number; end?: number; between?: number } = {}): void {
++  const { fill = 0.6, depth = 0.16, surface = L.casing, seam = T.black, segments = 10, end = r, between = 0 } = options;
++  const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
++  // Rings along the pipe: [t, radius factor, in the seam]
++  const rings: [number, number, boolean][] = [];
++  const lip = fill * 0.14;
++  for (let i = 0; i < count; i++) {
++    const a = (1 - fill) / 2;
++    rings.push([(i + a) / count, 1 - depth, true], [(i + a) / count, 1 - depth, false], [(i + a + lip) / count, 1, false],
++      [(i + 0.5) / count, 1, false], [(i + 1 - a - lip) / count, 1, false], [(i + 1 - a) / count, 1 - depth, false], [(i + 1 - a) / count, 1 - depth, true]);
++    if (i < count - 1) for (let k = 1; k <= between; k++) rings.push([(i + 1 - a + (2 * a * k) / (between + 1)) / count, 1 - depth, true]);
++  }
++  const position: number[] = [];
++  const index: number[] = [];
++  const dark: boolean[] = [];
++  const at = new Vector3();
++  const tangent = new Vector3();
++  const from = new Vector3();
++  const side = new Vector3();
++  const up = new Vector3();
++  const q = new Quaternion();
++  rings.forEach(([t, k, inSeam], i) => {
++    curve.getPointAt(t, at);
++    curve.getTangentAt(t, tangent);
++    if (i === 0) side.set(tangent.y, -tangent.x, 0).lengthSq() > 0.01 ? side.normalize() : side.set(1, 0, 0);
++    else side.applyQuaternion(q.setFromUnitVectors(from, tangent));
++    from.copy(tangent);
++    side.addScaledVector(tangent, -side.dot(tangent)).normalize();
++    up.crossVectors(tangent, side);
++    const radius = (r + (end - r) * t) * k;
++    for (let s = 0; s < segments; s++) {
++      const a = (s / segments) * Math.PI * 2;
++      const c = Math.cos(a) * radius;
++      const d = Math.sin(a) * radius;
++      position.push(at.x + side.x * c + up.x * d, at.y + side.y * c + up.y * d, at.z + side.z * c + up.z * d);
++      dark.push(inSeam);
++    }
++  });
++  for (let i = 0; i < rings.length - 1; i++) {
++    for (let s = 0; s < segments; s++) {
++      const a = i * segments + s;
++      const b = i * segments + ((s + 1) % segments);
++      index.push(a, b, a + segments, b, b + segments, a + segments);
++    }
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
++  geometry.setIndex(index);
++  geometry.computeVertexNormals();
++  rig.b.addSculpt(rig.part, { geometry, surfaces: dark.map((d) => (d ? seam : surface)), occlusion: new Float32Array(dark.length).fill(1) }, { at: rig.origin, rot: [0, rig.yaw, 0] });
++}
++
++/** Slanted warning marks wrapped round a cylinder of radius `r`; half paint, half gap. `slant` is the lean in mark widths. */
++export function slantBand(r: number, y0: number, y1: number, count: number, slant = 0.8): BufferGeometry {
++  const out: number[] = [];
++  const normals: number[] = [];
++  const pitch = (Math.PI * 2) / count;
++  const corner = (a: number, y: number): void => {
++    out.push(Math.sin(a) * r, y, Math.cos(a) * r);
++    normals.push(Math.sin(a), 0, Math.cos(a));
++  };
++  for (let i = 0; i < count; i++) {
++    const a = i * pitch;
++    const b = a + pitch / 2;
++    const lean = (pitch / 2) * slant;
++    corner(a, y0); corner(b, y0); corner(b + lean, y1);
++    corner(a, y0); corner(b + lean, y1); corner(a + lean, y1);
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
++  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
++  return geometry;
++}
++
++/** Round footing that carries a tower: brick-dark drum, steel shoulder and a coloured trim ring. */
++export function footing(rig: Rig, r: number, h = 0.2, trim: Surface = L.orange, segments = 24): void {
++  rig.add(lathe([[r, 0], [r, h * 0.62], [r * 0.95, h * 0.86], [r * 0.9, h * 0.9]], segments, true), L.casingDark);
++  rig.add(lathe([[r * 0.955, h * 0.8], [r * 0.955, h * 0.98], [r * 0.93, h * 1.06], [r * 0.85, h * 1.06], [r * 0.83, h * 0.96]], segments, true), trim);
++  rig.add(lathe([[r * 0.84, h * 0.94], [r * 0.8, h * 1.0], [0, h * 1.0]], segments, true), S.steel);
++  const count = Math.round(r * 9) * 2;
++  radial(count, 0.2, (a, i) => {
++    const f = rig.frame([0, 0, 0], a);
++    f.add(chip(0.018, h * 0.6, 0.02), T.black, [0, h * 0.32, r * 0.992]);
++    const g = rig.frame([0, 0, 0], a + Math.PI / count);
++    if (i % 2) for (const y of [0.24, 0.42]) g.add(chip(r * 0.32, h * 0.09, 0.02), T.black, [0, h * y, r * 0.99]);
++    else g.add(block(r * 0.36, h * 0.46, 0.03, { bevel: 0.01 }), L.casing, [0, h * 0.33, r * 0.99]);
++    f.add(rod(0.014, 0.02, 6), S.steel, [0, h * 1.07, r * 0.89]);
++  });
++}
++
++/** Round cap: soft-shouldered lid with a lit slot across the top. `y` is the seam below the lid. */
++export function slotCap(rig: Rig, y: number, r: number, h: number, light: Surface = L.green, surface: Surface = T.pale, yaw = 0.5): void {
++  rig.add(lathe([[r * 0.92, y], [r, y + h * 0.15], [r, y + h * 0.5], [r * 0.9, y + h * 0.78], [r * 0.7, y + h * 0.92]], 20, true), L.casing);
++  rig.add(lathe([[r * 0.72, y + h * 0.88], [r * 0.68, y + h * 0.98], [r * 0.5, y + h * 1.04], [0, y + h * 1.06]], 20, true), surface);
++  const f = rig.frame([0, 0, 0], yaw);
++  f.add(chip(r * 1.02, 0.014, r * 0.34), T.black, [0, y + h * 1.06, 0]);
++  f.add(chip(r * 0.88, 0.016, r * 0.17), light, [0, y + h * 1.06 + 0.006, 0]);
++}
++
++/** Recessed round lamp in a dark bezel, facing up. */
++export function roundLamp(rig: Rig, at: Vec3, r: number, light: Surface = L.green): void {
++  rig.add(cylinder(r * 1.5, r * 1.75, 0.05, 8, 0.012), S.gunmetal, at);
++  rig.add(rod(r, 0.02, 10), light, [at[0], at[1] + 0.026, at[2]]);
++}
++
++/** Upright light bar in a dark frame on a wall facing local +Z. */
++export function lightBar(rig: Rig, at: Vec3, w: number, h: number, light: Surface = L.amber, rot: Vec3 = [0, 0, 0]): void {
++  rig.add(block(w + 0.05, h + 0.05, 0.03, { bevel: 0.01 }), S.gunmetal, at, rot);
++  const c = Math.cos(rot[0]);
++  const s = Math.sin(rot[0]);
++  rig.add(chip(w, h, 0.02), light, [at[0], at[1] - s * 0.012, at[2] + c * 0.012], rot);
++}

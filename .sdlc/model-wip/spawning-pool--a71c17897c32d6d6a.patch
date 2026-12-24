@@ -1,0 +1,465 @@
+diff --git a/src/render3d/models/structures/zerg/pools.ts b/src/render3d/models/structures/zerg/pools.ts
+index 77416d3..528cb66 100644
+--- a/src/render3d/models/structures/zerg/pools.ts
++++ b/src/render3d/models/structures/zerg/pools.ts
+@@ -1,95 +1,10 @@
+ import { blendAll, carve, ellipsoid, ModelBuilder, noise3, S, sculpt, sphere, TAU, type Model, type Vec3 } from '../../../kit';
+ import {
+-  addRoots, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, muscle, polar, pool, relief, revolve, sac, scale, shell, spikePaint,
++  addRoots, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, muscle, pool, relief, sac, shell, spikePaint,
+   squarish, step, tusk, Z,
+ } from './shared';
+ 
+-/** Open basin of boiling spawn fluid, gripped by tall ribs that lean in over the liquid. */
+-export function spawningPool(): Model {
+-  const b = new ModelBuilder();
+-  const fluid = glowPair(0x1d6a10, 0x9cf534, 0.95);
+-  b.part('root').part('lip', [0, 0.3, 0], 'root').part('fluid', [0, 0.3, 0], 'root').part('plates', [0, 0.1, 0], 'root');
+-  for (let i = 0; i < 6; i++) b.part(`bubble${i}`, polar(i * 2.4, 0.14 + i * 0.1, 0.3), 'fluid');
+-  const RIBS = 8;
+-  for (let i = 0; i < RIBS; i++) b.part(`rib${i}`, polar(ribAngle(i), 1.12, 0.1), 'root');
+-
+-  const basin = revolve([[0, 0.14], [0.7, 0.16], [0.86, 0.34], [0.94, 0.52], [1.08, 0.54], [1.2, 0.36], [1.32, 0.1], [1.35, -0.12], [0, -0.12]],
+-    (a, y) => squarish(a, 0.3 * step(0.6, 0.1, y)) * (1 + Math.sin(a * 3 + 1) * 0.03));
+-  const spout = ellipsoid(0, 0.56, 1.08, 0.24, 0.2, 0.36);
+-  b.addSculpt('root', sculpt(relief(carve(0.12, basin, spout), 0.2, (x, y, z) => {
+-    const r = Math.hypot(x, z);
+-    return (muscle(Math.atan2(x, z) + r * 0.3, 14) - 0.5) * 0.1 * step(0.85, 1.05, r) + noise3(x * 4, y * 4, z * 4) * 0.025;
+-  }), {
+-    min: [-1.52, -0.05, -1.52], max: [1.52, 0.68, 1.52], cell: 0.056,
+-    paint: (x, y, z, _nx, ny) => {
+-      const r = Math.hypot(x, z);
+-      const n = noise3(x * 5, y * 5, z * 5);
+-      if (r < 0.9 && y < 0.5) return mix(Z.gut, fluid.deep, step(0.5, 0.3, y + n * 0.08));
+-      const m = muscle(Math.atan2(x, z) + r * 0.3, 14);
+-      return mix(mix(Z.gutDark, mix(S.flesh, S.fleshPale, step(0.75, 1, ny) * 0.5), step(0.15, 0.7, m + n * 0.15)), S.fleshDark, step(0.22, 0, y));
+-    },
+-  }), {}, { skin: { part: 'lip', weight: (x, y, z) => step(0.2, 0.5, y) * step(0.7, 0.95, Math.hypot(x, z)) } });
+-  addRoots(b, 'root', 13, 1.15, 1.42, 0.07, 4, 0.35);
+-
+-  b.addSculpt('fluid', pool([0, 0.34, 0], 0.88, fluid, 9, 30, 0.02, 5.5));
+-  for (let i = 0; i < 6; i++) {
+-    b.addSculpt(`bubble${i}`, sac(polar(i * 2.4, 0.14 + i * 0.1, 0.36), 0.1 + (i % 3) * 0.035, glowPair(0x54c81c, 0xd8ff7a, 1.2), i, 0.8, 9, 0.4));
+-  }
+-  // Slime spilling over the front lip
+-  b.addSculpt('root', tusk([[0, 0.38, 0.72], [0.02, 0.42, 1.04], [-0.02, 0.26, 1.27], [0.02, 0.02, 1.4]], [0.17, 0.13, 0.1, 0.13], {
+-    flat: 0.35, segments: 8, steps: 12, paint: (u, x, _y, z) => mix(fluid.hot, fluid.deep, 0.2 + u * 0.5 + noise3(x * 9, 1, z * 9) * 0.4),
+-  }));
+-
+-  for (let i = 0; i < RIBS; i++) {
+-    const a = ribAngle(i);
+-    const tall = 0.86 + 0.36 * Math.abs(Math.sin(a / 2)) + noise3(i * 7.7, 1, 2) * 0.1;
+-    const foot = 1.2 * squarish(a, 0.32);
+-    const placed = { rot: [0, a, 0] as Vec3 };
+-    const part = `rib${i}`;
+-    b.addSculpt(part, tusk([[0, 0.02, foot], [0.02, tall * 0.5, foot + 0.09], [0.07, tall * 0.9, foot - 0.14], [0.14, tall * 0.98, foot * 0.55]],
+-      [0.12, 0.105, 0.075, 0.003], { segments: 8, steps: 13, up: [0, 0, 1], rings: 8, ringDepth: 0.16, paint: limbPaint(0.12, 0.6) }), placed);
+-    b.addSculpt(part, shell([[0, 0.06, foot + 0.05], [0.01, tall * 0.36, foot + 0.17], [0.04, tall * 0.72, foot + 0.09], [0.08, tall * 1.02, foot - 0.2]],
+-      [0.14, 0.21, 0.17, 0.008], { arch: 1.2, up: [0, 0, 1], steps: 9, across: 6, rings: 3, keel: 0.04, team: 1 }), placed);
+-    if (i < RIBS - 1) {
+-      const between = a + (Math.PI * 2 - 2 * FIRST) / (RIBS - 1) / 2;
+-      const k = squarish(between, 0.3);
+-      b.addSculpt('plates', shell([[0, 0.5, 0.98], [0, 0.42, 1.2 * k], [0, 0.12, 1.36 * k]], [0.09, 0.2, 0.17, 0.02],
+-        { arch: 0.95, steps: 7, across: 6, rings: 3, keel: 0.03, team: i % 2 ? 0.25 : 1 }), { rot: [0, between, 0] });
+-    }
+-  }
+-  return b.build({ height: 1.25, radius: 1.5 }, (p, s) => {
+-    growBody(p.root, s);
+-    const air = breath(s);
+-    const pulse = beat(s);
+-    p.lip.sx = p.lip.sz = 1 + air * 0.02;
+-    p.lip.sy = 1 + pulse * 0.08;
+-    p.fluid.y = air * 0.015 + s.busy * 0.05 - 0.2 * (1 - grown(s.build, 0.1, 0.7));
+-    p.fluid.ry = s.time * 0.12;
+-    p.plates.sy = grown(s.build, 0.3, 0.8);
+-    for (let i = 0; i < 6; i++) {
+-      // Bubbles swell, then burst
+-      const t = s.time * (0.45 + s.busy * 0.6) * (1 + i * 0.13) + i * 0.37 + s.seed;
+-      const f = t - Math.floor(t);
+-      const size = f < 0.88 ? 0.2 + 0.9 * Math.sqrt(f) : Math.max(0.001, 1.25 - (f - 0.88) * 10.4);
+-      const bubble = p[`bubble${i}`];
+-      scale(bubble, Math.max(0.001, size * (1 + s.busy * 0.25)));
+-      bubble.y = f * 0.05;
+-    }
+-    for (let i = 0; i < RIBS; i++) {
+-      const rib = p[`rib${i}`];
+-      const a = ribAngle(i);
+-      const g = grown(s.build, 0.1 + (i % 4) * 0.08, 0.72 + (i % 4) * 0.08);
+-      scale(rib, g);
+-      const flex = Math.sin(s.time * (1.1 + s.busy * 1.6) + i * 0.8) * 0.035 - (1 - g) * 0.4;
+-      rib.rx = flex * Math.cos(a);
+-      rib.rz = -flex * Math.sin(a);
+-    }
+-    collapse(p.root, s);
+-  });
+-}
+-const FIRST = 0.42;
+-/** Ribs ring the basin but leave the front spill open. */
+-const ribAngle = (i: number): number => FIRST + (i / 7) * (TAU - FIRST * 2);
++export { spawningPool } from './spawningPool';
+ 
+ /** Cluster of acid-filled spheres bulging out of a split shell. */
+ export function banelingNest(): Model {
+diff --git a/src/render3d/models/structures/zerg/spawningPool.ts b/src/render3d/models/structures/zerg/spawningPool.ts
+new file mode 100644
+index 0000000..faf539b
+--- /dev/null
++++ b/src/render3d/models/structures/zerg/spawningPool.ts
+@@ -0,0 +1,357 @@
++import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
++import { Detail, ModelBuilder, noise3, S, TAU, type Model, type Sculpt, type Surface, type Vec3 } from '../../../kit';
++import {
++  addRoots, along, beat, breath, collapse, glowPair, growBody, grown, loft, mix, muscle, polar, sac, scale, shell, shellAlong, spikePaint,
++  squarish, step, tusk, Z,
++} from './shared';
++
++/** Bearings of the claws, front pair first; the front stays open for the spill. */
++const CLAWS = [0.62, 1.27, 1.98, 2.7, -2.76, -2.05, -1.3, -0.6];
++/** Height of each claw: low in front so they never hide the liquid, towering at the back. */
++const TALL = [0.74, 0.98, 1.2, 1.42, 1.34, 1.24, 0.94, 0.8];
++/** Bearings between neighbouring claws, where the shell lips sit. */
++const GAPS = [...CLAWS.slice(0, -1).map((a, i) => (i === 3 ? Math.PI : (a + CLAWS[i + 1]) / 2)), 0.33, -0.31];
++const BUBBLES: ReadonlyArray<readonly [number, number, number]> = [
++  [0.3, 0.12, 0.15], [2.1, 0.42, 0.12], [3.6, 0.3, 0.17], [4.9, 0.52, 0.1], [5.7, 0.36, 0.13], [1.2, 0.6, 0.09],
++];
++const FLUID_Y = 0.36;
++const FLUID_R = 0.9;
++
++const FLUID = {
++  abyss: { color: 0x15300a, metal: 0, rough: 0.14, glow: 0.14, detail: Detail.None },
++  deep: { color: 0x3f7a10, metal: 0, rough: 0.14, glow: 0.3, detail: Detail.None },
++  hot: { color: 0x9acb1e, metal: 0, rough: 0.2, glow: 0.5, detail: Detail.None },
++  core: { color: 0xe2f062, metal: 0, rough: 0.3, glow: 0.75, detail: Detail.None },
++  film: { color: 0x5a8c1a, metal: 0, rough: 0.07, glow: 0.35, detail: Detail.None },
++} satisfies Record<string, Surface>;
++
++type Point = [number, number, number];
++
++/** Smooth surface over a grid of `u` (0..1 around or across) and `v` (0..1 along). */
++function grid(
++  nu: number, nv: number, closed: boolean, at: (u: number, v: number) => Point,
++  paint: (u: number, v: number, p: Point) => Surface, open: (u: number, v: number) => number = () => 1,
++): Sculpt {
++  const positions: number[] = [];
++  const surfaces: Surface[] = [];
++  const occlusion: number[] = [];
++  const indices: number[] = [];
++  const stride = closed ? nu : nu + 1;
++  for (let j = 0; j <= nv; j++) {
++    for (let i = 0; i < stride; i++) {
++      const p = at(i / nu, j / nv);
++      positions.push(...p);
++      surfaces.push(paint(i / nu, j / nv, p));
++      occlusion.push(open(i / nu, j / nv));
++    }
++  }
++  for (let j = 0; j < nv; j++) {
++    for (let i = 0; i < nu; i++) {
++      const a = j * stride + i;
++      const b = j * stride + ((i + 1) % stride);
++      indices.push(a, b, a + stride, b, b + stride, a + stride);
++    }
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
++  geometry.setIndex(indices);
++  geometry.computeVertexNormals();
++  return { geometry, surfaces, occlusion: new Float32Array(occlusion) };
++}
++
++// ---- Basin ----
++
++/** Cross-section of the basin from the ground outside, over the lip, down to the floor of the pool. */
++const PROFILE_R = [1.42, 1.33, 1.26, 1.22, 1.17, 1.09, 1.0, 0.92, 0.87, 0.87, 0.9, 0.84, 0.5, 0.001];
++const PROFILE_Y = [-0.03, 0.05, 0.18, 0.33, 0.47, 0.56, 0.585, 0.55, 0.47, 0.38, 0.28, 0.17, 0.12, 0.1];
++
++const around = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
++/** Muscle strands run up the flank and twist a little on the way. */
++const strands = (a: number, v: number): number => muscle(a + v * 0.5 + noise3(Math.sin(a) * 2, v * 3, Math.cos(a) * 2) * 0.07, 34);
++
++/** Point of the basin at bearing `a`; `v` runs along the profile, `lift` moves it off the surface. */
++function basin(a: number, v: number, lift = 0): Point {
++  const flank = step(0, 0.1, v) * step(0.62, 0.42, v);
++  const lip = step(0.36, 0.5, v) * step(0.72, 0.6, v);
++  let socket = 0;
++  for (const c of CLAWS) {
++    const d = around(a, c) / 0.15;
++    if (d * d < 9) socket = Math.max(socket, Math.exp(-d * d));
++  }
++  const x = Math.sin(a);
++  const z = Math.cos(a);
++  const spout = Math.exp(-((a > Math.PI ? a - TAU : a) ** 2) / 0.045);
++  const outer = step(0.6, 0.35, v);
++  const toes = 0.5 + 0.5 * noise3(x * 5.5, 4, z * 5.5);
++  let out = flank * ((strands(a, v) - 0.6) * 0.055 + socket * 0.075 + noise3(x * 4, v * 9, z * 4) * 0.03);
++  // Gum folds pinch the lip into uneven lobes
++  out += lip * ((muscle(a * 1 + 0.2, 26) - 0.7) * 0.05 + noise3(x * 6, v * 12, z * 6) * 0.025);
++  out += lift;
++  const r = along(PROFILE_R, v) * (1 + (squarish(a, 0.3) - 1) * outer) + (toes - 0.5) * 0.16 * step(0.16, 0, v);
++  const slope = Math.atan2(along(PROFILE_R, v - 0.03) - along(PROFILE_R, v + 0.03), along(PROFILE_Y, v + 0.03) - along(PROFILE_Y, v - 0.03));
++  const y = along(PROFILE_Y, v);
++  const dip = spout * 0.17 * step(0.3, 0.55, y);
++  const reach = r + Math.cos(slope) * out;
++  return [x * reach, y + Math.sin(slope) * out - dip + socket * lip * 0.04, z * reach];
++}
++
++function basinPaint(a: number, v: number, p: Point): Surface {
++  const n = noise3(p[0] * 5, p[1] * 7, p[2] * 5);
++  if (v > 0.66) return mix(mix(Z.gut, Z.gutDark, 0.4 + n * 0.4), FLUID.abyss, step(0.68, 0.76, v));
++  const m = strands(a, v);
++  const skin = mix(Z.gutDark, mix(S.fleshDark, S.flesh, step(0.05, 0.35, v + n * 0.08)), step(0.15, 0.8, m + n * 0.2));
++  const gum = mix(Z.gut, Z.sinew, step(0.3, 0.95, muscle(a + 0.2, 26) + n * 0.3));
++  return mix(skin, gum, step(0.36, 0.5, v + n * 0.05));
++}
++
++// ---- Liquid ----
++
++/** How far the liquid has wound up at radius `r`; the mesh follows it so streaks stay smooth. */
++const vortex = (r: number): number => 3.4 * Math.max(0, 1 - r) ** 1.5;
++
++/** 0..1 brightness of the slowly turning liquid: bright filaments wound into a spiral. */
++function swirl(x: number, z: number): number {
++  const r = Math.hypot(x, z);
++  const turn = vortex(r);
++  const c = Math.cos(turn);
++  const s = Math.sin(turn);
++  const u = x * c - z * s;
++  const w = x * s + z * c;
++  const warp = noise3(u * 3, 2, w * 3) * 0.5;
++  const broad = noise3(u * 2.6 + warp, 5, w * 2.6 - warp);
++  const fine = 1 - Math.min(1, Math.abs(noise3(u * 5.2 + warp * 2, 9, w * 5.2)) * 3.2);
++  return 0.42 + broad * 0.55 + fine * 0.38 - step(0.55, 0.88, r) * 0.5;
++}
++
++function fluidPaint(x: number, z: number): Surface {
++  const v = swirl(x, z);
++  if (v < 0.3) return mix(FLUID.abyss, FLUID.deep, step(-0.15, 0.3, v));
++  return v < 0.75 ? mix(FLUID.deep, FLUID.hot, step(0.3, 0.75, v)) : mix(FLUID.hot, FLUID.core, step(0.75, 1.25, v));
++}
++
++function fluidSurface(): Sculpt {
++  return grid(60, 17, true, (u, v) => {
++    const r = Math.max(0.002, FLUID_R * (1 - v) ** 0.85);
++    const a = u * TAU + vortex(r) * 0.8;
++    const x = Math.sin(a) * r;
++    const z = Math.cos(a) * r;
++    return [x, FLUID_Y + noise3(x * 5, 1.5, z * 5) * 0.022 + step(0.8, 0.9, r) * 0.012, z];
++  }, (_u, _v, p) => fluidPaint(p[0], p[2]));
++}
++
++const DOME_R = [1.32, 1.18, 1.04, 0.99, 0.93, 0.78, 0.55, 0.28, 0.01];
++const DOME_Y = [-0.12, 0.06, 0.1, 0.24, 0.48, 0.72, 0.9, 1.0, 1.03];
++
++/** Bubble pushing through the skin of the liquid: raised collar, dark waterline, thin bright crown. */
++function bubble(at: Vec3, r: number, seed: number, segments = 14, rows = 8): Sculpt {
++  return grid(segments, rows, true, (u, v) => {
++    const a = u * TAU;
++    const q = along(DOME_R, v) * r * (1 + noise3(Math.sin(a) + seed, v, Math.cos(a)) * 0.08);
++    return [at[0] + Math.sin(a) * q, at[1] + along(DOME_Y, v) * r * 0.85, at[2] + Math.cos(a) * q];
++  }, (_u, v, p) => {
++    if (v < 0.13) return FLUID.hot;
++    const film = mix(FLUID.deep, FLUID.film, step(0.2, 0.6, v + noise3(p[0] * 20, p[1] * 20, p[2] * 20) * 0.15));
++    return mix(film, { ...FLUID.hot, rough: 0.07 }, step(0.6, 1, v) * 0.7);
++  });
++}
++
++/** Slime running out of the front notch, down the flank and into a puddle. */
++function spill(from: number, to: number, bearing: number, width: ReadonlyArray<number>, thick: number, seed: number, rows = 22): Sculpt {
++  return grid(10, rows, false, (u, t) => {
++    const side = u * 2 - 1;
++    const w = along(width, t) * (1 + noise3(t * 6 + seed, side > 0 ? 1 : 5, seed) * 0.28);
++    const v = Math.max(0, from + (to - from) * t);
++    const round = Math.sqrt(Math.max(0, 1 - side * side));
++    const p = basin((bearing + (side * w) / 1.1 + TAU) % TAU, v, round * thick * (0.75 + 0.45 * noise3(t * 7, seed, 1) + 0.6 * noise3(side * 3.2, t * 3 + seed, 4)) - 0.012);
++    p[1] = Math.max(0.004 + round * 0.018, p[1]);
++    return p;
++  }, (u, t, p) => {
++    const edge = Math.abs(u * 2 - 1);
++    // Streaks run with the flow
++    const n = noise3(p[0] * 22, t * 3 + seed, 1);
++    return mix(mix(FLUID.film, FLUID.hot, step(-0.35, 0.6, n)), FLUID.deep, Math.max(step(0.45, 1, edge + n * 0.25), (1 - t) * 0.5));
++  });
++}
++
++// ---- Claws ----
++
++/** Path of one claw in the plane of its bearing (+Z outward): out over the flank, then hooked in across the pool. */
++function clawPath(i: number): Vec3[] {
++  const h = TALL[i];
++  const foot = 1.17 * squarish(CLAWS[i], 0.3);
++  const lean = Math.sign(CLAWS[i]) * (0.05 + 0.05 * noise3(i * 3.3, 4, 1));
++  return [[0, 0.1, foot - 0.04], [lean * 0.2, h * 0.42, foot + 0.1], [lean * 0.7, h * 0.8, foot + 0.02], [lean * 1.4, h, foot - 0.26], [lean * 2, h * 0.9, foot * 0.5]];
++}
++
++const CLAW_R = [0.15, 0.135, 0.115, 0.085, 0.048, 0.002];
++
++/** Bone claw: rounded back, keen inner edge, swollen growth rings toward the root. */
++function claw(path: ReadonlyArray<Vec3>, size: number): Sculpt {
++  return loft(path, {
++    segments: 10, steps: 24, up: [0, 0, 1],
++    section: (u, j) => {
++      const a = (j / 10) * TAU;
++      const c = Math.cos(a);
++      const f = u * 11 - Math.floor(u * 11);
++      const r = Math.max(0.0015, along(CLAW_R, u) * size * (1 + (1 - f) * 0.17 * step(0.8, 0.45, u)));
++      return [c > 0 ? c * r : c * r * 1.45, Math.sin(a) * r * (c < -0.5 ? 0.62 : 0.86)];
++    },
++    paint: (u, j, x, y, z) => {
++      const n = noise3(x * 7, y * 7, z * 7) * 0.07;
++      const f = u * 11 - Math.floor(u * 11);
++      const keen = Math.max(0, -Math.cos((j / 10) * TAU));
++      const horn = mix(mix(S.fleshDark, Z.boneDark, step(0.16, 0.42, u + n)), Z.boneTip, step(0.5, 0.92, u + n + keen * 0.12));
++      return mix(horn, Z.shellDark, (f > 0.84 || f < 0.05 ? 0.55 : 0) * step(0.85, 0.5, u));
++    },
++  });
++}
++
++function addClaw(b: ModelBuilder, i: number): void {
++  const part = `rib${i}`;
++  const path = clawPath(i);
++  const size = 0.82 + TALL[i] * 0.16;
++  const placed = { rot: [0, CLAWS[i], 0] as Vec3 };
++  b.addSculpt(part, claw(path, size), placed);
++  // Two scutes climb the back; the hook stays bare bone
++  const SCUTES: ReadonlyArray<readonly [number, number, number, number]> = [[0.0, 0.36, 0.17, 0.25], [0.2, 0.62, 0.15, 1]];
++  for (const [from, to, w, team] of SCUTES) {
++    b.addSculpt(part, shellAlong(path, from, to, [0.05, 0.075, 0.09, 0.085], [w * 0.95 * size, w * size, w * 0.88 * size, w * 0.55 * size, 0.01],
++      { arch: 1.15, up: [0, 0, 1], steps: 9, across: 7, rings: 2, ringDepth: 0.018, keel: 0.045, thickness: 0.05, team }), placed);
++  }
++  const curve = new CatmullRomCurve3(path.map((q) => new Vector3(...q)), false, 'centripetal');
++  // Thorns stand on the scutes
++  for (let k = 0; k < 2; k++) {
++    const q = curve.getPointAt(0.3 + k * 0.2);
++    const z = q.z + 0.15 - k * 0.01;
++    b.addSculpt(part, tusk([[q.x, q.y - 0.03, z - 0.05], [q.x, q.y + 0.03, z + 0.05], [q.x, q.y + 0.13 - k * 0.02, z + 0.085]], [0.045 - k * 0.008, 0.03, 0.002],
++      { segments: 5, steps: 5, paint: spikePaint(Z.spike, Z.boneTip, 0.35) }), placed);
++  }
++  // Barbs along the inner edge
++  for (let k = 0; k < 4; k++) {
++    const u = 0.4 + k * 0.11;
++    const q = curve.getPointAt(u);
++    const t = curve.getTangentAt(u);
++    // Inward normal in the plane of the claw
++    const ny = t.z;
++    const nz = -t.y;
++    const r = along(CLAW_R, u) * size;
++    const l = 0.13 - k * 0.018;
++    const from = r * 0.9;
++    const tip = r * 1.3 + l;
++    b.addSculpt(part, tusk([[q.x, q.y + ny * from, q.z + nz * from], [q.x, q.y + ny * (from + l * 0.6) + t.y * 0.01, q.z + nz * (from + l * 0.6) + t.z * 0.01],
++      [q.x, q.y + ny * tip + t.y * 0.06, q.z + nz * tip + t.z * 0.06]],
++    [0.04 - k * 0.005, 0.024, 0.002], { segments: 5, steps: 4, paint: spikePaint(Z.boneDark, Z.boneTip, 0.2) }), placed);
++  }
++}
++
++/** Shell lip between two claws: a broad scute folded over the gum and a skirt scute below it. */
++function addLip(b: ModelBuilder, a: number, i: number): void {
++  const k = squarish(a, 0.3);
++  const j = noise3(i * 4.1, 7, 3);
++  const w = i > 6 ? 0.72 : 1 + j * 0.16;
++  const placed = { rot: [0, a + j * 0.05, 0] as Vec3 };
++  // Every other lip has split down the middle, one half riding over the other
++  const halves = i % 2 && i < 7 ? [-1, 1] : [0];
++  for (const h of halves) {
++    const x = h * 0.13;
++    const up = h > 0 ? 0.03 : 0;
++    const half = (h ? 0.64 : 1) * w;
++    const long = h > 0 ? 0.05 : 0;
++    b.addSculpt('plates', shell([[x, 0.34 + up, 1.28 * k], [x, 0.54 + up, 1.23 * k], [x, 0.655 + up, 1.09 * k], [x * 1.05, 0.65 + up, 0.95], [x * 0.95, 0.55 + up, 0.83 - long]],
++      [0.18 * half, 0.25 * half, 0.25 * half, 0.17 * half, 0.006],
++      { arch: 0.95, up: [0, 0, 1], steps: 12, across: 7, rings: 4, ringDepth: 0.028, keel: 0.04, thickness: 0.055, team: h > 0 ? 0.6 : 1 }), placed);
++    b.addSculpt('plates', tusk([[x, 0.6 + up, 1.17 * k], [x, 0.7 + up, 1.24 * k], [x, 0.81 + up, 1.24 * k]], [0.05, 0.034, 0.002],
++      { segments: 5, steps: 5, up: [0, 0, 1], paint: spikePaint(Z.spike, Z.boneTip, 0.35) }), placed);
++  }
++  b.addSculpt('plates', shell([[0, 0.43, 1.21 * k], [0, 0.31, 1.31 * k], [0, 0.15, 1.38 * k], [0, 0.0, 1.46 * k]], [0.17, 0.25, 0.21, 0.02],
++    { arch: 0.9, up: [0, 1, 0], steps: 9, across: 6, rings: 3, ringDepth: 0.025, keel: 0.035, thickness: 0.05, team: 0.25 }), placed);
++}
++
++/** Open basin of boiling spawn fluid, gripped by claws that hook in over the liquid from between shell lips. */
++export function spawningPool(): Model {
++  const b = new ModelBuilder();
++  b.part('root').part('lip', [0, 0.3, 0], 'root').part('fluid', [0, FLUID_Y, 0], 'root').part('swell', [0, FLUID_Y, 0], 'fluid')
++    .part('froth', [0, FLUID_Y, 0], 'fluid').part('plates', [0, 0.1, 0], 'root').part('sacs', [0, 0.06, 0], 'root').part('drip', [0, 0.4, 1.1], 'root');
++  BUBBLES.forEach(([a, r], i) => b.part(`bubble${i}`, polar(a, r, FLUID_Y), 'fluid'));
++  CLAWS.forEach((a, i) => b.part(`rib${i}`, polar(a, 1.12, 0.12), 'root'));
++
++  b.addSculpt('root', grid(144, 32, true, (u, v) => basin(u * TAU, v), (u, v, p) => basinPaint(u * TAU, v, p),
++    (u, v) => 1 - 0.45 * step(0.5, 0.05, strands(u * TAU, v)) * step(0.5, 0.35, v)),
++  {}, { skin: { part: 'lip', weight: (x, y, z) => step(0.2, 0.5, y) * step(0.7, 0.95, Math.hypot(x, z)) } });
++  addRoots(b, 'root', 15, 1.2, 1.44, 0.06, 4, 0.33);
++
++  b.addSculpt('fluid', fluidSurface(), {}, { skin: { part: 'swell', weight: (x, _y, z) => 0.5 + noise3(x * 2.8, 3, z * 2.8) * 0.9 } });
++  BUBBLES.forEach(([a, r, size], i) => b.addSculpt(`bubble${i}`, bubble(polar(a, r, FLUID_Y), size, i * 3)));
++  for (let i = 0; i < 26; i++) {
++    const n = noise3(i * 7.7, 2, 5);
++    const r = i % 3 ? 0.74 + n * 0.08 : 0.2 + (0.5 + n * 0.5) * 0.45;
++    b.addSculpt('froth', bubble(polar(i * 2.4 + n, r, FLUID_Y), 0.034 + 0.018 * noise3(i * 3.1, 9, 1), i, 7, 5));
++  }
++  b.addSculpt('root', spill(0, 0.71, 0, [0.15, 0.1, 0.085, 0.09, 0.11, 0.16, 0.2], 0.05, 3));
++  b.addSculpt('drip', bubble([0, 0.4, 1.1], 0.05, 2, 9));
++
++  // Gum teeth lean in over the waterline
++  const TEETH = 30;
++  for (let i = 0; i < TEETH; i++) {
++    const n = noise3(i * 5.3, 1, 8);
++    const a = ((i + 0.5 + n * 0.3) / TEETH) * TAU;
++    if (Math.cos(a) > 0.95) continue;
++    const l = 0.13 + n * 0.05;
++    b.addSculpt('root', tusk([polar(a, 0.95, 0.52), polar(a, 0.86, 0.56), polar(a, 0.86 - l, 0.5)], [0.04, 0.032, 0.002],
++      { segments: 5, steps: 5, paint: spikePaint(Z.boneDark, Z.boneTip, 0.15) }));
++  }
++  CLAWS.forEach((_, i) => addClaw(b, i));
++  GAPS.forEach((a, i) => addLip(b, a, i));
++
++  // Spawn sacs swell out of the flank beside the spill and behind the side claws
++  const spawn = glowPair(0x3c5a14, 0xa6d63c, 0.6);
++  for (const [a, r, y, size] of [
++    [0.46, 1.3, 0.13, 0.11], [0.52, 1.4, 0.03, 0.08], [-0.45, 1.3, 0.14, 0.1], [-0.17, 1.33, 0.06, 0.08], [1.08, 1.33, 0.16, 0.11], [-1.52, 1.27, 0.17, 0.12], [-1.45, 1.37, 0.04, 0.08],
++  ] as const) b.addSculpt('sacs', sac(polar(a, r, y), size, spawn, a * 9, 0.95, 11, 0.8));
++
++  const drop: Point[] = [];
++  for (let i = 0; i <= 12; i++) drop.push(basin(0, 0.6 - i * 0.045, 0.02));
++  return b.build({ height: 1.35, radius: 1.5 }, (p, s) => {
++    growBody(p.root, s);
++    const air = breath(s);
++    const pulse = beat(s);
++    p.lip.sx = p.lip.sz = 1 + air * 0.012;
++    p.lip.sy = 1 + pulse * 0.06;
++    p.fluid.y = air * 0.012 + s.busy * 0.03 - 0.22 * (1 - grown(s.build, 0.1, 0.7)) - s.death * 0.2;
++    p.fluid.ry = s.time * (0.12 + s.busy * 0.1);
++    p.swell.y = Math.sin(s.time * (1.7 + s.busy * 2.5) + s.seed * 6) * (0.018 + s.busy * 0.022);
++    p.froth.ry = Math.sin(s.time * 0.3) * 0.2;
++    p.froth.sy = 0.55 + s.busy * (1 + 0.5 * Math.sin(s.time * 9)) + pulse * 0.25;
++    p.froth.y = 0.012 - (1 - s.busy) * 0.008;
++    p.plates.sy = grown(s.build, 0.3, 0.8) * (1 + pulse * 0.02);
++    p.plates.sx = p.plates.sz = 1 + air * 0.012;
++    p.sacs.sy = grown(s.build, 0.4, 0.9) * (1 + beat(s, 0.3) * 0.12);
++    // A blob of slime creeps down the spill
++    const slide = (s.time * (0.16 + s.busy * 0.2) + s.seed) % 1;
++    const at = slide * 12;
++    const k = Math.min(11, Math.floor(at));
++    p.drip.y = drop[k][1] + (drop[k + 1][1] - drop[k][1]) * (at - k) - 0.43;
++    p.drip.z = drop[k][2] + (drop[k + 1][2] - drop[k][2]) * (at - k) - 1.1;
++    scale(p.drip, Math.max(0.001, Math.sin(slide * Math.PI)) * grown(s.build, 0.7, 1));
++    for (let i = 0; i < BUBBLES.length; i++) {
++      // Bubbles swell, then burst
++      const t = s.time * (0.42 + s.busy * 0.6) * (1 + i * 0.13) + i * 0.37 + s.seed;
++      const f = t - Math.floor(t);
++      const size = f < 0.88 ? 0.15 + 0.95 * Math.sqrt(f) : Math.max(0.001, 1.25 - (f - 0.88) * 10.4);
++      const dome = p[`bubble${i}`];
++      const w = Math.max(0.001, size * (1 + s.busy * 0.25));
++      // The film flattens and spreads as it bursts
++      dome.sx = dome.sz = f < 0.88 ? w : 1.1 + (f - 0.88) * 3;
++      dome.sy = w * (1 - s.death);
++    }
++    for (let i = 0; i < CLAWS.length; i++) {
++      const rib = p[`rib${i}`];
++      const g = grown(s.build, 0.1 + (i % 4) * 0.08, 0.72 + (i % 4) * 0.08);
++      scale(rib, g);
++      const flex = Math.sin(s.time * (1.1 + s.busy * 1.6) + i * 0.8) * 0.03 - s.busy * 0.03 - (1 - g) * 0.4 + s.death * 0.5;
++      rib.rx = flex * Math.cos(CLAWS[i]);
++      rib.rz = -flex * Math.sin(CLAWS[i]);
++    }
++    collapse(p.root, s);
++  });
++}

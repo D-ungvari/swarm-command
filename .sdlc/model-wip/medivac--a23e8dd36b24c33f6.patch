@@ -1,0 +1,718 @@
+diff --git a/src/render3d/models/terran/medivac.ts b/src/render3d/models/terran/medivac.ts
+index b81778a..0bfe07e 100644
+--- a/src/render3d/models/terran/medivac.ts
++++ b/src/render3d/models/terran/medivac.ts
+@@ -1,142 +1,325 @@
+-import { block, cylinder, horn, lathe, lerp, ModelBuilder, plate, ring, S, sphere, type Model } from '../../kit';
+-import { AFT, blink, burn, CANOPY, engine, fly, hull, louvres, merge, PALE, row, wing } from './airkit';
++import type { BufferGeometry } from 'three';
++import { block, cylinder, horn, lathe, lerp, ModelBuilder, plate, ring, S, smooth, sphere, tint, type Model, type Vec3 } from '../../kit';
++import { AFT, blink, burn, engine, fly, hull, merge, wing } from './airkit';
++import { chip, on, panel, repeat, shellOf, tube, wingOf } from './panelling';
+ 
+-/** Dropship ambulance: fat cargo hull between two tilting turbine nacelles, healing emitter slung under the chin. */
++/** Bare hull plating, a cool worn grey between the team colour and the dark frame. */
++const GREY = tint(S.hull, 0x99a3ad, { metal: 0.5, rough: 0.46 });
++const LIGHT = tint(S.hull, 0xc9ced2, { metal: 0.35, rough: 0.48 });
++const WHITE = tint(S.hull, 0xe8ecee, { metal: 0.1, rough: 0.5 });
++const SIGNAL = tint(S.hull, 0xc8201c, { metal: 0.1, rough: 0.5 });
++const DARK = tint(S.gunmetal, 0x33383f, { metal: 0.65 });
++const GLASS = tint(S.glass, 0x174a68, { metal: 0.55, glow: 0.1 });
++
++/** Heartbeat trace lying flat, reading left to right: the ship's medical mark. */
++function pulse(width: number, stroke: number, h: number): BufferGeometry {
++  const k = width / 0.17;
++  const points = [[-0.085, 0], [-0.03, 0], [-0.013, 0.044], [0.009, -0.034], [0.024, 0], [0.085, 0]];
++  return merge(points.slice(1).map(([x, z], i) => {
++    const dx = (x - points[i][0]) * k;
++    const dz = (z - points[i][1]) * k;
++    return [chip(stroke, h, Math.hypot(dx, dz) + stroke * 0.7, 1), {
++      at: [(points[i][0] * k) + dx / 2, 0, (points[i][1] * k) + dz / 2], rot: [0, Math.atan2(dx, dz), 0],
++    }] as const;
++  }));
++}
++
++/** Flat, wide hexagonal field for the mark, points to the sides. */
++function field(r: number, h: number): BufferGeometry {
++  return plate([[r, 0], [r * 0.62, r * 0.62], [-r * 0.62, r * 0.62], [-r, 0], [-r * 0.62, -r * 0.62], [r * 0.62, -r * 0.62]], h, 0.002).rotateX(-Math.PI / 2);
++}
++
++/** Low handrail along Z on two feet. */
++function rail(length: number): BufferGeometry {
++  return merge([
++    [chip(0.007, 0.006, length, 0.95), { at: [0, 0.012, 0] }],
++    [chip(0.008, 0.013, 0.008), { at: [0, 0, length * 0.42] }], [chip(0.008, 0.013, 0.008), { at: [0, 0, -length * 0.42] }],
++  ]);
++}
++
++/**
++ * Dropship ambulance: a bubble cockpit between two heavy drooping shoulder wings, a cargo hold slung
++ * below, and behind them two big turbine pods that swivel from hover to cruise beside a twin-boom tail.
++ */
+ export function medivac(): Model {
+   const b = new ModelBuilder();
++  const POD: Vec3 = [0.57, 0.17, -0.36];
+   b.part('body')
+-    .part('nacL', [0.5, 0.06, -0.08], 'body')
+-    .part('nacR', [-0.5, 0.06, -0.08], 'body')
+-    .part('fanL', [0.5, 0.06, 0.2], 'nacL')
+-    .part('fanR', [-0.5, 0.06, 0.2], 'nacR')
+-    .part('fireL', [0.5, 0.06, -0.34], 'nacL')
+-    .part('fireR', [-0.5, 0.06, -0.34], 'nacR')
+-    .part('tailFire', [0, 0.16, -0.76], 'body')
+-    .part('emitter', [0, -0.2, 0.36], 'body')
+-    .part('beam', [0, -0.27, 0.44], 'emitter')
+-    .part('beacon', [0, 0.3, -0.14], 'body')
++    .part('podL', POD, 'body')
++    .part('podR', [-POD[0], POD[1], POD[2]], 'body')
++    .part('fanL', POD, 'podL')
++    .part('fanR', [-POD[0], POD[1], POD[2]], 'podR')
++    .part('fireL', [POD[0], POD[1], POD[2] - 0.22], 'podL')
++    .part('fireR', [-POD[0], POD[1], POD[2] - 0.22], 'podR')
++    .part('boostL', [0.3, 0.16, -0.44], 'body')
++    .part('boostR', [-0.3, 0.16, -0.44], 'body')
++    .part('rudderL', [0.2, 0.2, -0.86], 'body')
++    .part('rudderR', [-0.2, 0.2, -0.86], 'body')
++    .part('emitter', [0, -0.1, 0.52], 'body')
++    .part('beam', [0, -0.17, 0.57], 'emitter')
++    .part('beacon', [0, 0.27, -0.2], 'body')
+     .part('strobe', [0, 0, 0], 'body');
+ 
+-  // Fuselage: lower dark keel, team-coloured upper shell, pale nose
+-  b.add('body', hull([
+-    { z: 0.62, w: 0.1, top: 0.02, bot: -0.1 },
+-    { z: 0.5, w: 0.19, top: 0.09, bot: -0.17 },
+-    { z: 0.25, w: 0.25, top: 0.13, bot: -0.21 },
+-    { z: -0.5, w: 0.26, top: 0.13, bot: -0.21 },
+-    { z: -0.72, w: 0.2, top: 0.13, bot: -0.08 },
+-  ], 0.016), S.gunmetal);
+-  b.add('body', hull([
+-    { z: 0.34, w: 0.18, top: 0.2, bot: 0.0, ct: [0.06, 0.07] },
+-    { z: 0.22, w: 0.27, top: 0.25, bot: -0.04, ct: [0.1, 0.09] },
+-    { z: -0.38, w: 0.28, top: 0.25, bot: -0.04, ct: [0.1, 0.09] },
+-    { z: -0.62, w: 0.21, top: 0.19, bot: 0.0, ct: [0.08, 0.08] },
+-  ], 0.018), S.armor);
+-  // Nose shell and cockpit
+-  b.add('body', hull([
+-    { z: 0.7, w: 0.07, top: -0.01, bot: -0.09, ct: [0.03, 0.03] },
+-    { z: 0.58, w: 0.15, top: 0.05, bot: -0.12, ct: [0.06, 0.06] },
+-    { z: 0.36, w: 0.215, top: 0.09, bot: -0.14, ct: [0.06, 0.08] },
+-  ], 0.014), PALE);
++  // Main fuselage: rounded back between the shoulders
++  const back = tube([
++    { z: -0.46, y: 0.08, w: 0.13, up: 0.07, down: 0.1 },
++    { z: -0.36, y: 0.08, w: 0.18, up: 0.11, down: 0.14 },
++    { z: -0.16, y: 0.08, w: 0.21, up: 0.16, down: 0.16 },
++    { z: 0.06, y: 0.07, w: 0.21, up: 0.17, down: 0.16 },
++    { z: 0.24, y: 0.05, w: 0.18, up: 0.13, down: 0.15 },
++    { z: 0.36, y: 0.03, w: 0.15, up: 0.08, down: 0.12 },
++  ], 2.4);
++  b.add('body', shellOf(back, 7, 18), DARK);
++  b.add('body', cylinder(0.12, 0.12, 0.03, 16), S.gunmetal, { at: [0, 0.01, 0.352], rot: AFT, scale: [1.18, 1, 0.8] });
++  b.add('body', cylinder(0.12, 0.13, 0.03, 16), S.gunmetal, { at: [0, 0.075, -0.465], rot: AFT, scale: [1, 1, 0.7] });
++  b.add('body', panel(back, 0.52, 0.8, -0.085, 0.085, { lift: 0.018, nv: 6 }), S.armor);
++  b.add('body', panel(back, 0.05, 0.5, -0.05, 0.05, { lift: 0.016 }), S.frame);
++  b.add('body', panel(back, 0.05, 0.27, 0.06, [0.15, 0.17], { lift: 0.014 }), S.armor, {}, true);
++  b.add('body', panel(back, 0.29, 0.5, 0.06, 0.17, { lift: 0.014 }), GREY, {}, true);
++
++  // Cargo hold: square box under the wings with a loading ramp in the bow
+   b.add('body', hull([
+-    { z: 0.575, w: 0.075, top: 0.07, bot: 0.0, ct: [0.03, 0.04] },
+-    { z: 0.46, w: 0.125, top: 0.16, bot: 0.0, ct: [0.05, 0.07] },
+-    { z: 0.3, w: 0.145, top: 0.215, bot: 0.0, ct: [0.06, 0.08] },
+-  ], 0.01), CANOPY);
+-  for (const z of [0.52, 0.4]) {
+-    b.add('body', block(0.016, 0.02, 0.2, { bevel: 0.005 }), S.steel, { at: [0.055, z === 0.52 ? 0.128 : 0.2, z], rot: [z === 0.52 ? 0.6 : 0.38, 0, 0] }, true);
++    { z: -0.5, w: 0.17, top: 0.02, bot: -0.12, ct: [0.02, 0.02] },
++    { z: -0.36, w: 0.23, top: 0.02, bot: -0.25, ct: [0.02, 0.02], cb: [0.05, 0.05] },
++    { z: 0.34, w: 0.23, top: 0.0, bot: -0.27, ct: [0.02, 0.02], cb: [0.05, 0.05] },
++    { z: 0.42, w: 0.2, top: -0.03, bot: -0.23, ct: [0.04, 0.03], cb: [0.04, 0.04] },
++  ], 0.014), DARK);
++  // Bow door between two buffers, striped along the sill
++  b.add('body', block(0.25, 0.13, 0.025, { bevel: 0.007 }), GREY, { at: [0, -0.115, 0.422] });
++  b.add('body', block(0.012, 0.11, 0.03, { bevel: 0.003 }), DARK, { at: [0, -0.115, 0.424] });
++  b.add('body', block(0.3, 0.03, 0.045, { bevel: 0.006 }), S.gunmetal, { at: [0, -0.205, 0.425] });
++  b.add('body', merge(Array.from({ length: 8 }, (_, i) => [chip(0.017, 0.004, 0.034, 1), { at: [(i - 3.5) * 0.036, 0, 0], rot: [0, 0.6, 0] }] as const)), S.hazard, { at: [0, -0.205, 0.447], rot: [Math.PI / 2, 0, 0] });
++  b.add('body', block(0.045, 0.19, 0.07, { bevel: 0.012, taper: [0.8, 0.7] }), S.armor, { at: [0.175, -0.13, 0.415] }, true);
++  b.add('body', chip(0.022, 0.006, 0.05), S.lightWarm, { at: [0.173, -0.14, 0.446], rot: [Math.PI / 2 - 0.08, 0, 0] }, true);
++  b.add('body', block(0.02, 0.15, 0.24, { bevel: 0.007 }), S.armorDark, { at: [0.232, -0.13, 0.14] }, true);
++  b.add('body', block(0.02, 0.15, 0.22, { bevel: 0.007 }), GREY, { at: [0.232, -0.13, -0.11] }, true);
++  b.add('body', merge(repeat(chip(0.03, 0.006, 0.035), 3, 0.06, 'z')), S.lightWarm, { at: [0.241, -0.1, 0.14], rot: [0, 0, -Math.PI / 2] }, true);
++  b.add('body', block(0.03, 0.02, 0.52, { bevel: 0.006 }), S.steel, { at: [0.24, -0.215, 0.02] }, true);
++  // Stern hatch, belly plates
++  b.add('body', block(0.24, 0.02, 0.15, { bevel: 0.006 }), S.armorDark, { at: [0, -0.183, -0.433], rot: [0.75, 0, 0] });
++  b.add('body', merge(repeat(chip(0.17, 0.012, 0.014), 4, 0.028, 'z')), S.steel, { at: [0, -0.189, -0.439], rot: [0.75 + Math.PI, 0, 0] });
++  b.add('body', block(0.34, 0.014, 0.2, { bevel: 0.005 }), S.armorDark, { at: [0, -0.266, -0.13] });
++  b.add('body', block(0.34, 0.014, 0.2, { bevel: 0.005 }), S.armorDark, { at: [0, -0.272, 0.1] });
++  // Folded landing feet
++  for (const z of [0.2, -0.28]) {
++    b.add('body', cylinder(0.024, 0.028, 0.08, 10), S.steel, { at: [0.15, -0.28, z] }, true);
++    b.add('body', block(0.1, 0.022, 0.13, { bevel: 0.008, taper: [0.7, 0.7] }), S.gunmetal, { at: [0.15, -0.318, z] }, true);
+   }
+-  b.add('body', block(0.27, 0.03, 0.035, { bevel: 0.008 }), S.steel, { at: [0, 0.165, 0.42], rot: [0.5, 0, 0] });
+-
+-  // Roof: spine rail, hatch, louvres, folded stretcher-crane housings
+-  b.add('body', block(0.12, 0.05, 0.62, { bevel: 0.014, taper: [0.75, 0.94] }), S.armorDark, { at: [0, 0.265, -0.1] });
+-  b.add('body', block(0.05, 0.02, 0.3, { bevel: 0.006 }), S.hazard, { at: [0, 0.293, 0.02] });
+-  b.add('body', block(0.12, 0.02, 0.2, { bevel: 0.006 }), S.frame, { at: [0.12, 0.25, -0.24] }, true);
+-  b.add('body', louvres(0.105, 0.18, 6, 0.014), S.steel, { at: [0.12, 0.262, -0.24] }, true);
+-  b.add('body', block(0.1, 0.018, 0.17, { bevel: 0.007 }), S.armorDark, { at: [0.12, 0.254, 0.05] }, true);
+-  // Medical chevrons in pale paint
+-  const chevron = plate([[-0.035, -0.03], [0, -0.005], [0.035, -0.03], [0.035, 0.0], [0, 0.028], [-0.035, 0.0]], 0.01, 0.002);
+-  b.add('body', chevron, S.lightGreen, { at: [0.12, 0.266, 0.075], rot: [Math.PI / 2, 0, 0] }, true);
+-  b.add('body', chevron, S.hull, { at: [0.12, 0.264, 0.02], rot: [Math.PI / 2, 0, 0] }, true);
+-
+-  // Flanks: sliding cargo doors with window lights
+-  b.add('body', block(0.03, 0.17, 0.3, { bevel: 0.01 }), PALE, { at: [0.268, -0.06, 0.14] }, true);
+-  b.add('body', row(0.01, 0.035, 0.04, 4, 0.062), S.lightWarm, { at: [0.285, -0.02, 0.14] }, true);
+-  b.add('body', block(0.03, 0.02, 0.34, { bevel: 0.006 }), S.steel, { at: [0.275, 0.036, 0.14] }, true);
+-  b.add('body', block(0.04, 0.05, 0.42, { bevel: 0.012 }), S.armorDark, { at: [0.255, -0.185, -0.1] }, true);
+-
+-  // Landing skids tucked under the keel
+-  b.add('body', horn([[0.17, -0.26, 0.28], [0.17, -0.28, 0.1], [0.17, -0.28, -0.35], [0.17, -0.25, -0.46]], 0.016, 0.016, 6), S.steel, {}, true);
+-  for (const z of [0.12, -0.3]) b.add('body', block(0.03, 0.09, 0.04, { bevel: 0.008 }), S.gunmetal, { at: [0.17, -0.235, z] }, true);
+-
+-  // Tail: ramp, twin fins, small booster
+-  b.add('body', block(0.34, 0.03, 0.26, { bevel: 0.01 }), S.steel, { at: [0, -0.14, -0.6], rot: [0.55, 0, 0] });
+-  b.add('body', row(0.26, 0.012, 0.012, 4, 0.05), S.hazard, { at: [0, -0.155, -0.61], rot: [0.55, 0, 0] });
+-  b.add('body', wing([
+-    { x: 0, y: 0, front: -0.34, back: -0.66, t: 0.05 },
+-    { x: 0.2, y: 0, front: -0.52, back: -0.78, t: 0.035 },
+-    { x: 0.27, y: 0, front: -0.62, back: -0.8, t: 0.02 },
+-  ]), S.armor, { at: [0.15, 0.17, 0], rot: [0, 0, 1.05] }, true);
+-  b.add('body', block(0.02, 0.05, 0.1, { bevel: 0.006 }), S.lightRed, { at: [0.29, 0.41, -0.74], rot: [0, 0, -0.5], scale: [0.6, 0.5, 0.7] }, true);
+-  engine(b, 'body', 'tailFire', [0, 0.16, -0.7], 0.085, 0.16);
+-
+-  // Pylons and tilting nacelles
+-  b.add('body', wing([
+-    { x: 0.2, y: 0.08, front: 0.16, back: -0.36, t: 0.13 },
+-    { x: 0.42, y: 0.06, front: 0.06, back: -0.24, t: 0.1 },
+-  ], 0.012), S.armorDark, {}, true);
+-  b.add('body', cylinder(0.075, 0.075, 0.06, 14), S.steel, { at: [0.37, 0.06, -0.08], rot: [0, 0, Math.PI / 2] }, true);
+-  // Nacelle shell is a tube: open intake in front, bell at the back
+-  const cowl = lathe([
+-    [0.145, -0.2], [0.175, -0.16], [0.19, -0.02], [0.19, 0.17], [0.172, 0.25], [0.155, 0.27], [0.142, 0.25], [0.142, 0.16], [0, 0.15],
+-  ], 20, true);
+-  b.add('nacL', cowl, S.armor, { at: [0.5, 0.06, -0.04], rot: AFT }, 'nacR');
+-  b.add('nacL', lathe([[0.178, -0.035], [0.196, -0.03], [0.18, 0.035], [0.166, 0.045]], 20, true), PALE, { at: [0.5, 0.06, 0.18], rot: AFT }, 'nacR');
+-  b.add('nacL', ring(0.155, 0.014, 20, 6), S.steel, { at: [0.5, 0.06, 0.225], rot: AFT }, 'nacR');
+-  b.add('nacL', lathe([[0.191, -0.03], [0.2, -0.02], [0.2, 0.02], [0.191, 0.03]], 20, true), S.gunmetal, { at: [0.5, 0.06, -0.06], rot: AFT }, 'nacR');
+-  b.add('nacL', block(0.05, 0.05, 0.3, { bevel: 0.014, taper: [0.7, 0.8] }), S.armorDark, { at: [0.5, 0.258, -0.03] }, 'nacR');
+-  b.add('nacL', block(0.02, 0.012, 0.12, { bevel: 0.003 }), S.lightBlue, { at: [0.5, 0.286, 0] }, 'nacR');
+-  b.add('nacL', block(0.05, 0.12, 0.2, { bevel: 0.014 }), S.hull, { at: [0.69, 0.06, -0.02] }, 'nacR');
+-  b.add('nacL', row(0.012, 0.014, 0.014, 5, 0.035), S.gunmetal, { at: [0.716, 0.06, -0.02] }, 'nacR');
+-  engine(b, 'nacL', 'fireL', [0.5, 0.06, -0.27], 0.14, 0.2, ['nacR', 'fireR']);
+-  const blades = merge(Array.from({ length: 8 }, (_, i) => {
+-    const a = (i / 8) * Math.PI * 2;
+-    return [block(0.035, 0.1, 0.008, { bevel: 0.002 }), { at: [Math.sin(a) * 0.085, Math.cos(a) * 0.085, 0], rot: [0, 0, -a] }] as const;
++
++  // Cockpit: long bubble canopy in a painted frame
++  const nose = tube([
++    { z: 0.14, y: 0.12, w: 0.1, up: 0.1, down: 0.1 },
++    { z: 0.28, y: 0.1, w: 0.122, up: 0.125, down: 0.13 },
++    { z: 0.41, y: 0.075, w: 0.128, up: 0.122, down: 0.14 },
++    { z: 0.53, y: 0.045, w: 0.118, up: 0.102, down: 0.125 },
++    { z: 0.62, y: 0.02, w: 0.09, up: 0.072, down: 0.09 },
++    { z: 0.665, y: 0.0, w: 0.052, up: 0.036, down: 0.05 },
++    { z: 0.675, y: -0.004, w: 0.004, up: 0.004, down: 0.004 },
++  ]);
++  b.add('body', shellOf(nose, 14, 16, 0, 1, -0.32, 0.32), GLASS);
++  b.add('body', panel(nose, 0.05, 0.62, 0.27, 0.73, { lift: 0.014, nu: 8, nv: 10 }), S.armor);
++  b.add('body', panel(nose, 0.63, 0.94, 0.3, 0.7, { lift: 0.014, nu: 5, nv: 8 }), GREY);
++  b.add('body', panel(nose, 0.05, 0.15, -0.255, 0.255, { lift: 0.018, nu: 2, nv: 12 }), S.armor);
++  b.add('body', panel(nose, 0.52, 0.575, -0.262, 0.262, { lift: 0.016, nu: 2, nv: 14 }), S.armor);
++  b.add('body', panel(nose, 0.16, 0.51, -0.018, 0.018, { lift: 0.013, nu: 6, nv: 1 }), S.armorDark);
++  b.add('body', panel(nose, 0.33, 0.35, 0.022, 0.24, { lift: 0.009, bevel: 0.003, nu: 1, nv: 6 }), S.steel, {}, true);
++  b.add('body', panel(nose, 0.585, 0.88, [0.1, 0.085], [0.122, 0.12], { lift: 0.01, bevel: 0.003, nu: 5, nv: 1 }), S.armorDark, {}, true);
++  b.add('body', panel(nose, 0.16, 0.95, 0.24, [0.262, 0.29], { lift: 0.02, nu: 8, nv: 1 }), S.steel, {}, true);
++  // Chin lamps, probes, wipers
++  b.add('body', cylinder(0.017, 0.02, 0.03, 10), S.gunmetal, { at: [0.045, -0.045, 0.665], rot: AFT }, true);
++  b.add('body', cylinder(0.012, 0.012, 0.01, 10, 0), S.lightWarm, { at: [0.045, -0.045, 0.681], rot: AFT }, true);
++  b.add('body', horn([[0.1, -0.05, 0.5], [0.13, -0.08, 0.6], [0.15, -0.1, 0.74]], 0.007, 0.002, 5, 4), S.steel, {}, true);
++
++  // Shoulder nacelles flanking the canopy: gills on top, a round lamp at the front
++  const shoulder = tube([
++    { z: -0.34, x: 0.17, y: 0.13, w: 0.05, up: 0.05, down: 0.08 },
++    { z: -0.2, x: 0.185, y: 0.14, w: 0.075, up: 0.08, down: 0.1 },
++    { z: 0.0, x: 0.195, y: 0.13, w: 0.085, up: 0.1, down: 0.1 },
++    { z: 0.2, x: 0.195, y: 0.105, w: 0.078, up: 0.09, down: 0.1 },
++    { z: 0.34, x: 0.19, y: 0.08, w: 0.058, up: 0.062, down: 0.07 },
++  ], 2.3);
++  b.add('body', shellOf(shoulder, 6, 12), DARK, {}, true);
++  b.add('body', panel(shoulder, 0.04, 0.3, -0.2, 0.24, { nv: 8 }), GREY, {}, true);
++  b.add('body', panel(shoulder, 0.32, 0.72, 0.075, 0.24, { nv: 4 }), GREY, {}, true);
++  b.add('body', panel(shoulder, 0.32, 0.72, -0.24, -0.06, { nv: 4 }), GREY, {}, true);
++  b.add('body', panel(shoulder, 0.74, 0.98, -0.26, 0.26, { nv: 10 }), GREY, {}, true);
++  for (let i = 0; i < 7; i++) {
++    b.add('body', chip(0.074, 0.014, 0.02), S.steel, on(shoulder, 0.355 + i * 0.055, 0.008, 'u', 0.0), true);
++  }
++  b.add('body', lathe([[0.056, -0.02], [0.058, 0.015], [0.044, 0.035], [0.036, 0.035], [0.034, 0.02], [0, 0.02]], 14, true), LIGHT, { at: [0.19, 0.078, 0.35], rot: AFT }, true);
++  b.add('body', lathe([[0.032, 0], [0.027, 0.02], [0.014, 0.032], [0, 0.035]], 12), S.lightWarm, { at: [0.19, 0.078, 0.372], rot: AFT }, true);
++
++  // Drooping wings: dark core, then plates in three bays
++  const span = wingOf([
++    { x: 0.2, y: 0.05, front: 0.34, back: -0.34, t: 0.15, lean: 0.05 },
++    { x: 0.34, y: 0.055, front: 0.37, back: -0.3, t: 0.15, lean: 0.12 },
++    { x: 0.48, y: 0.03, front: 0.4, back: -0.21, t: 0.13, lean: 0.38 },
++    { x: 0.61, y: -0.045, front: 0.4, back: -0.11, t: 0.105, lean: 0.75 },
++    { x: 0.7, y: -0.15, front: 0.37, back: -0.01, t: 0.075, lean: 1.02 },
++    { x: 0.755, y: -0.28, front: 0.3, back: 0.09, t: 0.04, lean: 1.2 },
++  ]);
++  b.add('body', shellOf(span, 9, 14), DARK, {}, true);
++  b.add('body', panel(span, 0.12, 0.29, 0.09, 0.27, { lift: 0.022 }), S.armor, {}, true);
++  b.add('body', panel(span, 0.12, 0.29, 0.285, 0.46, { lift: 0.016 }), S.armor, {}, true);
++  b.add('body', panel(span, 0.31, 0.605, 0.085, 0.3, { lift: 0.018, nu: 6, nv: 5 }), GREY, {}, true);
++  b.add('body', panel(span, 0.31, 0.45, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), GREY, {}, true);
++  b.add('body', panel(span, 0.465, 0.605, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), S.armorDark, {}, true);
++  b.add('body', panel(span, 0.625, 0.8, 0.09, 0.46, { lift: 0.02, nu: 4, nv: 5 }), S.armor, {}, true);
++  b.add('body', panel(span, 0.815, 0.98, 0.09, 0.46, { lift: 0.016, nu: 3, nv: 5 }), S.armor, {}, true);
++  b.add('body', panel(span, 0.31, 0.605, -0.07, 0.07, { lift: 0.014, nu: 6, nv: 4 }), LIGHT, {}, true);
++  b.add('body', panel(span, 0.625, 0.985, -0.07, 0.075, { lift: 0.014, nu: 6, nv: 4 }), LIGHT, {}, true);
++  b.add('body', panel(span, 0.2, 0.9, 0.56, 0.86, { lift: 0.01, nu: 6, nv: 2 }), S.armorDark, {}, true);
++  // Intake in the root's leading edge: dark mouth, upright vanes, painted lip
++  b.add('body', block(0.13, 0.082, 0.07, { bevel: 0.01 }), S.frame, { at: [0.33, 0.06, 0.335], rot: [0, 0.08, -0.1] }, true);
++  b.add('body', merge(repeat(chip(0.009, 0.026, 0.07), 6, 0.021, 'x')), S.steel, { at: [0.33, 0.06, 0.366], rot: [Math.PI / 2, 0.08, -0.1] }, true);
++  b.add('body', block(0.152, 0.018, 0.075, { bevel: 0.005 }), S.armor, { at: [0.333, 0.108, 0.352], rot: [0.12, 0.08, -0.1] }, true);
++  b.add('body', block(0.15, 0.016, 0.07, { bevel: 0.005 }), GREY, { at: [0.325, 0.014, 0.352], rot: [0, 0.08, -0.1] }, true);
++  // Medical mark, handrails, hatches, bolts
++  b.add('body', field(0.122, 0.012), DARK, on(span, 0.455, 0.19, '-v', 0.019), true);
++  b.add('body', field(0.112, 0.012), WHITE, on(span, 0.455, 0.19, '-v', 0.022), true);
++  b.add('body', pulse(0.18, 0.02, 0.006), SIGNAL, on(span, 0.455, 0.19, '-v', 0.027), true);
++  b.add('body', block(0.05, 0.008, 0.06, { bevel: 0.003 }), S.armorDark, on(span, 0.2, 0.2, '-v', 0.024), true);
++  b.add('body', block(0.05, 0.008, 0.035, { bevel: 0.003 }), LIGHT, on(span, 0.21, 0.36, '-v', 0.018), true);
++  for (const [u, v, turn] of [[0.33, 0.39, 0], [0.43, 0.39, 0], [0.205, 0.14, Math.PI / 2]] as const) {
++    b.add('body', rail(0.09), S.steel, on(span, u, v, '-v', 0.012, turn), true);
++  }
++  b.add('body', chip(0.045, 0.008, 0.075), S.armorDark, on(span, 0.38, 0.39, '-v', 0.012), true);
++  b.add('body', panel(span, 0.655, 0.675, 0.1, 0.45, { lift: 0.022, bevel: 0.001, nu: 1, nv: 5 }), WHITE, {}, true);
++  b.add('body', chip(0.052, 0.008, 0.08), S.armorDark, on(span, 0.735, 0.24, '-v', 0.018), true);
++  b.add('body', merge(repeat(chip(0.036, 0.006, 0.009), 4, 0.017, 'z')), S.steel, on(span, 0.735, 0.24, '-v', 0.025), true);
++  b.add('body', merge(repeat(chip(0.04, 0.008, 0.01), 4, 0.018, 'z')), DARK, on(span, 0.535, 0.39, '-v', 0.012), true);
++  const bolt = chip(0.013, 0.007, 0.013, 0.7);
++  for (const [u, v] of [[0.33, 0.1], [0.33, 0.285], [0.59, 0.1], [0.59, 0.285], [0.14, 0.11], [0.27, 0.11], [0.14, 0.44], [0.27, 0.44], [0.645, 0.11], [0.645, 0.44], [0.785, 0.11], [0.785, 0.44], [0.835, 0.12], [0.835, 0.43]]) {
++    b.add('body', bolt, S.steel, on(span, u, v, '-v', 0.016), true);
++  }
++  b.add('body', block(0.014, 0.014, 0.05, { bevel: 0.004 }), S.steel, on(span, 0.985, 0.1, '-v', 0.0), true);
++  b.add('strobe', sphere(0.013, 8), S.lightGreen, on(span, 0.99, 0.02, '-v', 0.012), true);
++
++  // Boosters tucked behind the shoulders
++  const keg = lathe([[0.05, -0.14], [0.062, -0.12], [0.07, -0.04], [0.07, 0.03], [0.078, 0.04], [0.078, 0.1], [0.068, 0.13], [0.056, 0.13], [0.052, 0.09], [0, 0.09]], 16, true);
++  b.add('body', keg, GREY, { at: [0.3, 0.16, -0.28], rot: AFT }, true);
++  b.add('body', lathe([[0.071, -0.035], [0.08, -0.03], [0.08, 0.02], [0.071, 0.025]], 16, true), S.armor, { at: [0.3, 0.16, -0.31], rot: AFT }, true);
++  b.add('body', merge(Array.from({ length: 6 }, (_, i) => [chip(0.1, 0.012, 0.012), { rot: [Math.PI / 2, 0, (i / 6) * Math.PI] }] as const)), S.steel, { at: [0.3, 0.16, -0.17] }, true);
++  engine(b, 'body', 'boostL', [0.3, 0.16, -0.43], 0.052, 0.09, ['body', 'boostR']);
++
++  // Tail: two booms, a cross spar and canted fins with working rudders
++  for (const [z, len, y] of [[-0.6, 0.52, 0.15]] as const) {
++    b.add('body', block(0.055, 0.065, len, { bevel: 0.012 }), GREY, { at: [0.115, y, z], rot: [0.09, 0, 0] }, true);
++    b.add('body', block(0.036, 0.02, len * 0.5, { bevel: 0.005 }), S.armor, { at: [0.115, y + 0.03, z + 0.06], rot: [0.09, 0, 0] }, true);
++    b.add('body', block(0.06, 0.07, 0.03, { bevel: 0.006 }), S.hazard, { at: [0.115, y + 0.012, z - 0.12], rot: [0.09, 0, 0] }, true);
++  }
++  b.add('body', block(0.34, 0.05, 0.07, { bevel: 0.012 }), S.gunmetal, { at: [0, 0.172, -0.8] });
++  b.add('body', block(0.12, 0.06, 0.09, { bevel: 0.014 }), GREY, { at: [0, 0.175, -0.8] });
++  const fin = wingOf([
++    { x: -0.15, y: 0, front: 0.03, back: -0.08, t: 0.03, lean: 0 },
++    { x: -0.04, y: 0, front: 0.16, back: -0.09, t: 0.052, lean: 0 },
++    { x: 0.09, y: 0, front: 0.15, back: -0.095, t: 0.052, lean: 0 },
++    { x: 0.21, y: 0, front: 0.05, back: -0.1, t: 0.04, lean: 0 },
++    { x: 0.3, y: 0, front: -0.06, back: -0.115, t: 0.022, lean: 0 },
++  ]);
++  const cant = 1.08;
++  const finAt = { at: [0.2, 0.18, -0.77], rot: [0, 0, cant] } as const;
++  b.add('body', shellOf(fin, 6, 10), GREY, finAt, true);
++  for (const [v0, v1] of [[0.1, 0.42], [0.58, 0.9]]) {
++    b.add('body', panel(fin, 0.4, 0.94, v0, v1, { lift: 0.009, bevel: 0.004, nu: 4, nv: 3 }), S.armor, finAt, true);
++    b.add('body', panel(fin, 0.05, 0.37, v0, v1, { lift: 0.009, bevel: 0.004, nu: 3, nv: 3 }), S.armorDark, finAt, true);
++  }
++  b.add('body', block(0.045, 0.1, 0.2, { bevel: 0.012 }), DARK, { at: [0.19, 0.18, -0.77], rot: [0, 0, cant - Math.PI / 2] }, true);
++  b.add('rudderL', wing([
++    { x: 0.02, y: 0, front: 0.0, back: -0.045, t: 0.028 },
++    { x: 0.2, y: 0, front: -0.004, back: -0.045, t: 0.022 },
++    { x: 0.25, y: 0, front: -0.008, back: -0.03, t: 0.016 },
++  ]), GREY, { at: [0.2, 0.18, -0.862], rot: [0, 0, cant] }, 'rudderR');
++
++  // Arms and swivel collars
++  b.add('body', block(0.28, 0.06, 0.09, { bevel: 0.014 }), DARK, { at: [0.31, 0.1, -0.36], rot: [0, 0, 0.2] }, true);
++  b.add('body', cylinder(0.062, 0.062, 0.05, 14), S.steel, { at: [0.425, 0.155, -0.36], rot: [0, 0, Math.PI / 2] }, true);
++
++  b.add('body', cylinder(0.013, 0.02, 0.22, 8), S.steel, { at: [0.31, 0.05, -0.385], rot: [0, 0, -1.07] }, true);
++  b.add('body', horn([[0.2, 0.15, -0.38], [0.27, 0.215, -0.4], [0.36, 0.215, -0.38], [0.42, 0.18, -0.36]], 0.011, 0.011, 6, 8), S.rubber, {}, true);
++  // Turbine pods
++  const [px, py, pz] = POD;
++  const cowl = tube([
++    { z: pz - 0.2, x: px, y: py, w: 0.11, up: 0.11, down: 0.11 },
++    { z: pz - 0.1, x: px, y: py, w: 0.138, up: 0.138, down: 0.138 },
++    { z: pz, x: px, y: py, w: 0.145, up: 0.145, down: 0.145 },
++    { z: pz + 0.1, x: px, y: py, w: 0.143, up: 0.143, down: 0.143 },
++    { z: pz + 0.2, x: px, y: py, w: 0.138, up: 0.138, down: 0.138 },
++  ]);
++  b.add('podL', shellOf(cowl, 3, 18), DARK, {}, 'podR');
++  b.add('podL', lathe([[0.14, -0.05], [0.16, -0.045], [0.166, -0.01], [0.163, 0.03], [0.148, 0.052], [0.13, 0.05], [0.122, 0.03], [0.12, -0.06], [0, -0.06]], 26, true), LIGHT, { at: [px, py, pz + 0.2], rot: AFT }, 'podR');
++  b.add('podL', lathe([[0.121, -0.055], [0.119, 0.02]], 26, true), S.frame, { at: [px, py, pz + 0.2], rot: AFT, scale: [-0.99, 1, 0.99] }, 'podR');
++  for (let i = 0; i < 6; i++) {
++    b.add('podL', panel(cowl, 0.6, 0.83, i / 6 + 0.008, (i + 1) / 6 - 0.008, { lift: 0.016, nv: 3, nu: 1 }), i % 2 ? GREY : S.armor, {}, 'podR');
++    b.add('podL', panel(cowl, 0.3, 0.57, (i + 0.5) / 6 + 0.008, (i + 1.5) / 6 - 0.008, { lift: 0.012, nv: 3, nu: 2 }), i === 3 ? DARK : GREY, {}, 'podR');
++  }
++  b.add('podL', merge(repeat(chip(0.06, 0.01, 0.012), 4, 0.02, 'z')), DARK, on(cowl, 0.43, -0.085, 'u', 0.01), 'podR');
++  b.add('podL', lathe([[0.13, -0.03], [0.142, -0.02], [0.148, 0.02], [0.144, 0.03]], 24, true), S.steel, { at: [px, py, pz - 0.115], rot: AFT }, 'podR');
++  // Outer armour fin, standing off the cowl
++  const guard = tube([
++    { z: pz - 0.27, x: px + 0.012, y: py, w: 0.165, up: 0.17, down: 0.17 },
++    { z: pz - 0.05, x: px + 0.018, y: py, w: 0.185, up: 0.18, down: 0.18 },
++    { z: pz + 0.15, x: px + 0.012, y: py, w: 0.18, up: 0.18, down: 0.18 },
++  ], 2.3);
++  b.add('podL', panel(guard, 0, 0.98, [0.2, 0.15], [0.3, 0.35], { lift: 0.018, sink: 0.004, nu: 5, nv: 6 }), S.armor, {}, 'podR');
++  b.add('podL', panel(guard, 0.12, 0.9, [0.1, 0.075], [0.185, 0.137], { lift: 0.012, sink: 0.004, nu: 4, nv: 3 }), S.armor, {}, 'podR');
++  b.add('podL', panel(guard, 0.12, 0.9, [0.315, 0.363], [0.4, 0.425], { lift: 0.012, sink: 0.004, nu: 4, nv: 3 }), S.armor, {}, 'podR');
++  for (const z of [-0.08, 0.07]) b.add('podL', block(0.05, 0.16, 0.03, { bevel: 0.006 }), S.gunmetal, { at: [px + 0.155, py, pz + z] }, 'podR');
++  b.add('podL', field(0.08, 0.01), WHITE, on(guard, 0.52, 0.25, 'u', 0.018), 'podR');
++  b.add('podL', pulse(0.125, 0.012, 0.006), SIGNAL, on(guard, 0.52, 0.25, 'u', 0.022, Math.PI / 2), 'podR');
++  // Actuator box on the crown
++  b.add('podL', block(0.05, 0.03, 0.13, { bevel: 0.01, taper: [0.7, 0.8] }), S.hull, { at: [px - 0.02, py + 0.165, pz] }, 'podR');
++  b.add('podL', block(0.02, 0.01, 0.05, { bevel: 0.003 }), S.lightBlue, { at: [px - 0.02, py + 0.181, pz] }, 'podR');
++  engine(b, 'podL', 'fireL', [px, py, pz - 0.22], 0.105, 0.14, ['podR', 'fireR']);
++  const blades = merge(Array.from({ length: 13 }, (_, i) => {
++    const a = (i / 13) * Math.PI * 2;
++    return [plate([[-0.012, 0.028], [0.01, 0.028], [0.036, 0.08], [0.036, 0.113], [0.002, 0.118], [-0.002, 0.08]], 0.005, 0), { rot: [0, 0, -a] }] as const;
+   }));
+-  b.add('fanL', blades, S.steel, { at: [0.5, 0.06, 0.16] }, 'fanR');
+-  b.add('fanL', lathe([[0.045, 0], [0.04, 0.03], [0.02, 0.055], [0, 0.062]], 12), S.hazard, { at: [0.5, 0.06, 0.15], rot: AFT }, 'fanR');
+-
+-  // Healing emitter: gimballed ring and lens under the chin
+-  b.add('body', cylinder(0.1, 0.12, 0.05, 16), S.steel, { at: [0, -0.2, 0.36] });
+-  b.add('emitter', block(0.05, 0.1, 0.07, { bevel: 0.014 }), S.hull, { at: [0.085, -0.25, 0.38] }, true);
+-  b.add('emitter', cylinder(0.075, 0.06, 0.12, 14), S.gunmetal, { at: [0, -0.265, 0.4], rot: [1.15, 0, 0] });
+-  b.add('emitter', ring(0.075, 0.014, 18, 6), S.brass, { at: [0, -0.287, 0.45], rot: [1.15, 0, 0] });
+-  b.add('beam', sphere(0.055, 12), S.lightGreen, { at: [0, -0.287, 0.45], scale: [1, 0.7, 1] });
+-
+-  // Ambulance beacons and wing-tip strobes
+-  b.add('beacon', block(0.1, 0.035, 0.035, { bevel: 0.01 }), S.lightRed, { at: [0, 0.31, -0.14] });
+-  b.add('body', block(0.13, 0.015, 0.06, { bevel: 0.004 }), S.gunmetal, { at: [0, 0.292, -0.14] });
+-  b.add('strobe', sphere(0.014, 6), S.lightGreen, { at: [0.72, 0.12, 0.07] }, true);
+-  b.add('body', horn([[0.07, 0.27, -0.32], [0.075, 0.38, -0.38], [0.08, 0.5, -0.42]], 0.008, 0.003, 5, 3), S.steel);
++  b.add('fanL', blades, LIGHT, { at: [px, py, pz + 0.185] }, 'fanR');
++  b.add('fanL', lathe([[0.042, -0.02], [0.04, 0.008], [0.032, 0.014], [0.012, 0.045], [0, 0.047]], 12, true), S.steel, { at: [px, py, pz + 0.185], rot: AFT }, 'fanR');
++  b.add('fanL', lathe([[0.034, 0.012], [0.035, 0.016], [0.025, 0.029], [0.023, 0.026]], 12, true), SIGNAL, { at: [px, py, pz + 0.185], rot: AFT }, 'fanR');
++
++  // Spine: round hatch, sensor dish, beacon
++  b.add('body', cylinder(0.034, 0.036, 0.016, 14), S.steel, on(back, 0.2, 0, 'u', 0.02));
++  b.add('body', ring(0.02, 0.005, 12, 5), S.brass, on(back, 0.2, 0, 'u', 0.03));
++  for (let i = 0; i < 4; i++) b.add('body', chip(0.075, 0.012, 0.016), S.steel, on(back, 0.32 + i * 0.045, 0, 'u', 0.014));
++  b.add('beacon', block(0.07, 0.025, 0.025, { bevel: 0.007 }), S.lightRed, on(back, 0.51, 0, 'u', 0.03));
++
++  // Healing emitter: gimballed lens under the chin
++  b.add('body', cylinder(0.055, 0.07, 0.05, 14), S.steel, { at: [0, -0.085, 0.52] });
++  b.add('emitter', block(0.024, 0.08, 0.05, { bevel: 0.008 }), GREY, { at: [0.058, -0.13, 0.53] }, true);
++  b.add('emitter', cylinder(0.05, 0.036, 0.09, 14), S.gunmetal, { at: [0, -0.14, 0.53], rot: [1.1, 0, 0] });
++  b.add('emitter', ring(0.05, 0.009, 18, 6), S.brass, { at: [0, -0.16, 0.57], rot: [1.1, 0, 0] });
++  b.add('beam', sphere(0.038, 12), S.lightGreen, { at: [0, -0.16, 0.57], scale: [1, 0.7, 1] });
+ 
+   return b.build({
+-    height: 0.5, radius: 0.7, hover: 2.6, muzzles: [{ part: 'beam', at: [0, -0.3, 0.48] }],
+-    exhausts: [{ part: 'nacL', at: [0.5, 0.06, -0.38] }, { part: 'nacR', at: [-0.5, 0.06, -0.38] }, { part: 'body', at: [0, 0.16, -0.8] }],
++    height: 0.45, radius: 0.76, hover: 2.6, muzzles: [{ part: 'beam', at: [0, -0.17, 0.59] }],
++    exhausts: [
++      { part: 'podL', at: [px, py, pz - 0.3] }, { part: 'podR', at: [-px, py, pz - 0.3] },
++      { part: 'body', at: [0.3, 0.16, -0.48] }, { part: 'body', at: [-0.3, 0.16, -0.48] },
++    ],
+   }, (p, s) => {
+     fly(p.body, s, 0.14, 0.1);
+-    const tilt = lerp(-1.05, -0.12, s.move);
+-    p.nacL.rx = tilt + s.turn * 0.1;
+-    p.nacR.rx = tilt - s.turn * 0.1;
++    // Pods stand up to hover, lie down to cruise, and split against each other in a turn
++    const hunt = Math.sin(s.time * 0.9 + s.seed * 9) * 0.05 * (1 - s.move);
++    const tilt = lerp(-1.0, -0.06, smooth(s.move));
++    const split = Math.max(-0.16, Math.min(0.16, s.turn * 0.12));
++    p.podL.rx = tilt + split + hunt;
++    p.podR.rx = tilt - split - hunt;
+     p.fanL.rz = s.time * 19;
+     p.fanR.rz = -s.time * 19;
+     burn(p.fireL, s, 0);
+     burn(p.fireR, s, 2);
+-    burn(p.tailFire, s, 4);
+-    p.tailFire.sz *= s.move;
++    burn(p.boostL, s, 4);
++    burn(p.boostR, s, 5);
++    p.boostL.sz *= s.move;
++    p.boostR.sz *= s.move;
++    p.rudderL.ry = p.rudderR.ry = Math.max(-0.4, Math.min(0.4, s.turn * 0.25));
+     // Attack pose = healing: the lens swells and the gimbal tracks the patient
+     p.emitter.ry = Math.max(-0.9, Math.min(0.9, s.aim)) * s.combat;
+     p.emitter.rx = 0.35 * s.combat;
+-    const pulse = 0.65 + s.combat * (0.65 + Math.sin(s.time * 11) * 0.18);
+-    p.beam.sx = p.beam.sy = p.beam.sz = pulse;
++    const glow = 0.65 + s.combat * (0.65 + Math.sin(s.time * 11) * 0.18);
++    p.beam.sx = p.beam.sy = p.beam.sz = glow;
+     blink(p.beacon, s.time, 0.9, 0.55);
+     blink(p.strobe, s.time, 1.3, 0.18, 0.4);
+   });
+diff --git a/src/render3d/models/terran/panelling.ts b/src/render3d/models/terran/panelling.ts
+new file mode 100644
+index 0000000..6cde5ec
+--- /dev/null
++++ b/src/render3d/models/terran/panelling.ts
+@@ -0,0 +1,263 @@
++import { BufferAttribute, BufferGeometry, Euler, Matrix4, Vector3 } from 'three';
++import type { Placement } from '../../kit';
++
++/**
++ * Curved hulls dressed in separate armour plates. A `Surf` describes the shape once; `shellOf` meshes it
++ * as the dark inner hull and `panel` cuts plates with real thickness and chamfered rims that follow it.
++ */
++
++/** Point on a surface. The outside is where d/du x d/dv points. */
++export type Surf = (u: number, v: number, out: Vector3) => Vector3;
++
++/** Catmull-Rom through evenly spaced rows of numbers. */
++function spline(rows: ReadonlyArray<readonly number[]>, u: number, out: number[]): number[] {
++  const last = rows.length - 1;
++  const s = Math.max(0, Math.min(1, u)) * last;
++  const i = Math.min(last - 1, Math.floor(s));
++  const t = s - i;
++  const a = rows[Math.max(0, i - 1)];
++  const b = rows[i];
++  const c = rows[i + 1];
++  const d = rows[Math.min(last, i + 2)];
++  for (let k = 0; k < b.length; k++) {
++    out[k] = b[k] + 0.5 * t * (c[k] - a[k] + t * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + t * (3 * (b[k] - c[k]) + d[k] - a[k])));
++  }
++  return out;
++}
++
++export interface Girth {
++  z: number;
++  /** Centre line. */
++  x?: number; y: number;
++  /** Half width, height above and depth below the centre line. */
++  w: number; up: number; down: number;
++}
++
++/**
++ * Fuselage along Z: u runs from the first (rear) to the last (front) girth, v once around from the top
++ * over +X. `square` above 2 fills the corners out toward a box.
++ */
++export function tube(girths: readonly Girth[], square = 2): Surf {
++  const rows = girths.map(({ z, x = 0, y, w, up, down }) => [z, x, y, w, up, down]);
++  const row: number[] = [];
++  const power = 2 / square;
++  return (u, v, out) => {
++    const [z, x, y, w, up, down] = spline(rows, u, row);
++    const s = Math.sin(v * Math.PI * 2);
++    const c = Math.cos(v * Math.PI * 2);
++    return out.set(x + Math.sign(s) * Math.abs(s) ** power * w, y + (c > 0 ? up * c ** power : -down * (-c) ** power), z);
++  };
++}
++
++export interface WingRib {
++  x: number; y: number; front: number; back: number;
++  /** Thickness, and how far the section leans over: 0 lies flat, PI/2 stands with its top facing +X. */
++  t: number; lean: number;
++}
++
++/** Blunt-nosed section as [chord, height], from the leading edge over the top and back underneath. */
++const SECTION: ReadonlyArray<readonly [number, number]> = [
++  [0, 0], [0.035, 0.42], [0.2, 0.6], [0.5, 0.56], [0.82, 0.32], [1, 0.03], [0.82, -0.2], [0.5, -0.38], [0.2, -0.42], [0.035, -0.3], [0, 0],
++];
++
++/** Wing on the +X side: u runs from the root to the tip, v around the section (0..0.5 is the top, front to back). */
++export function wingOf(ribs: readonly WingRib[]): Surf {
++  const rows = ribs.map(({ x, y, front, back, t, lean }) => [x, y, front, back, t, lean]);
++  const row: number[] = [];
++  return (u, v, out) => {
++    const [x, y, front, back, t, lean] = spline(rows, u, row);
++    const s = (v - Math.floor(v)) * (SECTION.length - 1);
++    const i = Math.min(SECTION.length - 2, Math.floor(s));
++    const f = s - i;
++    const chord = SECTION[i][0] + (SECTION[i + 1][0] - SECTION[i][0]) * f;
++    const h = (SECTION[i][1] + (SECTION[i + 1][1] - SECTION[i][1]) * f) * t;
++    return out.set(x + Math.sin(lean) * h, y + Math.cos(lean) * h, front + (back - front) * chord);
++  };
++}
++
++const EPS = 0.004;
++const p0 = new Vector3();
++const p1 = new Vector3();
++
++function normalAt(surf: Surf, u: number, v: number, out: Vector3): Vector3 {
++  surf(Math.min(1, u + EPS), v, p1);
++  surf(Math.max(0, u - EPS), v, p0);
++  const du = p1.clone().sub(p0);
++  surf(u, v + EPS, p1);
++  surf(u, v - EPS, p0);
++  return out.crossVectors(du, p1.sub(p0)).normalize();
++}
++
++class Mesh {
++  private readonly position: number[] = [];
++  private readonly normal: number[] = [];
++  private readonly edge: number[] = [];
++  private readonly index: number[] = [];
++
++  private vertex(p: Vector3, n: Vector3, edge: number): number {
++    this.position.push(p.x, p.y, p.z);
++    this.normal.push(n.x, n.y, n.z);
++    this.edge.push(edge);
++    return this.edge.length - 1;
++  }
++
++  /** Smooth sheet through a grid of points; vertices are shared so detail levels can thin it out. */
++  sheet(points: ReadonlyArray<readonly Vector3[]>, normals: ReadonlyArray<readonly Vector3[]>): void {
++    const ids = points.map((line, i) => line.map((p, j) => this.vertex(p, normals[i][j], 0)));
++    const triangle = (i: number, j: number, k: number, l: number, m: number, n: number): void => {
++      const a = points[i][j];
++      if (p0.subVectors(points[k][l], a).cross(p1.subVectors(points[m][n], a)).lengthSq() > 1e-16) this.index.push(ids[i][j], ids[k][l], ids[m][n]);
++    };
++    for (let i = 0; i < points.length - 1; i++) {
++      for (let j = 0; j < points[i].length - 1; j++) {
++        triangle(i, j, i + 1, j, i + 1, j + 1);
++        triangle(i, j, i + 1, j + 1, i, j + 1);
++      }
++    }
++  }
++
++  quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, edge: number): void {
++    const n = new Vector3().subVectors(c, a).cross(p1.subVectors(d, b)).normalize();
++    const i = this.vertex(a, n, edge);
++    this.vertex(b, n, edge);
++    this.vertex(c, n, edge);
++    this.vertex(d, n, edge);
++    this.index.push(i, i + 1, i + 2, i, i + 2, i + 3);
++  }
++
++  finish(): BufferGeometry {
++    const geometry = new BufferGeometry();
++    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
++    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
++    geometry.setAttribute('edge', new BufferAttribute(new Float32Array(this.edge), 1));
++    geometry.setIndex(this.index);
++    return geometry;
++  }
++}
++
++/** Smooth mesh of a stretch of the surface; the default covers all of it. */
++export function shellOf(surf: Surf, nu: number, nv: number, u0 = 0, u1 = 1, v0 = 0, v1 = 1): BufferGeometry {
++  const mesh = new Mesh();
++  const grid: Vector3[][] = [];
++  const normals: Vector3[][] = [];
++  for (let i = 0; i <= nu; i++) {
++    grid.push([]);
++    normals.push([]);
++    for (let j = 0; j <= nv; j++) {
++      const u = u0 + ((u1 - u0) * i) / nu;
++      const v = v0 + ((v1 - v0) * j) / nv;
++      grid[i].push(surf(u, v, new Vector3()));
++      normals[i].push(normalAt(surf, u, v, new Vector3()));
++    }
++  }
++  mesh.sheet(grid, normals);
++  return mesh.finish();
++}
++
++export interface PanelOptions {
++  /** Height of the plate's face above the surface. */
++  lift?: number;
++  bevel?: number;
++  /** Grid of the face; more follows tighter curves. */
++  nu?: number; nv?: number;
++  /** How far the rim reaches below the surface. */
++  sink?: number;
++}
++
++type Span = number | readonly [number, number];
++
++/** Plate over u0..u1 by v0..v1. A v bound may differ between the u0 and the u1 end, for slanted seams. */
++export function panel(surf: Surf, u0: number, u1: number, v0: Span, v1: Span, options: PanelOptions = {}): BufferGeometry {
++  const { lift = 0.014, bevel = 0.006, nu = 4, nv = 4, sink = 0.006 } = options;
++  const at = (span: Span, t: number): number => (typeof span === 'number' ? span : span[0] + (span[1] - span[0]) * t);
++  const n = new Vector3();
++  const place = (s: number, t: number, height: number, normal?: Vector3): Vector3 => {
++    const u = u0 + (u1 - u0) * s;
++    const v = at(v0, s) + (at(v1, s) - at(v0, s)) * t;
++    normalAt(surf, u, v, n);
++    normal?.copy(n);
++    return surf(u, v, new Vector3()).addScaledVector(n, height);
++  };
++  const middle = (s0: number, t0: number, s1: number, t1: number): number => {
++    let length = 0;
++    let from = place(s0, t0, 0);
++    for (let i = 1; i <= 4; i++) {
++      const to = place(s0 + ((s1 - s0) * i) / 4, t0 + ((t1 - t0) * i) / 4, 0);
++      length += from.distanceTo(to);
++      from = to;
++    }
++    return length;
++  };
++  const bs = Math.min(0.4, bevel / middle(0, 0.5, 1, 0.5));
++  const bt = Math.min(0.4, bevel / middle(0.5, 0, 0.5, 1));
++  const mesh = new Mesh();
++  const face: Vector3[][] = [];
++  const normals: Vector3[][] = [];
++  for (let i = 0; i <= nu; i++) {
++    face.push([]);
++    normals.push([]);
++    for (let j = 0; j <= nv; j++) {
++      const normal = new Vector3();
++      face[i].push(place(bs + (1 - 2 * bs) * (i / nu), bt + (1 - 2 * bt) * (j / nv), lift, normal));
++      normals[i].push(normal);
++    }
++  }
++  mesh.sheet(face, normals);
++  // Rim: walk the outline so that the outside stays on the same hand
++  const outline: Array<readonly [number, number]> = [];
++  for (let i = 0; i < nu; i++) outline.push([i, 0]);
++  for (let j = 0; j < nv; j++) outline.push([nu, j]);
++  for (let i = nu; i > 0; i--) outline.push([i, nv]);
++  for (let j = nv; j > 0; j--) outline.push([0, j]);
++  const rim = outline.map(([i, j]) => place(i / nu, j / nv, lift - bevel));
++  const foot = outline.map(([i, j]) => place(i / nu, j / nv, -sink));
++  for (let k = 0; k < outline.length; k++) {
++    const m = (k + 1) % outline.length;
++    const a = face[outline[k][0]][outline[k][1]];
++    const b = face[outline[m][0]][outline[m][1]];
++    mesh.quad(a, rim[k], rim[m], b, 1);
++    mesh.quad(rim[k], foot[k], foot[m], rim[m], 0);
++  }
++  return mesh.finish();
++}
++
++/**
++ * Placement for a detail that sits on the surface: its +Y points outward and its +Z along `ahead`
++ * (`u` for a tube, `-v` for a wing, both forward). `turn` spins it about the outward axis.
++ */
++export function on(surf: Surf, u: number, v: number, ahead: 'u' | '-v', lift = 0, turn = 0): Placement {
++  const y = normalAt(surf, u, v, new Vector3());
++  const z = ahead === 'u'
++    ? surf(Math.min(1, u + EPS), v, new Vector3()).sub(surf(Math.max(0, u - EPS), v, new Vector3()))
++    : surf(u, v - EPS, new Vector3()).sub(surf(u, v + EPS, new Vector3()));
++  const x = new Vector3().crossVectors(y, z).normalize();
++  z.crossVectors(x, y);
++  const matrix = new Matrix4().makeBasis(x, y, z).multiply(new Matrix4().makeRotationY(turn));
++  const euler = new Euler().setFromRotationMatrix(matrix, 'YXZ');
++  const at = surf(u, v, new Vector3()).addScaledVector(y, lift);
++  return { at: [at.x, at.y, at.z], rot: [euler.x, euler.y, euler.z] };
++}
++
++/** Small box standing on y = 0 with a narrowed top and no underside: slats, bolts and trim at a quarter of a block's cost. */
++export function chip(w: number, h: number, d: number, taper = 0.8): BufferGeometry {
++  const mesh = new Mesh();
++  const corner = (sx: number, sz: number, top: boolean): Vector3 => {
++    const k = top ? taper : 1;
++    return new Vector3((sx * w * k) / 2, top ? h : 0, (sz * d * k) / 2);
++  };
++  mesh.quad(corner(-1, 1, true), corner(1, 1, true), corner(1, -1, true), corner(-1, -1, true), 0);
++  const around = [[-1, 1], [1, 1], [1, -1], [-1, -1]] as const;
++  around.forEach(([x, z], i) => {
++    const [nx, nz] = around[(i + 1) % 4];
++    mesh.quad(corner(x, z, false), corner(nx, nz, false), corner(nx, nz, true), corner(x, z, true), 1);
++  });
++  return mesh.finish();
++}
++
++/** Evenly spaced copies along one axis, centred. */
++export function repeat(shape: BufferGeometry, count: number, step: number, axis: 'x' | 'z'): Array<readonly [BufferGeometry, Placement]> {
++  return Array.from({ length: count }, (_, i) => {
++    const o = (i - (count - 1) / 2) * step;
++    return [shape, { at: axis === 'x' ? [o, 0, 0] : [0, 0, o] }] as const;
++  });
++}

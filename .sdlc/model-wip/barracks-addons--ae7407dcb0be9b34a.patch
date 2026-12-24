@@ -1,0 +1,1279 @@
+diff --git a/src/render3d/models/structures/terran/addons.ts b/src/render3d/models/structures/terran/addons.ts
+index b422efe..d9a66a6 100644
+--- a/src/render3d/models/structures/terran/addons.ts
++++ b/src/render3d/models/structures/terran/addons.ts
+@@ -1,99 +1,353 @@
+-import { block, cylinder, lathe, ModelBuilder, plate, S, tint, type Model } from '../../../kit';
+-import { blink, chip, dish, hazard, loft, radial, Rig, rod, slab, T } from './parts';
+-
+-const FLUID = tint(S.lightGreen, 0x20d8b0, { glow: 1.2 });
+-const POWER = tint(S.lightWarm, 0xff5a14, { glow: 1.8 });
+-
+-/** Shared 2x2 footing with the docking coupler on -X, the side that faces the parent building. */
+-function footing(r: Rig): void {
+-  r.add(loft([[0, 1.8, 1.8, 0.34], [0.1, 1.8, 1.8, 0.34], [0.15, 1.7, 1.7, 0.32]]), S.hull);
+-  r.add(block(0.2, 0.44, 0.66, { bevel: 0.04 }), S.steel, [-0.82, 0.32, 0]);
+-  r.add(block(0.09, 0.52, 0.76, { bevel: 0.025 }), S.gunmetal, [-0.89, 0.32, 0]);
+-  r.add(chip(0.05, 0.03, 0.6), S.hazard, [-0.89, 0.585, 0]);
+-  r.add(chip(0.02, 0.32, 0.5), S.hazard, [-0.935, 0.32, 0]);
+-  r.add(chip(0.02, 0.24, 0.42), T.black, [-0.94, 0.32, 0]);
++import type { BufferGeometry } from 'three';
++import { block, cylinder, lathe, ModelBuilder, plate, S, tint, type Model, type Surface, type Vec3 } from '../../../kit';
++import { blink, chip, radial, Rig, rod, slab, T } from './parts';
++import { beam, courses, Face, hose, HullBuilder, inset, prism, skin, strut, type P2, type Put } from './plating';
++
++const SERUM = tint(S.lightGreen, 0x3dff6e, { glow: 1.5 });
++const SCREEN = tint(S.lightGreen, 0x54ff8c, { glow: 0.9 });
++const GREENHOUSE = tint(S.glass, 0x2c6a48, { rough: 0.15 });
++const OCHRE = tint(S.hazard, 0xb97e1e, { metal: 0.45 });
++const SLATE = tint(S.gunmetal, 0x434a53, { metal: 0.62 });
++const DECK = tint(S.hull, 0x8f959a, { metal: 0.5 });
++const GREY = tint(S.hull, 0x5d646b, { metal: 0.6 });
++
++/** Square of half-width `r` with corners cut so that each straight side is `2 w` long. Sides 0, 2, 4, 6 face the axes, front first. */
++function octagon(r: number, w: number): P2[] {
++  return [[-w, r], [w, r], [r, w], [r, -w], [w, -r], [-w, -r], [-r, -w], [-r, w]];
+ }
+ 
+-/** Research add-on: octagonal lab with specimen tubes, a centrifuge crown and a small dish. */
+-export function techLab(): Model {
+-  const b = new ModelBuilder();
+-  b.part('body').part('crown', [-0.08, 1.0, -0.14]).part('dish', [0.56, 0.7, -0.52]).part('fluid', [0, 0.32, 0.6]).part('lamps', [0, 0.3, 0]);
+-  const r = new Rig(b, 'body');
+-  footing(r);
+-  const lab = r.frame([-0.08, 0, -0.14]);
+-  lab.add(loft([[0.14, 1.12, 1.12, 0.33], [0.54, 1.06, 1.06, 0.31], [0.6, 1.14, 1.14, 0.335], [0.68, 1.14, 1.14, 0.335], [0.88, 0.62, 0.62, 0.18]]), S.armor);
+-  lab.add(loft([[0.42, 1.095, 1.095, 0.322], [0.52, 1.085, 1.085, 0.32]]), T.window);
+-  radial(8, Math.PI / 8, (a) => {
+-    const f = lab.frame([0, 0, 0], a);
+-    f.add(chip(0.09, 0.5, 0.07), T.pale, [0, 0.38, 0.575]);
+-    f.add(block(0.07, 0.05, 0.3, { bevel: 0.012 }), T.pale, [0, 0.79, 0.46], [0.66, 0, 0]);
+-  });
+-  lab.add(cylinder(0.3, 0.32, 0.08, 18), S.gunmetal, [0, 0.9, 0]);
+-  const crown = r.on('crown').frame([-0.08, 0, -0.14]);
+-  crown.add(cylinder(0.08, 0.14, 0.1, 12), S.steel, [0, 0.98, 0]);
+-  radial(4, 0, (a) => {
+-    const f = crown.frame([0, 0, 0], a);
+-    f.add(chip(0.045, 0.035, 0.2), S.steel, [0, 0.99, 0.15]);
+-    f.add(rod(0.05, 0.12, 8), S.hazard, [0, 1.0, 0.24], [0.5, 0, 0]);
++const level = (outline: ReadonlyArray<P2>, y: number): Vec3[] => outline.map(([x, z]) => [x, y, z] as const);
++
++/**
++ * Two ribbed umbilicals with wedge-shaped clamps on -X, the side of the parent building.
++ * The clamps sit where the Barracks has its sockets: z = -0.40 and 0.12, about half a tile up.
++ */
++function umbilicals(put: Put, roots: readonly [readonly Vec3[], readonly Vec3[]]): void {
++  [-0.4, 0.12].forEach((z, i) => {
++    const y = 0.5;
++    const at = (g: BufferGeometry, x: number): BufferGeometry => g.translate(x, y, z);
++    const inside = roots[i][0];
++    put(hose([...roots[i], [-0.86, y, z], [-0.97, y, z]], 0.075, 9, 10), S.steel);
++    put(strut(inside, roots[i][1], 0.095, 10), SLATE);
++    put(at(cylinder(0.088, 0.088, 0.05, 12).rotateZ(Math.PI / 2), -0.93), S.hazard);
++    put(at(block(0.07, 0.2, 0.22, { bevel: 0.02 }), -0.985), SLATE);
++    put(at(block(0.05, 0.25, 0.27, { bevel: 0.022 }), -1.03), OCHRE);
++    const jaw = (x: number, h: number, w: number): Vec3[] => [[x, h, w], [x, h, -w], [x, h * 0.4, -w - 0.02], [x, -h, -w], [x, -h, w], [x, h * 0.4, w + 0.02]];
++    put(at(skin([jaw(-1.04, 0.1, 0.09), jaw(-1.13, 0.105, 0.095), jaw(-1.25, 0.05, 0.05), jaw(-1.265, 0.035, 0.035)]), 0), DECK);
++    for (const s of [1, -1]) put(at(chip(0.09, 0.05, 0.02).translate(0, -0.03, 0.105 * s), -1.09), S.gunmetal);
++    put(at(chip(0.075, 0.016, 0.07).translate(0, 0.104, 0), -1.09), SCREEN);
++    put(at(chip(0.06, 0.02, 0.05).translate(0, 0.125, 0), -1.03), T.black);
+   });
+-  crown.add(rod(0.05, 0.02, 10), T.windowBlue, [0, 1.04, 0]);
+-  // Specimen tubes along the front
+-  for (const x of [-0.42, 0, 0.42]) {
+-    const f = r.frame([x, 0, 0.62]);
+-    f.add(cylinder(0.13, 0.15, 0.1, 12), S.steel, [0, 0.19, 0]);
+-    f.add(rod(0.085, 0.36, 12), S.glass, [0, 0.4, 0]);
+-    r.on('fluid').add(rod(0.092, 0.24, 12), FLUID, [x, 0.36, 0.62]);
+-    f.add(cylinder(0.1, 0.13, 0.09, 12), S.armor, [0, 0.6, 0]);
+-  }
+-  r.pipe([[-0.42, 0.63, 0.62], [-0.4, 0.74, 0.54], [-0.34, 0.7, 0.36]], 0.03, S.brass, 6);
+-  r.pipe([[0.42, 0.63, 0.62], [0.4, 0.74, 0.54], [0.28, 0.7, 0.36]], 0.03, S.brass, 6);
+-  r.add(slab(0.34, 0.4, 0.34, 0.09, 0.03, 0.85), T.pale, [0.62, 0.34, -0.52]);
+-  const d = r.on('dish');
+-  d.add(cylinder(0.05, 0.08, 0.12, 8), S.gunmetal, [0.62, 0.6, -0.52]);
+-  dish(d.frame([0.62, 0, -0.52]), [0, 0.74, 0.01], 0.2, 0.6, T.pale, 12);
+-  r.on('lamps').add(rod(0.03, 0.05, 6), S.lightRed, [0.7, 0.17, 0.34]).add(rod(0.03, 0.05, 6), S.lightRed, [-0.62, 0.17, -0.66]);
+-  return b.build({ height: 1.1, radius: 1.05 }, (p, s) => {
+-    p.crown.ry = s.time * (0.4 + s.busy * 11);
+-    p.dish.ry = s.time * 0.7;
+-    p.fluid.sy = 0.85 + 0.12 * Math.sin(s.time * (1.2 + s.busy * 4)) + s.busy * 0.1;
++}
++
++/** Research add-on: a domed scanner head with a green lens, a specimen tank behind it and a swept mast over the top. */
++export function techLab(): Model {
++  const b = new HullBuilder();
++  const YAW = -0.42;
++  const NECK: Vec3 = [0.1, 0.62, 0.02];
++  b.part('body').part('head', NECK).part('lens', NECK).part('serum', NECK).part('screens').part('lamps');
++  const put: Put = (g, s) => { b.add('body', g, s); };
++  // Shapes are built around +Y, then leaned toward the front (head) or the back right (tank)
++  const lean = (part: string, pitch: number, yaw: number, lift = 0): Put => (g, s) => {
++    b.add(part, g.rotateX(pitch).rotateY(yaw).translate(NECK[0], NECK[1] + lift, NECK[2]), s);
++  };
++
++  undercarriage();
++  umbilicals(put, [[[0.05, 0.36, -0.28], [-0.3, 0.38, -0.36]], [[0.0, 0.34, 0.12], [-0.42, 0.4, 0.14]]]);
++  head();
++  tank();
++  mast();
++
++  return b.build({ height: 1.32, radius: 1.05 }, (p, s) => {
++    // The head searches slowly and nods into its work; its lens turns in the collar
++    const nod = Math.sin(s.time * 0.55) * 0.14;
++    p.head.ry = nod;
++    p.lens.ry = nod;
++    p.head.rx = p.lens.rx = Math.sin(s.time * 0.8) * 0.03 + s.busy * 0.05 * Math.sin(s.time * 3);
++    const pulse = 0.5 + 0.5 * Math.sin(s.time * (1.4 + s.busy * 5));
++    p.serum.sx = p.serum.sy = p.serum.sz = 0.985 + 0.015 * pulse;
++    p.screens.y = s.busy > 0.5 && blink(s.time, 0.5, 0.2, s.seed) ? -0.02 : 0;
+     p.lamps.y = blink(s.time, 1.3, 0.45, s.seed) ? 0 : -0.05;
+   });
++
++  function undercarriage(): void {
++    const turn = (g: BufferGeometry): BufferGeometry => g.rotateY(YAW).translate(0.06, 0, 0);
++    // Two heavy skids with ochre trim, a team-coloured apron between them
++    for (const s of [1, -1]) {
++      const x = 0.44 * s;
++      const shoe: P2[] = [[x - 0.17, 0.72], [x + 0.17, 0.72], [x + 0.24, 0.62], [x + 0.24, -0.62], [x + 0.17, -0.74], [x - 0.17, -0.74], [x - 0.24, -0.62], [x - 0.24, 0.62]];
++      const layers = courses(shoe, [[0, 0.03], [0.02, 0], [0.16, 0], [0.25, 0.07]]);
++      put(turn(skin(layers)), SLATE);
++      const top = Face.floor(x - 0.15, x + 0.15, -0.6, 0.58, 0.25);
++      for (const [t0, t1, surface] of [[0, 0.26, DECK], [0.28, 0.5, GREY], [0.52, 0.74, GREY], [0.76, 1, DECK]] as const) put(turn(top.plate(0, t0, 1, t1, { h: 0.03, cut: 0.03 })), surface);
++      for (const t of [0.13, 0.88]) {
++        put(turn(top.plate(0.2, t - 0.05, 0.8, t + 0.05, { h: 0.045, margin: 0 })), OCHRE);
++        put(turn(top.stud(cylinder(0.03, 0.036, 0.03, 8), 0, top.local(0.5, t)[1], 0.055)), S.gunmetal);
++      }
++      for (const i of [0, 1, 2, 7]) {
++        const f = Face.between(layers[1], layers[2], i);
++        put(turn(f.plate(0.08, 0.15, 0.92, 0.85, { h: 0.015 })), i === 2 ? S.armor : GREY);
++      }
++      const flank = s > 0 ? 2 : 6;
++      for (const i of [0, 1, 7]) put(turn(Face.between(layers[2], layers[3], i).plate(0.05, 0.08, 0.95, 0.95, { h: 0.02 })), GREY);
++      const bank = Face.between(layers[2], layers[3], flank);
++      for (const [s0, s1, surface] of [[0.02, 0.3, GREY], [0.32, 0.68, S.armor], [0.7, 0.98, GREY]] as const) put(turn(bank.plate(s0, 0.06, s1, 0.95, { h: 0.024 })), surface);
++      put(turn(Face.between(layers[2], layers[3], 8 - flank).plate(0.02, 0.06, 0.98, 0.95, { h: 0.015 })), S.steel);
++      const outer = Face.between(layers[1], layers[2], flank);
++      for (const t of [0.18, 0.5, 0.82]) put(turn(outer.seat(block(0.1, 0.16, 0.07, { bevel: 0.015 }), outer.local(t, 0.5)[0], 0, 0.02)), S.steel);
++    }
++    const apron: P2[] = [[-0.26, 0.6], [0.26, 0.6], [0.26, -0.58], [-0.26, -0.58]];
++    const slope = courses(apron, [[0.04, 0], [0.12, 0], [0.32, [0.3, 0, 0.24, 0]]]);
++    put(turn(skin(slope)), SLATE);
++    const ramp = Face.between(slope[1], slope[2], 0);
++    put(turn(ramp.plate(0.04, 0.02, 0.48, 0.98, { h: 0.03 })), S.armor);
++    put(turn(ramp.plate(0.52, 0.02, 0.96, 0.98, { h: 0.03 })), S.armor);
++    const rear = Face.between(slope[1], slope[2], 2);
++    put(turn(rear.plate(0.04, 0.02, 0.96, 0.98, { h: 0.03 })), S.armor);
++    put(turn(cylinder(0.3, 0.36, 0.14, 16).translate(0, 0.34, 0.02)), S.steel);
++    put(turn(cylinder(0.235, 0.235, 0.05, 16).translate(0, 0.42, 0.02)), SERUM);
++    put(turn(cylinder(0.27, 0.22, 0.12, 16).translate(0, 0.49, 0.02)), SLATE);
++    for (const s of [1, -1]) {
++      put(turn(strut([0.4 * s, 0.26, 0.28], [0.2 * s, 0.56, 0.1], 0.035, 8)), S.steel);
++      put(turn(strut([0.4 * s, 0.26, 0.28], [0.3 * s, 0.41, 0.19], 0.05, 8)), OCHRE);
++      put(turn(strut([0.4 * s, 0.26, -0.3], [0.2 * s, 0.56, -0.12], 0.035, 8)), S.steel);
++    }
++  }
++
++  function head(): void {
++    const add = lean('head', 1.02, YAW);
++    add(prism(octagon(0.29, 0.13), [[-0.12, 0.05], [-0.06, 0], [0.08, 0]]), SLATE);
++    add(cylinder(0.33, 0.27, 0.05, 16).translate(0, 0.075, 0), S.steel);
++    const rings = [level(octagon(0.43, 0.2), 0.09), level(octagon(0.445, 0.2), 0.12), level(octagon(0.445, 0.2), 0.2), level(octagon(0.35, 0.145), 0.38), level(octagon(0.215, 0.09), 0.48)];
++    add(skin(rings), SLATE);
++    // Rim bands, then plates: team colour on the diagonals, grey guards on the axes
++    for (let i = 0; i < 8; i++) {
++      const rim = Face.between(rings[1], rings[2], i);
++      add(rim.plate(0.03, 0.05, 0.97, 0.95, { h: 0.018 }), i % 2 ? S.armorDark : DECK);
++      const low = Face.between(rings[2], rings[3], i);
++      const high = Face.between(rings[3], rings[4], i);
++      if (i % 2) {
++        add(low.plate(0, 0.03, 1, 1, { h: 0.03, margin: 0.01 }), S.armor);
++        add(high.plate(0, 0, 1, 0.96, { h: 0.03, margin: 0.01 }), S.armor);
++        low.bolts(add, S.steel, low.span(0, 0.03, 1, 1), 0.03, 0.012, 0.045);
++      } else {
++        add(low.plate(0.06, 0.03, 0.94, 1, { h: 0.05, margin: 0.004 }), DECK);
++        add(high.plate(0.06, 0, 0.94, 0.7, { h: 0.045, margin: 0.004 }), DECK);
++        add(low.plate(0.3, 0.25, 0.7, 0.75, { h: 0.062, sink: -0.04, margin: 0 }), i === 4 ? OCHRE : S.gunmetal);
++      }
++    }
++    add(lathe([[0.215, 0.47], [0.215, 0.525], [0.195, 0.545], [0.155, 0.545], [0.14, 0.5], [0, 0.5]], 20, true), S.gunmetal);
++    const eye = lean('lens', 1.02, YAW);
++    eye(lathe([[0.125, 0.5], [0.1, 0.52], [0.055, 0.532], [0, 0.536]], 16), SERUM);
++    eye(lathe([[0.142, 0.5], [0.142, 0.53], [0.118, 0.53], [0.118, 0.5]], 20, true), OCHRE);
++    for (let i = 0; i < 3; i++) eye(chip(0.012, 0.01, 0.05).translate(0, 0.53, 0.095).rotateY((i * Math.PI * 2) / 3), T.black);
++  }
++
++  function tank(): void {
++    const yaw = YAW + 0.62;
++    const add = lean('body', -0.98, yaw);
++    add(cylinder(0.26, 0.29, 0.14, 14).translate(0, 0.19, 0), SLATE);
++    add(cylinder(0.275, 0.275, 0.04, 14).translate(0, 0.285, 0), S.steel);
++    add(rod(0.2, 0.34, 16).translate(0, 0.46, 0), GREENHOUSE);
++    const serum = lean('serum', -0.98, yaw);
++    // Liquid shows between the cage bars
++    for (let i = 0; i < 6; i++) {
++      const a = ((i + 0.5) * Math.PI) / 3;
++      serum(chip(0.085, 0.27, 0.02).translate(0, 0.46, 0.2).rotateY(a), i % 2 ? SERUM : SCREEN);
++      add(block(0.055, 0.36, 0.05, { bevel: 0.012 }).translate(0, 0.46, 0.215).rotateY(a + Math.PI / 6), DECK);
++    }
++    for (const y of [0.4, 0.52]) add(lathe([[0.222, y - 0.012], [0.232, y], [0.222, y + 0.012]], 16, true), S.steel);
++    const cap = [level(octagon(0.25, 0.11), 0.62), level(octagon(0.285, 0.12), 0.645), level(octagon(0.285, 0.12), 0.74), level(octagon(0.24, 0.1), 0.79)];
++    add(skin(cap), SLATE);
++    for (let i = 0; i < 8; i++) add(Face.between(cap[1], cap[2], i).plate(0.06, 0.05, 0.94, 0.95, { h: 0.012 }), i % 2 ? T.black : S.hazard);
++    add(prism(octagon(0.21, 0.09), [[0.78, 0], [0.81, 0], [0.83, 0.02]]), S.armor);
++    add(cylinder(0.085, 0.1, 0.04, 12).translate(0, 0.845, 0), S.gunmetal);
++    add(rod(0.055, 0.02, 12).translate(0, 0.865, 0), SERUM);
++    // Feed lines back to the neck
++    for (const x of [0.2, -0.2]) add(hose([[x * 0.8, 0.1, 0.18], [x, 0.24, 0.29], [x, 0.5, 0.29], [x * 0.9, 0.68, 0.24]], 0.026, 12, 7), S.rubber);
++    // Cradle holding up the far end
++    put(beam([0.28, 0.2, -0.34], [0.24, 0.72, -0.5], 0.16, 0.09, { bevel: 0.02, taper: [0.7, 0.8] }), S.steel);
++  }
++
++  /** Curved blade in the plane of the head, from bottom to tip: [forward, height, half width, half depth]. */
++  function blade(stations: ReadonlyArray<readonly [number, number, number, number]>, side: number, splay: number, surface: Surface, part = 'body'): void {
++    const rings = stations.map(([z, y, w, d], i): Vec3[] => {
++      const [z0, y0] = stations[Math.max(0, i - 1)];
++      const [z1, y1] = stations[Math.min(stations.length - 1, i + 1)];
++      const length = Math.hypot(z1 - z0, y1 - y0) || 1;
++      const ty = (y1 - y0) / length;
++      const tz = (z1 - z0) / length;
++      // Front of the section is X x tangent
++      const at = (x: number, f: number): Vec3 => [x, y - tz * f, z + ty * f];
++      const c = Math.min(w, d) * 0.45;
++      return [at(-w + c, d), at(w - c, d), at(w, d - c), at(w, -d + c), at(w - c, -d), at(-w + c, -d), at(-w, -d + c), at(-w, d - c)];
++    });
++    b.add(part, skin(rings).rotateZ(splay).translate(side, 0, 0).rotateY(YAW - 0.12).translate(NECK[0], NECK[1], NECK[2]), surface);
++  }
++
++  function mast(): void {
++    // Shoulder block, long grey mast sweeping up and back, a shorter team blade on each side
++    const shoulder = (g: BufferGeometry): BufferGeometry => g.rotateY(YAW - 0.12).translate(NECK[0], NECK[1], NECK[2]);
++    put(shoulder(block(0.27, 0.2, 0.26, { bevel: 0.035, taper: [0.8, 0.8] }).translate(0, 0.21, -0.08)), SLATE);
++    put(shoulder(block(0.12, 0.04, 0.1, { bevel: 0.012 }).translate(0, 0.32, 0.0)), OCHRE);
++    blade([[-0.02, 0.24, 0.085, 0.09], [-0.12, 0.42, 0.08, 0.085], [-0.3, 0.57, 0.068, 0.065], [-0.54, 0.67, 0.054, 0.045], [-0.74, 0.7, 0.042, 0.026]], 0, 0, DECK);
++    blade([[0.045, 0.3, 0.045, 0.03], [-0.055, 0.475, 0.042, 0.03], [-0.255, 0.625, 0.036, 0.022], [-0.48, 0.715, 0.028, 0.02]], 0, 0, T.pale);
++    for (const s of [1, -1]) {
++      blade([[-0.04, 0.2, 0.028, 0.1], [-0.13, 0.36, 0.03, 0.09], [-0.28, 0.5, 0.024, 0.055], [-0.42, 0.57, 0.014, 0.02]], 0.115 * s, -0.12 * s, S.armor);
++    }
++    b.add('lamps', shoulder(rod(0.022, 0.03, 8, 0.014).translate(0, 0.745, -0.68)), S.lightRed);
++    put(shoulder(cylinder(0.03, 0.034, 0.02, 8).translate(0, 0.727, -0.68)), S.gunmetal);
++
++    // Side panniers: armoured wings with a readout on the upper face
++    for (const s of [1, -1]) {
++      const a: Vec3 = [0.41 * s, -0.01, -0.04];
++      const wing: P2[] = [[-0.13, 0.2], [0.13, 0.2], [0.17, 0.1], [0.1, -0.34], [-0.1, -0.34], [-0.17, 0.1]];
++      const rings = courses(wing, [[-0.07, 0.03], [-0.05, 0], [0.03, 0], [0.07, 0.035]]);
++      const place = (g: BufferGeometry): BufferGeometry => shoulder(g.rotateX(-0.25).rotateZ(-0.5 * s).translate(a[0] + 0.1 * s, a[1] + 0.06, a[2] - 0.02));
++      put(place(skin(rings)), S.armor);
++      const face = Face.floor(-0.09, 0.09, -0.16, 0.13, 0.07);
++      put(place(face.plate(0, 0, 1, 1, { h: 0.012, cut: 0.03, margin: 0 })), S.gunmetal);
++      b.add('screens', place(face.plate(0.14, 0.45, 0.86, 0.88, { h: 0.02, margin: 0 })), SCREEN);
++      for (let i = 0; i < 3; i++) put(place(face.plate(0.14, 0.1 + i * 0.1, 0.86 - i * 0.2, 0.16 + i * 0.1, { h: 0.02, margin: 0 })), i ? S.steel : OCHRE);
++      put(shoulder(strut([0.16 * s, 0.02, 0], [0.46 * s, 0.03, -0.06], 0.055, 8)), S.steel);
++    }
++  }
+ }
+ 
+-/** Power add-on: two banded cylinders whose glowing coils light in turn. */
++/** Power add-on: a heavy domed cell on a ring of buttresses, its core glowing between four coolant columns. */
+ export function reactor(): Model {
+-  const b = new ModelBuilder();
+-  b.part('body').part('capL', [0.42, 0.96, 0]).part('capR', [-0.36, 0.96, 0]).part('coilL', [0.42, 0.55, 0]).part('coilR', [-0.36, 0.55, 0]).part('lamps', [0, 0.3, 0]);
+-  const r = new Rig(b, 'body');
+-  footing(r);
+-  r.add(slab(1.5, 0.16, 1.1, 0.24, 0.03), S.armorDark, [0.03, 0.22, 0]);
+-  for (const [x, cap, coil] of [[0.42, 'capL', 'coilL'], [-0.36, 'capR', 'coilR']] as const) {
+-    const f = r.frame([x, 0, 0]);
+-    f.add(cylinder(0.33, 0.38, 0.14, 20), S.gunmetal, [0, 0.34, 0]);
+-    f.add(rod(0.25, 0.54, 18), S.frame, [0, 0.62, 0]);
+-    for (const y of [0.5, 0.64, 0.78]) r.on(coil).add(lathe([[0.26, -0.035], [0.292, -0.025], [0.292, 0.025], [0.26, 0.035]], 20, true), POWER, [x, y, 0]);
+-    radial(4, Math.PI / 4, (a) => f.frame([0, 0, 0], a).add(block(0.13, 0.6, 0.09, { bevel: 0.025 }), T.pale, [0, 0.62, 0.31]));
+-    f.add(lathe([[0.27, 0.86], [0.36, 0.88], [0.36, 0.96], [0.3, 1.02], [0.18, 1.02]], 20, true), S.armor);
+-    f.add(rod(0.19, 0.02, 14), T.black, [0, 0.99, 0]);
+-    const c = r.on(cap).frame([x, 0, 0]);
+-    radial(5, 0, (a) => c.add(chip(0.07, 0.02, 0.15), T.pale, [Math.sin(a) * 0.1, 1.02, Math.cos(a) * 0.1], [0, a, 0.4]));
+-    c.add(rod(0.05, 0.05, 8), POWER, [0, 1.03, 0]);
+-  }
+-  // Bridge between the cells, feeder pipes and control box
+-  r.add(block(0.22, 0.2, 0.3, { bevel: 0.03 }), S.hazard, [0.03, 0.72, 0]);
+-  for (const s of [1, -1]) r.pipe([[0.42, 0.34, 0.42 * s], [0.3, 0.42, 0.62 * s], [-0.24, 0.42, 0.62 * s], [-0.36, 0.34, 0.42 * s]], 0.045, s > 0 ? S.brass : S.steel, 6);
+-  hazard(r, [0, 0.155, 0.78], 0.9, 0.07);
+-  r.add(block(0.26, 0.24, 0.18, { bevel: 0.03, taper: [1, 0.6] }), S.armor, [0.03, 0.4, 0.6]);
+-  r.add(chip(0.16, 0.05, 0.02), T.windowBlue, [0.03, 0.42, 0.685], [-0.3, 0, 0]);
+-  for (const [x, z] of [[0.7, 0.6], [0.7, -0.6]] as const) r.on('lamps').add(rod(0.03, 0.05, 6), S.lightRed, [x, 0.17, z]);
+-  return b.build({ height: 1.1, radius: 1.05 }, (p, s) => {
++  const b = new HullBuilder();
++  const X = 0.08;
++  const DOME = 0.93;
++  const LIFT = 0.13;
++  b.part('body').part('dome', [X, 1.13, 0]).part('iris', [X, 1.48, 0], 'dome').part('core', [X, 0.7, 0]).part('rotor', [X, 0.7, 0]).part('lamps', [X, 1.3, 0], 'dome');
++  const on = (part: string): Put => (g, s) => { b.add(part, g.translate(X, 0, 0), s); };
++  const put = on('body');
++  base();
++  umbilicals((g, s) => { b.add('body', g, s); }, [[[-0.3, 0.3, -0.36], [-0.56, 0.38, -0.39]], [[-0.3, 0.3, 0.12], [-0.6, 0.38, 0.12]]]);
++  core();
++  dome();
++
++  return b.build({ height: 1.55, radius: 1.05 }, (p, s) => {
+     const rate = 1.4 + s.busy * 5;
+-    p.coilL.sx = p.coilL.sz = 1.0 + 0.04 * Math.sin(s.time * rate) + 0.02 * s.busy;
+-    p.coilR.sx = p.coilR.sz = 1.0 - 0.04 * Math.sin(s.time * rate) + 0.02 * s.busy;
+-    p.capL.ry = s.time * (0.6 + s.busy * 10);
+-    p.capR.ry = -s.time * (0.6 + s.busy * 10);
++    const pulse = Math.sin(s.time * rate);
++    p.dome.y = s.busy * (0.035 + 0.012 * pulse);
++    p.iris.ry = s.time * (0.3 + s.busy * 3);
++    p.core.sx = p.core.sz = 1 + 0.012 * pulse + 0.02 * s.busy;
++    p.rotor.ry = -s.time * (0.5 + s.busy * 7);
+     p.lamps.y = blink(s.time, 1.5, 0.45, s.seed) ? 0 : -0.05;
+   });
++
++  function base(): void {
++    put(prism(octagon(0.62, 0.3), [[0, 0], [0.12, 0], [0.2, 0.08]]), S.frame);
++    // Four faceted buttresses on the diagonals
++    for (let i = 0; i < 4; i++) {
++      const a = Math.PI / 4 + (i * Math.PI) / 2;
++      const boot: P2[] = [[-0.26, 0.86], [0.26, 0.86], [0.37, 0.7], [0.25, 0.4], [-0.25, 0.4], [-0.37, 0.7]];
++      const rings = courses(boot, [[0, 0.02], [0.03, 0], [0.2, 0], [0.4, [0.17, 0.13, 0.05, 0, 0.05, 0.13]], [0.43, [0.2, 0.16, 0.08, 0.02, 0.08, 0.16]]]);
++      const add: Put = (g, s) => put(g.rotateY(a), s);
++      add(skin(rings), GREY);
++      for (const k of [0, 1, 5]) {
++        const f = Face.between(rings[2], rings[3], k);
++        add(f.plate(0.03, 0.05, 0.97, 0.96, { h: 0.025 }), k ? DECK : T.pale);
++        f.bolts(add, S.steel, f.span(0.03, 0.05, 0.97, 0.96), 0.025, 0.012, 0.04);
++        add(Face.between(rings[1], rings[2], k).plate(0.06, 0.15, 0.94, 0.85, { h: 0.015 }), k ? SLATE : DECK);
++      }
++      // Access hatch with a painted warning bar on the outer slope
++      const slope = Face.between(rings[2], rings[3], 0);
++      add(slope.plate(0.3, 0.22, 0.7, 0.66, { h: 0.036, sink: -0.015, margin: 0, cut: 0.025 }), SLATE);
++      add(slope.plate(0.36, 0.38, 0.64, 0.5, { h: 0.045, sink: -0.025, margin: 0 }), S.steel);
++      for (let k = 0; k < 4; k++) add(slope.plate(0.2 + k * 0.16, 0.76, 0.28 + k * 0.16, 0.86, { h: 0.029, bevel: 0.002, sink: -0.015, margin: 0 }), OCHRE);
++      const top = Face.floor(-0.16, 0.16, 0.44, 0.62, 0.43);
++      add(top.plate(0, 0, 1, 1, { h: 0.025, cut: 0.03 }), SLATE);
++      for (const x of [-0.09, 0, 0.09]) add(chip(0.045, 0.012, 0.1).translate(x, 0.458, 0.53), S.steel);
++    }
++    // Team-coloured pods between them, each with a charge readout
++    for (let i = 0; i < 4; i++) {
++      const add: Put = (g, s) => put(g.rotateY((i * Math.PI) / 2), s);
++      const pod: P2[] = [[-0.09, 0.84], [0.09, 0.84], [0.14, 0.74], [0.14, 0.44], [-0.14, 0.44], [-0.14, 0.74]];
++      const rings = courses(pod, [[0, 0.01], [0.02, 0], [0.24, 0], [0.42, [0.14, 0.09, 0.02, 0, 0.02, 0.09]], [0.45, [0.17, 0.11, 0.04, 0.02, 0.04, 0.11]]]);
++      add(skin(rings), S.armor);
++      const f = Face.between(rings[1], rings[2], 0);
++      add(f.plate(0.12, 0.08, 0.88, 0.92, { h: 0.012, margin: 0 }), S.gunmetal);
++      add(f.plate(0.25, 0.5, 0.75, 0.84, { h: 0.02, margin: 0 }), SERUM);
++      for (let k = 0; k < 3; k++) add(f.plate(0.25, 0.14 + k * 0.1, 0.75, 0.2 + k * 0.1, { h: 0.02, margin: 0 }), S.steel);
++      const brow = Face.between(rings[2], rings[3], 0);
++      add(brow.plate(0.2, 0.2, 0.8, 0.85, { h: 0.012, margin: 0 }), S.armorDark);
++    }
++  }
++
++  function core(): void {
++    put(cylinder(0.36, 0.4, 0.26, 20).translate(0, 0.32, 0), SLATE);
++    put(lathe([[0.37, 0.44], [0.41, 0.46], [0.41, 0.5], [0.36, 0.52]], 20, true), S.steel);
++    const glow = on('core');
++    glow(rod(0.27, 0.55, 20).translate(0, 0.785, 0), GREENHOUSE);
++    for (const y of [0.57, 0.68, 0.79, 0.9, 1.01]) glow(lathe([[0.275, y - 0.03], [0.3, y - 0.02], [0.3, y + 0.02], [0.275, y + 0.03]], 20, true), SERUM);
++    const spin = on('rotor');
++    for (let i = 0; i < 6; i++) spin(block(0.05, 0.53, 0.045, { bevel: 0.01 }).translate(0, 0.785, 0.325).rotateY((i * Math.PI) / 3), S.gunmetal);
++    put(lathe([[0.3, 1.05], [0.4, 1.08], [0.4, 1.12], [0.3, 1.13]], 20, true), S.steel);
++    // Coolant columns under the dome's four clamps, each with a hazard-framed service box
++    for (let i = 0; i < 4; i++) {
++      const add: Put = (g, s) => put(g.rotateY((i * Math.PI) / 2), s);
++      add(cylinder(0.085, 0.095, 0.36, 10).translate(0, 0.6, 0.47), SLATE);
++      add(lathe([[0.09, 0.5], [0.105, 0.51], [0.105, 0.54], [0.09, 0.55]], 10, true), S.steel);
++      add(rod(0.058, 0.4, 10).translate(0, 0.94, 0.47), S.steel);
++      add(cylinder(0.08, 0.075, 0.06, 10).translate(0, 0.8, 0.47), S.brass);
++      if (i === 0 || i === 1) {
++        add(block(0.24, 0.24, 0.12, { bevel: 0.025 }).translate(0, 0.58, 0.585), OCHRE);
++        add(block(0.17, 0.17, 0.02, { bevel: 0.006 }).translate(0, 0.58, 0.648), DECK);
++        for (const s of [1, -1]) add(chip(0.03, 0.1, 0.012).translate(0.045 * s, 0.58, 0.662), T.black);
++        add(chip(0.05, 0.025, 0.012).translate(0, 0.632, 0.662), SERUM);
++      }
++      add(strut([0.17, 0.44, 0.42], [0.13, 1.1, 0.4], 0.024, 7), S.brass);
++    }
++  }
++
++  function dome(): void {
++    const seat = on('dome');
++    const add: Put = (g, s) => seat(g.scale(DOME, 1, DOME).translate(0, LIFT, 0), s);
++    const rings = [level(octagon(0.42, 0.2), 0.95), level(octagon(0.61, 0.26), 1.0), level(octagon(0.64, 0.27), 1.05), level(octagon(0.62, 0.26), 1.13), level(octagon(0.48, 0.2), 1.28), level(octagon(0.27, 0.115), 1.37)];
++    add(skin(rings), SLATE);
++    for (let i = 0; i < 8; i++) {
++      const wall = Face.between(rings[2], rings[3], i);
++      const low = Face.between(rings[3], rings[4], i);
++      const high = Face.between(rings[4], rings[5], i);
++      if (i % 2) {
++        // Broad team plates on the diagonals
++        add(wall.plate(0.02, 0, 0.98, 1, { h: 0.035, margin: 0.008 }), S.armor);
++        add(low.plate(0.02, 0, 0.98, 1, { h: 0.035, margin: 0.008 }), S.armor);
++        add(high.plate(0.02, 0, 0.98, 0.72, { h: 0.035, margin: 0.008 }), S.armor);
++        low.bolts(add, S.steel, low.span(0.02, 0, 0.98, 1), 0.035, 0.013, 0.05);
++        add(low.plate(0.32, 0.3, 0.68, 0.72, { h: 0.045, sink: -0.025, margin: 0 }), S.armorDark);
++        add(Face.between(rings[1], rings[2], i).plate(0.05, 0.1, 0.95, 0.9, { h: 0.014 }), GREY);
++      } else {
++        // Grey spokes with a clamp gripping the coolant column
++        add(low.plate(0.08, 0, 0.92, 1, { h: 0.05, margin: 0.004 }), DECK);
++        add(low.plate(0.24, 0.16, 0.76, 0.8, { h: 0.062, sink: -0.04, margin: 0, cut: 0.03 }), GREY);
++        for (const t of [0.34, 0.48, 0.62]) add(low.plate(0.34, t - 0.035, 0.66, t + 0.035, { h: 0.07, sink: -0.05, margin: 0 }), S.gunmetal);
++        add(high.plate(0.08, 0, 0.92, 0.8, { h: 0.045, margin: 0.004 }), DECK);
++        add(high.plate(0.3, 0.18, 0.7, 0.55, { h: 0.058, sink: -0.035, margin: 0 }), SCREEN);
++        const claw: Put = (g, s) => add(g.rotateY((i / 2) * (Math.PI / 2)), s);
++        for (const s of [1, -1]) claw(block(0.075, 0.27, 0.16, { bevel: 0.02, taper: [1, 1.15] }).translate(0.145 * s, 0.99, 0.61), S.armor);
++        claw(block(0.36, 0.09, 0.2, { bevel: 0.025, taper: [0.94, 0.7], shear: [0, -0.03] }).translate(0, 1.155, 0.6), S.armor);
++        claw(block(0.19, 0.26, 0.15, { bevel: 0.025 }).translate(0, 0.985, 0.59), S.gunmetal);
++        for (let k = 0; k < 3; k++) claw(chip(0.13, 0.018, 0.016).translate(0, 0.94 + k * 0.045, 0.667), S.steel);
++        claw(cylinder(0.05, 0.06, 0.05, 10).translate(0, 0.84, 0.56), OCHRE);
++      }
++    }
++    for (const s of [1, -1]) {
++      add(cylinder(0.026, 0.032, 0.025, 8).translate(0.55 * s, 1.262, 0), S.gunmetal);
++      on('lamps')(rod(0.019, 0.035, 8, 0.012).translate(0.55 * s, 1.282, 0), S.lightRed);
++    }
++    // Lens well
++    add(lathe([[0.27, 1.35], [0.265, 1.4], [0.235, 1.42], [0.19, 1.42], [0.175, 1.37], [0, 1.37]], 24, true), GREY);
++    const turn = on('iris');
++    const iris: Put = (g, s) => turn(g.scale(DOME, 1, DOME).translate(0, LIFT, 0), s);
++    iris(lathe([[0.172, 1.37], [0.172, 1.4], [0.14, 1.4], [0.14, 1.37]], 24, true), OCHRE);
++    iris(lathe([[0.125, 1.372], [0.1, 1.39], [0.05, 1.402], [0, 1.405]], 18), SERUM);
++    for (let i = 0; i < 4; i++) iris(chip(0.03, 0.012, 0.07).translate(0, 1.402, 0.1).rotateY((i * Math.PI) / 2), S.gunmetal);
++    for (let i = 0; i < 8; i++) add(cylinder(0.012, 0.015, 0.014, 6, 0).translate(0, 1.425, 0.213).rotateY((i * Math.PI) / 4 + 0.39), S.steel);
++  }
+ }
+ 
+ /** Rally beacon: tripod projector with a floating marker and turning pennants. */
+diff --git a/src/render3d/models/structures/terran/barracks.ts b/src/render3d/models/structures/terran/barracks.ts
+index 3756403..d42ded5 100644
+--- a/src/render3d/models/structures/terran/barracks.ts
++++ b/src/render3d/models/structures/terran/barracks.ts
+@@ -1,118 +1,379 @@
+-import { block, cylinder, ModelBuilder, plate, S, type Model } from '../../../kit';
+-import { antenna, blink, chip, digits, fanBlades, fanWell, hazard, lamp, loft, railing, Rig, rod, roofPlate, slab, T, vent } from './parts';
++import type { BufferGeometry } from 'three';
++import { block, cylinder, lathe, S, tint, type Model, type Surface, type Vec3 } from '../../../kit';
++import { blink, chip, digits, fanBlades, fanWell, Rig, rod, T } from './parts';
++import { beam, courses, Face, hose, HullBuilder, inset, prism, skin, strut, type P2 } from './plating';
+ 
+-/** Fortified troop hall: ridged armour roof, twin gate towers and a tall blast door that opens onto a ramp. */
++const OCHRE = tint(S.hazard, 0xb97e1e, { metal: 0.45 });
++const SLATE = tint(S.gunmetal, 0x434a53, { metal: 0.62 });
++const DECK = tint(S.hull, 0x8f959a, { metal: 0.5 });
++const GREY = tint(S.hull, 0x5d646b, { metal: 0.6 });
++const HEAT = tint(S.lightWarm, 0xff7a24, { glow: 1.7 });
++
++/** Outline of the right-hand troop wing seen from above: [x, z], front left corner first. */
++const WING: readonly P2[] = [[0.66, 1.12], [1.02, 1.12], [1.26, 0.84], [1.26, -0.56], [0.52, -0.56], [0.52, 0.96]];
++const TOWER: readonly P2[] = [[0.6, -0.5], [1.24, -0.5], [1.32, -0.58], [1.32, -1.24], [1.24, -1.32], [0.62, -1.32], [0.52, -1.22], [0.52, -0.58]];
++const PROW: readonly P2[] = [[-0.26, 1.2], [0.26, 1.2], [0.41, 1.02], [0.41, -0.8], [-0.41, -0.8], [-0.41, 1.02]];
++
++/**
++ * Troop drop hall on four landing pads: two armoured wings either side of a grey prow with a lit bridge,
++ * louvred engine stacks at the back corners, a pair of lamp fins, and a sunken muster bay in the roof.
++ */
+ export function barracks(): Model {
+-  const b = new ModelBuilder();
++  const b = new HullBuilder();
+   b.part('body')
+-    .part('doorL', [0.24, 0.4, 1.08]).part('doorR', [-0.24, 0.4, 1.08])
+-    .part('scanL', [0.92, 1.62, 0.86]).part('scanR', [-0.92, 1.62, 0.86])
+-    .part('fan', [0, 1.56, -0.82]).part('lamps', [0, 1.5, 0]).part('gateLamps', [0, 1.02, 1.2])
+-    .part('liftL', [1.16, 0.9, -0.35]).part('liftR', [-1.16, 0.9, -0.35]);
++    .part('door', [0, 0.58, 1.2]).part('heat', [0, 0, 0])
++    .part('hatchR', [0, 1.3, 0]).part('hatchL', [0, 1.3, 0]).part('hoist', [0, 1.2, 0])
++    .part('scanR', [0.84, 1.3, 0.86]).part('scanL', [-0.84, 1.3, 0.86])
++    .part('fan', [0, 1.08, -1.02]).part('lamps').part('gateLamps');
+   const r = new Rig(b, 'body');
++  const one = (g: BufferGeometry, s: Surface, part = 'body'): void => { b.add(part, g, s); };
++  const both = (g: BufferGeometry, s: Surface, part = 'body', other: string | true = true): void => { b.add(part, g, s, {}, other); };
++  const at = (g: BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): BufferGeometry => g.rotateZ(rz).rotateX(rx).rotateY(ry).translate(x, y, z);
++
++  wings();
++  stacks();
++  prow();
++  roofBay();
++  stern();
++  for (const [x, z, spin] of [[1.05, 1.04, 0.3], [1.06, -1.05, 0.5]] as const) landingPad(x, z, spin);
++  legs();
+ 
+-  // Foundation and walls
+-  r.add(loft([[0, 2.72, 2.6, 0.32], [0.1, 2.72, 2.6, 0.32], [0.15, 2.62, 2.5, 0.3]]), S.gunmetal, [0, 0, -0.04]);
+-  r.add(loft([[0.1, 2.3, 2.1, 0.26], [0.8, 2.3, 2.1, 0.26], [0.95, 2.16, 1.96, 0.24]]), T.pale, [0, 0, -0.2]);
+-  r.add(loft([[0.52, 2.36, 2.16, 0.28], [0.54, 2.4, 2.2, 0.29], [0.62, 2.4, 2.2, 0.29], [0.64, 2.36, 2.16, 0.28]]), S.gunmetal, [0, 0, -0.2]);
+-  for (const s of [1, -1]) {
+-    const side = r.frame([0, 0, -0.2], (Math.PI / 2) * s);
+-    // Sloped buttress armour down each flank, ammunition lifts between them
+-    for (const z of [-0.72, 0.62]) {
+-      side.add(block(0.42, 0.78, 0.34, { bevel: 0.05, taper: [0.85, 0.35], shear: [0, -0.09] }), S.armor, [z, 0.5, 1.2]);
+-      side.add(chip(0.2, 0.04, 0.03), T.windowBlue, [z, 0.66, 1.235], [-0.5, 0, 0]);
+-    }
+-    side.add(block(0.72, 0.62, 0.12, { bevel: 0.03 }), S.gunmetal, [-0.05, 0.44, 1.17]);
+-    for (let i = 0; i < 3; i++) side.add(block(0.14, 0.4, 0.08, { bevel: 0.02 }), S.steel, [-0.25 + i * 0.2, 0.42, 1.25]);
+-    r.on(s > 0 ? 'liftL' : 'liftR').frame([0, 0, -0.2], (Math.PI / 2) * s).add(block(0.6, 0.09, 0.14, { bevel: 0.02 }), S.hazard, [-0.05, 0.7, 1.24]);
++  return b.build({ height: 1.95, radius: 1.6 }, (p, s) => {
++    const busy = s.busy;
++    p.door.sy = 1 - 0.86 * busy * (0.96 + 0.04 * Math.sin(s.time * 1.7));
++    p.hatchR.x = 0.1 * busy;
++    p.hatchL.x = -p.hatchR.x;
++    p.hoist.z = Math.sin(s.time * (0.25 + busy * 0.5)) * 0.24;
++    p.scanR.ry = Math.sin(s.time * 0.7) * 0.8 + 0.2;
++    p.scanL.ry = Math.sin(s.time * 0.6 + 2) * 0.8 - 0.2;
++    p.fan.ry = s.time * (1 + busy * 10);
++    // Glow plates sit just under their grilles and rise into view while the hall is working
++    p.heat.y = -0.03 + 0.03 * busy;
++    p.lamps.y = blink(s.time, 1.8, 0.4, s.seed) ? 0 : -0.045;
++    p.gateLamps.z = busy > 0.5 && blink(s.time, 0.7, 0.5) ? 0 : -0.03;
++  });
++
++  function wings(): void {
++    both(prism(WING, [[0.24, 0.17], [0.32, 0.1], [0.4, 0.1]]), S.frame);
++    both(prism(WING, [[0.35, [0.06, 0.06, 0.06, 0.1, 0.12, 0.06]], [0.37, [0.03, 0.03, 0.03, 0.1, 0.12, 0.03]], [0.41, [0.03, 0.03, 0.03, 0.1, 0.12, 0.03]], [0.44, [0.07, 0.07, 0.07, 0.1, 0.12, 0.07]]]), OCHRE);
++    const chin = courses(WING, [[0.43, 0.07], [0.45, 0.045], [0.58, 0.045], [0.62, 0.085]]);
++    both(skin(chin), T.pale);
++    // Bridge window wrapped round the nose, under the brow of the armour
++    const glass = courses(WING, [[0.6, 0.08], [0.76, 0.05]]);
++    both(skin(glass), T.black);
++    for (const [side, count] of [[0, 3], [1, 2], [5, 1]] as const) {
++      const f = Face.between(glass[0], glass[1], side);
++      for (let i = 0; i < count; i++) both(f.plate((i + 0.02) / count, 0.12, (i + 0.98) / count, 0.86, { h: 0.012, margin: 0.012 }), T.window);
++    }
++    const shell = courses(WING, [[0.72, 0.03], [0.74, 0.02], [1.02, 0.02], [1.18, [0.12, 0.12, 0.12, 0.02, 0.05, 0.08]]]);
++    both(skin(shell), S.frame);
++    const wall = (side: number): Face => Face.between(shell[1], shell[2], side);
++    const slope = (side: number): Face => Face.between(shell[2], shell[3], side);
++
++    // Nose: brow plates left and right of the clamp, and the clamp itself
++    const nose = wall(0);
++    both(nose.plate(0, 0, 0.24, 1, { h: 0.035 }), S.armor);
++    both(nose.plate(0.76, 0, 1, 1, { h: 0.035 }), S.armor);
++    both(slope(0).plate(0, 0, 0.24, 1, { h: 0.035 }), S.armor);
++    both(slope(0).plate(0.76, 0, 1, 1, { h: 0.035 }), S.armor);
++    both(at(block(0.2, 0.36, 0.1, { bevel: 0.025, taper: [0.85, 0.8] }), 0.84, 0.95, 1.13), SLATE);
++    both(at(block(0.18, 0.09, 0.3, { bevel: 0.025 }), 0.84, 1.18, 1.02, 0.25), SLATE);
++    both(at(chip(0.09, 0.13, 0.02), 0.84, 0.95, 1.175), T.black);
++    for (const y of [0.91, 0.95, 0.99]) both(at(chip(0.09, 0.014, 0.03), 0.84, y, 1.178), S.steel);
++    both(at(block(0.13, 0.03, 0.03, { bevel: 0.008 }), 0.84, 1.05, 1.17), OCHRE);
++
++    for (const side of [1, 5]) {
++      const f = wall(side);
++      both(f.plate(0, 0, 1, 1, { h: 0.035 }), S.armor);
++      f.bolts(both, S.steel, f.span(0, 0, 1, 1), 0.035);
++      both(slope(side).plate(0, 0, 1, 1, { h: 0.035 }), S.armor);
++    }
++
++    // Flank: three plates, a crew door with its slit light, vents low down
++    const flank = wall(2);
++    for (const [s0, s1] of [[0, 0.3], [0.32, 0.56], [0.72, 1]] as const) {
++      both(flank.plate(s0, 0, s1, 1, { h: 0.035, cut: 0.03 }), S.armor);
++      flank.bolts(both, S.steel, flank.span(s0, 0, s1, 1), 0.035, 0.013, 0.045);
++    }
++    both(flank.plate(0.05, 0.3, 0.25, 0.7, { h: 0.048, sink: -0.03 }), S.armorDark);
++    both(flank.plate(0.4, 0.12, 0.44, 0.88, { h: 0.045, sink: -0.03, margin: 0.004 }), T.window);
++    both(flank.plate(0.58, 0, 0.7, 1, { h: 0.02 }), DECK);
++    both(flank.plate(0.6, 0.1, 0.68, 0.66, { h: 0.03 }), SLATE);
++    flank.louvre(both, 0.76, 0.22, 0.96, 0.78, 3, { frame: S.armorDark, slat: S.steel, back: T.black, depth: 0.055, bar: 0.02 });
++    const eaves = slope(2);
++    for (const [s0, s1] of [[0, 0.3], [0.32, 0.56], [0.58, 1]] as const) both(eaves.plate(s0, 0, s1, 1, { h: 0.035 }), S.armor);
++    for (const s of [0.1, 0.2, 0.4, 0.48]) both(eaves.stud(cylinder(0.014, 0.018, 0.02, 6, 0), ...eaves.local(s, 0.5), 0.042), S.steel);
++
++    // Docking sockets for the add-on's clamps
++    const low = Face.between(chin[1], chin[2], 2);
++    for (const z of [0.1, 0.62]) {
++      const [x] = low.local((0.84 - z) / 1.4, 0.5);
++      both(low.seat(block(0.24, 0.2, 0.05, { bevel: 0.02 }), x, -0.01, 0.02), OCHRE);
++      both(low.seat(chip(0.16, 0.12, 0.02), x, -0.01, 0.042), T.black);
++    }
++    both(low.plate(0.62, 0.1, 0.96, 0.9, { h: 0.025 }), SLATE);
++    for (let i = 0; i < 5; i++) both(low.plate(0.65 + i * 0.06, 0.2, 0.685 + i * 0.06, 0.8, { h: 0.04, margin: 0 }), S.steel);
++    both(low.plate(0.31, 0.25, 0.44, 0.75, { h: 0.016 }), DECK);
++
++    // Deck: pale walkway inside, team plates outside, a step up toward the stacks
++    const deck = Face.floor(0.57, 0.8, -0.5, 0.94, 1.18);
++    for (const [t0, t1] of [[0, 0.22], [0.24, 0.56], [0.58, 0.8]] as const) both(deck.plate(0, t0, 1, t1, { h: 0.03 }), DECK);
++    const top = Face.floor(0.82, 1.14, -0.5, 0.96, 1.18);
++    both(top.panel([top.local(0, 0), top.local(0.5, 0), top.local(0.98, 0.14), top.local(0.98, 0.4), top.local(0, 0.4)], { h: 0.05 }), S.armor);
++    both(top.plate(0, 0.42, 1, 0.66, { h: 0.05, cut: 0.03 }), S.armor);
++    top.bolts(both, S.steel, top.span(0, 0.42, 1, 0.66), 0.05);
++    top.louvre(both, 0.24, 0.47, 0.76, 0.61, 3, { frame: S.armorDark, slat: SLATE, back: T.black, depth: 0.075, bar: 0.02 });
++    // Ochre access hatch and lift points on the walkway
++    both(deck.plate(0.18, 0.31, 0.82, 0.45, { h: 0.045, cut: 0.03, margin: 0 }), OCHRE);
++    both(deck.plate(0.3, 0.34, 0.7, 0.42, { h: 0.055, margin: 0 }), SLATE);
++    for (const t of [0.05, 0.17, 0.27, 0.52]) both(deck.stud(cylinder(0.02, 0.026, 0.02, 8, 0), ...deck.local(0.85, t), 0.036), S.steel);
++
++    const step: P2[] = [[0.56, 0.02], [1.13, 0.02], [1.2, -0.05], [1.2, -0.52], [0.56, -0.52]];
++    const rise = courses(step, [[1.14, 0], [1.2, 0], [1.31, [0.12, 0.09, 0.07, 0, 0.03]]]);
++    both(skin(rise), S.frame);
++    both(Face.between(rise[1], rise[2], 0).plate(0, 0, 1, 1, { h: 0.028 }), S.armor);
++    for (const i of [1, 2]) both(Face.between(rise[1], rise[2], i).plate(0, 0, 1, 1, { h: 0.028 }), S.armor);
++    const upper = Face.floor(0.59, 1.13, -0.5, -0.1, 1.31);
++    both(upper.plate(0.52, 0, 1, 1, { h: 0.035, cut: 0.03 }), S.armor);
++    both(upper.plate(0, 0, 0.5, 1, { h: 0.025 }), DECK);
++    upper.bolts(both, S.steel, upper.span(0.52, 0, 1, 1), 0.035);
++    // Recessed coupling block with two cable ends
++    both(at(block(0.17, 0.06, 0.2, { bevel: 0.015 }), 0.72, 1.35, -0.28), SLATE);
++    for (const x of [0.68, 0.76]) both(at(cylinder(0.026, 0.03, 0.05, 8), x, 1.4, -0.28), S.brass);
++    both(hose([[0.68, 1.4, -0.28], [0.67, 1.47, -0.38], [0.68, 1.42, -0.52]], 0.018, 8, 6), S.rubber);
++    both(hose([[0.76, 1.4, -0.28], [0.77, 1.47, -0.38], [0.78, 1.42, -0.52]], 0.018, 8, 6), S.rubber);
++    digits(r, [0.98, 1.232, 0.62], '03', 0.17);
++    for (const x of [-0.94, -1.03]) one(at(chip(0.045, 0.01, 0.2), x, 1.232, 0.62), T.mark);
++    // Flush service hatch and lifting eyes near the nose
++    both(top.plate(0.1, 0.08, 0.46, 0.15, { h: 0.058, sink: -0.03, margin: 0 }), S.armorDark);
++    for (const [s, t] of [[0.1, 0.36], [0.88, 0.36], [0.88, 0.19]] as const) both(top.stud(cylinder(0.013, 0.017, 0.014, 6, 0), ...top.local(s, t), 0.055), S.steel);
++
++    // Searchlight on the clamp
++    for (const [part, s] of [['scanR', 1], ['scanL', -1]] as const) {
++      const add = (g: BufferGeometry, surface: Surface): void => { b.add(part, g, surface); };
++      add(at(cylinder(0.06, 0.075, 0.04, 12), 0.84 * s, 1.25, 0.86), S.steel);
++      for (const x of [0.066, -0.066]) add(at(block(0.02, 0.12, 0.06, { bevel: 0.006 }), 0.84 * s + x, 1.31, 0.86), OCHRE);
++      add(at(cylinder(0.058, 0.044, 0.13, 12), 0.84 * s, 1.335, 0.87, Math.PI / 2 + 0.3), S.steel);
++      add(at(rod(0.046, 0.016, 12), 0.84 * s, 1.314, 0.937, Math.PI / 2 + 0.3), S.lightWarm);
++    }
++
++    // Trench between wing and prow: cross struts and pipework
++    for (const z of [0.7, 0.2, -0.3]) both(at(block(0.2, 0.1, 0.12, { bevel: 0.02 }), 0.46, 0.98, z), S.steel);
++    both(strut([0.465, 0.86, 0.9], [0.465, 0.86, -0.55], 0.032, 8), S.steel);
++    both(strut([0.46, 1.06, 0.55], [0.46, 1.06, -0.55], 0.022, 8), S.steel);
+   }
+ 
+-  // Ridged roof: sloping team plates either side of a raised spine, with a stepped front gable
+-  const gable = plate([[-1.02, 0], [1.02, 0], [0.98, 0.16], [0.42, 0.52], [-0.42, 0.52], [-0.98, 0.16]], 1.76, 0.03);
+-  r.add(gable, S.gunmetal, [0, 0.9, -0.22]);
+-  for (const s of [1, -1]) {
+-    for (const [z, d] of [[-0.8, 0.5], [-0.24, 0.52], [0.32, 0.5]] as const) {
+-      const f = r.frame([0.74 * s, 1.28, z], (Math.PI / 2) * s);
+-      roofPlate(f, [0, 0, 0], d, 0.62, [0.57, 0, 0]);
++  /** Engine stack at each back corner with a sloping louvred hood. */
++  function stacks(): void {
++    const body = courses(TOWER, [[0.34, 0.12], [0.44, 0.02], [0.46, 0.01], [1.26, 0.03]]);
++    both(skin(body), SLATE);
++    both(prism(TOWER, [[0.56, 0], [0.58, -0.02], [0.66, -0.02], [0.68, 0]]), S.steel);
++    both(prism(TOWER, [[1.24, 0.02], [1.27, -0.012], [1.36, -0.012], [1.4, 0.03]]), S.steel);
++    const side = Face.between(body[2], body[3], 2);
++    both(side.plate(0.08, 0.32, 0.92, 0.98, { h: 0.03, cut: 0.05 }), S.armor);
++    side.bolts(both, S.steel, side.span(0.08, 0.32, 0.92, 0.98), 0.03, 0.014, 0.05);
++    side.louvre(both, 0.24, 0.45, 0.76, 0.85, 4, { frame: S.armorDark, slat: S.steel, back: T.black, depth: 0.05, bar: 0.025 });
++    const back = Face.between(body[2], body[3], 4);
++    both(back.plate(0.06, 0.3, 0.48, 0.96, { h: 0.03, cut: 0.03 }), DECK);
++    both(back.plate(0.52, 0.3, 0.94, 0.96, { h: 0.03, cut: 0.03 }), DECK);
++
++    const hood: P2[] = [[0.62, -0.58], [1.22, -0.58], [1.26, -0.62], [1.26, -1.2], [1.22, -1.24], [0.62, -1.24], [0.58, -1.2], [0.58, -0.62]];
++    const ridge: P2[] = [[0.7, -0.92], [1.14, -0.92], [1.17, -0.95], [1.17, -1.16], [1.14, -1.19], [0.7, -1.19], [0.67, -1.16], [0.67, -0.95]];
++    const ring = (outline: ReadonlyArray<P2>, y: number, by = 0): Vec3[] => inset(outline, by).map(([x, z]) => [x, y, z] as const);
++    const crown = [ring(hood, 1.38), ring(hood, 1.47), ring(ridge, 1.83), ring(ridge, 1.86, 0.03)];
++    both(skin(crown), SLATE);
++    const front = Face.between(crown[1], crown[2], 0);
++    front.louvre(both, 0.07, 0.06, 0.93, 0.95, 4, { frame: S.steel, slat: DECK, back: T.black, depth: 0.05, bar: 0.045 });
++    const glow = front.plate(0.17, 0.14, 0.83, 0.86, { h: 0.012, bevel: 0.001, margin: 0 });
++    both(glow, HEAT, 'heat');
++    for (const i of [2, 6]) {
++      const cheek = Face.between(crown[1], crown[2], i);
++      both(cheek.plate(0.1, 0.1, 0.9, 0.9, { h: 0.022, cut: 0.03 }), i === 2 ? S.armor : DECK);
+     }
++    both(at(block(0.34, 0.03, 0.14, { bevel: 0.01 }), 0.92, 1.87, -1.055), S.armor);
++    for (const x of [0.8, 0.92, 1.04]) both(at(cylinder(0.028, 0.032, 0.03, 8), x, 1.89, -1.055), S.gunmetal);
++    // Rim fittings: hold-down clamps in front, a coolant line round the outside
++    for (const x of [0.78, 0.92, 1.06]) both(at(block(0.06, 0.1, 0.05, { bevel: 0.012 }), x, 1.33, -0.485), S.gunmetal);
++    both(strut([1.335, 0.7, -0.62], [1.335, 1.24, -0.62], 0.022, 7), S.brass);
++    for (const y of [0.8, 1.12]) both(at(block(0.05, 0.03, 0.07, { bevel: 0.008 }), 1.33, y, -0.62), S.steel);
++    for (const x of [0.62, 1.22]) both(at(cylinder(0.02, 0.026, 0.03, 8), x, 1.41, -0.56), OCHRE);
++
++    // Coolant elbow from the stack down to the undercarriage
++    both(at(cylinder(0.1, 0.12, 0.06, 6), 1.34, 0.56, -0.92, 0, 0, -Math.PI / 2), S.steel);
++    both(hose([[1.33, 0.56, -0.92], [1.39, 0.5, -0.8], [1.38, 0.38, -0.55], [1.28, 0.32, -0.3], [1.12, 0.32, -0.16]], 0.058, 15, 9), S.steel);
+   }
+-  r.add(loft([[1.38, 0.7, 1.84, 0.12], [1.5, 0.62, 1.76, 0.1], [1.54, 0.56, 1.7, 0.08]]), T.pale, [0, 0, -0.22]);
+-  r.add(block(0.42, 0.05, 1.1, { bevel: 0.015 }), S.armorDark, [0, 1.555, 0.02]);
+-  digits(r, [0, 1.588, 0.32], '03', 0.24);
+-  // Painted chevrons point at the door
+-  for (let i = 0; i < 3; i++) r.add(chip(0.2, 0.012, 0.055), T.mark, [0.065, 1.585, -0.02 - i * 0.14], [0, 0.6, 0], true);
+-  fanWell(r, [0, 1.56, -0.82], 0.2);
+-  fanBlades(r.on('fan'), [0, 1.56, -0.82], 0.19, 5);
+-
+-  // Gate towers
+-  for (const s of [1, -1]) {
+-    const tower = r.frame([0.92 * s, 0, 0.86]);
+-    tower.add(loft([[0.08, 0.8, 0.84, 0.18], [0.3, 0.76, 0.8, 0.17], [1.16, 0.62, 0.66, 0.14]]), S.armor);
+-    tower.add(loft([[0.12, 0.86, 0.9, 0.2], [0.24, 0.86, 0.9, 0.2], [0.28, 0.78, 0.82, 0.18]]), S.gunmetal);
+-    tower.add(block(0.3, 0.66, 0.06, { bevel: 0.02 }), T.pale, [0, 0.68, 0.37], [-0.08, 0, 0]);
+-    tower.add(chip(0.05, 0.4, 0.02), T.windowBlue, [0, 0.72, 0.4], [-0.08, 0, 0]);
+-    tower.add(loft([[1.12, 0.62, 0.66, 0.14], [1.2, 0.8, 0.84, 0.2], [1.24, 0.8, 0.84, 0.2]]), S.gunmetal);
+-    tower.add(loft([[1.22, 0.7, 0.74, 0.17], [1.38, 0.68, 0.72, 0.16]]), S.glass);
+-    for (const [x, z, yaw] of [[0, 0.37, 0], [0.35, 0, Math.PI / 2], [-0.35, 0, Math.PI / 2]] as const) tower.add(chip(0.36, 0.05, 0.015), T.window, [x, 1.3, z], [0, yaw, 0]);
+-    tower.add(loft([[1.37, 0.78, 0.82, 0.18], [1.41, 0.84, 0.88, 0.2], [1.47, 0.84, 0.88, 0.2], [1.56, 0.54, 0.58, 0.13]]), S.armor);
+-    tower.add(cylinder(0.14, 0.17, 0.05, 12), S.gunmetal, [0, 1.58, 0]);
+-    tower.add(block(0.09, 0.05, 0.3, { bevel: 0.015 }), S.steel, [0.29 * s, 1.52, 0]);
+-    // Searchlight that sweeps the approach
+-    const scan = r.on(s > 0 ? 'scanL' : 'scanR').frame([0.92 * s, 0, 0.86]);
+-    scan.add(block(0.05, 0.12, 0.08, { bevel: 0.01 }), S.steel, [0.09, 1.65, 0], [0, 0, 0], true);
+-    scan.add(cylinder(0.075, 0.06, 0.16, 12), T.pale, [0, 1.69, 0.02], [Math.PI / 2 + 0.25, 0, 0]);
+-    scan.add(rod(0.058, 0.02, 12), S.lightWarm, [0, 1.668, 0.105], [Math.PI / 2 + 0.25, 0, 0]);
++
++  /** Grey centre hull with the bridge window and the troop door in its jaw. */
++  function prow(): void {
++    const jaw = courses(PROW, [[0.08, 0.1], [0.13, 0.05], [0.6, 0.05], [0.65, 0.1]]);
++    one(skin(jaw), SLATE);
++    const glass = courses(PROW, [[0.63, 0.1], [0.82, 0.05]]);
++    one(skin(glass), T.black);
++    for (const [side, count] of [[0, 4], [1, 2], [5, 2]] as const) {
++      const f = Face.between(glass[0], glass[1], side);
++      for (let i = 0; i < count; i++) one(f.plate((i + 0.02) / count, 0.12, (i + 0.98) / count, 0.82, { h: 0.012, margin: 0.012 }), T.window);
++    }
++    const hull = courses(PROW, [[0.78, 0.03], [0.8, 0], [0.94, 0.0], [1.2, [0.16, 0.13, 0.03, 0.02, 0.03, 0.13]]]);
++    one(skin(hull), GREY);
++    // Brow over the bridge
++    const brow = Face.between(hull[1], hull[2], 0);
++    one(brow.plate(0, 0.1, 1, 0.9, { h: 0.035, margin: 0 }), DECK);
++    for (const i of [1, 5]) one(Face.between(hull[1], hull[2], i).plate(0, 0.1, 1, 0.9, { h: 0.035, margin: 0 }), DECK);
++    // Side walls seen in the trench
++    for (const i of [2, 4]) {
++      const f = Face.between(hull[1], hull[3], i);
++      for (let k = 0; k < 4; k++) one(f.plate(k / 4 + 0.01, 0.1, (k + 1) / 4 - 0.01, 0.92, { h: 0.02 }), k % 2 ? DECK : T.pale);
++      one(Face.between(jaw[1], jaw[2], i).plate(0.05, 0.2, 0.95, 0.8, { h: 0.02 }), S.steel);
++      const cheek = Face.between(jaw[1], jaw[2], i === 2 ? 1 : 5);
++      one(cheek.plate(0.06, 0.05, 0.94, 0.94, { h: 0.025, cut: 0.03 }), GREY);
++      cheek.louvre(one, 0.2, 0.5, 0.8, 0.86, 3, { frame: S.steel, slat: SLATE, back: T.black, depth: 0.05, bar: 0.018 });
++      one(cheek.plate(0.2, 0.14, 0.8, 0.4, { h: 0.035, sink: -0.01, margin: 0 }), OCHRE);
++    }
++
++    // Forecastle in front of the roof bay
++    const cap: P2[] = [[-0.2, 1.06], [0.2, 1.06], [0.39, 0.88], [0.39, 0.4], [-0.39, 0.4], [-0.39, 0.88]];
++    const bow = courses(cap, [[1.16, 0], [1.2, 0], [1.4, [0.17, 0.15, 0.08, 0, 0.08, 0.15]]]);
++    one(skin(bow), GREY);
++    const slope = new Face(hull[2][0], hull[2][1], bow[2][1], bow[2][0]);
++    one(slope.plate(0.06, 0.05, 0.94, 0.99, { h: 0.055, bevel: 0.015, sink: 0.08, cut: 0.05 }), S.armor);
++    slope.bolts(one, S.steel, slope.span(0.06, 0.05, 0.94, 0.99), 0.055, 0.015, 0.05);
++    for (let i = 0; i < 3; i++) {
++      for (const s of [1, -1]) one(slope.seat(chip(0.15, 0.042, 0.012).rotateZ(-0.6 * s), 0.052 * s, -0.09 + i * 0.09, 0.058), T.mark);
++    }
++    for (const i of [1, 5]) {
++      const f = new Face(hull[2][i], hull[2][(i + 1) % 6], bow[2][(i + 1) % 6], bow[2][i]);
++      one(f.plate(0.08, 0.04, 0.92, 0.97, { h: 0.035, sink: 0.05, cut: 0.04 }), DECK);
++      f.bolts(one, S.steel, f.span(0.08, 0.04, 0.92, 0.97), 0.035, 0.013, 0.045);
++      f.louvre(one, 0.27, 0.3, 0.73, 0.72, 3, { frame: SLATE, slat: S.steel, back: T.black, depth: 0.06, bar: 0.018 });
++    }
++    // Shoulder plates along the flanks, following the roof line back to the engine room
++    for (const [i, s] of [[2, 1], [4, -1]] as const) {
++      const f = new Face(hull[2][i], hull[2][(i + 1) % 6], [0.335 * s, 1.4, s > 0 ? -0.56 : 0.86], [0.335 * s, 1.4, s > 0 ? 0.86 : -0.56]);
++      const run = (a: number, z: number): [number, number] => (s > 0 ? [a, z] : [1 - z, 1 - a]);
++      for (const [a, z, surface] of [[0.02, 0.26, DECK], [0.28, 0.5, T.pale], [0.52, 0.74, DECK], [0.76, 0.98, T.pale]] as const) {
++        const [s0, s1] = run(a, z);
++        one(f.plate(s0, 0.03, s1, 0.96, { h: 0.035, sink: 0.07, cut: 0.025 }), surface);
++        f.bolts(one, S.steel, f.span(s0, 0.03, s1, 0.96), 0.035, 0.011, 0.035);
++      }
++      for (const a of [0.39, 0.87]) {
++        const spot = f.local(s > 0 ? a : 1 - a, 0.5);
++        one(f.seat(block(0.13, 0.075, 0.03, { bevel: 0.01 }), ...spot, 0.045), SLATE);
++        one(f.seat(chip(0.09, 0.03, 0.01), ...spot, 0.062), T.windowBlue);
++      }
++    }
++    one(Face.floor(-0.27, 0.27, 0.42, 0.7, 1.4).plate(0, 0, 1, 1, { h: 0.03, cut: 0.05 }), T.pale);
++    one(at(cylinder(0.085, 0.1, 0.05, 14), 0, 1.44, 0.56), SLATE);
++    one(at(cylinder(0.06, 0.065, 0.03, 14), 0, 1.47, 0.56), S.steel);
++    one(at(chip(0.09, 0.016, 0.018), 0, 1.49, 0.56), OCHRE);
++    for (const s of [1, -1]) one(at(rod(0.016, 0.1, 6), 0.2 * s, 1.45, 0.56, Math.PI / 2), OCHRE);
++
++    // Troop door: heavy frame, roll-up shutter, lit hold behind it, ramp to the ground
++    const gate = Face.between(jaw[1], jaw[2], 0);
++    const hold = gate.plate(0.07, 0.04, 0.93, 0.92, { h: 0.012, bevel: 0.002, margin: 0 });
++    one(hold, T.furnace);
++    for (const x of [-0.12, -0.04, 0.04, 0.12]) one(gate.seat(chip(0.016, 0.4, 0.014), x, -0.01, 0.016), S.frame);
++    one(gate.seat(block(0.08, 0.5, 0.1, { bevel: 0.02 }), -0.245, 0, 0.03), DECK);
++    one(gate.seat(block(0.08, 0.5, 0.1, { bevel: 0.02 }), 0.245, 0, 0.03), DECK);
++    one(gate.seat(block(0.57, 0.08, 0.13, { bevel: 0.022 }), 0, 0.225, 0.035), OCHRE);
++    for (let i = 0; i < 6; i++) one(gate.seat(chip(0.034, 0.07, 0.008).rotateZ(-0.5), -0.22 + i * 0.088, 0.225, 0.101), T.black);
++    for (let i = 0; i < 5; i++) one(gate.seat(block(0.41, 0.076, 0.03, { bevel: 0.01 }), 0, 0.155 - i * 0.082, 0.032), i === 4 ? OCHRE : S.steel, 'door');
++    for (const x of [-0.24, 0.24]) {
++      one(gate.stud(cylinder(0.026, 0.03, 0.03, 8), x, 0.12, 0.08), S.gunmetal);
++      one(gate.stud(rod(0.018, 0.03, 8, 0.012), x, 0.12, 0.1), S.lightRed, 'gateLamps');
++    }
++    one(beam([0, 0.1, 1.14], [0, 0.035, 1.36], 0.46, 0.04, { bevel: 0.012 }, [0, 1, 0.3]), DECK);
++    for (let i = 0; i < 4; i++) one(at(chip(0.38, 0.014, 0.018), 0, 0.118 - i * 0.0165, 1.17 + i * 0.05, 0.29), S.gunmetal);
++    for (const s of [1, -1]) one(strut([0.24 * s, 0.09, 1.16], [0.24 * s, 0.03, 1.35], 0.016, 6), OCHRE);
++  }
++
++  /** Sunken muster bay in the roof with sliding hatch leaves and a hoist running over it. */
++  function roofBay(): void {
++    const floor = Face.floor(-0.25, 0.25, -0.52, 0.42, 1.2);
++    one(floor.plate(0, 0, 1, 1, { h: 0.008, bevel: 0.001, margin: 0 }), T.black);
++    for (let i = 0; i < 6; i++) one(floor.plate(0.14, i / 6 + 0.02, 0.86, (i + 1) / 6 - 0.02, { h: 0.022, bevel: 0.004, margin: 0.004 }), i % 2 ? S.gunmetal : S.steel);
++    one(floor.plate(0.4, 0.03, 0.6, 0.97, { h: 0.02, bevel: 0.002, margin: 0 }), HEAT, 'heat');
++    // Thick coaming with a sloping outer face
++    for (const s of [1, -1]) {
++      const x = (v: number): number => v * s;
++      const outline: P2[] = s > 0 ? [[0.25, 0.42], [0.385, 0.42], [0.385, -0.56], [0.25, -0.56]] : [[x(0.385), 0.42], [x(0.25), 0.42], [x(0.25), -0.56], [x(0.385), -0.56]];
++      const out = s > 0 ? [0, 0.05, 0, 0] : [0, 0, 0, 0.05];
++      const rail = courses(outline, [[1.18, 0], [1.3, 0], [1.4, out]]);
++      one(skin(rail), GREY);
++      const lid = Face.floor(Math.min(x(0.255), x(0.33)), Math.max(x(0.255), x(0.33)), -0.54, 0.4, 1.4);
++      for (let i = 0; i < 4; i++) one(lid.plate(0, i / 4, 1, (i + 1) / 4, { h: 0.02, margin: 0.008 }), i % 2 ? OCHRE : DECK);
++      for (let i = 0; i < 3; i++) one(at(chip(0.008, 0.022, 0.16), x(0.247), 1.255, -0.36 + i * 0.3), T.windowBlue);
++    }
++    for (const [part, s] of [['hatchR', 1], ['hatchL', -1]] as const) {
++      const leaf = Face.floor(Math.min(0.1 * s, 0.27 * s), Math.max(0.1 * s, 0.27 * s), -0.5, 0.4, 1.3);
++      one(leaf.plate(0, 0, 1, 1, { h: 0.03, margin: 0, sink: 0.01 }), S.armorDark, part);
++      for (let i = 0; i < 4; i++) one(leaf.plate(s > 0 ? 0 : 0.7, i / 4 + 0.03, s > 0 ? 0.3 : 1, i / 4 + 0.15, { h: 0.036, margin: 0, sink: -0.02 }), OCHRE, part);
++    }
++    // Hoist
++    one(at(block(0.56, 0.05, 0.09, { bevel: 0.012 }), 0, 1.445, -0.06), OCHRE, 'hoist');
++    for (const x of [-0.27, 0.27]) one(at(block(0.07, 0.07, 0.16, { bevel: 0.015 }), x, 1.445, -0.06), SLATE, 'hoist');
++    one(at(block(0.13, 0.09, 0.14, { bevel: 0.02 }), 0.05, 1.465, -0.06), S.steel, 'hoist');
++    one(at(rod(0.01, 0.16, 5), 0.05, 1.36, -0.06), S.brass, 'hoist');
+   }
+ 
+-  // Blast door between the towers
+-  r.add(block(1.16, 0.96, 0.24, { bevel: 0.04 }), S.steel, [0, 0.58, 0.88]);
+-  r.add(chip(0.88, 0.72, 0.02), T.furnace, [0, 0.48, 1.012]);
+-  for (const x of [-0.36, -0.18, 0, 0.18, 0.36]) r.add(chip(0.03, 0.72, 0.025), S.frame, [x, 0.48, 1.022]);
+-  for (const [part, s] of [['doorL', 1], ['doorR', -1]] as const) {
+-    const leaf = r.on(part);
+-    leaf.add(block(0.48, 0.74, 0.07, { bevel: 0.02 }), T.pale, [0.242 * s, 0.48, 1.07]);
+-    leaf.add(block(0.3, 0.26, 0.04, { bevel: 0.015 }), S.armorDark, [0.25 * s, 0.66, 1.1]);
+-    leaf.add(block(0.3, 0.26, 0.04, { bevel: 0.015 }), S.armorDark, [0.25 * s, 0.32, 1.1]);
+-    leaf.add(chip(0.045, 0.7, 0.03), S.hazard, [0.035 * s, 0.48, 1.1]);
++  /** Engine room between the stacks: exhaust fan, lamp fins, masts. */
++  function stern(): void {
++    const block2: P2[] = [[-0.5, -0.72], [0.5, -0.72], [0.56, -0.8], [0.56, -1.2], [0.48, -1.28], [-0.48, -1.28], [-0.56, -1.2], [-0.56, -0.8]];
++    one(prism(block2, [[0.26, 0.1], [0.34, 0], [0.98, 0], [1.04, 0.05]]), SLATE);
++    const aft: P2[] = [[-0.36, -0.5], [0.36, -0.5], [0.39, -0.54], [0.39, -0.78], [-0.39, -0.78], [-0.39, -0.54]];
++    one(prism(aft, [[1.16, 0], [1.36, 0.01], [1.4, [0.03, 0.04, 0.05, 0.1, 0.05, 0.04]]]), GREY);
++    one(Face.floor(-0.3, 0.3, -0.7, -0.54, 1.4).plate(0, 0, 1, 1, { h: 0.025, cut: 0.03 }), S.armor);
++    const back = new Face([0.48, 0.34, -1.28], [-0.48, 0.34, -1.28], [-0.48, 0.98, -1.28], [0.48, 0.98, -1.28]);
++    back.louvre(one, 0.1, 0.45, 0.9, 0.92, 5, { frame: S.steel, slat: DECK, back: T.black });
++    one(back.plate(0.1, 0.06, 0.9, 0.38, { h: 0.03, cut: 0.04 }), S.armorDark);
++    fanWell(r, [0, 1.08, -1.02], 0.17);
++    fanBlades(r.on('fan'), [0, 1.08, -1.02], 0.16, 7);
++
++    const fin = (y: number, x0: number, x1: number, z0: number, z1: number): Vec3[] => {
++      const c = 0.025;
++      return [[x0 + c, y, z1], [x1 - c, y, z1], [x1, y, z1 - c], [x1, y, z0 + c], [x1 - c, y, z0], [x0 + c, y, z0], [x0, y, z0 + c], [x0, y, z1 - c]];
++    };
++    const rings = [fin(0.98, 0.26, 0.47, -1.24, -0.7), fin(1.32, 0.27, 0.46, -1.23, -0.78), fin(1.82, 0.315, 0.425, -1.16, -0.94), fin(1.86, 0.34, 0.4, -1.13, -0.98)];
++    both(skin(rings), SLATE);
++    const edge = Face.between(rings[1], rings[2], 0);
++    both(edge.plate(0.1, 0.02, 0.9, 0.98, { h: 0.012, margin: 0 }), S.steel);
++    for (const t of [0.2, 0.5, 0.8]) {
++      both(edge.stud(cylinder(0.036, 0.042, 0.03, 10), ...edge.local(0.5, t), 0.02), S.gunmetal);
++      both(edge.stud(cylinder(0.026, 0.03, 0.03, 10), ...edge.local(0.5, t), 0.034), T.windowBlue);
++    }
++    for (const i of [2, 6]) both(Face.between(rings[1], rings[2], i).plate(0.12, 0.04, 0.88, 0.82, { h: 0.016 }), S.armor);
++    for (const [x, h] of [[0.5, 0.62], [-0.5, 0.42]] as const) {
++      one(at(cylinder(0.03, 0.045, 0.08, 8), x, 1.44, -1.24), S.gunmetal);
++      one(at(rod(0.012, h, 5, 0.005), x, 1.46 + h / 2, -1.24), S.steel);
++      one(at(chip(0.09, 0.01, 0.01), x, 1.46 + h * 0.7, -1.24), S.steel);
++    }
++    for (const x of [0.36, -0.36]) {
++      one(at(cylinder(0.03, 0.036, 0.03, 8), x, 1.41, -0.7), S.gunmetal);
++      one(at(rod(0.022, 0.045, 8, 0.014), x, 1.44, -0.7), S.lightRed, 'lamps');
++    }
+   }
+-  r.add(block(1.12, 0.16, 0.34, { bevel: 0.04, taper: [0.95, 0.7] }), S.gunmetal, [0, 0.95, 1.04]);
+-  hazard(r, [0, 0.95, 1.2], 0.9, 0.09, [Math.PI / 2 - 0.3, 0, 0]);
+-  roofPlate(r, [0, 1.1, 0.88], 0.96, 0.36, [0.42, 0, 0]);
+-  r.add(block(0.98, 0.09, 0.44, { bevel: 0.03, taper: [0.94, 0.6], shear: [0, -0.08] }), S.gunmetal, [0, 0.05, 1.2]);
+-  for (let i = 0; i < 4; i++) r.add(chip(0.84, 0.015, 0.025), S.steel, [0, 0.07 + i * 0.012, 1.36 - i * 0.07]);
+-  for (const s of [1, -1]) {
+-    r.add(rod(0.04, 0.04, 8), S.gunmetal, [0.44 * s, 1.03, 1.14]);
+-    r.on('gateLamps').add(rod(0.03, 0.05, 8, 0.02), S.lightWarm, [0.44 * s, 1.06, 1.14]);
++
++  function landingPad(x: number, z: number, spin: number): void {
++    const put = (g: BufferGeometry, s: Surface): void => both(g.translate(x, 0, z), s);
++    put(lathe([[0.28, 0], [0.29, 0.03], [0.275, 0.065], [0.22, 0.075], [0.21, 0.1], [0.13, 0.125], [0, 0.125]], 18, true), S.gunmetal);
++    put(lathe([[0.225, 0.07], [0.23, 0.092], [0.255, 0.092], [0.265, 0.07]], 18, true), S.steel);
++    for (let i = 0; i < 4; i++) {
++      const a = Math.PI / 4 + (i * Math.PI) / 2;
++      put(block(0.12, 0.09, 0.13, { bevel: 0.02, taper: [0.75, 0.55], shear: [0, -0.02] }).translate(0, 0.045, 0.3).rotateY(a), S.steel);
++      put(block(0.05, 0.025, 0.12, { bevel: 0.006 }).translate(0, 0.107, 0.18).rotateY(a + spin), DECK);
++    }
++    put(cylinder(0.085, 0.11, 0.06, 12).translate(0, 0.15, 0), S.steel);
+   }
+ 
+-  // Rear: chimneys, comms mast and generator housing
+-  for (const s of [1, -1]) {
+-    r.add(cylinder(0.1, 0.13, 0.7, 12), S.steel, [0.86 * s, 1.3, -1.05]);
+-    r.add(cylinder(0.13, 0.13, 0.1, 12), S.gunmetal, [0.86 * s, 1.64, -1.05]);
+-    r.add(rod(0.075, 0.02, 10), T.furnace, [0.86 * s, 1.69, -1.05]);
+-    r.pipe([[0.86 * s, 0.5, -1.3], [0.86 * s, 0.9, -1.28], [0.6 * s, 1.05, -1.1]], 0.05, S.brass);
++  function legs(): void {
++    for (const [hip, foot, tilt] of [[[0.9, 0.36, 0.8], [1.05, 0.16, 1.04], 1], [[1.0, 0.42, -0.98], [1.06, 0.16, -1.05], -1]] as const) {
++      both(beam(hip, foot, 0.15, 0.13, { bevel: 0.025 }), SLATE);
++      both(at(cylinder(0.075, 0.075, 0.2, 12), foot[0], 0.18, foot[2], 0, 0, Math.PI / 2), S.steel);
++      both(strut([hip[0] - 0.14, hip[1], hip[2] - 0.1 * tilt], [foot[0] - 0.13, 0.13, foot[2] - 0.05 * tilt], 0.026, 8), S.brass);
++    }
++    both(hose([[0.74, 0.34, 0.86], [0.76, 0.2, 0.98], [0.86, 0.14, 1.06], [0.96, 0.15, 1.05]], 0.034, 10, 8), S.steel);
++    both(hose([[1.0, 0.34, -0.3], [1.1, 0.22, -0.56], [1.16, 0.18, -0.8], [1.1, 0.16, -0.95]], 0.05, 13, 8), S.steel);
++    // Keel beams and tanks that fill the shade underneath
++    one(at(block(0.6, 0.2, 1.5, { bevel: 0.04 }), 0, 0.2, -0.3), S.frame);
++    both(at(block(0.3, 0.12, 1.2, { bevel: 0.03 }), 0.74, 0.26, 0.0), S.frame);
+   }
+-  r.add(block(1.1, 0.62, 0.22, { bevel: 0.05, taper: [0.9, 0.7] }), S.gunmetal, [0, 0.4, -1.26]);
+-  vent(r, [0, 0.76, -1.24], 0.8, 0.16, 4);
+-  antenna(r, [0.5, 1.4, -0.95], 0.75);
+-  antenna(r, [-0.44, 1.4, -0.95], 0.5);
+-  for (const s of [1, -1]) railing(r, [1.07 * s, 0.95, -0.3], 1.1, 5, Math.PI / 2, 0.12);
+-  for (const [x, z] of [[1.0, -1.02], [-1.0, -1.02]] as const) lamp(r, [x, 0.96, z], T.window);
+-  r.on('lamps').add(chip(0.045, 0.06, 0.045), S.lightRed, [0.5, 2.18, -0.95]).add(chip(0.045, 0.06, 0.045), S.lightRed, [-0.44, 1.93, -0.95]);
+-
+-  return b.build({ height: 1.75, radius: 1.6 }, (p, s) => {
+-    const open = s.busy * (0.17 + 0.04 * Math.sin(s.time * 1.7));
+-    p.doorL.x = open;
+-    p.doorR.x = -open;
+-    p.doorL.sx = p.doorR.sx = 1 - 0.45 * s.busy;
+-    p.scanL.ry = Math.sin(s.time * 0.7) * 0.8 + 0.2;
+-    p.scanR.ry = Math.sin(s.time * 0.6 + 2) * 0.8 - 0.2;
+-    p.fan.ry = s.time * (1 + s.busy * 10);
+-    const lit = blink(s.time, 1.8, 0.4, s.seed);
+-    p.lamps.sx = p.lamps.sz = 1;
+-    p.lamps.y = lit ? 0 : -0.07;
+-    p.gateLamps.y = s.busy > 0.5 ? (blink(s.time, 0.7, 0.5) ? 0 : -0.04) : -0.02;
+-    p.liftL.y = Math.sin(s.time * 2.6) * 0.08 * s.busy - 0.04;
+-    p.liftR.y = -Math.sin(s.time * 2.6) * 0.08 * s.busy - 0.04;
+-  });
+ }
+diff --git a/src/render3d/models/structures/terran/plating.ts b/src/render3d/models/structures/terran/plating.ts
+new file mode 100644
+index 0000000..fdd98e2
+--- /dev/null
++++ b/src/render3d/models/structures/terran/plating.ts
+@@ -0,0 +1,344 @@
++import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Matrix4, Vector3 } from 'three';
++import { block, cylinder, ModelBuilder, type BlockOptions, type Placement, type Surface, type Vec3 } from '../../../kit';
++
++/** Hull plating for the Barracks family: solids from arbitrary outlines, and panels laid onto their slanted faces. */
++
++export type P2 = readonly [number, number];
++export type Put = (geometry: BufferGeometry, surface: Surface) => void;
++
++/** Move every edge of a convex outline inward (negative: outward). One distance for all edges or one per edge. */
++export function inset(poly: ReadonlyArray<P2>, by: number | ReadonlyArray<number>): P2[] {
++  const n = poly.length;
++  let area = 0;
++  for (let i = 0; i < n; i++) {
++    const [x0, y0] = poly[i];
++    const [x1, y1] = poly[(i + 1) % n];
++    area += x0 * y1 - x1 * y0;
++  }
++  const turn = area > 0 ? 1 : -1;
++  const lines = poly.map(([x0, y0], i) => {
++    const [x1, y1] = poly[(i + 1) % n];
++    const length = Math.hypot(x1 - x0, y1 - y0) || 1;
++    const nx = (-(y1 - y0) / length) * turn;
++    const ny = ((x1 - x0) / length) * turn;
++    const d = typeof by === 'number' ? by : by[i % by.length];
++    return [nx, ny, nx * x0 + ny * y0 + d] as const;
++  });
++  return poly.map((p, i) => {
++    const [a, b, c] = lines[(i + n - 1) % n];
++    const [d, e, f] = lines[i];
++    const det = a * e - b * d;
++    if (Math.abs(det) < 1e-6) return [p[0] + a * (c - a * p[0] - b * p[1]), p[1] + b * (c - a * p[0] - b * p[1])] as const;
++    return [(c * e - b * f) / det, (a * f - c * d) / det] as const;
++  });
++}
++
++class Mesher {
++  private readonly position: number[] = [];
++  private readonly edge: number[] = [];
++
++  triangle(a: Vec3, b: Vec3, c: Vec3, edge = 0): void {
++    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
++    const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
++    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-7) return;
++    this.position.push(...a, ...b, ...c);
++    this.edge.push(edge, edge, edge);
++  }
++
++  build(): BufferGeometry {
++    const geometry = new BufferGeometry();
++    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
++    geometry.computeVertexNormals();
++    geometry.setAttribute('edge', new BufferAttribute(new Float32Array(this.edge), 1));
++    return geometry;
++  }
++}
++
++/**
++ * Closed solid through a stack of rings with equal point counts, bottom to top. Rings run front left, front
++ * right, then round the right side to the back. Short steps count as chamfers.
++ */
++export function skin(rings: ReadonlyArray<ReadonlyArray<Vec3>>): BufferGeometry {
++  const mesh = new Mesher();
++  const n = rings[0].length;
++  for (let k = 0; k < rings.length - 1; k++) {
++    const low = rings[k];
++    const high = rings[k + 1];
++    for (let i = 0; i < n; i++) {
++      const j = (i + 1) % n;
++      const step = Math.hypot(high[i][0] - low[i][0], high[i][1] - low[i][1], high[i][2] - low[i][2]);
++      const e = step < 0.05 ? 1 : 0;
++      mesh.triangle(low[i], low[j], high[j], e);
++      mesh.triangle(low[i], high[j], high[i], e);
++    }
++  }
++  const bottom = rings[0];
++  const top = rings[rings.length - 1];
++  for (let i = 1; i < n - 1; i++) {
++    mesh.triangle(top[0], top[i], top[i + 1]);
++    mesh.triangle(bottom[0], bottom[i + 1], bottom[i]);
++  }
++  return mesh.build();
++}
++
++/** [height, inset of the outline at that height] */
++export type Course = readonly [number, number | ReadonlyArray<number>];
++
++export function courses(outline: ReadonlyArray<P2>, layers: ReadonlyArray<Course>): Vec3[][] {
++  return layers.map(([y, by]) => inset(outline, by).map(([x, z]) => [x, y, z] as const));
++}
++
++export function prism(outline: ReadonlyArray<P2>, layers: ReadonlyArray<Course>): BufferGeometry {
++  return skin(courses(outline, layers));
++}
++
++export interface PanelOptions { h?: number; bevel?: number; cut?: number; sink?: number }
++
++/** A flat, possibly slanted quad to build on. Local axes: x right, y up, h away from the wall, origin in the middle. */
++export class Face {
++  readonly centre: Vector3;
++  readonly u: Vector3;
++  readonly v: Vector3;
++  readonly n: Vector3;
++  private readonly corners: P2[];
++
++  /** Corners as seen from outside: bottom left, bottom right, top right, top left. */
++  constructor(a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
++    const [va, vb, vc, vd] = [a, b, c, d].map((p) => new Vector3(...p));
++    this.centre = va.clone().add(vb).add(vc).add(vd).multiplyScalar(0.25);
++    this.u = vb.clone().sub(va).add(vc).sub(vd).normalize();
++    this.n = this.u.clone().cross(vc.clone().sub(vb).add(vd).sub(va)).normalize();
++    this.v = this.n.clone().cross(this.u);
++    this.corners = [va, vb, vc, vd].map((p) => {
++      p.sub(this.centre);
++      return [p.dot(this.u), p.dot(this.v)] as const;
++    });
++  }
++
++  /** Side `i` of the band between two rings of `courses`. */
++  static between(low: ReadonlyArray<Vec3>, high: ReadonlyArray<Vec3>, i: number): Face {
++    const j = (i + 1) % low.length;
++    return new Face(low[i], low[j], high[j], high[i]);
++  }
++
++  /** Level rectangle, read from +Z. */
++  static floor(x0: number, x1: number, z0: number, z1: number, y: number): Face {
++    return new Face([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]);
++  }
++
++  /** Fractions 0..1 across and up the face to local coordinates. */
++  local(s: number, t: number): P2 {
++    const [a, b, c, d] = this.corners;
++    const k = (i: 0 | 1): number => (a[i] * (1 - s) + b[i] * s) * (1 - t) + (d[i] * (1 - s) + c[i] * s) * t;
++    return [k(0), k(1)];
++  }
++
++  point(x: number, y: number, h = 0): Vec3 {
++    const { centre: c, u, v, n } = this;
++    return [c.x + u.x * x + v.x * y + n.x * h, c.y + u.y * x + v.y * y + n.y * h, c.z + u.z * x + v.z * y + n.z * h];
++  }
++
++  /** Chamfered plate with a convex local outline, counter-clockwise. */
++  panel(outline: ReadonlyArray<P2>, options: PanelOptions = {}): BufferGeometry {
++    const { h = 0.03, bevel = Math.min(0.012, h * 0.6), sink = 0.012 } = options;
++    const low = outline.map(([x, y]) => this.point(x, y, -sink));
++    const mid = outline.map(([x, y]) => this.point(x, y, h - bevel));
++    const top = inset(outline, bevel).map(([x, y]) => this.point(x, y, h));
++    const mesh = new Mesher();
++    const n = outline.length;
++    for (let i = 0; i < n; i++) {
++      const j = (i + 1) % n;
++      mesh.triangle(low[i], low[j], mid[j]);
++      mesh.triangle(low[i], mid[j], mid[i]);
++      mesh.triangle(mid[i], mid[j], top[j], 1);
++      mesh.triangle(mid[i], top[j], top[i], 1);
++    }
++    for (let i = 1; i < n - 1; i++) mesh.triangle(top[0], top[i], top[i + 1]);
++    return mesh.build();
++  }
++
++  /** Outline between two fractions of the face, with the margin in tiles and optionally cut corners. */
++  span(s0: number, t0: number, s1: number, t1: number, margin = 0, cut = 0): P2[] {
++    const quad = inset([this.local(s0, t0), this.local(s1, t0), this.local(s1, t1), this.local(s0, t1)], margin);
++    return cut > 0 ? chamferCorners(quad, cut) : quad;
++  }
++
++  plate(s0: number, t0: number, s1: number, t1: number, options: PanelOptions & { margin?: number } = {}): BufferGeometry {
++    return this.panel(this.span(s0, t0, s1, t1, options.margin ?? 0.012, options.cut ?? 0), options);
++  }
++
++  /** Put a shape on the face: its +Z points away from the wall, +Y up. */
++  seat(geometry: BufferGeometry, x: number, y: number, h = 0): BufferGeometry {
++    const [px, py, pz] = this.point(x, y, h);
++    return geometry.applyMatrix4(new Matrix4().makeBasis(this.u, this.v, this.n).setPosition(px, py, pz));
++  }
++
++  /** Same for a turned shape: its +Y points away from the wall. */
++  stud(geometry: BufferGeometry, x: number, y: number, h = 0): BufferGeometry {
++    return this.seat(geometry.rotateX(Math.PI / 2), x, y, h);
++  }
++
++  bolts(put: Put, surface: Surface, outline: ReadonlyArray<P2>, h: number, r = 0.014, margin = 0.035): void {
++    for (const [x, y] of inset(outline, margin)) put(this.stud(cylinder(r * 0.8, r, 0.014, 6, 0), x, y, h + 0.005), surface);
++  }
++
++  /** Framed grille: dark or glowing back, tilted slats, chamfered frame. */
++  louvre(put: Put, s0: number, t0: number, s1: number, t1: number, slats: number, look: { frame: Surface; slat: Surface; back: Surface; depth?: number; bar?: number }): void {
++    const outer = this.span(s0, t0, s1, t1);
++    const bar = look.bar ?? 0.035;
++    const depth = look.depth ?? 0.05;
++    const inner = inset(outer, bar);
++    put(this.panel(inner, { h: 0.006, bevel: 0.001 }), look.back);
++    for (let i = 0; i < 4; i++) {
++      const j = (i + 1) % 4;
++      put(this.panel([outer[i], outer[j], inner[j], inner[i]], { h: depth }), look.frame);
++    }
++    for (let i = 0; i < slats; i++) {
++      const t = (i + 0.5) / slats;
++      const mix = (a: P2, b: P2): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
++      const left = mix(inner[0], inner[3]);
++      const right = mix(inner[1], inner[2]);
++      const pitch = Math.abs(inner[3][1] - inner[0][1]) / slats;
++      const slat = block(right[0] - left[0], pitch * 0.72, 0.014, { bevel: 0.003 }).rotateX(-0.6);
++      put(this.seat(slat, (left[0] + right[0]) / 2, (left[1] + right[1]) / 2, depth * 0.55), look.slat);
++    }
++  }
++}
++
++export function chamferCorners(quad: ReadonlyArray<P2>, cut: number): P2[] {
++  const out: P2[] = [];
++  quad.forEach((p, i) => {
++    const before = quad[(i + quad.length - 1) % quad.length];
++    const after = quad[(i + 1) % quad.length];
++    for (const q of [before, after]) {
++      const length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
++      const k = Math.min(0.45, cut / length);
++      out.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
++    }
++  });
++  return out;
++}
++
++/** Turn a shape along +Y so that it runs from `a` to `b`, centred between them. */
++export function between(geometry: BufferGeometry, a: Vec3, b: Vec3, facing: Vec3 = [0, 0, 1]): BufferGeometry {
++  const from = new Vector3(...a);
++  const y = new Vector3(...b).sub(from);
++  const middle = from.clone().addScaledVector(y, 0.5);
++  y.normalize();
++  const x = y.clone().cross(new Vector3(...facing));
++  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
++  x.normalize();
++  const z = x.clone().cross(y);
++  return geometry.applyMatrix4(new Matrix4().makeBasis(x, y, z).setPosition(middle));
++}
++
++const span = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
++
++export function strut(a: Vec3, b: Vec3, r: number, segments = 10, rEnd = r): BufferGeometry {
++  return between(cylinder(rEnd, r, span(a, b), segments, Math.min(r, rEnd) * 0.2), a, b);
++}
++
++export function beam(a: Vec3, b: Vec3, w: number, d: number, options: BlockOptions = {}, facing?: Vec3): BufferGeometry {
++  return between(block(w, span(a, b), d, options), a, b, facing);
++}
++
++/** Ribbed hose through points. */
++export function hose(points: ReadonlyArray<Vec3>, r: number, ribs: number, segments = 9, groove = 0.78): BufferGeometry {
++  const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
++  const PROFILE = [[0, 1], [0.55, 1], [0.7, groove], [0.88, groove]] as const;
++  const stations: (readonly [number, number])[] = [];
++  for (let i = 0; i < ribs; i++) for (const [at, k] of PROFILE) stations.push([(i + at) / ribs, r * k]);
++  stations.push([1, r]);
++  const tangent = new Vector3();
++  const centre = new Vector3();
++  const side = new Vector3();
++  let up = new Vector3(0.13, 1, 0.07);
++  const position: number[] = [];
++  const normal: number[] = [];
++  const edge: number[] = [];
++  const rings = stations.map(([t, radius]) => {
++    curve.getPointAt(t, centre);
++    curve.getTangentAt(t, tangent);
++    side.crossVectors(tangent, up).normalize();
++    up = side.clone().cross(tangent).normalize();
++    const dirs: Vector3[] = [];
++    for (let s = 0; s <= segments; s++) {
++      const a = (s / segments) * Math.PI * 2;
++      dirs.push(side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a)));
++    }
++    return { centre: centre.clone(), tangent: tangent.clone(), dirs, radius };
++  });
++  for (let k = 0; k < rings.length - 1; k++) {
++    const low = rings[k];
++    const high = rings[k + 1];
++    const slope = Math.atan2(low.radius - high.radius, low.centre.distanceTo(high.centre));
++    const corner = (ring: typeof low, s: number): void => {
++      const d = ring.dirs[s];
++      position.push(ring.centre.x + d.x * ring.radius, ring.centre.y + d.y * ring.radius, ring.centre.z + d.z * ring.radius);
++      const c = Math.cos(slope);
++      const w = Math.sin(slope);
++      normal.push(d.x * c + ring.tangent.x * w, d.y * c + ring.tangent.y * w, d.z * c + ring.tangent.z * w);
++      edge.push(slope === 0 ? 0 : 0.5);
++    };
++    for (let s = 0; s < segments; s++) {
++      corner(low, s); corner(high, s + 1); corner(low, s + 1);
++      corner(low, s); corner(high, s); corner(high, s + 1);
++    }
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
++  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
++  geometry.setAttribute('edge', new BufferAttribute(new Float32Array(edge), 1));
++  // Rings turn from `side` toward `up`; make the winding agree with the normals
++  const a = new Vector3(position[0], position[1], position[2]);
++  const b = new Vector3(position[3], position[4], position[5]).sub(a);
++  const c = new Vector3(position[6], position[7], position[8]).sub(a);
++  if (b.cross(c).dot(new Vector3(normal[0], normal[1], normal[2])) < 0) {
++    const index: number[] = [];
++    for (let i = 0; i < position.length / 3; i += 3) index.push(i, i + 2, i + 1);
++    geometry.setIndex(index);
++  }
++  return geometry;
++}
++
++/** Neighbouring triangles of flat faces share their equal corners again: a third fewer vertices, same look. */
++function weld(geometry: BufferGeometry): BufferGeometry {
++  if (geometry.getIndex()) return geometry;
++  const LOOK_BACK = 15;
++  const position = geometry.getAttribute('position').array;
++  const normal = geometry.getAttribute('normal').array;
++  const edge = geometry.getAttribute('edge')?.array;
++  const equal = (i: number, j: number): boolean => {
++    if (edge && edge[i] !== edge[j]) return false;
++    for (let k = 0; k < 3; k++) {
++      if (Math.abs(position[i * 3 + k] - position[j * 3 + k]) > 1e-6 || Math.abs(normal[i * 3 + k] - normal[j * 3 + k]) > 1e-3) return false;
++    }
++    return true;
++  };
++  const index: number[] = [];
++  const kept: number[] = [];
++  for (let i = 0; i < position.length / 3; i++) {
++    let j = i - 1;
++    const last = Math.max(0, i - LOOK_BACK);
++    while (j >= last && !equal(i, j)) j--;
++    index.push(j >= last && j >= 0 ? index[j] : kept.push(i) - 1);
++  }
++  const pick = (source: ArrayLike<number>, size: number): BufferAttribute => {
++    const out = new Float32Array(kept.length * size);
++    for (let to = 0; to < kept.length; to++) for (let k = 0; k < size; k++) out[to * size + k] = source[kept[to] * size + k];
++    return new BufferAttribute(out, size);
++  };
++  const result = new BufferGeometry();
++  result.setAttribute('position', pick(position, 3));
++  result.setAttribute('normal', pick(normal, 3));
++  if (edge) result.setAttribute('edge', pick(edge, 1));
++  result.setIndex(index);
++  return result;
++}
++
++/** Model builder for hard-surface work: welds every shape it is given. */
++export class HullBuilder extends ModelBuilder {
++  override add(part: string, geometry: BufferGeometry, surface: Surface, placement: Placement = {}, mirror?: string | true): this {
++    return super.add(part, weld(geometry), surface, placement, mirror);
++  }
++}

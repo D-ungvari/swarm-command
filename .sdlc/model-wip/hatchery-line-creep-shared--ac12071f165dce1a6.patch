@@ -1,0 +1,1142 @@
+diff --git a/src/render3d/models/structures/zerg/creepTumor.ts b/src/render3d/models/structures/zerg/creepTumor.ts
+index 72bc7b8..deab22b 100644
+--- a/src/render3d/models/structures/zerg/creepTumor.ts
++++ b/src/render3d/models/structures/zerg/creepTumor.ts
+@@ -1,29 +1,87 @@
+-import { blendAll, ellipsoid, ModelBuilder, noise3, S, sculpt, TAU, type Model, type Vec3 } from '../../../kit';
+-import { addRoots, beat, collapse, glowPair, growBody, limbPaint, mix, muscle, polar, relief, sac, scale, shell, step, tusk, Z } from './shared';
++import { ModelBuilder, noise3, S, TAU, tint, type Model, type Vec3 } from '../../../kit';
++import { addRoots, beat, breath, collapse, cord, drum, glowPair, growBody, grown, mix, polar, sac, scale, sheathed, spikePaint, step, tusk, Z } from './shared';
+ 
+-/** Low blister that seeps creep: a pulsing sac held down by hooked ribs, with feeder roots all round. */
++/** Glowing eggs: [x, height, z, radius]. */
++const EGGS = [[0.11, 0.2, 0.09, 0.145], [-0.14, 0.18, 0.04, 0.125], [0.0, 0.2, -0.15, 0.13]] as const;
++/** Small blisters on the skirt: [bearing, distance, radius]. */
++const BLISTERS = [[0.35, 0.33, 0.045], [1.35, 0.36, 0.05], [2.25, 0.35, 0.038], [3.3, 0.38, 0.05], [4.15, 0.33, 0.042], [5.05, 0.37, 0.036], [5.75, 0.35, 0.05]] as const;
++const EGG_PARTS = ['egg0', 'egg1', 'egg2'] as const;
++const HOOKS = 6;
++
++const SKIN = tint(Z.hide, 0x54294a);
++const SKIN_DARK = tint(Z.hideDark, 0x1d0d1c);
++const SKIN_WET = tint(Z.hideWet, 0xa6649c);
++
++/** Low spreading growth that seeps creep: lit eggs under a wet web, held by hooked claws. */
+ export function creepTumor(): Model {
+   const b = new ModelBuilder();
+-  const glow = glowPair(0x4a1470, 0xc65cff, 0.9);
+-  b.part('root').part('sac', [0, 0.1, 0], 'root');
+-  const mound = blendAll(0.14, ellipsoid(0, 0.02, 0, 0.42, 0.14, 0.42), ellipsoid(0.12, 0.08, -0.1, 0.24, 0.14, 0.22), ellipsoid(-0.14, 0.06, 0.08, 0.2, 0.14, 0.22));
+-  b.addSculpt('root', sculpt(relief(mound, 0.1, (x, y, z) => (muscle(Math.atan2(x, z) + y * 2, 9) - 0.5) * 0.05), {
+-    min: [-0.5, -0.02, -0.5], max: [0.5, 0.32, 0.5], cell: 0.036,
+-    paint: (x, y, z) => mix(Z.gutDark, mix(S.flesh, S.fleshDark, step(0.1, 0, y)), step(0.1, 0.7, muscle(Math.atan2(x, z) + y * 2, 9) + noise3(x * 12, y * 12, z * 12) * 0.2)),
++  const glow = glowPair(0x521070, 0xd45cff, 1);
++  b.part('root').part('web', [0, 0.05, 0], 'root').part('blisters', [0, 0.04, 0], 'root').part('hooks', [0, 0.05, 0], 'root');
++  EGGS.forEach(([x, y, z], i) => b.part(EGG_PARTS[i], [x, y - 0.06, z], 'web'));
++
++  let rim = 0;
++  let ropes = 0;
++  b.addSculpt('root', drum([[0, 0.2], [0.12, 0.2], [0.22, 0.16], [0.31, 0.085], [0.4, 0.04], [0.475, 0.005], [0.48, -0.03]], {
++    around: 54, rows: 17, hollows: 2,
++    warp: (a, y) => 1 + step(0.12, 0, y) * (Math.cos(a * 4 + 0.6) * 0.05 + noise3(Math.cos(a) * 4, Math.sin(a) * 4, 5) * 0.1 - 0.05),
++    relief: (a, _t, r) => {
++      const x = Math.sin(a) * r;
++      const z = Math.cos(a) * r;
++      rim = 0;
++      for (const [ex, , ez, er] of EGGS) {
++        const d = Math.hypot(x - ex, z - ez) / er;
++        rim = Math.max(rim, Math.exp(-(((d - 1.05) / 0.28) ** 2)));
++      }
++      for (const [ba, br, size] of BLISTERS) rim = Math.max(rim, 0.7 * Math.exp(-(((Math.hypot(x - Math.sin(ba) * br, z - Math.cos(ba) * br) / size - 1.1) / 0.45) ** 2)));
++      ropes = cord(Math.cos(a) * 3.4, Math.sin(a) * 3.4, r * 3, 2.8);
++      return rim * 0.05 + ropes * 0.03 * step(0.1, 0.3, r) + noise3(x * 9, 1, z * 9) * 0.016;
++    },
++    paint: (a, _t, r) => {
++      const n = noise3(Math.cos(a) * r * 16, 2, Math.sin(a) * r * 16) * 0.25;
++      const skin = mix(SKIN_DARK, SKIN, step(0, 0.7, ropes + n + 0.1));
++      return mix(mix(skin, SKIN_WET, Math.max(rim * 0.9 + n, step(0.75, 1.1, ropes) * 0.6)), S.fleshDark, step(0.41, 0.48, r));
++    },
+   }));
+-  b.addSculpt('sac', sac([0, 0.19, 0], 0.21, glow, 4, 0.85, 14));
+-  addRoots(b, 'root', 9, 0.32, 0.5, 0.045, 3, 0.1);
+-  for (let i = 0; i < 5; i++) {
+-    const a = (i / 5) * TAU + 0.3;
++  addRoots(b, 'root', 10, 0.34, 0.5, 0.032, 3, 0.08);
++
++  EGGS.forEach(([x, y, z, r], i) => {
++    b.addSculpt(EGG_PARTS[i], sac([x, y, z], r, glow, i * 2.3 + 1, 1.05, 14, 0.8));
++    // Web strands cross each egg and tie it down
++    const out = Math.atan2(x, z);
++    for (const turn of [-0.75, 0.75]) {
++      const at = (d: number, lift: number): Vec3 => [x + Math.sin(out + turn) * r * d, y + r * lift, z + Math.cos(out + turn) * r * d];
++      b.addSculpt(EGG_PARTS[i], tusk([at(1.22, -0.55), at(1.03, 0.32), at(0.55, 0.94), at(-0.2, 1.1)], [0.032, 0.02, 0.014, 0.004], { segments: 5, steps: 7, paint: (u) => mix(SKIN, SKIN_WET, u * 1.4) }));
++    }
++  });
++  BLISTERS.forEach(([a, r, size], i) => b.addSculpt('blisters', sac(polar(a, r, 0.055), size, glow, i + 9, 0.9, 9, 0.6)));
++
++  // Claws lean in over the eggs
++  for (let i = 0; i < HOOKS; i++) {
++    const a = (i / HOOKS) * TAU + 0.42 + noise3(i * 3.1, 1, 1) * 0.2;
++    const l = 0.3 + (i % 2) * 0.09;
+     const placed = { rot: [0, a, 0] as Vec3 };
+-    b.addSculpt('root', tusk([[0, 0.06, 0.4], [0, 0.26, 0.36], [0, 0.4, 0.2], [0, 0.4, 0.06]], [0.06, 0.05, 0.034, 0.003], { segments: 6, steps: 9, paint: limbPaint(0.25, 0.7) }), placed);
+-    b.addSculpt('root', shell([[0, 0.14, 0.42], [0, 0.31, 0.36], [0, 0.42, 0.22]], [0.05, 0.08, 0.01], { arch: 1.1, steps: 6, across: 5, keel: 0.02, rings: 2, team: 1 }), placed);
+-    const s = polar(a + 0.6, 0.36, 0.1);
+-    b.addSculpt('sac', sac(s, 0.07, glow, i + 9, 0.9, 8));
++    b.addSculpt('hooks', sheathed([[0, 0.06, 0.29], [0, 0.06 + l * 0.5, 0.345], [0, 0.06 + l * 0.9, 0.29], [0, 0.06 + l, 0.18]], [0.048, 0.044, 0.032, 0.002], {
++      bands: 3, segments: 7, up: [0, 0, 1], flat: 1.25, lip: 0.12,
++      paint: (band, f, _angle, x, y, z) => mix(Z.ivoryDark, Z.ivory, step(-0.2, 0.8, (band + f) / 3 + noise3(x * 30, y * 8, z * 30) * 0.3)),
++    }), placed);
++    b.addSculpt('hooks', tusk([[0, 0.02, 0.33], [0, 0.1, 0.32], [0, 0.15, 0.325]], [0.075, 0.068, 0.045], {
++      segments: 7, steps: 4, rings: 2, ringDepth: 0.2, paint: (u) => mix(S.chitinTeam, SKIN_WET, step(0.7, 1, u)),
++    }), placed);
++    if (i % 2) b.addSculpt('hooks', tusk([[0.09, 0.05, 0.36], [0.1, 0.13, 0.4], [0.1, 0.18, 0.38]], [0.024, 0.017, 0.002], { segments: 5, steps: 3, paint: spikePaint(Z.ivoryDark, Z.ivory, 0.1) }), placed);
+   }
++
+   return b.build({ height: 0.45, radius: 0.5 }, (p, s) => {
+     growBody(p.root, s);
+-    scale(p.sac, 1 + beat(s) * 0.1);
++    const air = breath(s);
++    p.web.sy = 1 + air * 0.03;
++    // The eggs throb one after another, as if swallowing
++    for (let i = 0; i < EGGS.length; i++) {
++      scale(p[EGG_PARTS[i]], (1 + beat(s, i * 0.33) * 0.09) * grown(s.build, 0.1 + i * 0.1, 0.7 + i * 0.1));
++    }
++    p.blisters.sy = 1 + beat(s, 0.6) * 0.25;
++    const g = grown(s.build, 0.35, 1);
++    p.hooks.sy = g;
++    p.hooks.sx = p.hooks.sz = (1.25 - 0.25 * g) * (1 - air * 0.012) + s.death * 0.3;
+     collapse(p.root, s);
+   });
+ }
+diff --git a/src/render3d/models/structures/zerg/hatchery.ts b/src/render3d/models/structures/zerg/hatchery.ts
+index fd664dc..21db549 100644
+--- a/src/render3d/models/structures/zerg/hatchery.ts
++++ b/src/render3d/models/structures/zerg/hatchery.ts
+@@ -1,227 +1,454 @@
++import { Detail, ModelBuilder, noise3, S, TAU, tint, type Model, type Surface, type Vec3 } from '../../../kit';
+ import {
+-  blendAll, carve, ellipsoid, limb, ModelBuilder, noise3, S, sculpt, sphere, TAU, type Model, type Surface, type Vec3,
+-} from '../../../kit';
+-import {
+-  addRoots, beat, breath, collapse, glowPair, growBody, grown, limbPaint, mix, polar, muscle, pool, relief, revolve, ribs, sac, scale, shell, shellAlong, spikePaint, squarish,
+-  step, tusk, Z, type Glow,
++  addRoots, addTentacle, along, beat, breath, collapse, cord, drum, glowPair, growBody, grown, mix, polar, pool, sac, scale, sheathed, spikePaint,
++  squarish, step, tusk, Z, type Glow,
+ } from './shared';
+ 
+ /**
+- * The hive cluster: one organ in three ages. Every age keeps the ribbed crater, the birthing chute at the
+- * front and a cage of plated claws; each adds height, spires and menace.
++ * The hive cluster: one organ in three ages. A tent of wet hide hangs between five banded birth canals that
++ * run from the crowned maw at the top down to open mouths at the ground. Great tusks stand in sockets
++ * between them. The second age raises the crown and seats the tusks on armour; the last lifts them on
++ * pillars and grows one towering spine behind the crown.
+  */
+ interface Age {
+   height: number;
+-  /** Crater rim radius and height. */
+-  rim: number;
+-  rimY: number;
+-  glow: Glow;
+-  /** Claw heights relative to the first age. */
+-  reach: number;
++  /** Height of the maw's rim. */
++  summit: number;
++  /** Tiers of armour under each tusk, tusk length and thickness. */
++  tiers: number;
++  tusk: number;
++  girth: number;
++  /** Teeth down the outer edge of a tusk. */
++  barbs: number;
++  /** Length of the crown claws. */
++  crown: number;
+ }
+ 
+ const AGES: ReadonlyArray<Age> = [
+-  { height: 2, rim: 1.02, rimY: 0.98, glow: glowPair(0x8a2408, 0xffa02e, 1.15), reach: 0.94 },
+-  { height: 2.6, rim: 0.98, rimY: 1.22, glow: glowPair(0x8a1c10, 0xff8a24, 1.2), reach: 1 },
+-  { height: 3.3, rim: 0.92, rimY: 1.4, glow: glowPair(0x7c0c14, 0xff4a1c, 1.3), reach: 1.2 },
++  { height: 2.1, summit: 1.42, tiers: 0, tusk: 1.12, girth: 0.23, barbs: 2, crown: 0.56 },
++  { height: 2.75, summit: 1.82, tiers: 1, tusk: 1.42, girth: 0.25, barbs: 4, crown: 0.78 },
++  { height: 3.9, summit: 1.98, tiers: 3, tusk: 1.8, girth: 0.28, barbs: 4, crown: 0.82 },
++];
++
++/** Bearings of the birth canals and of the tusks between them. */
++const CANALS = [0, 1.24, -1.24, 2.45, -2.45] as const;
++const TUSKS = [0.66, -0.66, 1.84, -1.84] as const;
++const CLAWS = [0, 1.05, -1.05, 2.1, -2.1, Math.PI] as const;
++
++/** Smooth and wet: the skin's pores would turn a lit sac into a ball of scales. */
++const smoothGlow = (deep: number, hot: number, strength: number): Glow => {
++  const glow = glowPair(deep, hot, strength);
++  return { deep: { ...glow.deep, detail: Detail.None }, hot: { ...glow.hot, detail: Detail.None } };
++};
++const GLOW = smoothGlow(0x5a0c30, 0xff5a96, 0.7);
++const GULLET = glowPair(0x6a0e22, 0xff7a4a, 1.05);
++
++const wrapAngle = (a: number): number => a - Math.round(a / TAU) * TAU;
++const gauss = (d: number, w: number): number => Math.exp(-((d / w) ** 2));
++
++/** [bearing, distance, size, hot]: hot ones are lit sacs, the rest glands under the hide. */
++const GLANDS: ReadonlyArray<readonly [number, number, number, number]> = [
++  [0.52, 1.2, 0.24, 1], [-0.52, 1.2, 0.24, 1], [1.78, 1.2, 0.22, 1], [-1.78, 1.2, 0.22, 1], [2.95, 1.35, 0.24, 1], [-2.98, 1.6, 0.17, 1],
++  [0.33, 1.62, 0.15, 0], [0.42, 1.95, 0.13, 0], [-0.36, 1.7, 0.16, 0], [-0.33, 2.02, 0.12, 0], [-0.52, 1.88, 0.1, 0], [0.86, 1.3, 0.11, 0],
++  [-0.88, 1.36, 0.12, 0], [1.52, 1.75, 0.15, 0], [-1.55, 1.7, 0.14, 0], [2.12, 1.8, 0.15, 0], [-2.1, 1.75, 0.16, 0], [2.8, 1.95, 0.17, 0], [-2.78, 1.9, 0.13, 0], [3.1, 2.1, 0.13, 0],
+ ];
+ 
+-/** Claw bearings; the front stays open for the chute. */
+-const CLAWS = [0.72, 1.58, 2.42, Math.PI, -2.42, -1.58, -0.72] as const;
++const FOOT = 2.24;
+ 
+ function hiveCluster(tier: 0 | 1 | 2): Model {
+   const age = AGES[tier];
+-  const { rim, rimY, glow } = age;
++  const H = age.summit;
+   const b = new ModelBuilder();
+-  b.part('root').part('heave', [0, 0, 0], 'root').part('maw', [0, rimY - 0.35, 0], 'heave').part('gullet', [0, rimY - 0.5, 0], 'heave')
+-    .part('sacsA', [0, 0.3, 0], 'root').part('sacsB', [0, 0.3, 0], 'root').part('plates', [0, 0.2, 0], 'heave');
+-  CLAWS.forEach((a, i) => b.part(`claw${i}`, polar(a, 2.1 * squarish(a, 0.6), 0.05), 'root'));
+-
+-  // Mound: ribbed flesh around a crater, with a chute torn open at the front
+-  const outline: Array<readonly [number, number]> = [
+-    [0, rimY - 0.55], [rim * 0.62, rimY - 0.5], [rim * 0.8, rimY - 0.12], [rim, rimY], [rim + 0.2, rimY - 0.04],
+-    [rim + 0.5, rimY * 0.8], [1.78, rimY * 0.55], [2.08, 0.32], [2.24, 0.06], [2.26, -0.12], [0, -0.12],
+-  ];
+-  const cone = revolve(outline, (a, y) => squarish(a, 0.42 * (1 - step(0.1, rimY, y))));
+-  const fold = (x: number, z: number): number => muscle(Math.atan2(x, z) + Math.hypot(x, z) * 0.22, 15);
+-  const ribbed = relief(cone, 0.35, (x, y, z) => {
+-    const r = Math.hypot(x, z);
+-    const f = fold(x, z);
+-    return (f - 0.5) * 0.2 * step(rim * 0.75, rim + 0.25, r) + noise3(x * 2.3, y * 2.3, z * 2.3) * 0.05;
+-  });
+-  const chute = limb([0, rimY + 0.05, 0.5], [0, 0.22, 2.4], 0.3, 0.26);
+-  const lips = blendAll(0.12, limb([0.36, rimY - 0.02, 0.85], [0.38, 0.08, 2.2], 0.11, 0.09), limb([-0.36, rimY - 0.02, 0.85], [-0.38, 0.08, 2.2], 0.11, 0.09));
+-  const mound = blendAll(0.14, carve(0.12, ribbed, chute), lips);
+-  // Later ages swell a second collar around the back of the rim to carry the spires
+-  const swell = tier === 2 ? 1.12 : 1;
+-  const flesh = tier === 0 ? mound : blendAll(0.3, mound,
+-    ellipsoid(0, rimY - 0.05, -rim * 1.18, 0.5 * swell, 0.42 * swell, 0.36), ellipsoid(rim * 0.98, rimY - 0.12, -rim * 0.66, 0.36, 0.4, 0.4),
+-    ellipsoid(-rim * 0.98, rimY - 0.12, -rim * 0.66, 0.36, 0.4, 0.4));
+-  const inside = rim * 0.86;
+-  b.addSculpt('root', sculpt(flesh, {
+-    min: [-2.6, -0.06, -2.6], max: [2.6, rimY + (tier === 0 ? 0.2 : 0.5), 2.6], cell: tier === 0 ? 0.092 : tier === 1 ? 0.108 : 0.13, occlusion: 0.3,
+-    paint: (x, y, z, _nx, ny): Surface => {
+-      const r = Math.hypot(x, z);
+-      const n = noise3(x * 3, y * 3, z * 3);
+-      if (r < inside && y < rimY - 0.02) return mix(Z.gut, glow.deep, step(rimY - 0.1, rimY - 0.4, y + n * 0.1));
+-      const inChute = Math.abs(x) < 0.27 && z > 0.6;
+-      if (inChute) return mix(Z.gut, mix(glow.deep, glow.hot, step(0.1, 0.5, noise3(x * 7, 3, z * 4)) * 0.8), step(0.24, 0.1, Math.abs(x) + n * 0.1) * step(2.3, 1.2, z));
+-      if (Math.abs(x) < 0.52 && z > 0.6 && ny > -0.4) return mix(Z.sinew, S.fleshPale, 0.3 + n * 0.5);
+-      const f = fold(x, z);
+-      const skin = mix(Z.gutDark, S.flesh, step(0.1, 0.6, f + n * 0.12));
+-      return mix(mix(skin, Z.sinew, step(0.75, 1.05, f + n * 0.2)), S.fleshDark, step(0.3, 0.02, y));
+-    },
+-  }), {}, { skin: { part: 'heave', weight: (x, y, z) => step(0.15, rimY * 0.75, y) * step(2.2, 1.5, Math.hypot(x, z)) } });
+-  addRoots(b, 'root', tier === 0 ? 18 : 13, 1.95, 2.42, 0.1, tier * 3.1, 0.42);
+-
+-  // Gullet and two rings of teeth
+-  b.addSculpt('gullet', pool([0, rimY - 0.42, 0], rim * 0.74, glow, 6, 24, 0.12, 5));
+-  for (let i = 0; i < 13; i++) {
+-    const a = ((i + 0.5) / 13) * TAU;
+-    if (Math.abs(Math.sin(a / 2)) < 0.2) continue;
+-    const long = i % 2 === 0 ? 1 : 0.7;
+-    b.addSculpt('maw', tusk([[0, rimY - 0.06, rim * 0.9], [0, rimY + 0.14 * long, rim * 0.74], [0, rimY + 0.06, rim * (0.74 - 0.34 * long)]],
+-      [0.075, 0.05, 0.004], { segments: 6, steps: 7, paint: spikePaint(Z.boneDark, Z.boneTip, 0.1) }), { rot: [0, a, 0] });
+-  }
+-
+-  // Cage of claws
+-  CLAWS.forEach((a, i) => {
+-    const part = `claw${i}`;
+-    const corner = squarish(a, 0.62);
+-    const side = a === Math.PI ? 0 : Math.sign(a);
+-    const grand = i === 3 ? 1.12 : i === 0 || i === 6 ? 0.9 : 1;
+-    const h = 1.78 * age.reach * grand;
+-    const foot = 2.1 * corner;
+-    // Every claw leans a little the same way, so the cage seems to twist shut
+-    const twist = 0.2 - side * 0.12;
+-    const spine: Vec3[] = tier === 1
+-      // The second age throws its claws open into a crown
+-      ? [[0, -0.06, foot], [twist * 0.2, h * 0.32, foot + 0.1], [twist * 0.8, h * 0.68, foot - 0.2], [twist * 1.2, h * 1.02, foot - 0.42], [twist * 1.5, h * 1.34, foot - 0.26]]
+-      : [[0, -0.06, foot], [twist * 0.3, h * 0.36, foot + 0.1], [twist * 0.9, h * 0.74, foot - 0.28], [twist * 2, h * 0.99, foot * 0.62], [twist * 3.2, h * 0.93, foot * 0.28]];
+-    const placed = { rot: [0, a, 0] as Vec3 };
+-    b.addSculpt(part, tusk(spine, [0.21, 0.2, 0.15, 0.09, 0.004], {
+-      segments: 8, steps: 13, up: [0, 0, 1], flat: 0.85, rings: 7, ringDepth: 0.14, paint: limbPaint(0.12, tier === 1 ? 0.6 : 0.68),
+-    }), placed);
+-    // Three overlapping plates down the back of the claw
+-    for (const [k, from, to, w] of [[0, 0.02, 0.34, 0.31], [1, 0.22, 0.56, 0.28], [2, 0.45, 0.8, 0.21]] as const) {
+-      b.addSculpt(part, shellAlong(spine, from, to, [0.1, 0.12, 0.13], [w * 0.62, w, w * 0.86, w * 0.4, 0.01], {
+-        arch: 1.25, up: [0, 0, 1], steps: 7, across: 5, rings: 2, keel: 0.05, thickness: 0.05, team: k === 1 ? 0.35 : 1,
+-      }), placed);
+-    }
+-    for (const [y, z, l] of [[0.55, 0.12, 0.26], [0.86, -0.24, 0.22]] as const) {
+-      b.addSculpt(part, tusk([[twist * 0.6, h * y, foot + z], [twist * 0.6, h * y + l * 0.4, foot + z + l * 0.6], [twist * 0.6, h * y + l * 1.2, foot + z + l * 0.7]],
+-        [0.055, 0.035, 0.003], { segments: 5, steps: 5 }), placed);
+-    }
+-  });
+-
+-  // Scutes on the slopes between claws, with sacs swelling out from under them
+-  const between = [1.15, 2.0, 2.78, -2.78, -2.0, -1.15];
+-  between.forEach((a, i) => {
+-    const k = squarish(a, 0.4);
+-    const placed = { rot: [0, a, 0] as Vec3 };
+-    b.addSculpt('plates', shell([[0, rimY + 0.03, rim + 0.02], [0.02, rimY * 0.8 + 0.07, rim + 0.42], [0.04, 0.56, (rim + 0.86) * k]],
+-      [0.16, 0.38, 0.4, 0.22, 0.02], { arch: 0.85, steps: 9, across: 6, rings: 4, keel: 0.07, thickness: 0.06, team: 1 }), placed);
+-    b.addSculpt(i % 2 ? 'sacsA' : 'sacsB', sac(polar(a + 0.06, 2.0 * k, 0.34), 0.27, glow, i, 0.85, 12), {});
+-    b.addSculpt(i % 2 ? 'sacsB' : 'sacsA', sac(polar(a - 0.17, 2.1 * k, 0.17), 0.17, glow, i + 9, 0.9, 9), {});
+-  });
++  b.part('root').part('heave', [0, 0, 0], 'root').part('maw', [0, H - 0.15, 0], 'heave').part('gullet', [0, H - 0.4, 0], 'heave')
++    .part('sacsA', [0, H * 0.45, 0], 'heave').part('sacsB', [0, H * 0.45, 0], 'heave').part('canals', [0, 0.2, 0], 'root');
++  TUSKS.forEach((a, i) => b.part(`tusk${i}`, polar(a, tuskFoot(a), 0.1), 'root'));
+ 
+-  if (tier > 0) addSpires(b, tier, age);
++  addHide(b, H, tier);
++  addRoots(b, 'root', 16, 2.0, 2.44, 0.085, 3.1, 0.42);
++  addMaw(b, H);
++  CANALS.forEach((a, i) => addCanal(b, a, i, age, tier));
++  TUSKS.forEach((a, i) => addTusk(b, a, i, age, tier));
++  CLAWS.forEach((a, i) => addClaw(b, a, i, age, tier));
++  if (tier === 2) addSpine(b, age);
+ 
+   return b.build({ height: age.height, radius: 2.55 }, (p, s) => {
+     growBody(p.root, s);
+     const pulse = beat(s);
++    const late = beat(s, 0.45);
+     const air = breath(s);
+-    p.heave.sy = 1 + air * 0.018 + pulse * 0.02;
+-    p.heave.sx = p.heave.sz = 1 + air * 0.012;
+-    p.maw.sx = p.maw.sz = 1 - 0.05 * air - 0.12 * pulse * (0.5 + s.busy * 0.5);
+-    p.maw.sy = 1 + 0.1 * air;
+-    p.gullet.y = air * 0.04 + s.busy * 0.06 + pulse * 0.05;
++    p.heave.sy = 1 + air * 0.012 + pulse * 0.012;
++    p.heave.sx = p.heave.sz = 1 + air * 0.006;
++    // The lips of the maw purse on every beat and gape while something is being born
++    p.maw.sx = p.maw.sz = 1 - 0.05 * air - 0.12 * pulse * (0.5 + s.busy * 0.5) + s.busy * 0.1;
++    p.maw.sy = 1 + 0.12 * air + s.busy * 0.1;
++    p.gullet.y = air * 0.03 + s.busy * 0.07 + pulse * 0.04;
+     p.gullet.ry = s.time * 0.1;
+     scale(p.gullet, (1 + pulse * 0.05) * grown(s.build, 0.15, 0.7));
+-    p.sacsA.sy = (1 + pulse * 0.16 + s.busy * 0.08) * grown(s.build, 0.05, 0.4);
+-    p.sacsB.sy = (1 + beat(s, 0.45) * 0.16 + s.busy * 0.08) * grown(s.build, 0.1, 0.5);
+-    p.sacsA.sx = p.sacsA.sz = 1 + pulse * 0.012;
+-    const armour = grown(s.build, 0.15, 0.85);
+-    p.plates.sy = armour;
+-    p.plates.sx = p.plates.sz = (0.7 + 0.3 * armour) * (1 + air * 0.008);
++    scale(p.sacsA, 1 + pulse * 0.035 + s.busy * 0.012);
++    scale(p.sacsB, 1 + late * 0.035 + s.busy * 0.012);
++    const canals = grown(s.build, 0.1, 0.65);
++    p.canals.sy = canals * (1 + pulse * 0.008);
++    p.canals.sx = p.canals.sz = 0.6 + 0.4 * canals;
++    for (let i = 0; i < CANALS.length; i++) {
++      // A swallow travels outward: the mouth dilates after the beat
++      const mouth = p[MOUTHS[i]];
++      const gape = beat(s, -0.18 - i * 0.13);
++      mouth.sx = 1 + gape * (0.05 + s.busy * 0.1);
++      mouth.sy = 1 + gape * (0.06 + s.busy * 0.12) + air * 0.015;
++    }
++    for (let i = 0; i < TUSKS.length; i++) {
++      const spur = p[TUSK_PARTS[i]];
++      const a = TUSKS[i];
++      const g = grown(s.build, 0.3 + (i % 3) * 0.06, 0.86 + (i % 3) * 0.06);
++      scale(spur, g);
++      const flex = Math.sin(s.time * (0.7 + s.busy * 0.9) + i * 1.3) * 0.02 + pulse * 0.018 * s.busy - (1 - g) * 0.5 - s.death * 0.5;
++      spur.rx = -flex * Math.cos(a);
++      spur.rz = flex * Math.sin(a);
++    }
+     for (let i = 0; i < CLAWS.length; i++) {
+-      const claw = p[`claw${i}`];
++      const claw = p[CLAW_PARTS[i]];
+       const a = CLAWS[i];
+-      const g = grown(s.build, 0.08 + (i % 3) * 0.08, 0.84 + (i % 3) * 0.08);
++      const g = grown(s.build, 0.5 + (i % 3) * 0.06, 0.88 + (i % 3) * 0.06);
+       scale(claw, g);
+-      // Flex the cage open and shut about each foot
+-      const flex = Math.sin(s.time * (0.8 + s.busy * 1.4) + i * 0.9) * 0.022 + pulse * 0.02 * s.busy - (1 - g) * 0.35;
+-      claw.rx = flex * Math.cos(a);
+-      claw.rz = -flex * Math.sin(a);
++      // The crown opens like fingers as the maw works
++      const open = 0.05 * air + 0.16 * s.busy * (0.6 + 0.4 * Math.sin(s.time * 2.1 + i)) + pulse * 0.05 - (1 - g) * 0.6 + s.death * 0.7;
++      claw.rx = open * Math.cos(a);
++      claw.rz = -open * Math.sin(a);
+     }
+     if (tier > 0) {
+-      for (let i = 0; i < SPIRE_COUNT[tier]; i++) {
+-        const spire = p[`spire${i}`];
+-        scale(spire, grown(s.build, 0.4 + i * 0.05, 0.75 + i * 0.05));
+-        spire.rx = Math.sin(s.time * 0.7 + i * 1.7) * 0.02;
+-        spire.rz = Math.sin(s.time * 0.9 + i * 2.3) * 0.02 + (s.busy > 0 ? Math.sin(s.time * 9 + i) * 0.006 * s.busy : 0);
++      const lash = 1 + s.busy * 0.9;
++      const g = grown(s.build, 0.7, 1);
++      for (let i = 0; i < FEELERS; i++) {
++        const one = p[FEELER_PARTS[i]];
++        const two = p[FEELER_TIPS[i]];
++        scale(one, g);
++        one.ry = Math.sin(s.time * 0.8 * lash + i * 2) * 0.22;
++        one.rx = Math.sin(s.time * 0.9 * lash + i * 1.3) * 0.1;
++        two.ry = Math.sin(s.time * 1.2 * lash + i * 2 - 0.9) * 0.4;
++        two.rx = Math.sin(s.time * 1.4 * lash + i - 0.7) * 0.22;
+       }
+     }
+     if (tier === 2) {
+-      const blink = Math.sin(s.time * 0.8 + s.seed * 5) > 0.97 ? 0.15 : 1;
+-      p.eyes.sy = blink;
+-      p.jaw.rx = 0.06 + air * 0.05 + pulse * 0.1 * (0.4 + s.busy);
++      scale(p.spine, grown(s.build, 0.35, 0.9));
++      p.spine.rx = Math.sin(s.time * 0.6) * 0.012 + pulse * 0.008 - s.death * 0.6;
++      p.spine.rz = Math.sin(s.time * 0.45 + 1) * 0.014;
+     }
+     collapse(p.root, s);
+   });
+ }
+ 
+-const SPIRE_COUNT = [0, 5, 6] as const;
+-
+-function addSpires(b: ModelBuilder, tier: number, age: Age): void {
+-  const { rim, rimY, glow } = age;
+-  const big = tier === 2;
+-  if (big) {
+-    const neck = blendAll(0.2, ellipsoid(0, rimY + 0.15, -rim * 1.1, 0.5, 0.6, 0.42), ellipsoid(0, rimY + 0.72, -rim * 0.92, 0.44, 0.42, 0.46),
+-      limb([0, rimY + 0.75, -rim * 0.8], [0, rimY + 0.66, -0.12], 0.3, 0.16));
+-    b.addSculpt('heave', sculpt(relief(neck, 0.2, (x, y, z) => ribs(Math.atan2(x, z + rim), 15) ** 2 * 0.05 + noise3(x * 4, y * 4, z * 4) * 0.02), {
+-      min: [-0.75, rimY - 0.2, -1.6], max: [0.75, rimY + 1.3, 0.2], cell: 0.078,
+-      paint: (x, y, z, _nx, ny) => {
+-        const n = noise3(x * 4, y * 4, z * 4) * 0.12;
+-        if (y > rimY + 0.68 && ny > 0.05) return mix(S.chitin, S.chitinTeam, step(0.34, 0.18, Math.abs(x) + n));
+-        return mix(Z.gut, S.flesh, step(-0.4, 0.5, ny + n));
+-      },
+-    }));
+-  }
+-  const spires: ReadonlyArray<readonly [number, number, number, number, number]> = big
+-    // bearing, root radius, root height, length, thickness
+-    ? [[2.72, 1.12, 1.6, 1.62, 0.17], [-2.72, 1.12, 1.6, 1.62, 0.17], [2.0, 1.08, 1.32, 1.22, 0.15], [-2.0, 1.08, 1.32, 1.22, 0.15], [1.35, 1.1, 1.2, 0.8, 0.11], [-1.35, 1.1, 1.2, 0.8, 0.11]]
+-    : [[Math.PI, 1.14, 1.3, 1.32, 0.2], [2.28, 1.12, 1.2, 1.2, 0.18], [-2.28, 1.12, 1.2, 1.2, 0.18], [1.5, 1.12, 1.12, 0.95, 0.16], [-1.5, 1.12, 1.12, 0.95, 0.16]];
+-  spires.forEach(([a, r, y, l, w], i) => {
+-    const part = `spire${i}`;
+-    b.part(part, polar(a, r, y), 'heave');
+-    const placed = { rot: [0, a, 0] as Vec3 };
+-    const lean = big ? 0.4 : 0.62;
+-    b.addSculpt(part, tusk([[0, y - 0.15, r - 0.05], [0, y + l * 0.35, r + lean * l * 0.55], [0, y + l * 0.75, r + lean * l * 0.5], [0, y + l, r + lean * l * (big ? 0.05 : 0.3)]],
+-      [w * 1.15, w, w * 0.6, 0.004], { segments: 7, steps: 11, rings: 8, ringDepth: 0.16, up: [0, 0, 1], paint: limbPaint(0.12, 0.62) }), placed);
+-    b.addSculpt(part, shell([[0, y - 0.02, r + 0.1], [0, y + l * 0.3, r + lean * l * 0.62 + 0.05], [0, y + l * 0.66, r + lean * l * 0.66]],
+-      [w * 1.1, w * 1.7, w * 1.2, 0.01], { arch: 1.25, up: [0, 0, 1], steps: 8, across: 6, keel: 0.05, rings: 3, team: 1 }), placed);
+-    b.addSculpt(part, sac([0, y + 0.02, r + w * 1.25], w * 0.62, glow, i + 20, 1.2, 9), placed);
++const FEELERS = 3;
++const names = (stem: string, count: number, tail = ''): string[] => Array.from({ length: count }, (_, i) => `${stem}${i}${tail}`);
++const MOUTHS = names('mouth', CANALS.length);
++const TUSK_PARTS = names('tusk', TUSKS.length);
++const CLAW_PARTS = names('claw', CLAWS.length);
++const FEELER_PARTS = names('feeler', FEELERS);
++const FEELER_TIPS = names('feeler', FEELERS, 'b');
++
++const tuskFoot = (a: number): number => 1.86 * squarish(a, 0.55);
++const canalEnd = (a: number): number => FOOT * squarish(a, 0.36);
++
++/** Wet hide stretched over the canals: cords, glands, sockets for the sacs, and puckered lips at the top. */
++function addHide(b: ModelBuilder, H: number, tier: number): void {
++  const nearCanal = (a: number, r: number): number => {
++    let best = 9;
++    for (const c of CANALS) best = Math.min(best, Math.abs(wrapAngle(a - c)));
++    return gauss(best * Math.max(0.5, r), 0.3 + r * 0.06);
++  };
++  // Cords run down the slope, wandering a little; the domain is a cylinder so that it closes
++  const cords = (a: number, r: number): number => {
++    const bend = a + noise3(Math.cos(a) * 2, Math.sin(a) * 2, r * 1.6) * 0.16;
++    return Math.max(cord(Math.cos(bend) * 5.2, Math.sin(bend) * 5.2, r * 0.55, 3.2), 0.75 * cord(Math.cos(bend) * 9 + 4, Math.sin(bend) * 9, r * 1.5, 3.4));
++  };
++  const gland = (a: number, r: number): { lump: number; rim: number } => {
++    let lump = 0;
++    let rim = 0;
++    for (const [ga, gr, size, hot] of GLANDS) {
++      const d = Math.hypot(wrapAngle(a - ga) * r, (r - gr) * 1.15) / size;
++      if (d > 2.4) continue;
++      if (hot > 0) rim = Math.max(rim, gauss(d - 1.12, 0.3));
++      else lump = Math.max(lump, Math.sqrt(Math.max(0, 1 - d * d * 0.8)));
++    }
++    return { lump, rim };
++  };
++  // Relief and colour share these; the drum asks for both vertex by vertex
++  let ropes = 0;
++  let bump = { lump: 0, rim: 0 };
++  let folds = 0;
++  b.addSculpt('root', drum([
++    [0.12, H - 0.46], [0.36, H - 0.38], [0.43, H - 0.12], [0.55, H], [0.69, H - 0.06], [0.86, H * 0.76], [1.15, H * 0.5], [1.5, H * 0.3], [1.85, 0.27], [2.15, 0.16], [2.33, 0.03], [2.36, -0.08],
++  ], {
++    around: 132 - tier * 7, rows: 42 - tier * 2, hollows: 2.2,
++    // The hem reaches out in toes between shallow bays
++    warp: (a, y) => squarish(a, 0.42 * step(H * 0.8, 0.15, y)) * (1 + step(0.32, 0.02, y) * (noise3(Math.cos(a) * 5, Math.sin(a) * 5, 2) * 0.045 - 0.025)),
++    relief: (a, _t, r) => {
++      ropes = cords(a, r);
++      bump = gland(a, r);
++      folds = Math.sin(a * 11 + noise3(a, r * 3, 1));
++      const slope = step(0.6, 0.95, r) * step(2.36, 2.2, r);
++      return slope * (ropes * (0.11 + 0.08 * step(1.4, 2.1, r)) + nearCanal(a, r) * 0.12 - 0.08 + noise3(Math.cos(a) * 3, Math.sin(a) * 3, r * 2) * 0.06)
++        + bump.lump * 0.11 + bump.rim * 0.13 + step(0.78, 0.55, r) * folds * 0.035;
++    },
++    paint: (a, _t, r, y) => {
++      const n = noise3(Math.cos(a) * r * 4, y * 4, Math.sin(a) * r * 4);
++      if (r < 0.4) return mix(Z.gut, GULLET.deep, step(H - 0.15, H - 0.35, y));
++      const skin = mix(Z.hideDark, Z.hide, step(0.05, 0.65, ropes + n * 0.3));
++      const wet = Math.max(step(0.72, 1.1, ropes + n * 0.2) * 0.8, bump.lump * 0.75, bump.rim * 0.6, step(0.72, 0.5, r) * (0.45 + 0.45 * folds));
++      return mix(mix(skin, Z.hideWet, wet), S.fleshDark, step(0.2, 0.02, y));
++    },
++  }), {}, { skin: { part: 'heave', weight: (x, y, z) => step(0.2, H * 0.7, y) * step(2.1, 1.4, Math.hypot(x, z)) } });
++
++  GLANDS.forEach(([a, r, size, hot], i) => {
++    if (hot) b.addSculpt(i % 2 ? 'sacsA' : 'sacsB', sac(polar(a, r * 1.0, hideHeight(H, r) + size * 0.02), size, GLOW, i * 1.7, 1, 14, 0.8));
++  });
++  // Strands of hide still cling to the lit sacs
++  GLANDS.forEach(([a, r, size, hot], i) => {
++    if (!hot) return;
++    const y = hideHeight(H, r) + size * 0.02;
++    const over = (d: number, turn: number, lift: number): Vec3 => [Math.sin(turn) * size * d, y + size * lift, r + Math.cos(turn) * size * d];
++    for (let k = 0; k < 3; k++) {
++      const turn = 0.5 + k * 1.9 + i;
++      b.addSculpt(i % 2 ? 'sacsA' : 'sacsB', tusk([over(1.3, turn, 0.1), over(0.97, turn + 0.1, 0.5), over(0.55, turn + 0.3, 0.93), over(0.12, turn + 1, 1.08)], [size * 0.24, size * 0.13, size * 0.07, size * 0.02],
++        { segments: 5, steps: 6, paint: (u) => mix(Z.hide, Z.hideWet, u) }), { rot: [0, a, 0] });
++    }
+   });
+-  if (!big) return;
+-  // The final form grows a brooding head over the crater
+-  b.part('jaw', [0, rimY + 0.55, -0.55], 'heave').part('eyes', [0, rimY + 0.86, -0.4], 'heave');
+-  for (const s of [1, -1]) {
+-    for (let i = 0; i < 3; i++) {
+-      b.add('eyes', sphere(0.062 - i * 0.012, 8), S.eyeRed, { at: [s * (0.13 + i * 0.1), rimY + 0.86 + i * 0.05, -0.17 - i * 0.16], scale: [1, 0.62, 1.2] });
++  // Stray thorns push through the hide
++  for (const [a, r, l] of [[0.3, 1.02, 0.26], [-0.28, 1.4, 0.24], [0.92, 1.05, 0.22], [-0.95, 1.02, 0.24], [2.0, 1.1, 0.26], [-2.02, 1.2, 0.24], [2.85, 1.0, 0.26], [-2.75, 1.05, 0.24]] as const) {
++    const y = hideHeight(H, r);
++    b.addSculpt('heave', tusk([[0, y - 0.05, r], [0, y + l * 0.55, r + 0.1], [0, y + l, r + 0.06]], [0.07, 0.05, 0.003], { segments: 6, steps: 5, paint: spikePaint(Z.ivoryDark, Z.ivory, 0.2) }), { rot: [0, a, 0] });
++  }
++}
++
++/** Height of the bare slope at distance `r`. */
++const hideHeight = (H: number, r: number): number => along([H, H * 0.93, H * 0.76, H * 0.56, H * 0.41, H * 0.29, 0.29, 0.2, 0.1], (r - 0.5) / 1.8);
++
++function addMaw(b: ModelBuilder, H: number): void {
++  b.addSculpt('gullet', pool([0, H - 0.33, 0], 0.42, GULLET, 5, 18, 0.12, 8));
++  // Inner lips fold over the throat, with teeth behind them
++  for (let i = 0; i < 9; i++) {
++    const a = ((i + 0.5) / 9) * TAU;
++    b.addSculpt('maw', tusk([[0, H - 0.1, 0.5], [0, H + 0.03, 0.43], [0, H - 0.06, 0.31], [0, H - 0.17, 0.27]], [0.13, 0.12, 0.085, 0.03],
++      { segments: 7, steps: 7, flat: 0.6, paint: (u) => mix(Z.hideWet, Z.gut, step(0.35, 0.95, u)) }), { rot: [0, a, 0] });
++  }
++  for (let i = 0; i < 8; i++) {
++    b.addSculpt('maw', tusk([[0, H - 0.16, 0.38], [0, H - 0.08, 0.28], [0, H - 0.15, 0.16]], [0.03, 0.022, 0.002],
++      { segments: 5, steps: 4, paint: spikePaint(Z.boneDark, Z.boneTip, 0.1) }), { rot: [0, (i / 8) * TAU, 0] });
++  }
++}
++
++/** Armoured birth canal: overlapping bands from the crown to a gaping mouth. */
++function addCanal(b: ModelBuilder, a: number, index: number, age: Age, tier: number): void {
++  const H = age.summit;
++  const end = canalEnd(a);
++  const placed = { rot: [0, a, 0] as Vec3 };
++  const line: Vec3[] = [[0, H - 0.2, 0.42], [0, H * 0.74, 0.86], [0, H * 0.46 + 0.06, 1.34], [0, 0.42, end * 0.82], [0, 0.35, end - 0.08]];
++  // Later ages hide the upper bands under a mantle
++  const skip = tier === 0 ? 0 : 4;
++  const bands = 10 - skip;
++  const shown = tier === 0 ? line : [pointOn(line, 0.4), pointOn(line, 0.55), line[3], line[4]];
++  b.addSculpt('canals', sheathed(shown, tier === 0 ? [0.17, 0.23, 0.29, 0.345, 0.37, 0.385] : [0.28, 0.33, 0.36, 0.375, 0.385], {
++    bands, segments: 13, arc: 2.15, flat: 0.95, lip: 0.13, up: [0, 1, 0],
++    flute: (angle) => 1 + Math.abs(Math.sin(angle * 7)) * 0.03 + gauss(angle, 0.22) * 0.07,
++    paint: (band, f, angle, x, y, z) => {
++      const n = noise3(x * 9, y * 3, z * 9);
++      const grain = 0.5 + 0.5 * Math.sin(angle * 28 + n * 3);
++      // Colour sits on the lower bands and thins out toward the crown
++      const team = step(1, 0.45, Math.abs(f - 0.55) * 1.8 + n * 0.25) * step(0.3, 0.55, (band + skip + 0.5) / 10 + n * 0.05) * step(2.1, 1.5, Math.abs(angle));
++      const body = mix(mix(Z.scute, tint(Z.scute, 0x544a38), grain * 0.6), S.chitinTeam, team * (0.7 + grain * 0.3));
++      return mix(body, Z.scuteRim, step(0.8, 1, f + n * 0.06) * (0.55 + grain * 0.35));
++    },
++  }), placed);
++  // Knuckle on the crest of every other band
++  for (let k = tier === 0 ? 1 : 7; k < 9; k += 2) {
++    const u = (k + 0.75) / 10;
++    const r = along([0.17, 0.23, 0.29, 0.345, 0.37, 0.385], u);
++    const at = pointOn(line, u);
++    b.addSculpt('canals', tusk([[0, at[1] + r * 0.95, at[2]], [0, at[1] + r * 1.18, at[2] + 0.05], [0, at[1] + r * 1.36, at[2] + 0.16]], [0.055, 0.042, 0.004], { segments: 5, steps: 4, paint: spikePaint(Z.scuteRim, Z.ivory, 0.2) }), placed);
++  }
++  // Mouth: a thick wet lip round a dark throat
++  const mouth = `mouth${index}`;
++  const lean = 1.36;
++  b.part(mouth, polar(a, end - 0.05, 0.35), 'canals');
++  b.addSculpt(mouth, drum([[0.02, -0.42], [0.16, -0.36], [0.235, -0.12], [0.29, 0.03], [0.36, 0.05], [0.405, -0.03], [0.4, -0.16]], {
++    around: Math.abs(a) > 2 ? 14 : 22, rows: Math.abs(a) > 2 ? 6 : 10,
++    relief: (q, t) => Math.sin(q * 9) * 0.014 * step(0.3, 0.6, t) + noise3(Math.cos(q) * 3, Math.sin(q) * 3, t * 4) * 0.02,
++    paint: (q, t) => (t < 0.42 ? mix(Z.gutDark, Z.hideDark, step(0.02, 0.3, t)) : mix(mix(Z.gut, Z.hideWet, step(0.5, 0.68, t) * 0.8), Z.hide, step(0.75, 0.95, t) + Math.sin(q * 9) * 0.25)),
++  }), { at: polar(a, end - 0.08, 0.35), rot: [lean, a, 0], scale: [1, 1, 0.95] });
++  // Slime strands hang from the upper lip
++  if (Math.abs(a) < 2) for (const [x, l] of [[-0.13, 0.2], [0.05, 0.27], [0.17, 0.15]] as const) {
++    b.addSculpt(mouth, tusk([[x, 0.63, end - 0.02], [x * 1.05, 0.63 - l * 0.5, end + 0.02], [x * 1.05, 0.63 - l, end + 0.03]], [0.026, 0.011, 0.018], { segments: 5, steps: 5, paint: () => Z.hideWet }), placed);
++  }
++  if (tier > 0) addMantle(b, line, placed);
++  if (tier > 0 && index < FEELERS) {
++    // Something inside gropes out of the canal
++    const tip = (d: number, y: number, x: number): Vec3 => {
++      const [px, , pz] = polar(a, end + d, 0);
++      return [px + Math.cos(a) * x, y, pz - Math.sin(a) * x];
++    };
++    const bend = index === 1 ? -1 : 1;
++    addTentacle(b, [`feeler${index}`, `feeler${index}b`], [tip(-0.32, 0.3, 0), tip(-0.02, 0.36, 0), tip(0.1, 0.2, 0.08 * bend), tip(0.13, 0.06, 0.24 * bend), tip(0.08, 0.1, 0.42 * bend)], [0.13, 0.105, 0.07, 0.04, 0.006], {
++      parent: mouth, segments: 7, steps: 12, rings: 7, ringDepth: 0.14, paint: (u) => mix(Z.hideWet, mix(Z.hide, Z.ivory, step(0.7, 1, u)), step(0.1, 0.6, u)),
++    });
++  }
++}
++
++/** Point at fraction `u` of a polyline by length; close enough to the smooth curve to seat details on it. */
++function pointOn(line: ReadonlyArray<Vec3>, u: number): Vec3 {
++  const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1], p[2] - line[i][2]));
++  let left = u * lengths.reduce((sum, l) => sum + l, 0);
++  for (let i = 0; i < lengths.length; i++) {
++    if (left <= lengths[i] || i === lengths.length - 1) {
++      const t = left / lengths[i];
++      return [0, 1, 2].map((k) => line[i][k] + (line[i + 1][k] - line[i][k]) * t) as unknown as Vec3;
++    }
++    left -= lengths[i];
++  }
++  return line[line.length - 1];
++}
++
++/** Second age: scalloped scutes hang down the shoulders of each canal, each to a point on the crest and one on either flank. */
++function addMantle(b: ModelBuilder, line: ReadonlyArray<Vec3>, placed: { rot: Vec3 }): void {
++  const bands = 4;
++  const spread = [0.2, 0.29, 0.37, 0.43, 0.45];
++  const path = [pointOn(line, 0), pointOn(line, 0.2), pointOn(line, 0.38), pointOn(line, 0.6)];
++  b.addSculpt('canals', sheathed(path, spread, {
++    bands, segments: 16, arc: 1.75, flat: 0.98, lip: 0.2, up: [0, 1, 0],
++    toe: (angle, band) => 0.75 * gauss(angle, 0.32) + 0.4 * gauss(Math.abs(angle) - 1.1, 0.24) - (band === bands - 2 ? 0.1 : 0.2),
++    flute: (angle, f) => 1 + 0.13 * gauss(angle, 0.2) + 0.05 * gauss(Math.abs(angle) - 1.1, 0.2) - 0.05 * Math.sin(f * Math.PI) * gauss(Math.abs(angle) - 0.6, 0.25),
++    paint: (band, f, angle, x, y, z) => {
++      const n = noise3(x * 6, y * 6, z * 6);
++      // Colour follows the points as nested chevrons
++      const crest = Math.max(gauss(angle, 0.3), 0.7 * gauss(Math.abs(angle) - 1.1, 0.2));
++      const team = step(0.25, 0.7, crest + n * 0.2) * step(0.1, 0.35, f) * step(0.95, 0.8, f);
++      return mix(mix(mix(Z.scute, tint(Z.scute, 0x5a4d3a), 0.4 + n * 0.5), S.chitinTeam, team * (band > 0 ? 1 : 0.5)), Z.scuteRim, step(0.82, 1, f + n * 0.06) * 0.85);
++    },
++  }), placed);
++}
++
++/** Great layered tusk in its socket; later ages stand it on tiers of studded armour. */
++function addTusk(b: ModelBuilder, a: number, index: number, age: Age, tier: number): void {
++  const part = `tusk${index}`;
++  const placed = { rot: [0, a, 0] as Vec3 };
++  const foot = tuskFoot(a);
++  const back = Math.abs(a) > 1.5;
++  const { girth } = age;
++  const step1 = tier === 2 ? 0.34 : 0.3;
++  const seat = 0.24 + age.tiers * step1;
++  // Coiled socket of dark hide
++  const socket: Vec3[] = [[0, -0.05, foot - 0.02], [0, seat * 0.5, foot + 0.03], [0, seat + 0.16, foot + 0.02]];
++  if (tier === 0) {
++    b.addSculpt(part, sheathed(socket, [girth * 2.1, girth * 2, girth * 1.5], {
++      bands: 4, segments: 15, up: [0, 0, 1], lip: -0.18, flat: 1.1,
++      flute: (angle, f) => 1 + Math.sin(angle * 9) * 0.025 * f + Math.sin(f * Math.PI) * 0.13,
++      paint: (band, f, angle) => {
++        const coil = mix(Z.scute, tint(Z.hide, 0x5e4048), Math.sin(f * Math.PI) * (0.6 + 0.3 * Math.sin(angle * 11)));
++        return mix(coil, S.chitinTeam, (band === 1 || band === 3 ? 1 : 0) * step(0.2, 0.7, Math.sin(f * Math.PI)) * step(1.9, 1.3, Math.abs(angle)));
++      },
++    }), placed);
++  } else {
++    // Stacked armour rings, each with a row of studs under its lip
++    const wide = girth * (tier === 2 ? 1.62 : 1.72);
++    // Each ring is a pair of plates that meet in a keel on the outside and sag between
++    const sag = (angle: number): number => 0.26 * Math.cos(angle * 3) - 0.16;
++    b.addSculpt(part, sheathed(socket, [wide * 1.12, wide * 1.16, wide * 1.02, wide * 0.84], {
++      bands: age.tiers + 1, segments: 18, up: [0, 0, 1], flat: 1.1, lip: 0.17, toe: sag,
++      flute: (angle, f, band) => 1 + Math.sin(f * Math.PI) * 0.09 + 0.09 * gauss(angle, 0.28) + 0.035 * Math.cos(angle * 6 + band * 2) - 0.08 * gauss(Math.abs(angle) - 1.05, 0.2),
++      paint: (band, f, angle, x, y, z) => {
++        const n = noise3(x * 5, y * 5, z * 5);
++        const grain = 0.5 + 0.5 * Math.cos(angle * 9);
++        const side = Math.abs(angle);
++        const colour = step(1.05, 0.85, side + n * 0.1) * step(1, 0.55, Math.abs(f - 0.5) * 2 + n * 0.35) * step(0.0, 0.2, side) * ((band + index) % 2 ? 1 : 0.35);
++        const plate = mix(mix(Z.scute, tint(Z.scute, 0x5a4d3a), grain * 0.5 + n * 0.3), S.chitinTeam, colour);
++        return mix(plate, Z.scuteRim, step(0.78, 1, f + n * 0.12) * (0.5 + 0.4 * grain));
++      },
++    }), placed);
++    for (let band = 0; band <= age.tiers; band++) {
++      for (let k = 0; k < 5; k++) {
++        const q = (k / 4 - 0.5) * 3.2;
++        const y = -0.05 + Math.min(1, (band + 0.84 + sag(q) * 0.7) / (age.tiers + 1)) * (seat + 0.21);
++        const r = wide * (1.22 - band * 0.04);
++        const x = Math.sin(q) * r;
++        const z = foot + Math.cos(q) * r * 1.12;
++        b.addSculpt(part, tusk([[x * 0.95, y, z - 0.01], [x * 1.12, y + 0.02, z + Math.cos(q) * 0.05], [x * 1.18, y + 0.09, z + Math.cos(q) * 0.07]], [0.032, 0.024, 0.003], { segments: 4, steps: 3, paint: spikePaint(Z.scuteRim, Z.ivory, 0.1) }), placed);
++      }
+     }
+-    // Crown horns sweep forward around the head
+-    b.addSculpt('heave', tusk([[s * 0.32, rimY + 0.9, -0.9], [s * 0.85, rimY + 1.35, -0.75], [s * 0.95, rimY + 1.55, -0.1], [s * 0.5, rimY + 1.42, 0.4]],
+-      [0.15, 0.13, 0.085, 0.004], { segments: 8, steps: 14, rings: 9, ringDepth: 0.15, paint: spikePaint(Z.boneDark, Z.boneTip, 0.2) }));
+-    b.addSculpt('jaw', tusk([[s * 0.24, rimY + 0.5, -0.45], [s * 0.36, rimY + 0.36, -0.05], [s * 0.1, rimY + 0.34, 0.24]], [0.09, 0.07, 0.004],
+-      { segments: 7, steps: 9, paint: limbPaint(0.1, 0.45) }));
+-    for (let i = 0; i < 3; i++) {
+-      b.addSculpt('heave', tusk([[s * (0.07 + i * 0.07), rimY + 0.6, -0.1 - i * 0.12], [s * (0.08 + i * 0.08), rimY + 0.36 + i * 0.04, -0.02 - i * 0.12]], [0.03, 0.003],
+-        { segments: 5, steps: 3, paint: spikePaint(Z.boneTip, Z.boneTip) }));
++    b.addSculpt(part, sheathed([[0, seat - 0.02, foot], [0, seat + 0.14, foot], [0, seat + 0.26, foot]], [girth * 1.35, girth * 1.3, girth], {
++      bands: 2, segments: 12, up: [0, 0, 1], lip: -0.14, paint: (_band, f) => mix(Z.hideWet, Z.hide, f),
++    }), placed);
++  }
++  // Blade: rises, bows outward and hooks back over the hide
++  const l = age.tusk * (back ? 1.06 : 1);
++  const hook = tier === 2 ? 0.95 : tier === 1 ? 0.5 : 0.42;
++  const sideways = -Math.sign(a) * (back ? 0.05 : -0.05);
++  const blade: Vec3[] = [
++    [0, seat - 0.12, foot], [sideways * 0.6, seat + l * 0.34, foot + 0.13], [sideways * 1.4, seat + l * 0.7, foot + 0.06 - hook * 0.12], [sideways * 2.4, seat + l * 0.93, foot - hook * 0.42], [sideways * 3.4, seat + l * (tier === 2 ? 0.99 : 1.06), foot - hook * 0.92],
++  ];
++  const radii = [girth * 1.02, girth, girth * 0.92, girth * 0.76, girth * 0.5, 0.004];
++  b.addSculpt(part, sheathed(blade, radii, {
++    bands: 5, segments: 12, up: [0, 0, 1], flat: 1.12, lip: 0.08,
++    // Layers run to a point along the outer edge
++    toe: (angle) => 0.55 * gauss(angle, 0.5),
++    flute: (angle) => 1 + Math.abs(Math.sin(angle * 5)) * 0.05 - 0.14 * gauss(Math.abs(angle) - 1.6, 0.5),
++    paint: ivoryPaint(5),
++  }), placed);
++  for (let i = 0; i < age.barbs; i++) {
++    const u = (tier === 0 ? 0.2 : 0.14) + i * (tier === 0 ? 0.2 : 0.15);
++    const at = pointOn(blade, u);
++    const size = girth * (1.55 - i * 0.16);
++    const r = girth * (1.02 - i * 0.05);
++    b.addSculpt(part, tusk([[at[0], at[1] - size * 0.55, at[2] + r * 0.5], [at[0], at[1] - size * 0.12, at[2] + r * 1.02], [at[0], at[1] + size * 0.32, at[2] + r * 1.12 + size * 0.42], [at[0], at[1] + size * 0.95, at[2] + r * 1.12 + size * 0.62]], [size * 0.44, size * 0.34, size * 0.17, 0.003],
++      { segments: 7, steps: 7, flat: 1.7, up: [0, 1, 0.4], paint: spikePaint(Z.ivoryDark, Z.ivory, 0.05) }), placed);
++  }
++}
++
++const ivoryPaint = (bands: number) => (band: number, f: number, angle: number, x: number, y: number, z: number): Surface => {
++  // Growth lines run lengthwise, one per side of the section
++  const grain = noise3(Math.sin(angle) * 5 + 3, Math.cos(angle) * 5, (x + y + z) * 0.8) * 0.4 + Math.cos(angle * 6) * 0.13;
++  const worn = (band + f) / bands;
++  return mix(Z.ivoryDark, Z.ivory, step(-0.45, 0.6, worn * 0.8 + (f - 0.5) * 0.3 + grain));
++};
++
++/** Claw of the crown, bent in over the maw out of a ringed collar. */
++function addClaw(b: ModelBuilder, a: number, index: number, age: Age, tier: number): void {
++  const H = age.summit;
++  const part = `claw${index}`;
++  const r = tier === 0 ? 0.5 : 0.58;
++  const placed = { rot: [0, a, 0] as Vec3 };
++  // The front claw is short so that the maw stays in view
++  const l = age.crown * (index === 0 ? 0.62 : index === 5 ? 0.8 : 1);
++  const w = (tier === 0 ? 0.118 : 0.15) * (index === 0 ? 0.8 : 1);
++  b.part(part, polar(a, r, H - 0.08), 'heave');
++  b.addSculpt(part, sheathed([[0, H - 0.22, r + 0.05], [0, H - 0.02, r + 0.05], [0, H + (tier === 0 ? 0.08 : 0.16), r + 0.07]], [w * 2, w * 1.8, w * 1.35], {
++    bands: tier === 0 ? 2 : 3, segments: 11, up: [0, 0, 1], lip: -0.2, flute: (_angle, f) => 1 + Math.sin(f * Math.PI) * 0.12,
++    paint: (_band, f) => mix(Z.hide, Z.hideWet, Math.sin(f * Math.PI)),
++  }), placed);
++  const curve: Vec3[] = [[0, H - 0.05, r + 0.06], [0, H + l * 0.42, r + 0.17], [0, H + l * 0.82, r + 0.09], [0, H + l * 1.02, r - 0.2]];
++  b.addSculpt(part, sheathed(curve, [w * 1.12, w * 1.15, w * 0.95, w * 0.62, 0.003], {
++    bands: 3, segments: 9, up: [0, 0, 1], flat: 1.25, lip: 0.1, toe: (angle) => 0.5 * gauss(angle, 0.5), paint: ivoryPaint(3),
++  }), placed);
++}
++
++/** Last age: a single spine towers behind the crown. */
++function addSpine(b: ModelBuilder, age: Age): void {
++  const H = age.summit;
++  b.part('spine', [0, H * 0.55, -1.05], 'heave');
++  const line: Vec3[] = [[0, H * 0.3, -1.2], [0, H * 0.75, -1.2], [0, H + 0.55, -1.12], [0, H + 1.3, -0.98], [0, age.height, -0.78]];
++  b.addSculpt('spine', sheathed([[0, H * 0.2, -1.2], [0, H * 0.6, -1.2], [0, H + 0.22, -1.16]], [0.56, 0.5, 0.36], {
++    bands: 4, segments: 18, up: [0, 0, -1], lip: 0.12, flute: (angle, f) => 1 + Math.sin(f * Math.PI) * 0.06 + Math.cos(angle * 6) * 0.03,
++    paint: (band, f, angle, x, y, z) => mix(mix(Z.scute, S.chitinTeam, step(0.85, 0.4, Math.abs(f - 0.45) * 2 + noise3(x * 6, y * 6, z * 6) * 0.3) * (band % 2 ? 1 : 0.3)), Z.scuteRim, step(0.8, 1, f) * 0.75 + 0.08 * Math.sin(angle * 18)),
++  }));
++  b.addSculpt('spine', sheathed(line, [0.36, 0.34, 0.29, 0.22, 0.15, 0.004], {
++    bands: 7, segments: 15, up: [0, 0, -1], flat: 1.15, lip: 0.09, toe: (angle) => 0.6 * gauss(Math.abs(angle) - 0.9, 0.5),
++    flute: (angle) => 1 + Math.abs(Math.sin(angle * 5)) * 0.05, paint: ivoryPaint(7),
++  }));
++  for (let i = 0; i < 4; i++) {
++    const y = H + 0.28 + i * 0.32;
++    const size = 0.3 - i * 0.045;
++    for (const s of [1, -1]) {
++      b.addSculpt('spine', tusk([[s * (0.12 - i * 0.02), y - size * 0.6, -1.12 + i * 0.05], [s * (0.3 - i * 0.03), y - 0.04, -1.14 + i * 0.05], [s * (0.44 - i * 0.045), y + size * 0.4, -1.14 + i * 0.05], [s * (0.5 - i * 0.055), y + size * 1.15, -1.12 + i * 0.05]], [size * 0.42, size * 0.33, size * 0.17, 0.003],
++        { segments: 7, steps: 7, flat: 1.5, paint: spikePaint(Z.ivoryDark, Z.ivory, 0.05) }));
+     }
+   }
+-  b.addSculpt('heave', shell([[0, rimY + 0.78, 0.02], [0, rimY + 1.08, -0.35], [0, rimY + 1.3, -0.95], [0, rimY + 1.36, -1.5]], [0.12, 0.3, 0.4, 0.26, 0.01],
+-    { arch: 1.1, steps: 12, keel: 0.1, rings: 5, ringDepth: 0.05, thickness: 0.06, team: 1 }));
+ }
+ 
+ export const hatchery = (): Model => hiveCluster(0);
+diff --git a/src/render3d/models/structures/zerg/shared.ts b/src/render3d/models/structures/zerg/shared.ts
+index 26a0610..f38065d 100644
+--- a/src/render3d/models/structures/zerg/shared.ts
++++ b/src/render3d/models/structures/zerg/shared.ts
+@@ -15,6 +15,16 @@ export const Z = {
+   gut: tint(S.flesh, 0x6d2f33, { rough: 0.32 }),
+   gutDark: tint(S.fleshDark, 0x2c1216, { rough: 0.4 }),
+   sinew: tint(S.flesh, 0xa8604c, { rough: 0.42 }),
++  /** Rosy mauve skin of the big organs, with its folds and its stretched, wet crests. */
++  hide: tint(S.flesh, 0x6c4250, { rough: 0.4 }),
++  hideDark: tint(S.fleshDark, 0x21111a, { rough: 0.46 }),
++  hideWet: tint(S.flesh, 0xae7276, { rough: 0.26 }),
++  /** Olive-black banded shell and its horny yellowed rims. */
++  scute: tint(S.chitin, 0x2f2a22, { rough: 0.4 }),
++  scuteRim: tint(S.chitin, 0xa08c5e, { rough: 0.46 }),
++  /** Old ivory of the great tusks: dark in the grain, pale where worn. */
++  ivory: tint(S.bone, 0xc4b896, { rough: 0.38, detail: Detail.None }),
++  ivoryDark: tint(S.bone, 0x4a3f2c, { rough: 0.55, detail: Detail.None }),
+ } as const;
+ 
+ /** Glowing wet matter: `deep` colour in folds, `hot` colour where it burns through. */
+@@ -53,6 +63,183 @@ export function along(values: ReadonlyArray<number>, u: number): number {
+ /** Point at `r`, `y` on the bearing `a` (0 = +Z, positive toward +X). */
+ export const polar = (a: number, r: number, y: number): Vec3 => [Math.sin(a) * r, y, Math.cos(a) * r];
+ 
++/** 1 on the crest of a wandering vein or cord, 0 between them. */
++export const cord = (x: number, y: number, z: number, sharp = 3): number => Math.max(0, 1 - Math.abs(noise3(x, y, z)) * sharp);
++
++/** Shade the hollows of a mesh made of rows of `width` vertices; `closed` rows wrap around. */
++function shadeHollows(shape: Sculpt, rows: number, width: number, closed: boolean, gain: number): Sculpt {
++  const p = shape.geometry.getAttribute('position').array;
++  const n = shape.geometry.getAttribute('normal').array;
++  for (let i = 0; i < rows; i++) {
++    for (let j = 0; j < width; j++) {
++      const at = i * width + j;
++      const near = [
++        Math.max(0, i - 1) * width + j, Math.min(rows - 1, i + 1) * width + j,
++        i * width + (closed ? (j + width - 1) % width : Math.max(0, j - 1)), i * width + (closed ? (j + 1) % width : Math.min(width - 1, j + 1)),
++      ];
++      let rise = 0;
++      let reach = 1e-5;
++      for (const k of near) {
++        let far = 0;
++        for (let c = 0; c < 3; c++) {
++          const d = p[k * 3 + c] - p[at * 3 + c];
++          rise += d * n[at * 3 + c];
++          far += d * d;
++        }
++        reach += Math.sqrt(far);
++      }
++      shape.occlusion[at] = Math.max(0.25, Math.min(1, 1 - (rise / reach) * gain));
++    }
++  }
++  return shape;
++}
++
++export interface DrumOptions {
++  around: number;
++  rows: number;
++  /** Radius factor by bearing and height, e.g. `squarish`. */
++  warp?: (a: number, y: number) => number;
++  /** Height added along the profile's normal at bearing `a`, profile fraction `t` and undisplaced radius and height. */
++  relief: (a: number, t: number, r: number, y: number) => number;
++  paint: (a: number, t: number, r: number, y: number, height: number) => Surface;
++  /** Strength of the shade in folds. */
++  hollows?: number;
++  /** Bias of the rows: above 1 packs them toward the start of the outline. */
++  bias?: number;
++}
++
++/**
++ * Skin around the vertical axis from an [radius, y] outline (centre outward), with relief and colour by bearing.
++ * Far cheaper than a sculpt for the same detail: folds, veins and glands come from `relief`.
++ */
++export function drum(outline: ReadonlyArray<readonly [number, number]>, o: DrumOptions): Sculpt {
++  const curve = new CatmullRomCurve3(outline.map(([r, y]) => new Vector3(r, y, 0)), false, 'centripetal');
++  curve.arcLengthDivisions = 80;
++  const { around, rows } = o;
++  const positions: number[] = [];
++  const surfaces: Surface[] = [];
++  const indices: number[] = [];
++  const p = new Vector3();
++  const d = new Vector3();
++  for (let i = 0; i <= rows; i++) {
++    const t = (i / rows) ** (o.bias ?? 1);
++    curve.getPointAt(t, p);
++    curve.getTangentAt(t, d);
++    const base = Math.max(0, p.x);
++    for (let j = 0; j < around; j++) {
++      const a = (j / around) * Math.PI * 2;
++      const h = o.relief(a, t, base, p.y);
++      const r = Math.max(0, (base - d.y * h) * (o.warp ? o.warp(a, p.y) : 1));
++      positions.push(Math.sin(a) * r, p.y + d.x * h, Math.cos(a) * r);
++      surfaces.push(o.paint(a, t, base, p.y, h));
++      if (i === rows) continue;
++      const next = (j + 1) % around;
++      const k = i * around;
++      indices.push(k + j, k + around + j, k + next, k + next, k + around + j, k + around + next);
++    }
++  }
++  return shadeHollows(toSculpt(positions, indices, surfaces), rows + 1, around, true, o.hollows ?? 1.6);
++}
++
++export interface SheathOptions {
++  bands: number;
++  segments?: number;
++  /** Direction of angle 0 of the cross-section. */
++  up?: Vec3;
++  /** Half angle that is covered; less than PI leaves the underside open. */
++  arc?: number;
++  /** Size along `up` relative to the width. */
++  flat?: number;
++  /** How far each band flares over the next one, relative to its radius. */
++  lip?: number;
++  /** Extra reach of a lip along the curve, in bands, by angle around the section. */
++  toe?: (angle: number, band: number) => number;
++  /** Radius factor by angle and position in the band, for flutes and knuckles. */
++  flute?: (angle: number, f: number, band: number) => number;
++  /** `f` runs 0..1 along each band, 1 at its lip. */
++  paint: (band: number, f: number, angle: number, x: number, y: number, z: number) => Surface;
++}
++
++const BAND_ROWS = [0, 0.3, 0.66, 0.92, 1] as const;
++
++/** Overlapping rings along a curve, each with a crisp lip over the next: gorgets, armoured hoses, layered tusks. */
++export function sheathed(points: ReadonlyArray<Vec3>, radii: ReadonlyArray<number>, o: SheathOptions): Sculpt {
++  const segments = o.segments ?? 12;
++  const arc = o.arc ?? Math.PI;
++  const flat = o.flat ?? 1;
++  const lip = o.lip ?? 0.12;
++  const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
++  curve.arcLengthDivisions = 60;
++  const SAMPLES = 40;
++  const centre: Vector3[] = [];
++  const up: Vector3[] = [];
++  const side: Vector3[] = [];
++  const n = new Vector3(...(o.up ?? [0, 1, 0]));
++  for (let i = 0; i <= SAMPLES; i++) {
++    const t = curve.getTangentAt(i / SAMPLES);
++    n.addScaledVector(t, -n.dot(t)).normalize();
++    centre.push(curve.getPointAt(i / SAMPLES));
++    up.push(n.clone());
++    side.push(new Vector3().crossVectors(t, n));
++  }
++  const positions: number[] = [];
++  const surfaces: Surface[] = [];
++  const indices: number[] = [];
++  const starts: number[] = [];
++  const width = segments + 1;
++  const ring = (band: number, f: number, grow: number, paintAt: number): void => {
++    for (let j = 0; j <= segments; j++) {
++      const angle = ((j / segments) * 2 - 1) * arc;
++      // The last band closes to a point, so nothing may run ahead of it
++      const reach = band + f + (o.toe && band < o.bands - 1 ? o.toe(angle, band) * f * f : 0);
++      const u = Math.max(0, Math.min(1, reach / o.bands));
++      const s = u * SAMPLES;
++      const i = Math.min(SAMPLES - 1, Math.floor(s));
++      const k = s - i;
++      const r = Math.max(0.0015, along(radii, u) * grow * (o.flute ? o.flute(angle, f, band) : 1));
++      const h = Math.cos(angle) * r * flat;
++      const w = Math.sin(angle) * r;
++      const mixed = (axis: 'x' | 'y' | 'z'): number => {
++        const from = centre[i][axis] + up[i][axis] * h + side[i][axis] * w;
++        return from + (centre[i + 1][axis] + up[i + 1][axis] * h + side[i + 1][axis] * w - from) * k;
++      };
++      const x = mixed('x');
++      const y = mixed('y');
++      const z = mixed('z');
++      positions.push(x, y, z);
++      surfaces.push(o.paint(band, paintAt, angle, x, y, z));
++    }
++  };
++  for (let band = 0; band < o.bands; band++) {
++    starts.push(positions.length / 3);
++    for (const f of BAND_ROWS) ring(band, f, 1 + lip * f * f, f);
++    // Cut edge of the lip, with its own normals so that it stays crisp
++    starts.push(positions.length / 3);
++    ring(band, 1, 1 + lip, 1);
++    ring(band, 0.97, 1 - lip * 0.35, band === o.bands - 1 ? 1 : 0);
++  }
++  const strip = (from: number, rows: number): void => {
++    for (let i = 0; i < rows - 1; i++) {
++      for (let j = 0; j < segments; j++) {
++        const a = from + i * width + j;
++        indices.push(a, a + 1, a + width, a + 1, a + width + 1, a + width);
++      }
++    }
++  };
++  starts.forEach((from, i) => strip(from, i % 2 ? 2 : BAND_ROWS.length));
++  const shape = toSculpt(positions, indices, surfaces);
++  // Each band dives under the lip above it
++  let v = 0;
++  for (let band = 0; band < o.bands; band++) {
++    for (let row = 0; row < BAND_ROWS.length + 2; row++) {
++      const last = band === o.bands - 1;
++      const shade = row === 0 && band > 0 ? 0.35 : row === BAND_ROWS.length + 1 && !last ? 0.3 : 1;
++      for (let j = 0; j <= segments; j++) shape.occlusion[v++] = shade;
++    }
++  }
++  return shape;
++}
++
+ interface LoftOptions {
+   segments: number;
+   steps: number;
+@@ -69,6 +256,7 @@ interface LoftOptions {
+ /** Sweep a closed cross-section along a smooth curve with a twist-free frame. */
+ export function loft(points: ReadonlyArray<Vec3>, o: LoftOptions): Sculpt {
+   const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, 'centripetal');
++  curve.arcLengthDivisions = 60;
+   const positions: number[] = [];
+   const surfaces: Surface[] = [];
+   const indices: number[] = [];
+diff --git a/src/render3d/models/zerg/creepProps.ts b/src/render3d/models/zerg/creepProps.ts
+index 8e1b066..064c75a 100644
+--- a/src/render3d/models/zerg/creepProps.ts
++++ b/src/render3d/models/zerg/creepProps.ts
+@@ -1,78 +1,108 @@
+-import {
+-  blendAll, clamp01, displace, ellipsoid, horn, ModelBuilder, noise3, S, sculpt, sphere, tint,
+-  type Model, type Sdf, type Vec3,
+-} from '../../kit';
+-import { FlyerBuilder, mixSurface, vessels } from './flyerKit';
+-import { heart, hotCore, SAC, veins } from './hatchlings';
++import { clamp01, Detail, ModelBuilder, noise3, S, sphere, TAU, tint, type Model, type Surface, type Vec3 } from '../../kit';
++import { cord, drum, mix, polar, sac, sheathed, spikePaint, step, tusk, Z, glowPair } from '../structures/zerg/shared';
++import { FlyerBuilder, mixSurface } from './flyerKit';
++import { heart } from './hatchlings';
+ 
+-const polar = (a: number, r: number, y: number): Vec3 => [Math.sin(a) * r, y, Math.cos(a) * r];
++const HIDE = tint(Z.hide, 0x6a3040);
++const HIDE_DARK = tint(Z.hideDark, 0x250c16);
++/** Skin stretched so thin that the heat inside shows through. */
++const THIN: Surface = { color: 0xd8683a, metal: 0, rough: 0.26, glow: 0.42, detail: Detail.Flesh };
++const EMBER = glowPair(0x7a2010, 0xffa040, 1);
+ 
+-/** Pulsing mound that a structure grows out of: ribs clasped over hot flesh, 3 x 3 tiles. */
++/** Birth sac that a structure grows in: swollen lobes wound toward a puckered crown, clasped by banded ribs. 3 x 3 tiles. */
+ export function buildCocoon(): Model {
+-  const b = new FlyerBuilder();
+-  b.part('base', [0, 0, 0]).part('mound', [0, 0, 0], 'base').part('core', [0, 0.2, 0], 'mound').part('ribs', [0, 0, 0], 'base').part('maw', [0, 0.7, 0], 'mound');
+-  const RIBS = 9;
+-  const lobes: Sdf[] = [ellipsoid(0, 0.12, 0, 1.0, 0.62, 1.0)];
+-  for (let i = 0; i < RIBS; i++) {
+-    const a = ((i + 0.5) / RIBS) * Math.PI * 2;
+-    const [x, , z] = polar(a, 0.72, 0);
+-    lobes.push(ellipsoid(x, 0.14, z, 0.4, 0.3 + (i % 3) * 0.05, 0.4));
+-  }
+-  const mound = blendAll(0.12, ...lobes);
+-  b.addSculpt('mound', sculpt(displace(mound, (x, y, z) => veins(x, y, z, 3.2) * 0.035 + noise3(x * 4, y * 4, z * 4) * 0.03 - 0.12 * Math.max(0, 1 - Math.hypot(x, z) * 4)), {
+-    min: [-1.24, -0.04, -1.24], max: [1.24, 0.88, 1.24], cell: 0.083, occlusion: 0.2,
+-    paint: (x, y, z) => {
+-      const r = Math.hypot(x, z);
+-      const lit = clamp01(0.95 - Math.abs(r - 0.78) * 1.7 + noise3(x * 3, y * 3, z * 3) * 0.6);
+-      return mixSurface(mixSurface(tint(SAC.skin, 0x86402f), tint(SAC.lit, 0xe0762e, { glow: 0.3 }), lit), SAC.vein, veins(x, y, z, 3.2) + (y < 0.06 ? 0.7 : 0));
++  const b = new ModelBuilder();
++  b.part('base').part('mound', [0, 0, 0], 'base').part('ribs', [0, 0, 0], 'base').part('maw', [0, 0.74, 0], 'mound').part('blisters', [0, 0.1, 0], 'base');
++  const LOBES = 7;
++  let vein = 0;
++  let lobe = 0;
++  b.addSculpt('mound', drum([[0.02, 0.7], [0.1, 0.78], [0.19, 0.83], [0.32, 0.79], [0.62, 0.7], [0.9, 0.5], [1.06, 0.27], [1.17, 0.1], [1.28, 0.02], [1.3, -0.06]], {
++    around: 98, rows: 30, hollows: 1.8,
++    warp: (a, y) => 1 + step(0.14, 0, y) * (Math.cos(a * 11) * 0.035 + noise3(Math.cos(a) * 4, Math.sin(a) * 4, 3) * 0.07 - 0.03),
++    relief: (a, _t, r) => {
++      const wound = a + r * 0.7;
++      lobe = Math.sqrt(Math.abs(Math.sin((wound * LOBES) / 2)));
++      vein = Math.max(cord(Math.cos(wound) * 3.6, Math.sin(wound) * 3.6, r * 1.4, 4.5), 0.7 * cord(Math.cos(wound) * 7 + 3, Math.sin(wound) * 7, r * 3, 4.5));
++      return step(0.12, 0.45, r) * step(1.3, 1.1, r) * ((lobe - 0.7) * 0.2 + vein * 0.03) + noise3(Math.cos(a) * r * 4, 1, Math.sin(a) * r * 4) * 0.025;
++    },
++    paint: (a, _t, r) => {
++      const n = noise3(Math.cos(a) * r * 3 + 5, 2, Math.sin(a) * r * 3);
++      const lit = step(0.55, 1, lobe + n * 0.25) * step(0.2, 0.5, r) * step(1.12, 0.85, r) * (0.75 + n * 0.5);
++      const skin = mix(HIDE_DARK, HIDE, step(0.25, 0.75, lobe));
++      return mix(mix(mix(skin, THIN, lit * (1 - vein * 0.9)), HIDE_DARK, vein * lit * 0.8), S.fleshDark, step(1.12, 1.28, r));
+     },
+   }));
+-  // Skirt of wet flesh gripping the ground
+-  for (let i = 0; i < 18; i++) {
+-    const a = (i / 18) * Math.PI * 2 + 0.1;
+-    const reach = 1.26 + 0.12 * noise3(i * 2.3, 4, 1);
+-    b.add('base', horn([polar(a, 0.98, 0.16), polar(a + 0.04, 1.14, 0.09), polar(a + 0.1, reach, 0.01)], 0.11, 0.008, 6, 5), i % 3 ? S.fleshDark : S.flesh);
++  // Lips of the crown fold over an ember
++  for (let i = 0; i < 7; i++) {
++    b.addSculpt('maw', tusk([[0, 0.76, 0.24], [0, 0.88, 0.17], [0, 0.85, 0.07], [0, 0.74, 0.05]], [0.075, 0.07, 0.05, 0.02], { segments: 6, steps: 6, paint: (u) => mix(HIDE, Z.gut, step(0.3, 1, u)) }), { rot: [0.0, (i / 7) * TAU, 0] });
+   }
++  b.addSculpt('maw', sac([0, 0.79, 0], 0.085, EMBER, 2, 0.8, 9));
++  for (let i = 0; i < 9; i++) {
++    const a = (i / 9) * TAU + noise3(i * 3.3, 1, 4) * 0.25;
++    b.addSculpt('blisters', sac(polar(a, 1.14 + (i % 3) * 0.03, 0.1), 0.085 - (i % 3) * 0.018, EMBER, i, 0.9, 9));
++  }
++  // Skirt of roots gripping the ground
++  for (let i = 0; i < 15; i++) {
++    const a = (i / 15) * TAU + 0.1;
++    const reach = 1.36 + 0.09 * noise3(i * 2.3, 4, 1);
++    b.addSculpt('base', tusk([polar(a, 1.08, 0.12), polar(a + 0.05, 1.22, 0.075), polar(a + 0.14, reach, 0.004)], [0.085, 0.058, 0.006], { segments: 6, steps: 5, paint: (u) => mix(HIDE, HIDE_DARK, u) }));
++  }
++  const RIBS = 7;
+   for (let i = 0; i < RIBS; i++) {
+-    const a = (i / RIBS) * Math.PI * 2;
+-    const tall = 0.8 + 0.14 * noise3(i * 5.1, 2, 7);
+-    const path = [polar(a - 0.08, 1.32, -0.02), polar(a - 0.03, 1.2, 0.32), polar(a + 0.02, 0.86, 0.66), polar(a + 0.1, 0.46, tall), polar(a + 0.22, 0.2, tall + 0.08)];
+-    b.add('ribs', horn(path, 0.1, 0.004, 8, 16, 0.025), i % 3 === 0 ? tint(S.bone, 0xb8a27c) : S.chitinTeam);
+-    b.add('ribs', horn(path.slice(0, 3).map(([x, y, z]) => [x * 1.04, y + 0.03, z * 1.04] as Vec3), 0.085, 0.05, 6, 8, 0.02), S.chitin);
+-    for (const [r, y] of [[1.22, 0.34], [0.95, 0.62], [0.66, 0.76]] as const) {
+-      b.add('ribs', horn([polar(a, r, y - 0.02), polar(a, r + 0.1, y + 0.12), polar(a - 0.03, r + 0.08, y + 0.26)], 0.045, 0.001, 5, 4), S.claw);
++    const a = (i / RIBS) * TAU + 0.22;
++    const tall = 0.98 + 0.12 * noise3(i * 5.1, 2, 7);
++    const lean = (r: number, y: number, twist: number): Vec3 => polar(a + twist, r, y);
++    const path = [lean(1.3, -0.04, -0.06), lean(1.24, 0.34, -0.02), lean(0.98, 0.72, 0.05), lean(0.6, tall, 0.15), lean(0.3, tall + 0.04, 0.3)];
++    b.addSculpt('ribs', sheathed(path, [0.125, 0.115, 0.1, 0.08, 0.055, 0.003], {
++      bands: 8, segments: 9, up: polar(a, 1, 0), flat: 0.95, lip: 0.16, flute: (angle) => 1 + 0.12 * Math.exp(-((angle / 0.3) ** 2)),
++      paint: (band, f, angle, x, y, z) => {
++        const n = noise3(x * 8, y * 8, z * 8);
++        if (band > 5) return mix(Z.ivoryDark, Z.ivory, step(0, 0.8, (band - 6 + f) / 2 + n * 0.3));
++        const team = step(1.8, 1.2, Math.abs(angle)) * step(0.95, 0.5, Math.abs(f - 0.5) * 2 + n * 0.3);
++        return mix(mix(Z.scute, S.chitinTeam, team), Z.scuteRim, step(0.8, 1, f) * 0.7);
++      },
++    }));
++    for (const [r, y, l] of [[1.33, 0.3, 0.2], [1.06, 0.7, 0.2]] as const) {
++      b.addSculpt('ribs', tusk([lean(r - 0.04, y, 0), lean(r + 0.06, y + l * 0.5, 0), lean(r + 0.05, y + l * 1.1, -0.02)], [0.045, 0.032, 0.003], { segments: 5, steps: 4, paint: spikePaint(Z.ivoryDark, Z.ivory, 0.15) }));
+     }
+   }
+-  hotCore(b, mound, 0.06, 3, 0, 0.84, 1.24, 0.115);
+-  b.add('maw', horn([[0, 0.5, 0], [0, 0.68, 0], [0, 0.78, 0]], 0.26, 0.12, 12, 5), S.fleshDark);
+-  b.add('maw', sphere(0.11, 10), SAC.core, { at: [0, 0.76, 0], scale: [1, 0.6, 1] });
+-  return b.build({ height: 0.95, radius: 1.4 }, (p, s) => {
++  return b.build({ height: 1.1, radius: 1.4 }, (p, s) => {
+     const t = s.time + s.seed * 10;
+     const thump = heart(t * 0.6);
+-    p.mound.sy = 1 + thump * 0.045 + Math.sin(t * 1.3) * 0.015;
+-    p.mound.sx = p.mound.sz = 1 + thump * 0.012;
+-    p.core.sx = p.core.sz = 1.0 + thump * 0.022; p.core.sy = 1.02 + thump * 0.05;
+-    p.ribs.sx = p.ribs.sz = 1 - thump * 0.012; p.ribs.sy = 1 + thump * 0.02;
+-    p.maw.sx = p.maw.sz = 1 + thump * 0.22; p.maw.sy = 1 - thump * 0.1;
+-    if (s.death > 0) { p.mound.sy = 1 - s.death * 0.85; p.ribs.sy = 1 - s.death * 0.75; p.ribs.sx = p.ribs.sz = 1 + s.death * 0.12; }
++    p.mound.sy = 1 + thump * 0.05 + Math.sin(t * 1.3) * 0.02;
++    p.mound.sx = p.mound.sz = 1 + thump * 0.014;
++    // Something turns over inside
++    p.mound.rx = Math.sin(t * 2.3) * 0.012;
++    p.mound.rz = Math.cos(t * 1.9) * 0.012;
++    p.ribs.sx = p.ribs.sz = 1 - thump * 0.014;
++    p.ribs.sy = 1 + thump * 0.025;
++    p.blisters.sy = 1 + heart(t * 0.6 - 0.35) * 0.18;
++    p.maw.sx = p.maw.sz = 1 + thump * 0.22;
++    p.maw.sy = 1 - thump * 0.1;
++    if (s.death > 0) {
++      const flat = clamp01(s.death);
++      p.mound.sy = 1 - flat * 0.85;
++      p.ribs.sy = 1 - flat * 0.75;
++      p.ribs.sx = p.ribs.sz = 1 + flat * 0.12;
++      p.blisters.sy = 1 - flat * 0.9;
++    }
+   });
+ }
+ 
+ /** Low blister that breathes on open creep. */
+ export function creepPod(): Model {
+   const b = new ModelBuilder();
+-  b.part('base', [0, 0, 0]).part('blister', [0, 0, 0], 'base');
+-  const lathed = (r: number, h: number): Sdf => ellipsoid(0, 0, 0, r, h, r);
+-  b.addSculpt('blister', sculpt(displace(lathed(0.1, 0.13), (x, _y, z) => 0.008 * Math.cos(Math.atan2(x, z) * 5)), {
+-    min: [-0.13, -0.02, -0.13], max: [0.13, 0.16, 0.13], cell: 0.045, occlusion: 0,
+-    paint: (_x, y) => mixSurface(tint(S.fleshDark, 0x4e2238), tint(S.biolume, 0x9a4aa8, { glow: 0.35 }), (y - 0.05) * 11),
++  b.part('base').part('blister', [0, 0, 0], 'base');
++  const glow = glowPair(0x4a1656, 0xb45cc8, 0.5);
++  b.addSculpt('base', drum([[0, 0.05], [0.07, 0.055], [0.11, 0.03], [0.155, 0.004], [0.16, -0.015]], {
++    around: 18, rows: 5, warp: (a) => 1 + Math.cos(a * 5) * 0.08, relief: (a) => Math.cos(a * 5) * 0.012,
++    paint: (a, _t, r) => mix(tint(Z.hide, 0x5c2a44), tint(Z.hideDark, 0x2a1020), step(0.08, 0.15, r) - Math.cos(a * 5) * 0.3),
+   }));
+-  for (const [x, z, r] of [[0.105, 0.04, 0.05], [-0.075, 0.085, 0.045], [-0.03, -0.11, 0.055]] as const) {
+-    b.add('blister', sphere(r, 6), tint(S.flesh, 0x5c2a44, { rough: 0.32 }), { at: [x, 0.012, z], scale: [1, 1.1, 1] });
+-  }
++  b.addSculpt('blister', sac([0.012, 0.075, 0], 0.075, glow, 3, 1.05, 11));
++  b.addSculpt('blister', sac([-0.075, 0.04, 0.05], 0.036, glow, 5, 1, 7));
+   for (let i = 0; i < 4; i++) {
+     const a = i * 1.6 + 0.5;
+-    b.add('base', horn([polar(a, 0.08, 0.02), polar(a + 0.1, 0.14, 0.1), polar(a + 0.3, 0.11, 0.18)], 0.02, 0.001, 4, 3), i % 2 ? S.claw : S.chitin);
++    b.addSculpt('base', tusk([polar(a, 0.1, 0.01), polar(a + 0.1, 0.13, 0.09), polar(a + 0.25, 0.085, 0.16)], [0.02, 0.014, 0.001], { segments: 5, steps: 4, paint: spikePaint(Z.ivoryDark, Z.ivory, 0.2) }));
+   }
+   return b.build({ height: 0.18, radius: 0.18 }, (p, s) => {
+     const t = s.time * 1.2 + s.seed * 30;
+@@ -92,7 +122,7 @@ export function creepTendril(): Model {
+     b.tentacle({
+       names: [SWAY[i]], parent: 'base', joints: [0], points: [[x, -0.02, z], lean(0.03, h * 0.45, 0), lean(0.1, h * 0.9, 0.3), lean(0.17, h, 0.6), lean(0.2, h * 0.84, 0.9)],
+       tube: {
+-        steps: 11, around: 5,
++        steps: 13, around: 6,
+         radius: (t) => 0.034 * (h / 0.38) ** 0.5 * (1 - t) ** 0.7 + 0.005 + 0.016 * Math.exp(-(((t - 0.86) / 0.07) ** 2)) - 0.004 * t,
+         paint: (t) => (t > 0.9 ? tint(S.biolume, 0xa850c0, { glow: 0.6 }) : mixSurface(tint(S.fleshDark, 0x4a2036), tint(S.flesh, 0x8a4058), t * 1.3)),
+       },

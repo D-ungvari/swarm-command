@@ -1,0 +1,1257 @@
+diff --git a/src/render3d/models/zerg/ravager.ts b/src/render3d/models/zerg/ravager.ts
+index 6f2020e..02c7018 100644
+--- a/src/render3d/models/zerg/ravager.ts
++++ b/src/render3d/models/zerg/ravager.ts
+@@ -1,137 +1,286 @@
+ import {
+-  ball, blendAll, carve, chain, Detail, displace, ellipsoid, kick, limb, mirrorX, ModelBuilder, noise3, S, sculpt, smooth, sphere, tint,
+-  type Model, type Surface,
++  ball, blendAll, carve, Detail, displace, ellipsoid, kick, limb, mirrorX, ModelBuilder, noise3, ring, S, sculpt, smooth, sphere, tint,
++  type Model, type Surface, type Vec3,
+ } from '../../kit';
+-import { BONE, HORN, burrow, crawl, leg, mix, mound, shell, spike } from './anatomy';
++import { BONE, burrow, mix, mound } from './anatomy';
++import {
++  hoofLeg, loft, plating, round, saw, standOn, streaks, stride, TALON, team, thorn, through, type LegRig,
++} from './roachKit';
++
++const FLESH = tint(S.flesh, 0x6d3f4c);
++const FLESH_DARK = tint(S.fleshDark, 0x33191f);
++const SINEW = tint(S.fleshPale, 0xa06a54);
++const SHELL = tint(S.chitin, 0x5a3a2c);
++const SHELL_DARK = tint(S.chitin, 0x2f1c1b);
++const HIDE = tint(S.chitin, 0x74482f);
++const RIM = tint(S.chitin, 0xb07c4c, { rough: 0.44 });
++const EDGE = mix(RIM, SHELL_DARK, 0.45);
++const TEAM = team(0x86506a, 0.8);
++const TEAM_LIGHT = team(0xb0707c, 0.7);
++/** Lime crust on knees, hooves and horns: the calcified parts that set the mutation apart. */
++const LIME = tint(S.claw, 0xe6e2d6, { metal: 0, rough: 0.5 });
++const LIME_ROOT = tint(S.claw, 0x7d766f, { metal: 0, rough: 0.45 });
++const LINING = tint(S.membrane, 0xb03a72, { rough: 0.3 });
++const LINING_DARK = tint(S.membrane, 0x561538, { rough: 0.35 });
++const MAW: Surface = { color: 0x3c1220, metal: 0, rough: 0.25, detail: Detail.Flesh };
++const BILE = tint(S.bile, 0xff7a1c, { rough: 0.18, glow: 1.5 });
++const EMBER = tint(S.bile, 0xe0481a, { rough: 0.15, glow: 0.75 });
++const EYE = tint(S.eyeRed, 0xff3a1c, { glow: 2.2 });
++
++const BODY: Vec3 = [0, 0.36, 0];
++const PACE = 1.35;
+ 
+-const FLESH = tint(S.flesh, 0x7a3322);
+-const BELLY = tint(S.fleshPale, 0xa8623c);
+-const SHELL = tint(S.chitin, 0x2f2224);
+-const RIM = tint(HORN, 0x9a6a44);
+-const CLAW = tint(S.claw, 0x241a1a);
+-const BILE: Surface = { color: 0xff7a1c, metal: 0, rough: 0.2, glow: 1.5 };
+-const EMBER: Surface = { color: 0xd8501a, metal: 0, rough: 0.3, glow: 0.7, detail: Detail.Flesh };
++// The crown stands around a cup on the back whose axis leans forward
++const LEAN = 0.3;
++const CUP: Vec3 = [0, 0.5, -0.06];
++/** Point at angle `phi` around the cup (0 = back, positive toward +X), `r` out from its axis and `h` along it. */
++function around(phi: number, r: number, h: number): [number, number, number] {
++  const back = Math.cos(phi) * r;
++  return [CUP[0] + Math.sin(phi) * r, CUP[1] + h * Math.cos(LEAN) + back * Math.sin(LEAN), CUP[2] + h * Math.sin(LEAN) - back * Math.cos(LEAN)];
++}
++
++interface Quill {
++  phi: number;
++  /** Radius at the foot, belly and tip. */
++  r: readonly [number, number, number];
++  from: number;
++  height: number;
++  width: number;
++  /** Sideways lean of the tip, in radians around the cup. */
++  sweep: number;
++  /** 0 = claws around the cup, 1 = the fan outside them, 2 = short scales at its foot. */
++  tier: 0 | 1 | 2;
++}
+ 
+-const LEGS = [
+-  ['legFL', 'footFL', 1, 0.0], ['legFR', 'footFR', -1, 0.5], ['legBL', 'footBL', 1, 0.5], ['legBR', 'footBR', -1, 0.0],
+-] as const;
++/** Width of a crown plate along its length: broad foot, long point. */
++const tapering = (t: number): number => Math.max(0.02, 1 - t ** 1.9) ** 0.95 * (0.85 + 0.75 * t * (1 - t));
++
++/** One crown plate: sharply keeled and barbed outside, wet inside, drawn to a point. */
++function quill(b: ModelBuilder, part: string, q: Quill): void {
++  b.addSculpt(part, plating({
++    at: (u, v) => {
++      const t = 1 - v;
++      const x = Math.abs(u);
++      const barb = saw(t * 4 + 0.2 + x * 0.25);
++      const r = through(q.r, t) + 0.034 * (1 - x) ** 1.6 * (1 - t * 0.7) + 0.009 * barb * (1 - t * 0.5) - 0.02 * x * x * (1 - t);
++      // Barbed edges: each barb is the end of a growth line
++      const phi = q.phi + q.sweep * t * t + (u * q.width * tapering(t) * (1 - 0.24 * x ** 4 * (1 - barb))) / Math.max(0.12, r);
++      return around(phi, r, q.from + q.height * (t - 0.07 * x * (1 - t)));
++    },
++    thin: (_u, v) => 0.2 + 0.8 * tapering(1 - v),
++    grid: q.tier === 0 ? [6, 13] : q.tier === 1 ? [4, 12] : [4, 8], thickness: 0.026, rim: EDGE,
++    paint: (u, v) => {
++      const x = Math.abs(u);
++      const t = 1 - v;
++      const brush = streaks(u * 0.5 + q.phi, t * 1.5);
++      const face = q.tier === 1 ? mix(SHELL, HIDE, t * 1.2 + brush * 0.6) : mix(TEAM, TEAM_LIGHT, brush * 1.3 + 0.35 - x);
++      return mix(mix(SHELL_DARK, face, t * 5 - 0.3), RIM, Math.max((x - 0.78 + brush * 0.1) * 3, (t - 0.84 + brush * 0.1) * 5));
++    },
++    cavity: (u, v) => (0.55 + 0.45 * smooth((1 - v) * 4)) * (0.62 + 0.38 * smooth(saw((1 - v) * 4 + 0.2 + Math.abs(u) * 0.25) * 4)),
++    ribs: (u, v) => 0.006 * Math.max(0, Math.sin((1 - v) * 40)) * (1 - u * u),
++    lining: q.tier === 2 ? undefined : (u, v) => mix(mix(LINING_DARK, LINING, 0.45 + 0.55 * Math.sin((1 - v) * 40) + Math.abs(u) * 0.4), RIM, (1 - v) * (q.tier ? 1 : 0.3)),
++  }));
++}
+ 
+-/** Artillery beast grown from the same stock as the roach: braced forelegs and a bile mortar for a spine. */
++/** Walking mortar: a crown of plates around a glowing cup, carried on lime-crusted legs. */
+ export function ravager(): Model {
+   const b = new ModelBuilder();
+-  b.part('body', [0, 0.32, 0])
+-    .part('rear', [0, 0.32, -0.16], 'body')
+-    .part('head', [0, 0.32, 0.36], 'body')
+-    .part('jaw', [0, 0.25, 0.42], 'head')
+-    .part('mortar', [0, 0.44, -0.14], 'body')
+-    .part('petals', [0, 0.84, 0.09], 'mortar');
+-  mound(b, 0.5, 0.11);
+-  for (const [upper, lower, side] of LEGS) {
+-    leg(b, upper, lower, 'body', side, upper[3] === 'F'
+-      ? { hip: [0.24, 0.32, 0.17], knee: [0.47, 0.46, 0.3], foot: [0.57, 0.018, 0.42], radii: [0.105, 0.072, 0.03], flesh: FLESH, shell: SHELL, claw: CLAW, spur: 0.15 }
+-      : { hip: [0.2, 0.28, -0.2], knee: [0.4, 0.34, -0.34], foot: [0.49, 0.018, -0.48], radii: [0.085, 0.06, 0.026], flesh: FLESH, shell: SHELL, claw: CLAW, spur: 0.1 });
+-  }
+-
+-  const skin = (x: number, y: number, z: number): Surface => mix(BELLY, FLESH, (y - 0.2 + noise3(x * 9, y * 9, z * 9) * 0.04) * 8);
+-  const front = blendAll(0.14, ellipsoid(0, 0.33, 0.1, 0.27, 0.18, 0.27), mirrorX(ball(0.22, 0.33, 0.18, 0.13)), mirrorX(ball(0.17, 0.28, -0.14, 0.11)), limb([0, 0.33, 0.24], [0, 0.32, 0.42], 0.15, 0.11));
+-  b.addSculpt('body', sculpt(displace(front, (x, y, z) => noise3(x * 11, y * 11, z * 11) * 0.016), { min: [-0.4, 0.1, -0.3], max: [0.4, 0.58, 0.57], cell: 0.045, paint: skin }));
+-  const back = blendAll(0.1, ellipsoid(0, 0.31, -0.26, 0.21, 0.14, 0.21), ellipsoid(0, 0.26, -0.48, 0.1, 0.07, 0.13));
+-  b.addSculpt('rear', sculpt(displace(back, (x, y, z) => noise3(x * 11, y * 11, z * 11) * 0.016), { min: [-0.28, 0.12, -0.66], max: [0.28, 0.5, -0.02], cell: 0.045, paint: skin }));
++  b.part('body', BODY)
++    .part('rear', [0, 0.34, -0.2], 'body')
++    .part('head', [0, 0.36, 0.25], 'body')
++    .part('jaw', [0, 0.27, 0.42 + SNOUT[2]], 'head')
++    .part('mortar', CUP, 'body')
++    .part('crownB', around(0, 0.13, 0), 'mortar')
++    .part('crownL', around(1.5, 0.13, 0), 'mortar')
++    .part('crownR', around(-1.5, 0.13, 0), 'mortar');
++  mound(b, 0.56, 0.12);
+ 
+-  // Flank plates leave the spine open for the mortar
+-  for (const [part, x, y, z, w, length, pitch, roll] of [
+-    ['rear', 0.12, 0.33, -0.2, 0.15, 0.25, 0.22, -0.62], ['body', 0.17, 0.37, -0.02, 0.18, 0.27, 0.1, -0.62], ['body', 0.19, 0.39, 0.18, 0.19, 0.28, -0.05, -0.55],
++  const legs: LegRig[] = [];
++  for (const [name, hip, foot, knee, bend, size, spike, girth, phase] of [
++    ['F', [0.24, 0.35, 0.17], [0.475, 0.004, 0.37], 0.43, 0.6, 0.088, 0.17, 0.66, 0],
++    ['M', [0.25, 0.33, -0.02], [0.61, 0.004, -0.0], 0.38, 0.6, 0.07, 0.13, 0.6, 0.5],
++    ['B', [0.17, 0.32, -0.22], [0.45, 0.004, -0.43], 0.36, 0.55, 0.054, 0.09, 0.55, 0.08],
+   ] as const) {
+-    b.addSculpt(part, shell({ width: [w * 0.7, w, w * 0.75], length, height: w * 0.62, keel: 0.03, point: 0.09, flare: 0.06, serrate: 0.04, wrap: 1.3, thickness: 0.028, grid: [10, 6] }, SHELL, RIM, S.chitinTeam),
+-      { at: [x, y, z], rot: [pitch, 0.12, roll] }, { mirror: true });
++    for (const side of [1, -1] as const) {
++      const s = side > 0 ? 'L' : 'R';
++      legs.push(hoofLeg(b, `leg${name}${s}`, `foot${name}${s}`, 'body', side, phase + (side > 0 ? 0 : 0.5), {
++        hip, foot, knee, bend, size, spike, girth, flesh: FLESH, shell: HIDE, rim: mix(TEAM, RIM, 0.35), tip: LIME, base: LIME_ROOT,
++      }));
++    }
+   }
+-  b.addSculpt('body', shell({ width: [0.15, 0.24, 0.2], length: 0.24, height: 0.14, keel: 0.03, point: 0.06, flare: 0.05, thickness: 0.028, serrate: 0.03, grid: [12, 5] }, SHELL, RIM, S.chitinTeam), { at: [0, 0.4, 0.35], rot: [-0.22, 0, 0] });
+-  b.addSculpt('rear', shell({ width: [0.12, 0.14, 0.06], length: 0.24, height: 0.09, keel: 0.02, point: 0.08, flare: 0.05, thickness: 0.024, serrate: 0.03, grid: [8, 5] }, SHELL, RIM, S.chitinTeam), { at: [0, 0.31, -0.36], rot: [0.28, 0, 0] });
+-  b.addSculpt('rear', spike([[0, 0.27, -0.56], [0, 0.29, -0.68], [0, 0.4, -0.75]], 0.05, SHELL, CLAW));
+-
+-  // Mortar: a ribbed gullet with a molten throat
+-  const outer = displace(chain([[0, 0.4, -0.28], [0, 0.58, -0.17], [0, 0.78, 0.0], [0, 0.9, 0.11]], [0.15, 0.175, 0.135, 0.165], 0.08),
+-    (x, y, z) => { const d = (y * 0.72 + z * 0.69) * 15; const f = d - Math.floor(d); return 0.022 * f * f + noise3(x * 13, y * 13, z * 13) * 0.008; });
+-  const bore = limb([0, 0.7, -0.07], [0, 1.02, 0.22], 0.05, 0.135);
+-  const axis = (y: number, z: number): number => y * 0.72 + z * 0.69;
+-  b.addSculpt('mortar', sculpt(carve(0.035, outer, bore), {
+-    min: [-0.24, 0.24, -0.46], max: [0.24, 1.08, 0.31], cell: 0.04,
+-    paint: (x, y, z) => {
+-      const inside = -bore(x, y, z);
+-      if (inside > -0.022 && axis(y, z) < 0.76) return mix(FLESH, BILE, (0.74 - axis(y, z)) * 9 + 0.15);
+-      const crack = Math.abs(noise3(x * 8 + 3, y * 8, z * 8));
+-      const lit = axis(y, z) * 2.2 - 0.45;
+-      return mix(EMBER, mix(SHELL, FLESH, noise3(x * 6, y * 6, z * 6) * 1.2 + 0.25), crack * 9 + 0.25 - lit * 0.4);
++
++  // Trunk: deep chest, wrinkled flank
++  const trunk = blendAll(0.13, ellipsoid(0, 0.37, 0.0, 0.265, 0.18, 0.28), mirrorX(ball(0.21, 0.37, 0.18, 0.12)), mirrorX(ball(0.17, 0.33, -0.18, 0.1)), limb([0, 0.38, 0.2], [0, 0.38, 0.33], 0.16, 0.13));
++  b.addSculpt('body', sculpt(displace(trunk, (x, y, z) => 0.009 * Math.sin((z + Math.abs(x) * 0.5 - y * 0.6) * 46) + noise3(x * 11, y * 11, z * 11) * 0.01), {
++    min: [-0.37, 0.14, -0.32], max: [0.37, 0.6, 0.58], cell: 0.046,
++    paint: (x, y, z) => mix(SINEW, mix(FLESH, HIDE, (y - 0.42) * 8), (y - 0.21 + noise3(x * 9, y * 9, z * 9) * 0.05) * 8),
++  }));
++  // Short hind body in overlapping rings
++  const RINGS = 5;
++  b.addSculpt('rear', loft([[0, 0.38, -0.12], [0, 0.36, -0.32], [0, 0.29, -0.5], [0, 0.26, -0.59]], {
++    segments: 16, steps: RINGS * 4,
++    shape: (t, a) => {
++      const r = 0.2 * Math.max(0.05, Math.sin(Math.min(1, 0.32 + t * 0.78) * Math.PI)) ** 0.7 * (0.92 + 0.15 * saw(t * RINGS)) * (1 + 0.03 * Math.sin(a * 7 + t * 5));
++      return [Math.cos(a) * r * 0.95, Math.sin(a) * r];
+     },
++    paint: (t, a) => mix(mix(SINEW, mix(HIDE, SHELL, 0.4 + Math.sin(a * 11 + t * 4) * 0.3), (Math.cos(a) + 0.45) * 2), RIM, (saw(t * RINGS) - 0.4) * 1.1),
++    cavity: (t) => 0.4 + 0.6 * smooth(saw(t * RINGS) * 3.5),
+   }));
+-  b.add('mortar', sphere(0.085, 12), BILE, { at: [0, 0.79, 0.02] });
+-  for (const [t, w] of [[0, 0.11], [1, 0.1], [2, 0.085]] as const) {
+-    b.addSculpt('mortar', shell({ width: [w, w * 1.05, w * 0.6], length: 0.17, height: 0.06, keel: 0.03, point: 0.07, flare: 0.05, thickness: 0.02, grid: [8, 4] }, SHELL, RIM, S.chitinTeam),
+-      { at: [0, 0.93 - t * 0.155, -0.025 - t * 0.125], rot: [-0.76, 0, 0] });
++  b.addSculpt('rear', thorn([[0, 0.285, -0.55], [0, 0.32, -0.64], [0, 0.41, -0.7]], 0.042, HIDE, 4, 7, LIME_ROOT, LIME));
++  for (const [x, y, z] of [[0.13, 0.45, -0.4], [0.09, 0.38, -0.51]] as const) {
++    b.addSculpt('rear', thorn([[x, y, z], [x * 1.2, y + 0.05, z - 0.05], [x * 1.3, y + 0.08, z - 0.12]], 0.026, HIDE, 3, 6, LIME_ROOT, LIME), {}, { mirror: true });
+   }
+-  for (let i = 0; i < 9; i++) {
+-    const a = (i / 9) * Math.PI * 2;
+-    const x = Math.sin(a);
+-    const u = Math.cos(a);
+-    // Ring frame: along the bore is (0, .69, .72), across it is (0, .72, -.69)
+-    const at = (r: number, d: number): [number, number, number] => [x * r, 0.89 + u * r * 0.72 + d * 0.69, 0.1 - u * r * 0.69 + d * 0.72];
+-    b.addSculpt('petals', spike([at(0.15, -0.04), at(0.2, 0.07), at(0.155, 0.2 + (i % 2) * 0.04)], 0.036, SHELL, RIM, 6));
++
++  // Bile sacs along the flank, each in its own fleshy socket
++  for (const [x, y, z, r] of [[0.272, 0.395, 0.085, 0.056], [0.29, 0.39, -0.045, 0.066], [0.255, 0.39, -0.175, 0.056]] as const) {
++    b.add('body', sphere(r, 10), EMBER, { at: [x, y, z], rot: [0, 0, 0.1], scale: [0.8, 1.05, 0.85] }, true);
++    b.add('body', ring(r * 0.98, r * 0.26, 12, 5), SINEW, { at: [x - 0.004, y, z], rot: [0, 0, -Math.PI / 2 + 0.12], scale: [1.05, 1, 0.86] }, true);
+   }
+ 
+-  // Head: frilled ram with a small, mean jaw
+-  const skull = blendAll(0.08, ellipsoid(0, 0.33, 0.49, 0.14, 0.09, 0.14), ellipsoid(0, 0.3, 0.61, 0.085, 0.06, 0.085), mirrorX(ball(0.105, 0.32, 0.5, 0.055)));
+-  b.addSculpt('head', sculpt(skull, { min: [-0.2, 0.2, 0.32], max: [0.2, 0.46, 0.73], cell: 0.032, paint: (_x, y) => mix(BELLY, FLESH, (y - 0.27) * 14) }));
+-  b.addSculpt('head', shell({ width: [0.07, 0.17, 0.22], length: 0.32, height: 0.11, keel: 0.04, point: 0.05, flare: 0.1, thickness: 0.026, serrate: 0.04, grid: [12, 6] }, SHELL, RIM, S.chitinTeam), { at: [0, 0.33, 0.68], rot: [0.02, 0, 0] });
+-  b.add('head', sphere(0.021, 8), S.bile, { at: [0.115, 0.33, 0.595] }, true);
+-  b.add('head', sphere(0.014, 7), S.bile, { at: [0.092, 0.32, 0.645] }, true);
+-  b.addSculpt('head', spike([[0.14, 0.36, 0.52], [0.25, 0.4, 0.5], [0.3, 0.44, 0.66]], 0.042, SHELL, RIM, 7), {}, { mirror: true });
+-  b.addSculpt('head', spike([[0, 0.42, 0.6], [0, 0.49, 0.64], [0, 0.55, 0.74]], 0.032, SHELL, RIM));
+-  b.addSculpt('jaw', sculpt(blendAll(0.05, limb([0, 0.24, 0.42], [0, 0.225, 0.62], 0.075, 0.035), mirrorX(limb([0.07, 0.245, 0.44], [0.035, 0.23, 0.64], 0.034, 0.02))), {
+-    min: [-0.13, 0.14, 0.32], max: [0.13, 0.34, 0.69], cell: 0.032, paint: (_x, y, z) => (y > 0.25 && z > 0.5 ? S.fleshDark : FLESH),
++  // Gorget between the head and the cup
++  b.addSculpt('body', plating({
++    at: (u, v) => {
++      const x = Math.abs(u);
++      return [u * (0.16 + 0.08 * v), 0.515 + 0.07 * smooth(v * 1.3) * (1 - x * x) - 0.05 * x * x + 0.016 * Math.exp(-((u * 4) ** 2)), 0.36 - 0.09 * x * x - v * (0.2 + 0.05 * Math.cos(u * Math.PI * 2))];
++    },
++    grid: [14, 6], thickness: 0.026, rim: RIM, cavity: (u, v) => (0.5 + 0.5 * smooth(v * 3)) * (1 - 0.35 * Math.exp(-(((Math.abs(u) - 0.45) * 8) ** 2))),
++    paint: (u, v) => mix(mix(TEAM, SHELL, (Math.abs(u) - 0.5 + streaks(u, v) * 0.2) * 5), RIM, Math.max(v - 0.84, Math.abs(u) - 0.88) * 7),
+   }));
+-  b.addSculpt('jaw', spike([[0.06, 0.24, 0.57], [0.105, 0.245, 0.68], [0.05, 0.285, 0.77]], 0.028, SHELL, BONE), {}, { mirror: true });
+ 
+-  return b.build({ height: 1.0, radius: 0.6, muzzles: [{ part: 'mortar', at: [0, 0.98, 0.18] }] }, (p, s) => {
++  // Cup: a ribbed wall, open toward the front, around a pool of bile
++  const WALL = 2.62;
++  b.addSculpt('mortar', plating({
++    at: (u, v) => {
++      const phi = u * WALL;
++      const x = Math.abs(u);
++      const top = 0.36 - 0.2 * x ** 3 + 0.035 * Math.cos(phi * 10) * (1 - x);
++      const t = 1 - v;
++      return around(phi, through([0.1, 0.19, 0.225, 0.25], t) + 0.008 * Math.cos(phi * 10), -0.12 + (top + 0.12) * t);
++    },
++    grid: [36, 8], thickness: 0.026, rim: LINING, paint: (u, v) => mix(FLESH_DARK, mix(FLESH, SHELL, Math.cos(u * WALL * 10)), 1.1 - v),
++    ribs: (u, v) => 0.008 * Math.max(0, Math.sin(v * 30)) + 0.008 * Math.max(0, Math.cos(u * WALL * 10)),
++    lining: (u, v) => mix(mix(LINING_DARK, LINING, 0.45 + 0.4 * Math.sin(v * 30) + 0.35 * Math.cos(u * WALL * 10)), EMBER, (v - 0.42) * 2.6),
++  }));
++  b.add('mortar', sphere(0.17, 16), BILE, { at: around(0, 0, 0.05), rot: [LEAN, 0, 0], scale: [1, 0.42, 1] });
++  for (const [phi, r, size] of [[0.6, 0.09, 0.036], [2.4, 0.07, 0.046], [4.3, 0.1, 0.03], [5.4, 0.04, 0.026], [3.3, 0.13, 0.024]] as const) {
++    b.add('mortar', sphere(size, 7), BILE, { at: around(phi, r, 0.115 - r * 0.25) });
++  }
++
++  // Crown: claws curling in over the cup, a fan sweeping out behind them and scales along its foot
++  quill(b, 'crownB', { phi: 0, r: [0.19, 0.285, 0.17], from: -0.05, height: 0.66, width: 0.105, sweep: 0, tier: 0 });
++  for (const side of [1, -1] as const) {
++    const part = side > 0 ? 'crownL' : 'crownR';
++    for (const [phi, height, width, sweep, tip] of [[0.66, 0.68, 0.1, 0.05, 0.18], [1.32, 0.62, 0.096, 0.1, 0.19], [1.98, 0.48, 0.088, 0.14, 0.21]] as const) {
++      quill(b, part, { phi: phi * side, r: [0.19, 0.285, tip], from: -0.05, height, width, sweep: sweep * side, tier: 0 });
++    }
++    for (const [phi, height, width, sweep, tip] of [[0.4, 0.4, 0.09, -0.12, 0.4], [1.02, 0.47, 0.096, -0.1, 0.44], [1.62, 0.47, 0.096, -0.06, 0.46], [2.2, 0.42, 0.09, 0, 0.47]] as const) {
++      quill(b, part, { phi: phi * side, r: [0.22, 0.35, tip], from: -0.12, height, width, sweep: sweep * side, tier: 1 });
++    }
++    for (const [phi, height, width, sweep, tip] of [[0.75, 0.24, 0.1, -0.1, 0.42], [1.34, 0.26, 0.105, -0.08, 0.45], [1.92, 0.27, 0.1, 0, 0.45]] as const) {
++      quill(b, part, { phi: phi * side, r: [0.23, 0.35, tip], from: -0.16, height, width, sweep: sweep * side, tier: 2 });
++    }
++  }
++
++  buildHead(b);
++
++  return b.build({ height: 1.02, radius: 0.62, muzzles: [{ part: 'mortar', at: around(0, 0, 0.42) }] }, (p, s) => {
+     const awake = 1 - smooth(s.alt);
+-    const phase = s.stride * 0.85 + s.seed;
+-    const sway = Math.sin(phase * Math.PI * 2);
++    const step = s.stride * PACE + s.seed;
++    const sway = Math.sin(step * Math.PI * 2);
++    const bounce = Math.sin(step * Math.PI * 4);
+     const breathe = Math.sin(s.time * 1.9 + s.seed * 6);
+-    const recoil = kick(s.sinceAttack, 0.55) * s.combat;
++    const recoil = kick(s.sinceAttack, 0.6) * s.combat;
+     const until = s.attackPeriod - s.sinceAttack;
+-    const gulp = until > 0 && until < 0.35 ? smooth(1 - until / 0.35) * s.combat : 0;
+-    p.body.y = Math.abs(sway) * 0.022 * s.move + breathe * 0.006 * awake - s.combat * 0.03 - recoil * 0.07;
+-    p.body.rz = sway * 0.05 * s.move - s.turn * 0.03;
+-    p.body.rx = -recoil * 0.1 - 0.04 * s.combat;
+-    p.body.z = -recoil * 0.05;
+-    p.rear.ry = -sway * 0.1 * s.move - s.turn * 0.06;
+-    p.rear.rx = breathe * 0.02 - recoil * 0.1;
+-    p.head.rx = recoil * 0.2 + s.combat * 0.08 + breathe * 0.02;
+-    p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.22 * (1 - s.move) * (1 - s.combat) * awake + sway * 0.05 * s.move;
+-    p.jaw.rx = 0.08 + Math.max(0, breathe) * 0.1 + recoil * 0.35;
+-    // The gullet swells, then snaps shut as the bile leaves
+-    p.mortar.rx = breathe * 0.02 + sway * 0.03 * s.move - 0.06 * s.combat - recoil * 0.3;
+-    p.mortar.ry = Math.max(-0.5, Math.min(0.5, s.aim)) * s.combat;
+-    p.mortar.sx = p.mortar.sz = 1 + breathe * 0.015 + gulp * 0.12 - recoil * 0.06;
+-    p.mortar.sy = 1 - gulp * 0.05 + recoil * 0.08;
+-    p.petals.sx = 1 + breathe * 0.03 + recoil * 0.35 - gulp * 0.2;
+-    p.petals.sy = p.petals.sz = 1 + recoil * 0.15;
+-    // Knees give under the recoil so the feet stay planted
+-    const brace = (s.combat * 0.03 + recoil * 0.07) * 2.6;
+-    for (const [upper, lower, side, offset] of LEGS) {
+-      crawl(p[upper], p[lower], side, phase + offset, s.move, 0.4, 0.36);
+-      p[upper].rz += side * (brace - 0.5 * s.alt);
+-    }
+-    burrow(p, p.body, s.alt, s.time, 0.68);
++    const gulp = until > 0 && until < 0.4 ? smooth(1 - until / 0.4) * s.combat : 0;
++    const idle = (1 - s.move) * (1 - s.combat) * awake;
++    p.body.y = Math.abs(sway) * 0.02 * s.move + breathe * 0.007 * awake - s.combat * 0.03 - recoil * 0.08 + gulp * 0.02;
++    p.body.z = -recoil * 0.06 + gulp * 0.02;
++    p.body.rx = -recoil * 0.1 + gulp * 0.05 - 0.03 * s.combat + bounce * 0.015 * s.move;
++    p.body.ry = sway * 0.03 * s.move;
++    p.body.rz = sway * 0.045 * s.move - s.turn * 0.03 + Math.sin(s.time * 0.6 + s.seed * 3) * 0.012 * idle;
++    p.rear.ry = -sway * 0.1 * s.move - s.turn * 0.07 + Math.sin(s.time * 0.9) * 0.03 * awake;
++    p.rear.rx = breathe * 0.025 - recoil * 0.14 + bounce * 0.03 * s.move;
++    p.head.rx = recoil * 0.24 + s.combat * 0.1 + breathe * 0.02 - bounce * 0.03 * s.move - gulp * 0.08;
++    p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle - p.body.ry;
++    p.jaw.rx = 0.06 + Math.max(0, breathe) * 0.09 + recoil * 0.4 + s.combat * 0.08;
++    // The cup swells and the crown closes over it, then bursts open as the bile leaves
++    p.mortar.rx = breathe * 0.015 + bounce * 0.02 * s.move + 0.06 * s.combat - recoil * 0.22 + gulp * 0.08;
++    p.mortar.ry = Math.max(-0.45, Math.min(0.45, s.aim)) * s.combat;
++    p.mortar.sx = p.mortar.sz = 1 + breathe * 0.012 + gulp * 0.08 - recoil * 0.05;
++    p.mortar.sy = 1 - gulp * 0.05 + recoil * 0.06;
++    const open = breathe * 0.025 * awake + recoil * 0.42 - gulp * 0.2 + sway * 0.015 * s.move - s.alt * 0.22;
++    p.crownB.rx = -open * 0.8;
++    p.crownL.rz = -open;
++    p.crownR.rz = open;
++    p.crownL.rx = p.crownR.rx = Math.sin(s.time * 1.9 + s.seed * 6 - 0.8) * 0.015 * awake;
++    burrow(p, p.body, s.alt, s.time, 0.66);
+     if (s.death > 0) {
+       const t = smooth(s.death * 1.8);
+-      p.body.y = -0.17 * t;
+-      p.body.rz = 0.3 * t;
+-      p.head.rx = 0.3 * t; p.head.ry = 0.45 * t;
++      p.body.y = -0.15 * t + Math.sin(Math.min(1, s.death * 3) * Math.PI) * 0.04;
++      p.body.rz = 0.26 * t;
++      p.head.rx = 0.35 * t; p.head.ry = 0.4 * t;
+       p.jaw.rx = 0.5 * t;
+-      p.mortar.rx = 0.35 * t; p.mortar.rz = 0.45 * t;
+-      p.mortar.sy = 1 - 0.15 * t;
+-      p.petals.sx = 1 + 0.4 * t;
+-      for (const [upper, lower, side] of LEGS) { p[upper].rz += side * 0.45 * t; p[upper].ry -= side * 0.3 * t; p[lower].rz += side * 0.55 * t; }
++      p.mortar.rx = 0.2 * t; p.mortar.rz = 0.2 * t;
++      p.mortar.sy = 1 - 0.12 * t;
++      p.crownB.rx = -0.5 * t; p.crownL.rz = -0.55 * t; p.crownR.rz = 0.7 * t;
++    }
++    const slack = smooth(s.death * 2.2);
++    standOn(p.body, BODY);
++    for (let i = 0; i < 6; i++) {
++      const twitch = slack > 0 ? slack * (0.5 + 0.28 * Math.sin(i * 2.4) + Math.sin(s.death * 30 + i) * 0.1 * (1 - s.death)) : 0;
++      stride(p, legs[i], s.stride + s.seed / PACE, PACE, s.move, 0.1, (1 - slack) * awake, twitch + smooth(s.alt) * 0.9);
+     }
+   });
+ }
++
++/** The head is drawn a little ahead of where it sits. */
++const SNOUT: Vec3 = [0, 0.01, -0.09];
++
++/** Low-slung ram with two lime horns over a crowded mouth. */
++function buildHead(b: ModelBuilder): void {
++  const skull = carve(0.02,
++    blendAll(0.06, ellipsoid(0, 0.37, 0.48, 0.165, 0.11, 0.16), ellipsoid(0, 0.35, 0.62, 0.105, 0.065, 0.09), mirrorX(limb([0.14, 0.38, 0.48], [0.065, 0.37, 0.665], 0.042, 0.024)), mirrorX(ball(0.135, 0.31, 0.5, 0.052))),
++    ellipsoid(0, 0.275, 0.665, 0.09, 0.052, 0.16));
++  const sockets = carve(0.015, skull, mirrorX(ellipsoid(0.105, 0.35, 0.64, 0.032, 0.028, 0.035)));
++  b.addSculpt('head', sculpt(sockets, {
++    min: [-0.22, 0.2, 0.28], max: [0.22, 0.5, 0.74], cell: 0.03,
++    paint: (x, y, z) => {
++      if (z > 0.5 && y < 0.305 && Math.abs(x) < 0.1) return mix(MAW, EMBER, 0.45 - (z - 0.5) * 3);
++      if (Math.hypot(Math.abs(x) - 0.105, y - 0.348, (z - 0.63) * 0.8) < 0.036) return FLESH_DARK;
++      return mix(mix(SINEW, FLESH, (y - 0.28) * 14), HIDE, (y - 0.37 + noise3(x * 16, y * 16, z * 16) * 0.03) * 16);
++    },
++  }), { at: SNOUT });
++  b.addSculpt('head', plating({
++    at: (u, v) => {
++      const x = Math.abs(u);
++      const z = 0.735 - 0.14 * x ** 1.3 - v * (0.34 + 0.08 * x ** 2) - 0.03 * v * v * saw(x * 2.5);
++      const w = 0.135 + 0.08 * smooth(v * 1.3) + 0.03 * v * x ** 4;
++      return [u * w, 0.44 + 0.085 * smooth(v * 1.4) * (1 - x * x * 0.9) - 0.035 * x ** 2 + 0.018 * Math.exp(-((u * 4.5) ** 2)) - 0.014 * Math.exp(-(((x - 0.4) * 8) ** 2)) + 0.035 * v ** 3, z];
++    },
++    grid: [18, 10], thickness: 0.026, rim: RIM, cavity: (u) => 1 - 0.45 * Math.exp(-(((Math.abs(u) - 0.4) * 8) ** 2)),
++    paint: (u, v) => mix(mix(TEAM, HIDE, (Math.abs(u) - 0.42 + streaks(u, v) * 0.2) * 4), RIM, Math.max(0.8 - v * 5, Math.abs(u) * 5 - 4.1, v * 4.5 - 3.5)),
++  }), { at: SNOUT });
++  b.addSculpt('head', thorn([[0, 0.435, 0.665], [0, 0.505, 0.705], [0, 0.6, 0.72]], 0.044, HIDE, 3, 9, LIME_ROOT, LIME), { at: SNOUT });
++  b.addSculpt('head', thorn([[0, 0.51, 0.52], [0, 0.6, 0.54], [0, 0.71, 0.52]], 0.052, HIDE, 3, 9, LIME_ROOT, LIME), { at: SNOUT });
++  b.addSculpt('head', thorn([[0.15, 0.4, 0.52], [0.235, 0.43, 0.55], [0.27, 0.45, 0.64]], 0.034, HIDE, 3, 7, LIME_ROOT, LIME), { at: SNOUT }, { mirror: true });
++  for (const [x, y, z, r] of [[0.092, 0.352, 0.645, 0.022], [0.122, 0.352, 0.608, 0.018], [0.112, 0.325, 0.628, 0.013]] as const) b.add('head', sphere(r, 7), EYE, { at: [x, y + SNOUT[1], z + SNOUT[2]], rot: [0, 0.7, 0.3], scale: [1.1, 0.62, 0.7] }, true);
++  for (let i = 0; i < 5; i++) {
++    const x = 0.012 + i * 0.021;
++    const z = 0.7 - i * i * 0.0065;
++    b.addSculpt('head', fang([x, 0.318, z], [x * 1.08, 0.318 - [0.045, 0.07, 0.05, 0.065, 0.045][i], z + 0.012], 0.0115), { at: SNOUT }, { mirror: true });
++  }
++  b.addSculpt('jaw', sculpt(carve(0.02, blendAll(0.05, limb([0, 0.25, 0.42], [0, 0.235, 0.62], 0.095, 0.06), mirrorX(limb([0.1, 0.27, 0.44], [0.06, 0.25, 0.67], 0.036, 0.025))), ellipsoid(0, 0.285, 0.61, 0.065, 0.04, 0.12)), {
++    min: [-0.17, 0.12, 0.3], max: [0.17, 0.34, 0.73], cell: 0.031, paint: (x, y, z) => (y > 0.24 && z > 0.48 && Math.abs(x) < 0.068 ? MAW : mix(SINEW, FLESH, (y - 0.18) * 12)),
++  }), { at: SNOUT });
++  for (let i = 0; i < 4; i++) {
++    const x = 0.02 + i * 0.022;
++    b.addSculpt('jaw', fang([x, 0.255, 0.675 - i * i * 0.008], [x * 1.12, 0.305 + (i % 2) * 0.018, 0.69 - i * i * 0.008], 0.0105), { at: SNOUT }, { mirror: true });
++  }
++  b.addSculpt('jaw', loft([[0.11, 0.25, 0.54], [0.17, 0.225, 0.64], [0.145, 0.24, 0.74], [0.09, 0.27, 0.785]], {
++    segments: 7, steps: 7, shape: round((t) => 0.034 * (1 - t) ** 0.7), paint: (t) => mix(mix(HIDE, LIME_ROOT, t * 4), LIME, (t - 0.45) * 2.2),
++  }), { at: SNOUT }, { mirror: true });
++}
++
++function fang(from: Vec3, to: Vec3, radius: number) {
++  return loft([from, to], { segments: 5, steps: 3, up: [0.2, 0, 1], shape: round((t) => radius * (1 - t) ** 0.7), paint: BONE });
++}
+diff --git a/src/render3d/models/zerg/roach.ts b/src/render3d/models/zerg/roach.ts
+index 3928334..4c86644 100644
+--- a/src/render3d/models/zerg/roach.ts
++++ b/src/render3d/models/zerg/roach.ts
+@@ -1,121 +1,318 @@
+ import {
+-  ball, blendAll, carve, Detail, displace, ellipsoid, limb, mirrorX, ModelBuilder, noise3, S, sculpt, smooth, sphere, strike, tint, type Model, type Surface,
++  ball, blendAll, carve, Detail, displace, ellipsoid, limb, mirrorX, ModelBuilder, noise3, ring, S, sculpt, smooth, sphere, strike, tint, union,
++  type Model, type PartPose, type Surface, type Vec3,
+ } from '../../kit';
+-import { BONE, HORN, burrow, crawl, leg, mix, mound, shell, spike } from './anatomy';
++import { BONE, burrow, mix, mound } from './anatomy';
++import {
++  hoofLeg, loft, plating, round, saw, standOn, streaks, stride, TALON, TALON_EDGE, team, thorn, through, type LegRig,
++} from './roachKit';
++
++const FLESH = tint(S.flesh, 0x643a56);
++const FLESH_DARK = tint(S.fleshDark, 0x321c2c);
++const SINEW = tint(S.fleshPale, 0x9a5f5e);
++const SHELL = tint(S.chitin, 0x563028);
++const SHELL_DARK = tint(S.chitin, 0x2c181c);
++const OCHRE = tint(S.chitin, 0x7d4a2c);
++const RIM = tint(S.chitin, 0xa3683a, { rough: 0.42 });
++const EDGE = mix(RIM, SHELL_DARK, 0.5);
++const TEAM = team(0x86506a, 0.8);
++const TEAM_LIGHT = team(0xb0707c, 0.7);
++const MAW: Surface = { color: 0x3a1420, metal: 0, rough: 0.25, detail: Detail.Flesh };
++const ACID = tint(S.acid, 0x8fe61e, { rough: 0.12, glow: 0.95 });
++const EYE = tint(S.eye, 0xffb428, { glow: 2.2 });
++
++const BODY: Vec3 = [0, 0.24, 0];
++/** Step cycles per tile. */
++const PACE = 1.75;
+ 
+-const FLESH = tint(S.flesh, 0x96502e);
+-const BELLY = tint(S.fleshPale, 0xb9824e);
+-const SHELL = tint(S.chitin, 0x55281d);
+-const RIM = tint(HORN, 0xa9773f);
+-const CLAW = tint(S.claw, 0x2c1c18);
+-const GLAND: Surface = { color: 0x86d824, metal: 0, rough: 0.15, glow: 0.8, detail: Detail.Flesh };
++/** Where thorns break through the shell: x, z, length, radius, lean outward. */
++const THORNS: ReadonlyArray<readonly [number, number, number, number, number]> = [
++  [0.008, 0.19, 0.125, 0.043, 0], [0.115, 0.075, 0.145, 0.044, 0.25], [-0.11, 0.085, 0.13, 0.042, -0.25],
++  [0.225, 0.15, 0.075, 0.032, 0.6], [-0.23, 0.14, 0.08, 0.033, -0.6], [0.01, -0.05, 0.14, 0.044, 0],
++  [0.24, -0.005, 0.09, 0.035, 0.65], [-0.235, -0.02, 0.085, 0.034, -0.65], [0.12, -0.15, 0.115, 0.037, 0.4], [-0.125, -0.14, 0.12, 0.038, -0.4],
++];
+ 
+-const LEGS = [
+-  ['legFL', 'footFL', 1, 0.0], ['legFR', 'footFR', -1, 0.5], ['legBL', 'footBL', 1, 0.5], ['legBR', 'footBR', -1, 0.0],
+-] as const;
++/** Hump of the back in plain profile: half width, crown height and rim height by z. */
++const wide = (z: number): number => through([0.15, 0.275, 0.34, 0.36, 0.335, 0.285], (z + 0.42) / 0.8);
++const crown = (z: number): number => through([0.32, 0.425, 0.485, 0.505, 0.485, 0.43], (z + 0.42) / 0.8);
++const skirt = (z: number): number => through([0.27, 0.285, 0.29, 0.285, 0.27, 0.225], (z + 0.42) / 0.8);
++const ARCH = 1.5;
++const FOOT = Math.cos(ARCH) ** 0.8;
+ 
+-/** Low, wide bruiser under a stack of overlapping shell plates, with acid glands along its flanks. */
++/** Point on the carapace for angle `u` (-1..1 across) at `z`, raised by `lift`. Swells around every thorn. */
++function dome(u: number, z: number, lift: number, swell = 0): [number, number, number] {
++  const x = Math.abs(u);
++  const a = u * ARCH;
++  const low = skirt(z);
++  // Raised middle strip with a deep furrow either side, a second fold down the flank, and knotted muscle between
++  const relief = 0.016 * Math.exp(-((u * 5) ** 2)) - 0.026 * Math.exp(-(((x - 0.3) * 13) ** 2)) + 0.016 * Math.exp(-(((x - 0.46) * 9) ** 2)) - 0.026 * Math.exp(-(((x - 0.64) * 13) ** 2))
++    + noise3(u * 5 + 3, 1.5, z * 13) * 0.012 + noise3(u * 15, 4.5, z * 26) * 0.006 + swell;
++  const px = (wide(z) + lift) * Math.sign(u) * (Math.abs(Math.sin(a)) ** 0.9) + Math.sin(a) * relief;
++  let y = low + (crown(z) + lift - low) * ((Math.cos(a) ** 0.8 - FOOT) / (1 - FOOT)) + Math.cos(a) * relief;
++  for (const [tx, tz, , r] of THORNS) {
++    const d = ((px - tx) ** 2 + (z - tz) ** 2) / (r * r * 3.6);
++    if (d < 4) y += 0.032 * Math.exp(-d);
++  }
++  return [px, y, z];
++}
++/** Angle `u` at which the plain dome reaches `x`. */
++const acrossAt = (x: number, z: number): number => (Math.asin(Math.min(1, (Math.abs(x) / wide(z)) ** (1 / 0.9))) / ARCH) * Math.sign(x);
++/** Overlapping bands down the flanks of a plate, `n` along its length: 0..1 across each band, fading out over the crown. */
++const bands = (u: number, v: number, n: number): number => smooth((Math.abs(u) - 0.33) * 9) * saw(v * n + 0.25);
++/** Rear outline of a plate: a point in the middle, one at each corner, scalloped between. */
++const outline = (u: number): number => 0.25 + 0.75 * Math.abs(Math.cos(u * Math.PI)) ** 1.5;
++
++function coat(u: number, v: number, z: number, band: number): Surface {
++  const x = Math.abs(u);
++  const brush = streaks(u * 0.4 + 2, z);
++  const base = mix(mix(TEAM, TEAM_LIGHT, brush * 1.6), mix(SHELL_DARK, SHELL, band * 1.3 + brush * 0.8), (x + brush * 0.16 - 0.5) * 9);
++  return mix(base, RIM, Math.max(x - 0.92 + brush * 0.07, v - 0.88 + brush * 0.12, (band - 0.74 + brush * 0.1) * 0.5) * 9);
++}
++const furrow = (u: number): number => 1 - 0.55 * Math.exp(-(((Math.abs(u) - 0.3) * 15) ** 2)) - 0.5 * Math.exp(-(((Math.abs(u) - 0.64) * 15) ** 2));
++
++/** Beetle-backed bruiser: a hooded, thorned shell over six hooves, with two scythes folded over the shoulders. */
+ export function roach(): Model {
+   const b = new ModelBuilder();
+-  b.part('body', [0, 0.22, 0])
+-    .part('rear', [0, 0.23, -0.12], 'body')
+-    .part('head', [0, 0.23, 0.27], 'body')
+-    .part('jaw', [0, 0.18, 0.33], 'head')
+-    .part('clawL', [0.2, 0.2, 0.26], 'body')
+-    .part('clawR', [-0.2, 0.2, 0.26], 'body');
+-  mound(b, 0.4, 0.09);
+-  for (const [upper, lower, side, front] of [['legFL', 'footFL', 1, 1], ['legFR', 'footFR', -1, 1], ['legBL', 'footBL', 1, 0], ['legBR', 'footBR', -1, 0]] as const) {
+-    leg(b, upper, lower, 'body', side, front
+-      ? { hip: [0.2, 0.2, 0.14], knee: [0.38, 0.25, 0.24], foot: [0.46, 0.015, 0.32], radii: [0.075, 0.05, 0.022], flesh: FLESH, shell: SHELL, claw: CLAW, spur: 0.08 }
+-      : { hip: [0.18, 0.2, -0.17], knee: [0.36, 0.25, -0.28], foot: [0.43, 0.015, -0.4], radii: [0.075, 0.05, 0.022], flesh: FLESH, shell: SHELL, claw: CLAW, spur: 0.08 });
++  b.part('body', BODY)
++    .part('rear', [0, 0.27, -0.17], 'body')
++    .part('head', [0, 0.27, 0.27], 'body')
++    .part('jaw', [0, 0.2, 0.34], 'head')
++    .part('armL', [0.27, 0.34, 0.14], 'body')
++    .part('armR', [-0.27, 0.34, 0.14], 'body')
++    .part('bladeL', [0.42, 0.5, 0.06], 'armL')
++    .part('bladeR', [-0.42, 0.5, 0.06], 'armR');
++  mound(b, 0.46, 0.1);
++
++  const legs: LegRig[] = [];
++  for (const [name, hip, foot, size, phase, spike] of [
++    ['F', [0.19, 0.225, 0.2], [0.375, 0.004, 0.4], 0.066, 0, 0.085], ['M', [0.21, 0.225, 0.03], [0.5, 0.004, 0.06], 0.06, 0.5, 0.075], ['B', [0.18, 0.225, -0.13], [0.43, 0.004, -0.29], 0.058, 0.08, 0.07],
++  ] as const) {
++    for (const side of [1, -1] as const) {
++      const s = side > 0 ? 'L' : 'R';
++      legs.push(hoofLeg(b, `leg${name}${s}`, `foot${name}${s}`, 'body', side, phase + (side > 0 ? 0 : 0.5), {
++        hip, foot, knee: 0.29, bend: 0.52, size, flesh: FLESH, shell: SHELL, rim: RIM, spike,
++      }));
++    }
+   }
+ 
+-  const skin = (x: number, y: number, z: number): Surface => mix(BELLY, FLESH, (y - 0.13 + noise3(x * 11, y * 11, z * 11) * 0.03) * 10);
+-  const front = blendAll(0.12, ellipsoid(0, 0.22, 0.1, 0.24, 0.13, 0.24), mirrorX(ball(0.18, 0.2, 0.16, 0.09)), mirrorX(ball(0.16, 0.2, -0.12, 0.09)), limb([0, 0.23, 0.2], [0, 0.23, 0.34], 0.12, 0.09));
+-  b.addSculpt('body', sculpt(displace(front, (x, y, z) => noise3(x * 14, y * 14, z * 14) * 0.012), { min: [-0.32, 0.05, -0.24], max: [0.32, 0.4, 0.46], cell: 0.036, paint: skin }));
+-  const back = blendAll(0.1, ellipsoid(0, 0.22, -0.2, 0.2, 0.11, 0.18), ellipsoid(0, 0.2, -0.38, 0.1, 0.06, 0.12));
+-  b.addSculpt('rear', sculpt(displace(back, (x, y, z) => noise3(x * 14, y * 14, z * 14) * 0.012), { min: [-0.26, 0.06, -0.54], max: [0.26, 0.36, 0.0], cell: 0.036, paint: skin }));
++  // Trunk under the shell
++  const trunk = blendAll(0.1, ellipsoid(0, 0.29, 0.04, 0.29, 0.17, 0.29), limb([0, 0.29, 0.2], [0, 0.27, 0.36], 0.15, 0.11), mirrorX(ball(0.22, 0.27, 0.17, 0.09)), mirrorX(ball(0.17, 0.22, -0.13, 0.08)));
++  b.addSculpt('body', sculpt(displace(trunk, (x, y, z) => 0.008 * Math.sin((z + Math.abs(x) * 0.4) * 60) * (y < 0.3 ? 1 : 0)), {
++    min: [-0.36, 0.08, -0.29], max: [0.36, 0.5, 0.5], cell: 0.05,
++    paint: (x, y, z) => mix(SINEW, mix(FLESH, FLESH_DARK, z * 4 - 0.6), (y - 0.13 + noise3(x * 11, y * 11, z * 11) * 0.03) * 12),
++  }));
+ 
+-  // Acid glands swell out between the flank plates
+-  for (const [part, x, y, z, r] of [['body', 0.262, 0.318, 0.075, 0.034], ['body', 0.262, 0.318, -0.115, 0.032], ['rear', 0.214, 0.294, -0.262, 0.028], ['rear', 0.15, 0.26, -0.385, 0.022]] as const) {
+-    b.add(part, sphere(r, 9), GLAND, { at: [x, y, z], scale: [0.85, 0.75, 1.15] }, true);
++  // Grub-like abdomen: overlapping rings, pale where they stretch
++  const RINGS = 7;
++  b.addSculpt('rear', loft([[0, 0.29, -0.08], [0, 0.275, -0.26], [0, 0.235, -0.44], [0, 0.2, -0.53]], {
++    segments: 18, steps: RINGS * 4,
++    shape: (t, a) => {
++      const r = 0.185 * Math.max(0.06, Math.sin(Math.min(1, 0.3 + t * 0.78) * Math.PI)) ** 0.62 * (0.93 + 0.13 * saw(t * RINGS)) * (1 + 0.025 * Math.sin(a * 9 + t * 5));
++      return [Math.cos(a) * r * 0.92, Math.sin(a) * r * 1.08];
++    },
++    paint: (t, a) => {
++      const f = saw(t * RINGS);
++      const top = Math.cos(a) + Math.sin(a * 11 + t * 9) * 0.1;
++      return mix(mix(SINEW, mix(OCHRE, SHELL, 0.25 - f * 0.6 + Math.sin(a * 13 + t * 4) * 0.2), (top + 0.45) * 2.2), RIM, (f - 0.35) * 1.1);
++    },
++    cavity: (t) => 0.4 + 0.6 * smooth(saw(t * RINGS) * 3.5),
++  }));
++  for (const [x, y, z, h] of [[0.105, 0.36, -0.36, 0.07], [0.07, 0.305, -0.455, 0.06], [0.165, 0.29, -0.33, 0.06]] as const) {
++    b.addSculpt('rear', thorn([[x, y, z], [x * 1.25, y + h * 0.45, z - h * 0.5], [x * 1.35, y + h * 0.75, z - h * 1.2]], 0.024, SHELL, 2, 6), {}, { mirror: true });
+   }
++  b.addSculpt('rear', thorn([[0, 0.215, -0.5], [0, 0.23, -0.56], [0, 0.285, -0.62]], 0.034, SHELL, 4));
+ 
+-  // Carapace, rear to front so each plate lies over the one behind it
+-  const plates: Array<[string, number, number, number, number, number, number]> = [
+-    // part, z of front edge, rim height, half width, length, arch, pitch
+-    ['rear', -0.33, 0.2, 0.115, 0.19, 0.09, 0.3],
+-    ['rear', -0.21, 0.225, 0.2, 0.2, 0.125, 0.2],
+-    ['rear', -0.08, 0.235, 0.265, 0.21, 0.16, 0.1],
+-    ['body', 0.07, 0.24, 0.31, 0.22, 0.19, 0.03],
+-    ['body', 0.25, 0.235, 0.31, 0.25, 0.2, -0.1],
+-  ];
+-  for (const [part, z, y, w, length, height, pitch] of plates) {
+-    b.addSculpt(part, shell({
+-      width: [w * 0.8, w * 1.02, w * 0.85], length, height, keel: 0.03, point: 0.06, flare: 0.035, wrap: 1.35, thickness: 0.026, serrate: 0.035, grid: [12, 6],
+-    }, SHELL, RIM, S.chitinTeam), { at: [0, y, z], rot: [pitch, 0, 0] });
++  // Shell in three plates; each lies over the one behind it, the hood last
++  for (const [front, back, lift, reach, w, nu, nv] of [[-0.13, -0.32, 0, 0.06, 0.96, 20, 7], [0.03, -0.185, 0.017, 0.065, 1, 24, 8]] as const) {
++    b.addSculpt('body', plating({
++      at: (u, v) => {
++        const p = dome(u * w, front + (back - front) * v - reach * outline(u) * v ** 2.5, lift + 0.01 * v * v * v, 0.014 * bands(u, v, 1.7));
++        p[0] *= 1 + 0.06 * Math.abs(u) ** 8 * v * v;
++        return p;
++      },
++      grid: [nu, nv], thickness: 0.03, rim: EDGE, cavity: (u, v) => furrow(u) * (0.4 + 0.6 * smooth(v * 2.6)),
++      paint: (u, v) => coat(u, v, front + (back - front) * v, bands(u, v, 1.7)),
++    }));
+   }
+-  for (const [part, x, y, z, h] of [['body', 0.13, 0.4, 0.1, 0.1], ['body', 0.15, 0.385, -0.08, 0.1], ['rear', 0.12, 0.35, -0.24, 0.085], ['rear', 0.075, 0.27, -0.42, 0.07]] as const) {
+-    b.addSculpt(part, spike([[x, y - 0.03, z], [x * 1.12, y + h * 0.5, z - 0.03], [x * 1.2, y + h * 0.8, z - 0.11]], 0.028, SHELL, RIM), {}, { mirror: true });
+-  }
+-  b.addSculpt('rear', spike([[0, 0.2, -0.47], [0, 0.22, -0.56], [0, 0.3, -0.63]], 0.04, SHELL, CLAW));
+-
+-  // Head: shovel-shaped, throat lit by the acid it is about to spit
+-  const skull = carve(0.03,
+-    blendAll(0.07, ellipsoid(0, 0.24, 0.37, 0.135, 0.085, 0.13), ellipsoid(0, 0.225, 0.47, 0.095, 0.055, 0.08), mirrorX(ball(0.1, 0.23, 0.36, 0.055))),
+-    ellipsoid(0, 0.185, 0.53, 0.065, 0.045, 0.11));
+-  b.addSculpt('head', sculpt(skull, {
+-    min: [-0.2, 0.11, 0.2], max: [0.2, 0.37, 0.6], cell: 0.026,
+-    paint: (x, y, z) => (z > 0.42 && y < 0.215 && Math.abs(x) < 0.075 ? mix(S.fleshDark, GLAND, (z - 0.4) * 7) : mix(BELLY, FLESH, (y - 0.17) * 12)),
+-  }));
+-  b.addSculpt('head', shell({ width: [0.09, 0.16, 0.16], length: 0.25, height: 0.1, keel: 0.03, point: 0.04, flare: 0.05, thickness: 0.022, serrate: 0.02, grid: [10, 6] }, SHELL, RIM, S.chitinTeam), { at: [0, 0.245, 0.53], rot: [-0.12, 0, 0] });
+-  b.add('head', sphere(0.02, 8), S.eye, { at: [0.112, 0.245, 0.455] }, true);
+-  b.add('head', sphere(0.012, 7), S.eye, { at: [0.09, 0.247, 0.495] }, true);
+-  b.addSculpt('head', spike([[0.12, 0.28, 0.35], [0.19, 0.33, 0.27], [0.21, 0.38, 0.14]], 0.032, SHELL, RIM), {}, { mirror: true });
+-  for (let i = 0; i < 3; i++) b.addSculpt('head', spike([[0.075 - i * 0.02, 0.2, 0.505 + i * 0.022], [0.077 - i * 0.02, 0.155, 0.515 + i * 0.024]], 0.012, RIM, BONE, 5), {}, { mirror: true });
+-  b.addSculpt('jaw', sculpt(blendAll(0.05, limb([0, 0.165, 0.32], [0, 0.155, 0.47], 0.075, 0.035), mirrorX(limb([0.07, 0.17, 0.34], [0.04, 0.16, 0.5], 0.035, 0.022))), {
+-    min: [-0.13, 0.07, 0.2], max: [0.13, 0.27, 0.55], cell: 0.027, paint: (_x, y, z) => (y > 0.175 && z > 0.38 ? mix(S.fleshDark, GLAND, (z - 0.36) * 4) : FLESH),
++  b.addSculpt('body', plating({
++    at: (u, v) => {
++      const x = Math.abs(u);
++      // The brim juts out over the head like a visor and hangs lower at the cheeks
++      const brim = Math.max(0, 1 - v * 4.5);
++      const z = 0.345 + 0.045 * (1 - x * x) + 0.02 * x ** 4 - v * 0.36 - 0.075 * outline(u) * v ** 2.5;
++      const p = dome(u, z, 0.036 + 0.01 * v * v * v, 0.018 * bands(u, v, 3));
++      p[1] += brim * brim * 0.03 * (1 - x) - 0.03 * x ** 6 * (1 - v);
++      p[0] *= 1 + brim * brim * 0.07 + 0.07 * x ** 8 * v * v;
++      return p;
++    },
++    grid: [40, 15], thickness: 0.042, rim: EDGE, lining: FLESH_DARK, lined: 0.45, cavity: (u, v) => furrow(u) * (v > 0.09 && v < 0.2 ? 0.75 : 1) * (1 - 0.4 * smooth((Math.abs(u) - 0.33) * 9) * smooth(1 - saw(v * 3 + 0.25) * 4)),
++    paint: (u, v) => mix(coat(u, v, 0.35 - v * 0.36, bands(u, v, 3)), RIM, (0.1 - v + streaks(u, 0) * 0.03) * 16),
+   }));
+-  b.addSculpt('jaw', spike([[0.065, 0.165, 0.45], [0.105, 0.17, 0.55], [0.055, 0.2, 0.63]], 0.028, SHELL, BONE), {}, { mirror: true });
+ 
+-  // Digging claws carried beside the jaw
+-  for (const [side, name] of [[1, 'clawL'], [-1, 'clawR']] as const) {
+-    b.addSculpt(name, spike([[0.19 * side, 0.2, 0.24], [0.3 * side, 0.23, 0.38], [0.24 * side, 0.12, 0.56]], 0.048, SHELL, BONE, 7));
++  for (const [x, z, h, r, lean] of THORNS) {
++    const u = acrossAt(x, z);
++    const y = dome(u, z, z > -0.02 ? 0.034 : z > -0.17 ? 0.018 : 0)[1];
++    const side = lean * h;
++    b.addSculpt('body', thorn([[x - side * 0.22, y - 0.018 - Math.abs(lean) * 0.012, z], [x + side * 0.4, y + h * 0.5, z - h * 0.12], [x + side, y + h * (1 - Math.abs(lean) * 0.25), z - h * 0.4]], r, SHELL, 4));
++  }
++
++  buildHead(b);
++
++  // Scythe arms: up and out from the shoulder, then the blade hooks forward over the head
++  for (const side of [1, -1] as const) {
++    const arm = side > 0 ? 'armL' : 'armR';
++    const blade = side > 0 ? 'bladeL' : 'bladeR';
++    b.add('body', ring(0.062, 0.021, 14, 6), SHELL, { at: [0.315 * side, 0.375, 0.12], rot: [-0.25, 0, -0.75 * side] });
++    b.addSculpt(arm, loft([[0.24 * side, 0.31, 0.15], [0.33 * side, 0.395, 0.11], [0.43 * side, 0.52, 0.055]], {
++      segments: 9, steps: 10,
++      shape: round((t, a) => through([0.052, 0.056, 0.046, 0.054], t) * (1 + (t > 0.45 ? 0.16 * smooth(Math.cos(a) * 1.6 + 0.2) * (t < 0.92 ? 1 : 0.2) : 0.08 * Math.cos(t * 10 * Math.PI)))),
++      paint: (t, a) => mix(FLESH, mix(SHELL_DARK, RIM, (t - 0.8) * 4), t < 0.4 ? 0 : Math.cos(a) * 1.8 + 0.4),
++      cavity: (t) => (t < 0.45 ? 0.8 + 0.2 * Math.cos(t * 10 * Math.PI) : 1),
++    }));
++    b.addSculpt(arm, thorn([[0.42 * side, 0.525, 0.05], [0.445 * side, 0.565, 0.015], [0.45 * side, 0.6, -0.045]], 0.03, SHELL, 3, 6));
++    const path: Vec3[] = [[0.41 * side, 0.49, 0.045], [0.5 * side, 0.56, 0.17], [0.49 * side, 0.525, 0.36], [0.39 * side, 0.375, 0.5], [0.33 * side, 0.27, 0.535]];
++    // Thick knuckled back, keen inner edge
++    b.addSculpt(blade, loft(path, {
++      segments: 10, steps: 20, up: [0.25 * side, 1, 0.15],
++      shape: (t, a) => {
++        const r = through([0.044, 0.062, 0.064, 0.048, 0.024, 0.002], t);
++        const c = Math.cos(a);
++        const knuckle = c > 0 && t < 0.86 ? 0.22 * Math.abs(Math.sin(t * 24)) * c : 0;
++        return [r * (c > 0 ? c * (0.8 + knuckle) : c * 1.15), Math.sin(a) * r * 0.55 * (c < 0 ? 1 - c * c * 0.55 : 1)];
++      },
++      paint: (t, a) => {
++        const back = Math.cos(a);
++        const shell = mix(SHELL, TEAM, back * 1.6 - 0.1 + Math.sin(t * 48) * 0.15);
++        return mix(mix(shell, tint(RIM, 0xe0b070), -back * 1.4 - 0.25), tint(RIM, 0xeacb92, { rough: 0.3 }), (t - 0.6) * 3.2);
++      },
++      cavity: (t, a) => 1 - 0.4 * Math.exp(-((Math.sin(a) * 1.8 - 1.8) ** 2) * 6) * (1 - t),
++    }));
++    for (let i = 0; i < 4; i++) {
++      const t = 0.16 + i * 0.155;
++      const f = t * 4;
++      const k = Math.min(3, Math.floor(f));
++      const q = f - k;
++      const at = (axis: 0 | 1 | 2): number => path[k][axis] + (path[k + 1][axis] - path[k][axis]) * q;
++      const h = 0.052 - Math.abs(i - 1.5) * 0.006;
++      const x = at(0) + side * (0.012 + i * 0.004);
++      const y = at(1) + 0.045 - i * 0.002;
++      const z = at(2) + i * 0.006;
++      b.addSculpt(blade, thorn([[x, y, z], [x + side * h * 0.3, y + h * 0.6, z - h * 0.35], [x + side * h * 0.45, y + h * 0.8, z - h]], 0.022, SHELL, 2, 5));
++    }
+   }
+ 
+-  return b.build({ height: 0.52, radius: 0.5, muzzles: [{ part: 'head', at: [0, 0.2, 0.58] }] }, (p, s) => {
++  return b.build({ height: 0.62, radius: 0.5, muzzles: [{ part: 'head', at: [0, 0.23, 0.56] }] }, (p, s) => {
+     const awake = 1 - smooth(s.alt);
+-    const phase = s.stride * 1.05 + s.seed;
+-    const sway = Math.sin(phase * Math.PI * 2);
++    const step = s.stride * PACE + s.seed;
++    const sway = Math.sin(step * Math.PI * 2);
+     const breathe = Math.sin(s.time * 2.1 + s.seed * 6);
+-    const spit = strike(s.sinceAttack, s.attackPeriod, 0.3, 0.35) * s.combat;
+-    const coil = s.sinceAttack > 0.35 ? spit : 0;
+-    const lunge = s.sinceAttack <= 0.35 ? spit : 0;
+-    p.body.y = Math.abs(sway) * 0.018 * s.move + breathe * 0.005 * awake;
+-    p.body.rz = sway * 0.05 * s.move - s.turn * 0.03;
+-    p.body.ry = sway * 0.05 * s.move;
+-    p.body.rx = -coil * 0.16 + lunge * 0.07;
+-    p.body.z = lunge * 0.05 - coil * 0.04;
+-    p.rear.ry = -sway * 0.12 * s.move - s.turn * 0.07 + Math.sin(s.time * 0.9) * 0.04;
+-    p.rear.rx = breathe * 0.025 + lunge * 0.1;
+-    p.head.rx = -coil * 0.25 + lunge * 0.1 + breathe * 0.02;
+-    p.head.z = lunge * 0.04;
+-    p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * (1 - s.move) * (1 - s.combat) * awake - p.body.ry + Math.max(-0.4, Math.min(0.4, s.aim)) * s.combat;
+-    p.jaw.rx = 0.1 + Math.max(0, breathe) * 0.08 + coil * 0.28 + lunge * 0.3;
+-    p.clawL.ry = 0.12 + Math.sin(s.time * 1.7) * 0.06 + lunge * 0.3;
+-    p.clawR.ry = -p.clawL.ry;
+-    p.clawL.rx = p.clawR.rx = -coil * 0.3 + Math.cos(phase * Math.PI * 4) * 0.08 * s.move;
+-    for (const [upper, lower, side, offset] of LEGS) crawl(p[upper], p[lower], side, phase + offset, s.move, 0.42, 0.4);
+-    burrow(p, p.body, s.alt, s.time, 0.34);
++    const spit = strike(s.sinceAttack, s.attackPeriod, 0.32, 0.4) * s.combat;
++    const coil = s.sinceAttack > 0.4 ? spit : 0;
++    const lunge = s.sinceAttack <= 0.4 ? spit : 0;
++    const idle = (1 - s.move) * (1 - s.combat) * awake;
++    p.body.y = Math.abs(sway) * 0.014 * s.move + breathe * 0.006 * awake - coil * 0.025 - s.combat * 0.01;
++    p.body.x = Math.sin(s.time * 0.7 + s.seed * 5) * 0.008 * idle;
++    p.body.z = lunge * 0.055 - coil * 0.06;
++    p.body.rx = -coil * 0.12 + lunge * 0.09 + Math.sin(step * Math.PI * 4) * 0.018 * s.move;
++    p.body.ry = sway * 0.045 * s.move;
++    p.body.rz = sway * 0.035 * s.move - s.turn * 0.03;
++
++    p.rear.ry = -sway * 0.12 * s.move - s.turn * 0.09 + Math.sin(s.time * 0.9 + s.seed * 4) * 0.05 * awake;
++    p.rear.rx = breathe * 0.03 + lunge * 0.14 - coil * 0.12 + Math.sin(step * Math.PI * 4 - 0.9) * 0.035 * s.move;
++    p.rear.sx = p.rear.sy = 1 + breathe * 0.018 + coil * 0.07 - lunge * 0.05;
++
++    p.head.rx = -coil * 0.22 + lunge * 0.12 + breathe * 0.02 - Math.sin(step * Math.PI * 4 - 0.5) * 0.03 * s.move;
++    p.head.z = lunge * 0.05 - coil * 0.03;
++    p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle - p.body.ry + Math.max(-0.35, Math.min(0.35, s.aim)) * s.combat;
++    p.jaw.rx = 0.05 + Math.max(0, breathe) * 0.06 + coil * 0.22 + lunge * 0.42 + s.combat * 0.08;
++
++    // Scythes: slow kneading at rest, thrown back before the spit and snapped forward with it
++    const knead = Math.sin(s.time * 1.3 + s.seed * 7);
++    pose(p.armL, p.bladeL, 1, knead * 0.05 * awake + coil * 0.3 - lunge * 0.32 + sway * 0.07 * s.move, s.alt);
++    pose(p.armR, p.bladeR, -1, -knead * 0.05 * awake + coil * 0.3 - lunge * 0.32 - sway * 0.07 * s.move, s.alt);
++
++    burrow(p, p.body, s.alt, s.time, 0.4);
+     if (s.death > 0) {
+       const t = smooth(s.death * 2);
+-      p.body.y = -0.1 * t + Math.sin(Math.min(1, s.death * 3) * Math.PI) * 0.05;
+-      p.body.rz = 0.22 * t;
+-      p.body.rx = 0.08 * t;
+-      p.head.rx = 0.25 * t; p.head.ry = 0.5 * t;
++      p.body.y = -0.12 * t + Math.sin(Math.min(1, s.death * 3) * Math.PI) * 0.06;
++      p.body.rz = 0.2 * t;
++      p.body.rx = 0.06 * t;
++      p.head.rx = 0.3 * t; p.head.ry = 0.4 * t;
+       p.jaw.rx = 0.5 * t;
+-      p.rear.ry = -0.3 * t;
+-      for (const [upper, lower, side] of LEGS) { p[upper].rz += side * 0.5 * t; p[upper].ry -= side * 0.3 * t; p[lower].rz += side * 0.75 * t; }
++      p.rear.ry = -0.25 * t;
++      p.armL.rz = -0.55 * t; p.armR.rz = 0.85 * t;
++      p.bladeL.rx = 0.2 * t; p.bladeR.rx = 0.3 * t;
++    }
++    const slack = smooth(s.death * 2.4);
++    standOn(p.body, BODY);
++    for (let i = 0; i < 6; i++) {
++      const twitch = slack > 0 ? slack * (0.62 + 0.3 * Math.sin(i * 2.4) + Math.sin(s.death * 30 + i) * 0.1 * (1 - s.death)) : 0;
++      stride(p, legs[i], s.stride + s.seed / PACE, PACE, s.move, 0.075, (1 - slack) * awake, twitch + smooth(s.alt) * 0.9);
+     }
+   });
+ }
++
++/** Raise (positive) or drop one scythe arm; burrowing folds both along the flanks. */
++function pose(arm: PartPose, blade: PartPose, side: number, raise: number, alt: number): void {
++  arm.y = -0.2 * alt;
++  arm.rz = side * (raise * 0.6 - alt * 0.9);
++  arm.rx = -raise * 0.5 + alt * 0.1;
++  blade.rx = -raise * 0.9 - alt * 0.25;
++  blade.ry = -side * raise * 0.25;
++}
++
++/** Blunt, scowling head tucked under the hood, acid pooling behind its teeth. */
++function buildHead(b: ModelBuilder): void {
++  const skull = carve(0.02,
++    blendAll(0.045, ellipsoid(0, 0.27, 0.4, 0.135, 0.08, 0.13), ellipsoid(0, 0.25, 0.51, 0.088, 0.045, 0.075), mirrorX(limb([0.115, 0.275, 0.42], [0.055, 0.268, 0.55], 0.032, 0.018)), mirrorX(ball(0.112, 0.225, 0.43, 0.042))),
++    ellipsoid(0, 0.2, 0.55, 0.075, 0.04, 0.13));
++  const sockets = carve(0.012, skull, mirrorX(union(ellipsoid(0.084, 0.27, 0.535, 0.03, 0.02, 0.03), ellipsoid(0.024, 0.274, 0.6, 0.012, 0.009, 0.03))));
++  b.addSculpt('head', sculpt(sockets, {
++    min: [-0.18, 0.15, 0.25], max: [0.18, 0.37, 0.61], cell: 0.0215,
++    paint: (x, y, z) => {
++      if (z > 0.42 && y < 0.222 && Math.abs(x) < 0.08) return mix(MAW, ACID, (z - 0.42) * 5 - 0.1);
++      if (Math.hypot(Math.abs(x) - 0.084, y - 0.268, (z - 0.53) * 0.8) < 0.032) return FLESH_DARK;
++      return mix(mix(SINEW, FLESH, (y - 0.2) * 18), SHELL, (y - 0.275 + noise3(x * 20, y * 20, z * 20) * 0.02) * 22);
++    },
++  }));
++  // Brow crest: a peaked visor whose corners sweep back into horns
++  b.addSculpt('head', plating({
++    at: (u, v) => {
++      const x = Math.abs(u);
++      const z = 0.6 - 0.115 * x ** 1.25 - v * (0.22 + 0.07 * x ** 3);
++      const w = 0.125 + 0.05 * smooth(v * 1.3) + 0.03 * v * x ** 4;
++      const ridge = Math.exp(-((u * 5) ** 2));
++      return [u * w, 0.302 + 0.062 * smooth(v * 1.5) * (1 - x * x) + 0.022 * ridge - 0.03 * x ** 2 + 0.016 * Math.exp(-(((x - 0.62) * 5) ** 2)) + 0.045 * v * x ** 4 + 0.018 * (1 - v) ** 4, z];
++    },
++    grid: [16, 8], thickness: 0.022, rim: RIM, cavity: (u) => 1 - 0.45 * Math.exp(-(((Math.abs(u) - 0.32) * 8) ** 2)),
++    paint: (u, v) => mix(mix(TEAM, SHELL, (Math.abs(u) - 0.3) * 4), RIM, Math.max(1 - v * 4, Math.abs(u) * 5 - 4, v * 4 - 3.2)),
++  }));
++  b.add('head', sphere(0.02, 8), EYE, { at: [0.079, 0.268, 0.528], rot: [0, 0.5, 0.35], scale: [1.1, 0.6, 0.8] }, true);
++  b.add('head', sphere(0.011, 6), EYE, { at: [0.117, 0.262, 0.492] }, true);
++  b.addSculpt('head', thorn([[0, 0.36, 0.455], [0, 0.395, 0.465], [0, 0.43, 0.5]], 0.021, RIM, 3, 6));
++  for (let i = 0; i < 4; i++) {
++    const x = 0.012 + i * 0.018;
++    const z = 0.574 - i * i * 0.0065;
++    const h = [0.034, 0.052, 0.04, 0.048][i];
++    b.addSculpt('head', fang([x, 0.236, z], [x * 1.06, 0.236 - h, z + 0.008], 0.0085), {}, { mirror: true });
++  }
++  for (const [x, y, z, h, size] of [[0.145, 0.24, 0.43, 0.06, 0.02], [0.15, 0.275, 0.37, 0.07, 0.022]] as const) {
++    b.addSculpt('head', thorn([[x, y, z], [x + h * 0.7, y - 0.004, z - h * 0.25], [x + h, y + 0.012, z - h * 0.9]], size, FLESH, 2, 6), {}, { mirror: true });
++  }
++  // Jaw with a pool of acid and two hooked tusks
++  b.addSculpt('jaw', sculpt(carve(0.018, blendAll(0.04, limb([0, 0.18, 0.34], [0, 0.17, 0.5], 0.075, 0.045), mirrorX(limb([0.075, 0.195, 0.35], [0.045, 0.18, 0.53], 0.03, 0.02))), ellipsoid(0, 0.212, 0.5, 0.045, 0.03, 0.1)), {
++    min: [-0.13, 0.09, 0.25], max: [0.13, 0.25, 0.58], cell: 0.022,
++    paint: (x, y, z) => (y > 0.178 && z > 0.38 && Math.abs(x) < 0.048 ? mix(MAW, ACID, (z - 0.4) * 9) : mix(SINEW, FLESH, (y - 0.13) * 14)),
++  }));
++  for (let i = 0; i < 3; i++) {
++    const x = 0.02 + i * 0.019;
++    b.addSculpt('jaw', fang([x, 0.185, 0.545 - i * i * 0.009], [x * 1.1, 0.222 + (i % 2) * 0.014, 0.555 - i * i * 0.009], 0.008), {}, { mirror: true });
++  }
++  b.addSculpt('jaw', loft([[0.085, 0.185, 0.43], [0.13, 0.165, 0.51], [0.115, 0.18, 0.585], [0.075, 0.205, 0.625]], {
++    segments: 7, steps: 8, shape: round((t) => 0.027 * (1 - t) ** 0.7), paint: (t) => mix(SHELL, t > 0.6 ? TALON_EDGE : TALON, t * 2.5 - 0.3),
++  }), {}, { mirror: true });
++}
++
++function fang(from: Vec3, to: Vec3, radius: number) {
++  return loft([from, to], { segments: 5, steps: 3, up: [0.2, 0, 1], shape: round((t) => radius * (1 - t) ** 0.7), paint: BONE });
++}
+diff --git a/src/render3d/models/zerg/roachKit.ts b/src/render3d/models/zerg/roachKit.ts
+new file mode 100644
+index 0000000..a316993
+--- /dev/null
++++ b/src/render3d/models/zerg/roachKit.ts
+@@ -0,0 +1,430 @@
++import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
++import {
++  clamp01, Detail, noise3, S, smooth, tint,
++  type ModelBuilder, type PartPose, type Poses, type Sculpt, type Surface, type Vec3,
++} from '../../kit';
++import { mix } from './anatomy';
++
++/**
++ * Body parts shared by the roach and the ravager that grows out of it: lofted limbs and horns whose cross-section can
++ * change along the way, thick shell plates described by a function, hoofed legs and the solver that keeps those hooves planted.
++ */
++
++/** Near-black horn with a cold sheen: spines, hooves, knee spikes. */
++export const TALON = tint(S.claw, 0x26242c);
++export const TALON_EDGE = tint(S.claw, 0x7f8494, { rough: 0.38 });
++
++type PaintAt = Surface | ((a: number, b: number) => Surface);
++const paintOf = (paint: PaintAt, a: number, b: number): Surface => (typeof paint === 'function' ? paint(a, b) : paint);
++
++/** Repeating ramp in 0..1 that rises slowly and drops at once: overlapping rings. */
++export function saw(v: number): number { return v - Math.floor(v); }
++
++/** Give triangles whose corners disagree on micro-detail their own vertices; the shader reads it as an index. */
++function finish(positions: number[], indices: number[], surfaces: Surface[], occlusion: number[]): Sculpt {
++  const raw = new BufferGeometry();
++  raw.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
++  raw.setIndex(indices);
++  raw.computeVertexNormals();
++  const normals = Array.from(raw.getAttribute('normal').array);
++  const twins = new Map<number, number>();
++  const kind = (i: number): number => surfaces[i].detail ?? Detail.None;
++  for (let t = 0; t < indices.length; t += 3) {
++    const top = Math.max(kind(indices[t]), kind(indices[t + 1]), kind(indices[t + 2]));
++    for (let k = t; k < t + 3; k++) {
++      const i = indices[k];
++      if (kind(i) === top) continue;
++      const key = i * 8 + top;
++      let twin = twins.get(key);
++      if (twin === undefined) {
++        twin = surfaces.length;
++        twins.set(key, twin);
++        positions.push(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
++        normals.push(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]);
++        surfaces.push({ ...surfaces[i], detail: top });
++        occlusion.push(occlusion[i]);
++      }
++      indices[k] = twin;
++    }
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
++  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
++  geometry.setIndex(indices);
++  return { geometry, surfaces, occlusion: new Float32Array(occlusion) };
++}
++
++export interface LoftOptions {
++  segments: number;
++  steps: number;
++  /** Which way angle 0 of the cross-section points. */
++  up?: Vec3;
++  /** Cross-section offset at length `t` and angle `a`, along `up` and to its side. */
++  shape: (t: number, a: number) => readonly [number, number];
++  paint: PaintAt;
++  /** Extra darkening of grooves, 1 = open. */
++  cavity?: (t: number, a: number) => number;
++  /** Move rings along the path: below 1 crowds them toward the end. */
++  ease?: number;
++}
++
++/** Sweep a cross-section along a smooth path. */
++export function loft(path: ReadonlyArray<Vec3>, o: LoftOptions): Sculpt {
++  const curve = new CatmullRomCurve3(path.map((p) => new Vector3(...p)), false, 'centripetal');
++  const up = new Vector3(...(o.up ?? [0, 1, 0]));
++  const { segments, steps } = o;
++  const positions: number[] = [];
++  const indices: number[] = [];
++  const surfaces: Surface[] = [];
++  const occlusion: number[] = [];
++  const c = new Vector3();
++  for (let i = 0; i <= steps; i++) {
++    const t = (i / steps) ** (o.ease ?? 1);
++    curve.getPoint(t, c);
++    const tangent = curve.getTangent(t);
++    const n = up.clone().addScaledVector(tangent, -tangent.dot(up)).normalize();
++    const b = tangent.clone().cross(n);
++    for (let s = 0; s < segments; s++) {
++      const a = (s / segments) * Math.PI * 2;
++      const [x, y] = o.shape(t, a);
++      positions.push(c.x + n.x * x + b.x * y, c.y + n.y * x + b.y * y, c.z + n.z * x + b.z * y);
++      surfaces.push(paintOf(o.paint, t, a));
++      occlusion.push(o.cavity ? o.cavity(t, a) : 1);
++    }
++  }
++  for (let i = 0; i < steps; i++) {
++    for (let s = 0; s < segments; s++) {
++      const a = i * segments + s;
++      const b = i * segments + ((s + 1) % segments);
++      indices.push(a, b, a + segments, b, b + segments, a + segments);
++    }
++  }
++  for (const t of [0, 1]) {
++    curve.getPoint(t, c);
++    const cap = positions.length / 3;
++    positions.push(c.x, c.y, c.z);
++    surfaces.push(paintOf(o.paint, t, 0));
++    occlusion.push(o.cavity ? o.cavity(t, 0) : 1);
++    for (let s = 0; s < segments; s++) {
++      const next = (s + 1) % segments;
++      if (t) indices.push(cap, steps * segments + s, steps * segments + next);
++      else indices.push(cap, next, s);
++    }
++  }
++  return finish(positions, indices, surfaces, occlusion);
++}
++
++/** Round cross-section with a radius that depends on length and angle. */
++export const round = (radius: (t: number, a: number) => number) => (t: number, a: number): readonly [number, number] => {
++  const r = Math.max(0.0008, radius(t, a));
++  return [Math.cos(a) * r, Math.sin(a) * r];
++};
++
++/** Straight blend through values spread evenly over 0..1. */
++export function through(values: ReadonlyArray<number>, t: number): number {
++  const f = clamp01(t) * (values.length - 1);
++  const k = Math.min(values.length - 2, Math.floor(f));
++  return values[k] + (values[k + 1] - values[k]) * smooth(f - k);
++}
++
++/** Ringed horn that breaks out of the shell through a raised collar. */
++export function thorn(path: ReadonlyArray<Vec3>, radius: number, collar: Surface, rings = 4, segments = 7, base = TALON, tip = TALON_EDGE): Sculpt {
++  return loft(path, {
++    segments, steps: rings + 2, ease: 0.9, up: [0.13, 0.07, 1],
++    shape: round((t) => (t < 0.05 ? radius * 1.3 : radius * (1 - t) ** 0.8 * (1.12 - 0.2 * saw(t * rings)))),
++    paint: (t, a) => (t < 0.12 ? collar : mix(base, tip, (t - 0.45) * 0.8 + Math.max(0, Math.cos(a * 3)) * 0.35 * t)),
++    cavity: (t) => (t > 0.12 && t < 0.3 ? 0.6 : 1),
++  });
++}
++
++/** Heavy fluted hoof that ends in one point. */
++export function hoof(path: ReadonlyArray<Vec3>, radius: number, tip: Surface = TALON_EDGE, base: Surface = TALON): Sculpt {
++  return loft(path, {
++    segments: 10, steps: 6, up: [0, 0.2, 1],
++    shape: round((t, a) => radius * through([0.72, 1, 0.98, 0.72, 0.4, 0.03], t) * (1 - 0.13 * (0.5 - 0.5 * Math.cos(a * 5)) * Math.min(1, t * 4))),
++    paint: (t, a) => mix(base, tip, (0.5 + 0.5 * Math.cos(a * 5)) * (0.2 + t * 0.55) + Math.max(0, t - 0.72) * 1.6),
++    cavity: (t) => 0.45 + 0.55 * smooth(t * 3.5),
++  });
++}
++
++export interface PlateOptions {
++  /** Top surface; `u` runs -1..1 from right to left (+X), `v` 0..1 from front to back. */
++  at: (u: number, v: number) => readonly [number, number, number];
++  grid: readonly [number, number];
++  thickness: number;
++  /** Thins the plate out toward a tip; multiplies the thickness. */
++  thin?: (u: number, v: number) => number;
++  paint: PaintAt;
++  rim: Surface;
++  cavity?: (u: number, v: number) => number;
++  /** Underside in this surface, for plates that are seen from below, over the front `lined` part of the plate. */
++  lining?: PaintAt;
++  lined?: number;
++  /** Extra thickness of the underside, for ribs. */
++  ribs?: (u: number, v: number) => number;
++}
++
++/** Shell plate with real thickness and a rounded edge. */
++export function plating(o: PlateOptions): Sculpt {
++  const [nu, nv] = o.grid;
++  const row = nu + 1;
++  const positions: number[] = [];
++  const indices: number[] = [];
++  const surfaces: Surface[] = [];
++  const occlusion: number[] = [];
++  const top: Vector3[] = [];
++  const push = (p: Vector3, surface: Surface, open: number): number => {
++    positions.push(p.x, p.y, p.z);
++    surfaces.push(surface);
++    occlusion.push(open);
++    return surfaces.length - 1;
++  };
++  for (let j = 0; j <= nv; j++) {
++    for (let i = 0; i <= nu; i++) {
++      const u = (i / nu) * 2 - 1;
++      const v = j / nv;
++      const p = new Vector3(...o.at(u, v));
++      top.push(p);
++      push(p, paintOf(o.paint, u, v), o.cavity ? o.cavity(u, v) : 1);
++    }
++  }
++  for (let j = 0; j < nv; j++) {
++    for (let i = 0; i < nu; i++) {
++      const a = j * row + i;
++      indices.push(a, a + 1, a + row, a + 1, a + row + 1, a + row);
++    }
++  }
++  const cellNormal = new Vector3();
++  const du = new Vector3();
++  const dv = new Vector3();
++  const normalAt = (i: number, j: number): Vector3 => {
++    du.copy(top[j * row + Math.min(nu, i + 1)]).sub(top[j * row + Math.max(0, i - 1)]);
++    dv.copy(top[Math.min(nv, j + 1) * row + i]).sub(top[Math.max(0, j - 1) * row + i]);
++    return cellNormal.copy(du).cross(dv).normalize().clone();
++  };
++  // Edge loop, counter-clockwise seen from above
++  const loop: Array<[number, number, number, number]> = [];
++  for (let i = 0; i < nu; i++) loop.push([i, 0, i, 1]);
++  for (let j = 0; j < nv; j++) loop.push([nu, j, nu - 1, j]);
++  for (let i = nu; i > 0; i--) loop.push([i, nv, i, nv - 1]);
++  for (let j = nv; j > 0; j--) loop.push([0, j, 1, j]);
++  const under = mix(o.rim, TALON, 0.5);
++  const rings: number[][] = [[], [], [], []];
++  for (const [i, j, inI, inJ] of loop) {
++    const edge = top[j * row + i];
++    const n = normalAt(i, j);
++    const out = edge.clone().sub(top[inJ * row + inI]).normalize();
++    const thick = o.thickness * (o.thin ? o.thin((i / nu) * 2 - 1, j / nv) : 1);
++    rings[0].push(j * row + i);
++    rings[1].push(push(edge.clone().addScaledVector(out, thick * 0.35).addScaledVector(n, -thick * 0.4), o.rim, 1));
++    rings[2].push(push(edge.clone().addScaledVector(n, -thick), mix(o.rim, under, 0.6), 0.75));
++    if (!o.lining) rings[3].push(push(edge.clone().addScaledVector(n, -thick * 0.9).addScaledVector(out, -thick * 2.6), under, 0.35));
++  }
++  const last = o.lining ? 2 : 3;
++  for (let r = 0; r < last; r++) {
++    for (let k = 0; k < loop.length; k++) {
++      const next = (k + 1) % loop.length;
++      indices.push(rings[r][k], rings[r + 1][k], rings[r][next], rings[r][next], rings[r + 1][k], rings[r + 1][next]);
++    }
++  }
++  if (o.lining) {
++    const base = surfaces.length;
++    for (let j = 0; j <= nv; j++) {
++      for (let i = 0; i <= nu; i++) {
++        const edge = i === 0 || j === 0 || i === nu || j === nv;
++        const u = (i / nu) * 2 - 1;
++        const v = j / nv;
++        push(top[j * row + i].clone().addScaledVector(normalAt(i, j), -o.thickness * (o.thin ? o.thin(u, v) : 1) - (edge || !o.ribs ? 0 : o.ribs(u, v))), paintOf(o.lining, u, v), edge ? 0.8 : 0.6);
++      }
++    }
++    for (let j = 0; j < nv * (o.lined ?? 1); j++) {
++      for (let i = 0; i < nu; i++) {
++        const a = base + j * row + i;
++        indices.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
++      }
++    }
++  }
++  return finish(positions, indices, surfaces, occlusion);
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// Legs
++
++export interface HoofLegStyle {
++  /** Hip and hoof tip in model space for the +X side. */
++  hip: Vec3;
++  foot: Vec3;
++  /** Height of the knee and how far out it sits between hip (0) and hoof (1). */
++  knee: number;
++  bend: number;
++  /** Thickness of the thigh; everything else follows from it. */
++  size: number;
++  flesh: Surface;
++  shell: Surface;
++  rim: Surface;
++  /** Length of the knee spike and its girth relative to the thigh. */
++  spike: number;
++  girth?: number;
++  tip?: Surface;
++  base?: Surface;
++}
++
++export interface LegRig {
++  upper: string;
++  lower: string;
++  hip: Vec3;
++  foot: Vec3;
++  /** Heading of the leg at rest. */
++  sin: number;
++  cos: number;
++  heading: number;
++  thigh: number;
++  shin: number;
++  /** Rest angles above the horizon of thigh and shin. */
++  thighAngle: number;
++  shinAngle: number;
++  phase: number;
++}
++
++/** Stout leg: muscled thigh, armoured shin with a flared cuff, and a hoof growing out of it. */
++export function hoofLeg(b: ModelBuilder, upper: string, lower: string, parent: string, side: 1 | -1, phase: number, o: HoofLegStyle): LegRig {
++  const hip: Vec3 = [o.hip[0] * side, o.hip[1], o.hip[2]];
++  const foot: Vec3 = [o.foot[0] * side, o.foot[1], o.foot[2]];
++  const reach = Math.hypot(foot[0] - hip[0], foot[2] - hip[2]);
++  const dx = (foot[0] - hip[0]) / reach;
++  const dz = (foot[2] - hip[2]) / reach;
++  const at = (r: number, y: number): Vec3 => [hip[0] + dx * r, y, hip[2] + dz * r];
++  const kr = reach * o.bend;
++  const knee = at(kr, o.knee);
++  b.part(upper, hip, parent).part(lower, knee, upper);
++  const { size } = o;
++  const h = o.knee - foot[1];
++
++  // Thigh: folds at the hip, then a shell cap that ends in a step short of the knee
++  const saddle = (a: number): number => smooth(Math.cos(a) * 1.6 + 0.2);
++  b.addSculpt(upper, loft([at(-size * 0.7, hip[1] - size * 0.2), at(kr * 0.45, (hip[1] + o.knee) / 2 + size * 0.35), knee], {
++    segments: 10, steps: 9,
++    shape: round((t, a) => size * through([0.95, 1.1, 0.98, 0.78, 0.84], t) * (1 + saddle(a) * (t < 0.3 ? 0 : t < 0.8 ? 0.1 + 0.3 * (t - 0.3) : 0.02) + (t < 0.4 ? 0.06 * Math.cos(t * 9 * Math.PI * 2 / 2) : 0))),
++    paint: (t, a) => mix(o.flesh, mix(o.shell, o.rim, (t - 0.64) * 7), t < 0.28 || t > 0.8 ? 0 : (saddle(a) - 0.25) * 4),
++    cavity: (t, a) => (1 - 0.3 * Math.max(0, -Math.cos(a))) * (t < 0.4 ? 0.85 + 0.15 * Math.cos(t * 9 * Math.PI) : t > 0.8 ? 0.6 : 1),
++  }));
++  const tip = o.tip ?? TALON_EDGE;
++  const base = o.base ?? TALON;
++  if (o.spike > 0) {
++    b.addSculpt(upper, thorn([at(kr - size * 0.35, o.knee + size * 0.35), at(kr - size * 0.1, o.knee + size * 0.6 + o.spike * 0.5), at(kr + o.spike * 0.35, o.knee + size * 0.5 + o.spike)],
++      size * (o.girth ?? 0.42), o.shell, 3, 7, base, tip));
++  }
++
++  // Shin guard, flaring into a cuff whose lip rolls in around the hoof
++  const cuffAt = at(kr + (reach - kr) * 0.62, foot[1] + h * 0.42);
++  const bow = at(kr + (reach - kr) * 0.42 + size * 0.25, foot[1] + h * 0.76);
++  b.addSculpt(lower, loft([at(kr - size * 0.1, o.knee + size * 0.25), bow, cuffAt], {
++    segments: 10, steps: 10, up: [dx, 0.25, dz],
++    shape: round((t, a) => {
++      const front = smooth(Math.cos(a) * 1.5 + 0.15);
++      const keel = Math.max(0, Math.cos(a)) ** 6;
++      const step = saw(t * 2 + 0.02);
++      return size * through([0.7, 0.86, 0.76, 0.84, 1.1], t) * (t > 0.95 ? 0.76 : 1) * (1 + front * 0.17 * step + keel * 0.12 * Math.sin(t * Math.PI) + (t > 0.7 && t < 0.95 ? 0.08 * Math.cos(a * 5) : 0));
++    }),
++    paint: (t, a) => {
++      const front = smooth(Math.cos(a) * 1.5 + 0.15);
++      return mix(mix(o.flesh, o.shell, front * 1.6 - 0.2), o.rim, Math.max((t - 0.8) * 6, (saw(t * 2 + 0.02) - 0.66) * 4 * front));
++    },
++    cavity: (t, a) => (t > 0.95 ? 0.4 : (1 - 0.25 * Math.max(0, -Math.cos(a))) * (0.55 + 0.45 * smooth(saw(t * 2 + 0.02) * 5))),
++  }));
++  b.addSculpt(lower, hoof([at(kr + (reach - kr) * 0.52, foot[1] + h * 0.52), at(kr + (reach - kr) * 0.9 + size * 0.2, foot[1] + h * 0.25), foot], size * 0.92, tip, base));
++  // Tongue of the shin guard, laid over the root of the hoof
++  const tongue = at(kr + (reach - kr) * 0.62 + size * 0.72, foot[1] + h * 0.5);
++  b.addSculpt(lower, loft([tongue, [tongue[0] + dx * size * 0.42, tongue[1] - h * 0.13, tongue[2] + dz * size * 0.42], [tongue[0] + dx * size * 0.5, tongue[1] - h * 0.32, tongue[2] + dz * size * 0.5]], {
++    segments: 6, steps: 4, up: [dx, 0.4, dz],
++    shape: (t, a) => [Math.cos(a) * size * 0.26 * (1 - t) ** 0.6, Math.sin(a) * size * 0.62 * (1 - t) ** 0.7], paint: (t) => mix(o.shell, o.rim, t * 1.4 - 0.1),
++  }));
++  // Dewclaws either side
++  for (const s of [-1, 1]) {
++    const from: Vec3 = [cuffAt[0] - dz * s * size * 0.8, cuffAt[1], cuffAt[2] + dx * s * size * 0.8];
++    b.addSculpt(lower, loft([from, [from[0] + (dx - dz * s) * size * 0.55, from[1] - h * 0.12, from[2] + (dz + dx * s) * size * 0.55], [from[0] + (dx - dz * s * 0.4) * size * 0.9, from[1] - h * 0.34, from[2] + (dz + dx * s * 0.4) * size * 0.9]], {
++      segments: 4, steps: 3, up: [dx, 0.3, dz], shape: round((t) => size * 0.3 * (1 - t) ** 0.8), paint: (t) => mix(base, tip, t * 1.3 - 0.4),
++    }));
++  }
++  return {
++    upper, lower, hip, foot, sin: dx, cos: dz, heading: Math.atan2(dx, dz), phase,
++    thigh: Math.hypot(kr, o.knee - hip[1]), shin: Math.hypot(reach - kr, o.knee - foot[1]),
++    thighAngle: Math.atan2(o.knee - hip[1], kr), shinAngle: Math.atan2(foot[1] - o.knee, reach - kr),
++  };
++}
++
++/** Inverse of the body pose set last by `standOn`; one scratch copy serves every unit because animators run one at a time. */
++const frame = { m: new Float64Array(9), x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0 };
++
++/** Remember how the body is posed, so that `stand` can keep the hooves where they are on the ground. */
++export function standOn(body: PartPose, pivot: Vec3): void {
++  const cx = Math.cos(body.rx); const sx = Math.sin(body.rx);
++  const cy = Math.cos(body.ry); const sy = Math.sin(body.ry);
++  const cz = Math.cos(body.rz); const sz = Math.sin(body.rz);
++  const { m } = frame;
++  m[0] = cy * cz + sy * sx * sz; m[1] = -cy * sz + sy * sx * cz; m[2] = sy * cx;
++  m[3] = cx * sz; m[4] = cx * cz; m[5] = -sx;
++  m[6] = -sy * cz + cy * sx * sz; m[7] = sy * sz + cy * sx * cz; m[8] = cy * cx;
++  frame.x = pivot[0] + body.x; frame.y = pivot[1] + body.y; frame.z = pivot[2] + body.z;
++  frame.px = pivot[0]; frame.py = pivot[1]; frame.pz = pivot[2];
++}
++
++/**
++ * Pose one leg so that its hoof lands at rest position + step. `planted` blends from riding along with the body (0) to
++ * standing on the ground (1); `tuck` draws the hoof up and in.
++ */
++export function stand(p: Poses, leg: LegRig, planted: number, dx: number, dy: number, dz: number, tuck = 0): void {
++  const wx = leg.foot[0] + dx - (leg.foot[0] - leg.hip[0]) * tuck * 0.55;
++  const wy = leg.foot[1] + dy + leg.hip[1] * tuck * 0.75;
++  const wz = leg.foot[2] + dz - (leg.foot[2] - leg.hip[2]) * tuck * 0.35;
++  const { m } = frame;
++  const rx = wx - frame.x;
++  const ry = wy - frame.y;
++  const rz = wz - frame.z;
++  const fx = wx + (m[0] * rx + m[3] * ry + m[6] * rz + frame.px - wx) * planted - leg.hip[0];
++  const fy = wy + (m[1] * rx + m[4] * ry + m[7] * rz + frame.py - wy) * planted - leg.hip[1];
++  const fz = wz + (m[2] * rx + m[5] * ry + m[8] * rz + frame.pz - wz) * planted - leg.hip[2];
++  const flat = Math.hypot(fx, fz);
++  const { thigh, shin } = leg;
++  const far = Math.min((thigh + shin) * 0.999, Math.max(Math.abs(thigh - shin) * 1.02, Math.hypot(flat, fy)));
++  const lift = Math.acos(Math.max(-1, Math.min(1, (thigh * thigh + far * far - shin * shin) / (2 * thigh * far))));
++  const a = Math.atan2(fy, flat) + lift;
++  const b = Math.atan2(Math.sin(a - lift) * far - Math.sin(a) * thigh, Math.cos(a - lift) * far - Math.cos(a) * thigh);
++  const up = a - leg.thighAngle;
++  tilt(p[leg.upper], leg, up, Math.atan2(fx, fz) - leg.heading);
++  tilt(p[leg.lower], leg, b - leg.shinAngle - up, 0);
++}
++
++/** Rotate a part upward by `angle` within the leg's own vertical plane, after turning that plane by `yaw`. */
++function tilt(pose: PartPose, leg: LegRig, angle: number, yaw: number): void {
++  const c = Math.cos(angle);
++  const s = Math.sin(angle);
++  pose.rx += Math.asin(Math.max(-1, Math.min(1, -s * leg.cos)));
++  pose.ry += Math.atan2(-leg.sin, c * leg.cos) + leg.heading + yaw;
++  pose.rz += Math.atan2(s * leg.sin, c);
++}
++
++/**
++ * Walk with a hoofed leg. `pace` is step cycles per tile walked; during the stance phase the hoof moves back exactly as fast as
++ * the body moves on.
++ */
++export function stride(p: Poses, leg: LegRig, distance: number, pace: number, move: number, height: number, planted: number, tuck = 0): void {
++  const STANCE = 0.58;
++  const t = distance * pace + leg.phase - Math.floor(distance * pace + leg.phase);
++  const reach = (STANCE / (2 * pace)) * move;
++  if (t < STANCE) stand(p, leg, planted, 0, 0, reach * (1 - (t / STANCE) * 2), tuck);
++  else {
++    const u = (t - STANCE) / (1 - STANCE);
++    stand(p, leg, planted, 0, Math.sin(u * Math.PI) * height * move, reach * (smooth(u) * 2 - 1), tuck);
++  }
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// Paint
++
++/** Uneven, brush-like streaks in -1..1; stretched along Z. */
++export function streaks(x: number, z: number, scale = 1): number {
++  return noise3(x * 26 * scale, 3.7, z * 7 * scale) * 0.65 + noise3(x * 60 * scale, 8.1, z * 14 * scale) * 0.35;
++}
++
++export const team = (color: number, amount = 0.75): Surface => tint(S.chitinTeam, color, { team: amount });

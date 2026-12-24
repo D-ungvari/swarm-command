@@ -1,0 +1,1199 @@
+diff --git a/src/render3d/models/terran/cyclone.ts b/src/render3d/models/terran/cyclone.ts
+index 9d67fe4..ace637f 100644
+--- a/src/render3d/models/terran/cyclone.ts
++++ b/src/render3d/models/terran/cyclone.ts
+@@ -1,139 +1,278 @@
+-import { block, clamp01, cylinder, horn, kick, ModelBuilder, S, sphere, tint, type Model } from '../../kit';
+-import { beam, bolts, DARK, fuse, HALF_PI, hub, hull, louvres, MECH, PALE, piston, rod, turned, tyre } from './parts';
++import { block, clamp01, cylinder, horn, kick, ModelBuilder, S, sphere, tint, type Model, type Vec3 } from '../../kit';
++import { beam, bolts, DARK, fuse, HALF_PI, hull, louvres, MECH, PALE, rod, turned } from './parts';
++import { archRing, bezel, coil, drilled, framework, guard, loft, lug, mudTyre, rim } from './wheels';
+ 
+-const R = 0.225;
+-const WARHEAD = tint(S.lightRed, 0xe03a20, { glow: 0.5, rough: 0.35 });
+-const LOCK = tint(S.lightRed, 0xff1a10, { glow: 1.5 });
++const WARHEAD = tint(S.lightRed, 0x9a2e1c, { glow: 0.25, rough: 0.4 });
++const VISOR = tint(S.visor, 0xffa83c, { glow: 0.85, metal: 0.2, rough: 0.1 });
++const LOCK = tint(S.lightRed, 0xff1a10, { glow: 1.6 });
++const COMB = tint(S.hull, 0xe6dcc0, { metal: 0.15, rough: 0.55 });
+ 
+-/** Four-wheeled missile truck: raised cab, armoured fenders, and a tall twin-box launcher with a tracking dish. */
++const R = 0.2;
++const W = 0.2;
++/** Axle positions [x, z] of the left side. */
++const FRONT = [0.31, 0.43] as const;
++const BACK = [0.42, -0.36] as const;
++const HEAD_Y = 0.52;
++
++/**
++ * Missile carrier: a tall turret of two honeycomb launchers around a hooded sensor head, riding on a slim
++ * spine. Four fat wheels stand on their own swing arms, each under an armoured shell.
++ */
+ export function cyclone(): Model {
+   const b = new ModelBuilder();
+-  b.part('chassis', [0, 0.24, 0])
+-    .part('turret', [0, 0.56, -0.2], 'chassis')
+-    .part('cradle', [0, 0.74, -0.2], 'turret')
+-    .part('podL', [0.22, 0.76, -0.1], 'cradle')
+-    .part('podR', [-0.22, 0.76, -0.1], 'cradle')
+-    .part('dish', [0, 0.96, -0.24], 'cradle');
+-  for (const [side, n] of [[1, 'L'], [-1, 'R']] as const) {
+-    b.part(`wheelF${n}`, [0.45 * side, R, 0.43]).part(`wheelR${n}`, [0.45 * side, R, -0.43]);
+-  }
+-
+-  // Frame and boat-shaped hull
+-  b.add('chassis', block(0.4, 0.13, 1.16, { bevel: 0.025 }), DARK, { at: [0, 0.23, 0] });
+-  for (const z of [0.43, -0.43]) {
+-    b.add('chassis', rod([-0.4, R, z], [0.4, R, z], 0.045, 10), MECH);
+-    b.add('chassis', beam([0.16, 0.34, z - 0.12], [0.36, 0.24, z - 0.02], 0.05, 0.05), S.hazard, {}, true);
+-  }
+-  b.add('chassis', hull([[-0.68, 0.3], [-0.6, 0.24], [0.5, 0.24], [0.69, 0.29], [0.7, 0.36], [0.56, 0.43], [0.36, 0.44], [0.24, 0.5], [-0.6, 0.5], [-0.7, 0.42]], 0.5, { bevel: 0.028, top: 0.92 }), S.hull);
+-  // Flank lockers between the wheels
+-  b.add('chassis', hull([[-0.17, 0.2], [0.17, 0.2], [0.14, 0.45], [-0.14, 0.45]], 0.17, { bevel: 0.018, top: 0.8 }), S.hull, { at: [0.33, 0, 0] }, true);
+-  b.add('chassis', block(0.02, 0.1, 0.16, { bevel: 0.006 }), S.hazard, { at: [0.412, 0.32, 0], rot: [0, 0, 0.12] }, true);
+-  b.add('chassis', louvres(0.1, 0.18, 4, 0.03), DARK, { at: [0.33, 0.455, 0] }, true);
+-
+-  // Cab: angular greenhouse pushed to the nose
+-  b.add('chassis', hull([[0.14, 0.44], [0.6, 0.41], [0.63, 0.45], [0.46, 0.63], [0.2, 0.66], [0.12, 0.6]], 0.42, { bevel: 0.022, top: 0.78 }), S.armor);
+-  b.add('chassis', hull([[0.0, 0], [0.155, -0.16], [0.17, -0.15], [0.015, 0.01]], 0.29, { bevel: 0.005, top: 0.84 }), tint(S.glass, 0x1d5f86, { glow: 0.14 }), { at: [0, 0.622, 0.457] });
+-  b.add('chassis', hull([[0.24, 0.48], [0.46, 0.46], [0.4, 0.59], [0.26, 0.6]], 0.02, { bevel: 0.005 }), tint(S.glass, 0x1d5f86, { glow: 0.14 }), { at: [0.187, 0, 0], rot: [0, 0, 0.21] }, true);
+-  b.add('chassis', block(0.22, 0.025, 0.14, { bevel: 0.008 }), PALE, { at: [0, 0.655, 0.32], rot: [0.1, 0, 0] });
+-  b.add('chassis', fuse([-0.09, -0.03, 0.03, 0.09].map((x) => [cylinder(0.02, 0.024, 0.03, 8, 0.004).rotateX(HALF_PI), { at: [x, 0.685, 0.39] }])), DARK);
+-  b.add('chassis', fuse([-0.09, -0.03, 0.03, 0.09].map((x) => [cylinder(0.016, 0.016, 0.008, 8, 0).rotateX(HALF_PI), { at: [x, 0.685, 0.408] }])), S.lightWarm);
+-
+-  b.add('chassis', hull([[-0.56, 0.49], [-0.38, 0.49], [-0.4, 0.52], [-0.54, 0.52]], 0.34, { bevel: 0.008 }), S.armor);
+-  // Nose: winch, bull bar, lamps
+-  b.add('chassis', hull([[0.66, 0.2], [0.74, 0.24], [0.74, 0.33], [0.66, 0.37]], 0.44, { bevel: 0.014 }), S.hazard);
+-  b.add('chassis', fuse([-0.15, -0.075, 0, 0.075, 0.15].map((x) => [block(0.03, 0.085, 0.012, { bevel: 0.003, shear: [0.035, 0] }), { at: [x - 0.017, 0.285, 0.742] }])), S.frame);
+-  b.add('chassis', block(0.07, 0.04, 0.03, { bevel: 0.008 }), S.lightWarm, { at: [0.17, 0.4, 0.655], rot: [-0.6, 0, 0] }, true);
+-
+-  // Tail: generator, coolers
+-  b.add('chassis', block(0.4, 0.15, 0.14, { bevel: 0.02 }), S.hull, { at: [0, 0.44, -0.66] });
+-  b.add('chassis', louvres(0.3, 0.11, 4, 0.035), DARK, { at: [0, 0.44, -0.73], rot: [-HALF_PI, 0, 0] });
+-  b.add('chassis', horn([[0.17, 0.48, -0.66], [0.2, 0.6, -0.68], [0.2, 0.68, -0.72]], 0.03, 0.034, 8), DARK, {}, true);
+-  b.add('chassis', block(0.05, 0.025, 0.012, { bevel: 0.003 }), S.lightRed, { at: [0.17, 0.35, -0.7] }, true);
+-
+-  // Slab fenders over fat wheels
++  b.part('root')
++    .part('chassis', [0, 0.3, 0], 'root')
++    .part('turret', [0, 0.47, -0.1], 'chassis')
++    .part('head', [0, 0.66, -0.05], 'turret')
++    .part('podL', [0.17, 0.72, -0.1], 'turret')
++    .part('podR', [-0.17, 0.72, -0.1], 'turret')
++    .part('muzzle', [0, 0.74, 0.22], 'turret')
++    .part('aerial', [-0.1, 0.93, -0.27], 'turret');
+   for (const [side, n] of [[1, 'L'], [-1, 'R']] as const) {
+-    for (const [w, z] of [[`wheelF${n}`, 0.43], [`wheelR${n}`, -0.43]] as const) {
+-      const f = Math.sign(z);
+-      b.add(w, tyre(R, 0.2, 8), S.rubber, { at: [0.46 * side, R, z] });
+-      b.add(w, hub(R * 0.62, 0.18), MECH, { at: [0.468 * side, R, z], rot: [0, side > 0 ? 0 : Math.PI, 0] });
+-      const arch = ([[-0.24, 0.29], [-0.15, 0.44], [0.12, 0.45], [0.255, 0.31], [0.275, 0.33], [0.14, 0.5], [-0.16, 0.49], [-0.265, 0.31]] as const);
+-      const outline = f > 0 ? arch : [...arch].reverse().map(([q, y]) => [-q, y] as const);
+-      b.add('chassis', hull(outline, 0.24, { bevel: 0.01 }), S.armor, { at: [0.45 * side, 0, z] });
+-      b.add('chassis', block(0.12, 0.018, 0.17, { bevel: 0.006 }), PALE, { at: [0.46 * side, 0.498, z], rot: [-0.03 * f, 0, 0] });
+-      b.add('chassis', bolts([[0.075, 0, 0.1], [-0.075, 0, 0.1], [0.075, 0, -0.1], [-0.075, 0, -0.1]], 0.012), DARK, { at: [0.45 * side, 0.494, z] });
++    for (const [end, [x, z]] of [['F', FRONT], ['B', BACK]] as const) {
++      b.part(`arm${end}${n}`, [0.12 * side, 0.3, z * 0.55], 'chassis')
++        .part(`leg${end}${n}`, [x * side, R, z], 'root')
++        .part(`wheel${end}${n}`, [x * side, R, z], `leg${end}${n}`);
+     }
+   }
+ 
+-  // Launcher base and yoke
+-  b.add('turret', cylinder(0.2, 0.23, 0.07, 18, 0.014), DARK, { at: [0, 0.53, -0.2] });
+-  b.add('turret', hull([[-0.16, 0.55], [0.14, 0.55], [0.17, 0.62], [0.08, 0.74], [-0.1, 0.74], [-0.18, 0.64]], 0.2, { bevel: 0.02, top: 0.8 }), S.hull, { at: [0, 0, -0.2] });
+-  b.add('turret', block(0.05, 0.03, 0.02, { bevel: 0.005 }), S.lightBlue, { at: [0, 0.62, -0.02] });
+-  b.add('cradle', cylinder(0.05, 0.05, 0.36, 12, 0.01).rotateZ(HALF_PI), MECH, { at: [0, 0.74, -0.2] });
+-  b.add('cradle', hull([[-0.13, 0.68], [0.12, 0.68], [0.18, 0.74], [0.12, 0.86], [-0.12, 0.88]], 0.13, { bevel: 0.016, top: 0.8 }), S.armorDark, { at: [0, 0, -0.2] });
+-  // Lock-on emitter between the boxes
+-  b.add('cradle', turned([[0, 0], [0.04, 0], [0.045, 0.02], [0.045, 0.1], [0.034, 0.12], [0.03, 0.09], [0, 0.09]], 12), DARK, { at: [0, 0.77, -0.04] });
+-  b.add('cradle', sphere(0.026, 10), LOCK, { at: [0, 0.77, 0.055] });
+-  b.add('turret', piston([0.06, 0.6, -0.36], [0.06, 0.74, -0.31], 0.022)[0], MECH, {}, true);
+-
+-  for (const [side, n] of [[1, 'podL'], [-1, 'podR']] as const) {
+-    const x = 0.225 * side;
+-    // Box with open tubes on both ends, six rounds each
+-    b.add(n, hull([[-0.27, 0.67], [0.2, 0.67], [0.23, 0.7], [0.23, 0.87], [0.17, 0.9], [-0.22, 0.9], [-0.27, 0.86]], 0.21, { bevel: 0.02 }), S.armor, { at: [x, 0, -0.1] });
+-    b.add(n, block(0.235, 0.05, 0.06, { bevel: 0.012 }), PALE, { at: [x, 0.9, 0.07] });
+-    b.add(n, block(0.225, 0.26, 0.035, { bevel: 0.012 }), DARK, { at: [x, 0.785, 0.125] });
+-    b.add(n, block(0.23, 0.245, 0.03, { bevel: 0.01 }), S.hazard, { at: [x, 0.785, -0.24] });
+-    b.add(n, block(0.12, 0.018, 0.2, { bevel: 0.006 }), S.armorDark, { at: [x, 0.905, -0.11] });
+-    b.add(n, block(0.02, 0.12, 0.28, { bevel: 0.007 }), S.hull, { at: [x + 0.108 * side, 0.785, -0.08] });
+-    const cells: Array<readonly [number, number]> = [];
+-    for (const cx of [-0.05, 0.05]) for (const cy of [-0.073, 0, 0.073]) cells.push([x + cx, 0.785 + cy]);
+-    b.add(n, fuse(cells.map(([cx, cy]) => [turned([[0.03, 0], [0.041, 0], [0.041, 0.035], [0.03, 0.035], [0.03, 0]], 10), { at: [cx, cy, 0.13] }])), MECH);
+-    b.add(n, fuse(cells.map(([cx, cy]) => [turned([[0, 0], [0.027, 0], [0.024, 0.016], [0, 0.05]], 8), { at: [cx, cy, 0.142] }])), WARHEAD);
+-    b.add(n, fuse(cells.map(([cx, cy]) => [cylinder(0.028, 0.022, 0.03, 8, 0).rotateX(HALF_PI), { at: [cx, cy, -0.255] }])), S.frame);
+-  }
+-
+-  // Tracking dish spins slowly on a mast
+-  b.add('cradle', cylinder(0.018, 0.026, 0.1, 8), DARK, { at: [0, 0.91, -0.24] });
+-  b.add('dish', hull([[-0.02, -0.03], [0.02, -0.045], [0.035, 0.05], [0.0, 0.06]], 0.17, { bevel: 0.007, top: 0.8 }), PALE, { at: [0, 0.99, -0.24] });
+-  b.add('dish', rod([0, 0.97, -0.22], [0, 1.0, -0.15], 0.008), DARK);
+-  b.add('dish', sphere(0.014, 8), LOCK, { at: [0, 1.0, -0.15] });
++  chassis(b);
++  corners(b);
++  head(b);
++  pods(b);
+ 
+   return b.build({
+-    height: 1.02, radius: 0.7,
+-    muzzles: [{ part: 'podL', at: [0.225, 0.785, 0.2] }, { part: 'podR', at: [-0.225, 0.785, 0.2] }],
+-    exhausts: [{ part: 'chassis', at: [0.2, 0.7, -0.73] }, { part: 'chassis', at: [-0.2, 0.7, -0.73] }],
++    height: 1.12, radius: 0.7,
++    muzzles: [{ part: 'muzzle', at: [0, 0.74, 0.22] }],
++    exhausts: [{ part: 'chassis', at: [0.1, 0.4, -0.6] }, { part: 'chassis', at: [-0.1, 0.4, -0.6] }],
+   }, (p, s) => {
+     const lean = Math.max(-1, Math.min(1, s.turn * 0.3));
+     const spin = s.stride / R;
+-    p.wheelFL.rx = p.wheelFR.rx = p.wheelRL.rx = p.wheelRR.rx = spin;
+-    p.wheelFL.ry = p.wheelFR.ry = lean * 0.4;
+-    p.wheelRL.ry = p.wheelRR.ry = -lean * 0.2;
+-    // Pods ripple left then right
+-    const shotL = kick(s.sinceAttack, 0.35);
+-    const shotR = s.sinceAttack > 0.13 ? kick(s.sinceAttack - 0.13, 0.35) : 0;
+-    const both = shotL + shotR;
+-    p.chassis.y = Math.sin(s.stride * 6.1 + s.seed * 6) * 0.01 * s.move + Math.sin(s.time * 28) * 0.001;
+-    p.chassis.rx = Math.sin(s.stride * 3.7) * 0.014 * s.move - both * 0.025 * Math.cos(s.aim) * s.combat;
+-    p.chassis.rz = lean * 0.07 + Math.sin(s.stride * 4.7) * 0.01 * s.move + both * 0.02 * Math.sin(s.aim) * s.combat;
+-    p.turret.ry = s.aim * s.combat + Math.sin(s.time * 0.4 + s.seed * 15) * 0.3 * (1 - s.combat) * (1 - s.move);
+-    p.cradle.rx = -0.05 - 0.17 * s.combat;
+-    p.podL.z = -shotL * 0.1;
+-    p.podR.z = -shotR * 0.1;
+-    p.dish.ry = s.combat > 0.5 ? 0 : s.time * 1.6 + s.seed * 6;
++    // Launchers fire in turn, so the kick runs through one side at a time
++    const left = Math.round((s.time - s.sinceAttack) / s.attackPeriod) % 2 === 0;
++    const shot = kick(s.sinceAttack, 0.4);
++    const side = left ? 1 : -1;
++    const aim = s.aim * s.combat;
++    const idle = (1 - s.combat) * (1 - s.move);
++
++    const heave = (Math.sin(s.stride * 6.1 + s.seed * 6) * 0.013 + Math.sin(s.stride * 10.3) * 0.006) * s.move + Math.sin(s.time * 29) * 0.0012;
++    p.chassis.y = heave - shot * 0.012;
++    p.chassis.rx = (Math.sin(s.stride * 3.7) * 0.016 - 0.02) * s.move - shot * 0.045 * Math.cos(aim);
++    p.chassis.rz = lean * 0.075 + Math.sin(s.stride * 4.7) * 0.012 * s.move + shot * 0.03 * Math.sin(aim);
++
++    p.turret.ry = aim + Math.sin(s.time * 0.4 + s.seed * 15) * 0.35 * idle - shot * 0.05 * side;
++    p.turret.y = -shot * 0.008;
++    p.head.rx = Math.sin(s.time * 0.7 + s.seed * 9) * 0.05 * idle - 0.03 * s.combat;
++    p.head.ry = Math.sin(s.time * 0.9 + s.seed * 4) * 0.12 * idle;
++    // Launchers lie back at rest and level out to fire
++    const rest = 0.1 * (1 - s.combat);
++    p.podL.rx = rest - (left ? shot * 0.1 : 0);
++    p.podR.rx = rest - (left ? 0 : shot * 0.1);
++    p.podL.z = left ? -shot * 0.07 : 0;
++    p.podR.z = left ? 0 : -shot * 0.07;
++    p.muzzle.x = 0.265 * side;
++    p.aerial.rx = -0.1 * s.move + Math.sin(s.time * 7 + s.seed * 5) * 0.03 * (0.3 + s.move) + shot * 0.16 * Math.cos(s.sinceAttack * 40);
++    p.aerial.rz = Math.sin(s.time * 5.3) * 0.02 * (0.3 + s.move) - lean * 0.08;
++
++    // Each wheel stays on the ground while its arm follows the hull
++    corner(p.legFL, p.wheelFL, p.armFL, spin, lean * 0.4, s.stride, 0.4, s.move, heave, 1);
++    corner(p.legFR, p.wheelFR, p.armFR, spin, lean * 0.4, s.stride, 2.9, s.move, heave, 1);
++    corner(p.legBL, p.wheelBL, p.armBL, spin, -lean * 0.2, s.stride, 4.6, s.move, heave, -1);
++    corner(p.legBR, p.wheelBR, p.armBR, spin, -lean * 0.2, s.stride, 1.7, s.move, heave, -1);
++
+     if (s.death > 0) {
+       const t = clamp01(s.death * 2.4);
++      const fall = t * t;
+       const hop = Math.sin(t * Math.PI);
+-      p.chassis.y = hop * 0.12 - 0.1 * t;
+-      p.chassis.rz = -0.13 * t;
+-      p.turret.y = hop * 0.16;
+-      p.turret.rx = 0.25 * t;
+-      p.podL.rz = -0.5 * t;
+-      p.podL.y = -0.12 * t;
+-      p.podL.x = 0.06 * t;
+-      p.wheelFL.rz = 0.7 * t;
+-      p.wheelFL.x = 0.08 * t;
+-      p.wheelRR.rz = 0.6 * t;
+-      p.wheelRR.x = -0.06 * t;
+-      p.wheelFR.rz = -0.3 * t;
++      p.chassis.y = hop * 0.14 - 0.14 * fall;
++      p.chassis.rz = -0.2 * fall;
++      p.chassis.rx = 0.08 * fall;
++      p.turret.y = hop * 0.14 - 0.02 * fall;
++      p.turret.rx = 0.22 * fall;
++      p.turret.ry += 0.5 * fall;
++      p.head.rx = 0.45 * fall;
++      p.podL.rz = -0.75 * fall;
++      p.podL.y = -0.16 * fall;
++      p.podL.x = 0.12 * fall;
++      p.podR.rx = -0.5 * fall;
++      p.aerial.rx = -1.1 * fall;
++      p.legFL.rz = -1.0 * fall;
++      p.legFL.x = 0.16 * fall;
++      p.legFL.y = hop * 0.1 - 0.06 * fall;
++      p.legBR.rz = 0.7 * fall;
++      p.legBR.x = -0.1 * fall;
++      p.legFR.ry = -0.4 * fall;
+     }
+   });
+ }
++
++type Pose = { x: number; y: number; rx: number; ry: number; rz: number };
++
++function corner(leg: Pose, wheel: Pose, arm: Pose, spin: number, steer: number, stride: number, phase: number, move: number, heave: number, end: number): void {
++  leg.y = Math.max(0, Math.sin(stride * 4.3 + phase) - 0.55) * 0.03 * move;
++  leg.ry = steer;
++  arm.rx = (heave - leg.y) * 2.6 * end;
++  wheel.rx = spin;
++}
++
++function chassis(b: ModelBuilder): void {
++  const C = 'chassis';
++  // Spine: narrow boat hull between the wheels, armoured on top
++  b.add(C, hull([[-0.5, 0.24], [-0.42, 0.18], [0.3, 0.17], [0.44, 0.22], [0.42, 0.3], [0.25, 0.38], [-0.46, 0.4], [-0.52, 0.34]], 0.24, { bevel: 0.02, top: 0.9 }), DARK);
++  b.add(C, hull([[-0.4, 0.38], [0.2, 0.36], [0.16, 0.43], [-0.36, 0.445]], 0.22, { bevel: 0.014, top: 0.8 }), S.hull);
++  b.add(C, hull([[-0.14, 0.2], [0.13, 0.2], [0.1, 0.36], [-0.12, 0.37]], 0.09, { bevel: 0.014 }), MECH, { at: [0.15, 0, -0.02] }, true);
++  b.add(C, block(0.016, 0.09, 0.12, { bevel: 0.005 }), S.hazard, { at: [0.199, 0.285, -0.02] }, true);
++  b.add(C, fuse([-1, 0, 1].map((i) => [block(0.012, 0.075, 0.014, { bevel: 0.003, shear: [0, 0.02] }), { at: [0, 0, i * 0.035 - 0.01] }])), DARK, { at: [0.206, 0.285, -0.02] }, true);
++
++  // Foredeck: hatch, rungs and cable runs ahead of the turret
++  b.add(C, hull([[0.02, 0.425], [0.15, 0.42], [0.2, 0.405], [0.18, 0.435], [0.13, 0.447], [0.02, 0.45]], 0.12, { bevel: 0.007 }), S.armor);
++  b.add(C, block(0.05, 0.012, 0.03, { bevel: 0.004 }), DARK, { at: [0, 0.449, 0.11] });
++  b.add(C, horn([[0.085, 0.43, 0.02], [0.092, 0.425, 0.12], [0.085, 0.4, 0.22], [0.06, 0.39, 0.3]], 0.01, 0.01, 6, 9), S.rubber, {}, true);
++  b.add(C, horn([[0.1, 0.42, -0.3], [0.13, 0.43, -0.36], [0.11, 0.43, -0.42]], 0.013, 0.013, 6, 7), S.rubber, {}, true);
++
++  // Prow: stacked pale blocks between the front wheels, twin lamps, tow hook
++  b.add(C, hull([[0.22, 0.24], [0.42, 0.2], [0.5, 0.24], [0.49, 0.33], [0.38, 0.4], [0.22, 0.42]], 0.17, { bevel: 0.016, front: 0.85, top: 0.85 }), S.hull);
++  b.add(C, hull([[0.36, 0.36], [0.49, 0.29], [0.53, 0.3], [0.52, 0.36], [0.4, 0.425]], 0.1, { bevel: 0.01 }), PALE);
++  b.add(C, hull([[0.4, 0.17], [0.52, 0.17], [0.56, 0.21], [0.54, 0.26], [0.42, 0.25]], 0.13, { bevel: 0.01, front: 0.85 }), MECH);
++  b.add(C, turned([[0.018, 0], [0.028, 0.004], [0.03, 0.045], [0.024, 0.05], [0.02, 0.036], [0, 0.036]], 10), DARK, { at: [0.07, 0.37, 0.43] }, true);
++  b.add(C, cylinder(0.021, 0.021, 0.012, 10, 0.003).rotateX(HALF_PI), S.lightWarm, { at: [0.07, 0.37, 0.471] }, true);
++  b.add(C, fuse([0, 1, 2].map((i) => [block(0.08, 0.01, 0.012, { bevel: 0.003 }), { at: [0, 0.31 + i * 0.018, 0.524 - i * 0.002] }])), S.frame);
++  b.add(C, horn([[0.03, 0.2, 0.54], [0.025, 0.17, 0.585], [0, 0.165, 0.595], [-0.025, 0.17, 0.585], [-0.03, 0.2, 0.54]], 0.009, 0.009, 6, 9), S.hazard);
++
++  // Tail: power pack, coolers, exhausts
++  b.add(C, hull([[-0.6, 0.27], [-0.55, 0.21], [-0.38, 0.22], [-0.36, 0.42], [-0.42, 0.46], [-0.57, 0.44]], 0.25, { bevel: 0.02, top: 0.88 }), S.hull);
++  b.add(C, louvres(0.17, 0.12, 4, 0.03), DARK, { at: [0, 0.462, -0.485], rot: [-0.08, 0, 0] });
++  b.add(C, hull([[-0.6, 0.3], [-0.58, 0.29], [-0.56, 0.43], [-0.58, 0.44]], 0.17, { bevel: 0.005 }), S.frame, { at: [0, 0, -0.012] });
++  b.add(C, fuse([0, 1, 2].map((i) => [block(0.15, 0.014, 0.02, { bevel: 0.004 }), { at: [0, 0.325 + i * 0.035, -0.603 + i * 0.006] }])), MECH);
++  b.add(C, turned([[0.02, 0], [0.034, 0.005], [0.036, 0.075], [0.03, 0.08], [0.026, 0.03], [0, 0.03]], 12), DARK, { at: [0.1, 0.4, -0.52], rot: [Math.PI, 0, 0] }, true);
++  b.add(C, block(0.04, 0.02, 0.012, { bevel: 0.004 }), S.lightRed, { at: [0.09, 0.27, -0.596], rot: [0.5, 0, 0] }, true);
++
++  // Slewing ring
++  b.add(C, cylinder(0.165, 0.18, 0.04, 22, 0.01), DARK, { at: [0, 0.445, -0.1] });
++  b.add(C, bolts(Array.from({ length: 10 }, (_, i) => {
++    const a = (i / 10) * Math.PI * 2;
++    return [Math.sin(a) * 0.165, 0.468, -0.1 + Math.cos(a) * 0.165] as const;
++  }), 0.009), MECH);
++}
++
++function corners(b: ModelBuilder): void {
++  const [spokes, well] = rim(R * 0.6, W * 0.96, 6);
++  const tyre = mudTyre(R, W, 11);
++  for (const [end, [x, z], f] of [['F', FRONT, 1], ['B', BACK, -1]] as const) {
++    const at: Vec3 = [x, R, z];
++    const w = `wheel${end}L`;
++    const wr = `wheel${end}R`;
++    b.add(w, tyre, S.rubber, { at }, wr);
++    b.add(w, spokes, PALE, { at }, wr);
++    b.add(w, well, DARK, { at }, wr);
++
++    // Swing arm with a big round knee and a coil-over
++    const a = `arm${end}L`;
++    const ar = `arm${end}R`;
++    const root: Vec3 = [0.12, 0.3, z * 0.55];
++    const inner = x - W / 2;
++    const elbow: Vec3 = [inner - 0.02, R + 0.03, z - 0.02 * f];
++    b.add(a, cylinder(0.055, 0.055, 0.07, 14, 0.01).rotateZ(HALF_PI), MECH, { at: root }, ar);
++    b.add(a, cylinder(0.028, 0.028, 0.085, 8, 0.006).rotateZ(HALF_PI), DARK, { at: root }, ar);
++    b.add(a, beam(root, elbow, 0.055, 0.07, { bevel: 0.014 }), S.hull, {}, ar);
++    b.add(a, beam([0.1, 0.22, z * 0.5], [elbow[0], elbow[1] - 0.07, elbow[2]], 0.032, 0.03, { bevel: 0.007 }), DARK, {}, ar);
++    b.add(a, rod([0.12, 0.39, z * 0.62], [elbow[0], elbow[1] + 0.03, elbow[2]], 0.013, 6), S.steel, {}, ar);
++    b.add(a, coil([0.125, 0.385, z * 0.64], [elbow[0] - 0.015, elbow[1] + 0.055, elbow[2]], 0.026, 0.007), S.hazard, {}, ar);
++
++    // Shell: boxed armour on the outside and over the trailing half, tread bare in front
++    const l = `leg${end}L`;
++    const lr = `leg${end}R`;
++    const outer = x + W / 2 + 0.03;
++    const q = (points: ReadonlyArray<readonly [number, number]>): Array<readonly [number, number]> => points.map(([dz, dy]) => [z + dz * f, R + dy]);
++    b.add(l, cylinder(0.065, 0.065, 0.04, 14, 0.008).rotateZ(HALF_PI), DARK, { at: [inner + 0.01, R, z] }, lr);
++    b.add(l, guard(R + 0.016, R + 0.05, f > 0 ? -1.75 : -0.35, f > 0 ? 0.35 : 1.75, W * 0.92, 6), S.hull, { at: [x + 0.02, R, z] }, lr);
++    b.add(l, guard(R + 0.046, R + 0.062, f > 0 ? -1.25 : -0.25, f > 0 ? 0.25 : 1.25, W * 0.42, 4), S.armor, { at: [x + 0.055, R, z] }, lr);
++    b.add(l, guard(R + 0.046, R + 0.056, f > 0 ? -1.0 : 0.1, f > 0 ? -0.1 : 1.0, W * 0.16, 3), PALE, { at: [x - 0.04, R, z] }, lr);
++    b.add(l, hull(q([[-0.25, -0.05], [-0.255, 0.09], [-0.16, 0.225], [0.03, 0.245], [0.12, 0.18], [0.11, 0.08], [0.0, 0.0], [-0.06, -0.1], [-0.19, -0.12]]), 0.06, { bevel: 0.016 }), S.armor, { at: [outer, 0, 0] }, lr);
++    b.add(l, hull(q([[-0.2, 0.01], [-0.195, 0.08], [-0.125, 0.18], [-0.05, 0.185], [-0.045, 0.1], [-0.12, -0.01]]), 0.022, { bevel: 0.007 }), PALE, { at: [outer + 0.032, 0, 0] }, lr);
++    b.add(l, hull(q([[-0.17, 0.03], [-0.165, 0.075], [-0.115, 0.145], [-0.07, 0.15], [-0.068, 0.105], [-0.12, 0.025]]), 0.012, { bevel: 0.004 }), S.armorDark, { at: [outer + 0.045, 0, 0] }, lr);
++    b.add(l, fuse([0, 1].map((i) => [block(0.014, 0.05, 0.018, { bevel: 0.004 }), { at: [outer + 0.03, R + 0.15 - i * 0.025, z + (0.0 + i * 0.035) * f], rot: [0.5 * f, 0, 0] }])), DARK, {}, lr);
++    b.add(l, bolts([[0, 0, 0]], 0.012), DARK, { at: [outer + 0.028, R - 0.075, z - 0.13 * f], rot: [0, 0, -HALF_PI] }, lr);
++    b.add(l, beam([inner, R, z], [inner + 0.02, R + 0.24, z - 0.07 * f], 0.026, 0.05, { bevel: 0.006 }), MECH, {}, lr);
++  }
++}
++
++function head(b: ModelBuilder): void {
++  // Turret waist: neck machinery between the launchers
++  b.add('turret', cylinder(0.12, 0.15, 0.07, 18, 0.012), MECH, { at: [0, 0.495, -0.1] });
++  b.add('turret', hull([[-0.27, 0.52], [0.06, 0.52], [0.1, 0.58], [0.06, 0.68], [-0.24, 0.72], [-0.3, 0.62]], 0.2, { bevel: 0.018, top: 0.9 }), DARK);
++  b.add('turret', cylinder(0.07, 0.07, 0.4, 16, 0.012).rotateZ(HALF_PI), MECH, { at: [0, 0.68, -0.13] });
++  b.add('turret', fuse([-0.05, 0, 0.05].map((z) => [horn([[0.05, 0.55, z], [0.12, 0.555, z], [0.14, 0.61, z - 0.02]], 0.012, 0.012, 6, 6), { at: [0, 0, -0.05] }])), S.rubber, {}, true);
++  // Rear bridge with shoulder blocks
++  b.add('turret', hull([[-0.38, 0.74], [-0.24, 0.73], [-0.2, 0.86], [-0.24, 0.94], [-0.34, 0.92], [-0.4, 0.84]], 0.2, { bevel: 0.016, top: 0.85 }), S.hull);
++  b.add('turret', louvres(0.12, 0.12, 4, 0.026), DARK, { at: [0, 0.84, -0.392], rot: [-HALF_PI - 0.05, 0, 0] });
++
++  // Hooded sensor head: arched shell, team-coloured arch, glowing slit down the front
++  const y0 = HEAD_Y;
++  const profile: ReadonlyArray<readonly [number, number, number, number]> = [[-0.26, 0.095, 0.7, 0.2], [-0.16, 0.118, 0.66, 0.265], [-0.02, 0.126, 0.6, 0.3], [0.07, 0.12, 0.57, 0.27], [0.14, 0.104, 0.55, 0.19], [0.185, 0.08, 0.55, 0.09]];
++  const rings = profile.map(([z, w, y, h]) => archRing(z, w, y, h, 9));
++  b.add('head', loft(rings), S.hull);
++  // Thick collar either side of the slit, following the crown down to the chin
++  const crest: ReadonlyArray<readonly [number, number]> = [[-0.2, 0.93], [-0.02, 0.965], [0.1, 0.905], [0.185, 0.8], [0.235, 0.66], [0.225, 0.56], [0.17, 0.545], [0.17, 0.64], [0.12, 0.77], [0.05, 0.86], [-0.05, 0.9], [-0.2, 0.885]];
++  b.add('head', hull(crest, 0.04, { bevel: 0.01 }), S.armor, { at: [0.055, 0, 0] }, true);
++  b.add('head', hull([[0.2, y0 + 0.02], [0.24, y0 + 0.04], [0.25, y0 + 0.085], [0.2, y0 + 0.095]], 0.13, { bevel: 0.01 }), S.armor);
++  b.add('head', hull([[-0.03, 0.885], [0.05, 0.875], [0.13, 0.785], [0.19, 0.67], [0.215, 0.6], [0.23, 0.62], [0.205, 0.7], [0.15, 0.81], [0.07, 0.9], [-0.02, 0.93]], 0.076, { bevel: 0.006 }), VISOR);
++  b.add('head', fuse(([[0.045, 0.905, 0.62], [0.118, 0.838, 0.82], [0.176, 0.748, 1.08], [0.214, 0.66, 1.25]] as const).map(([z, y, rx]) => [block(0.074, 0.012, 0.014, { bevel: 0.003 }), { at: [0, y, z], rot: [rx, 0, 0] }])), DARK);
++  b.add('head', block(0.055, 0.02, 0.12, { bevel: 0.006 }), PALE, { at: [0, 0.945, -0.11], rot: [-0.12, 0, 0] });
++  b.add('head', fuse([0, 1].map((i) => [hull([[-0.05, 0], [-0.02, 0], [0.02, 0.13], [-0.01, 0.135]], 0.012, { bevel: 0.003 }), { at: [0, 0, i * 0.055] }])), PALE, { at: [0.122, 0.66, -0.01], rot: [0, 0.06, 0.16] }, true);
++  b.add('head', framework(rings, [], [1], 0.009), DARK);
++  b.add('head', sphere(0.012, 8), LOCK, { at: [0.045, 0.585, 0.243] }, true);
++  b.add('head', cylinder(0.018, 0.018, 0.012, 10, 0.003).rotateX(HALF_PI), DARK, { at: [0.045, 0.585, 0.236] }, true);
++
++  // Aerial with a team-coloured sleeve
++  b.add('turret', cylinder(0.022, 0.028, 0.05, 10, 0.005), DARK, { at: [-0.1, 0.935, -0.27] });
++  b.add('aerial', cylinder(0.011, 0.013, 0.14, 8, 0.002), MECH, { at: [-0.1, 1.02, -0.27] });
++  b.add('aerial', cylinder(0.015, 0.015, 0.16, 8, 0.004), S.armor, { at: [-0.1, 1.17, -0.27] });
++  b.add('aerial', cylinder(0.007, 0.011, 0.02, 8, 0.002), S.lightBlue, { at: [-0.1, 1.258, -0.27] });
++}
++
++function pods(b: ModelBuilder): void {
++  const P = 'podL';
++  const Q = 'podR';
++  const x = 0.265;
++  // Side profile: upright box whose face leans back, corners cut
++  const shell: ReadonlyArray<readonly [number, number]> = [[-0.31, 0.6], [-0.24, 0.53], [0.1, 0.48], [0.2, 0.5], [0.235, 0.58], [0.2, 0.84], [0.11, 0.95], [-0.02, 0.985], [-0.24, 0.96], [-0.33, 0.87]];
++  b.add(P, hull(shell, 0.17, { bevel: 0.026 }), S.armor, { at: [x, 0, 0] }, Q);
++  b.add(P, hull([[-0.3, 0.58], [0.05, 0.53], [0.02, 0.62], [-0.1, 0.8], [-0.3, 0.86]], 0.19, { bevel: 0.012 }), DARK, { at: [x, 0, -0.03] }, Q);
++
++  // Honeycomb face, drilled right through, warheads waiting behind it
++  const face = { at: [x, 0.685, 0.215] as Vec3, rot: [-0.13, 0, 0] as Vec3 };
++  const holes: Array<readonly [number, number]> = [];
++  for (let row = 0; row < 7; row++) {
++    const y = -0.123 + row * 0.041;
++    for (const hx of row % 2 ? [-0.024, 0.024] : [-0.047, 0, 0.047]) {
++      if ((row === 0 || row === 6) && hx !== 0) continue;
++      holes.push([hx, y]);
++    }
++  }
++  const frame: ReadonlyArray<readonly [number, number]> = [[-0.045, -0.165], [0.045, -0.165], [0.074, -0.125], [0.074, 0.125], [0.045, 0.165], [-0.045, 0.165], [-0.074, 0.125], [-0.074, -0.125]];
++  b.add(P, drilled(frame, holes, 0.0195, 0.03), COMB, { at: [x, 0.688, 0.236], rot: face.rot }, Q);
++  b.add(P, fuse(holes.map(([hx, hy]) => [lug(0.026, 0.012, 0.026, 0.3).rotateX(HALF_PI), { at: [hx, hy, 0] }])), WARHEAD, { at: [x, 0.688, 0.224], rot: face.rot }, Q);
++  b.add(P, block(0.14, 0.31, 0.012, { bevel: 0.002 }), S.frame, { at: [x, 0.688, 0.222], rot: face.rot }, Q);
++  // Rim that stands proud of the comb
++  b.add(P, bezel(frame.map(([px, py]) => [px * 1.3, py * 1.12] as const), frame.map(([px, py]) => [px * 0.97, py * 0.985] as const), 0.08, 0.01), S.armor, { at: [x, 0.688, 0.226], rot: face.rot }, Q);
++
++  // Outer cheek: pressed pale pads, cooling slots, access hatch
++  const cheek = x + 0.088;
++  const pad = hull([[-0.075, -0.02], [-0.06, -0.034], [0.06, -0.034], [0.075, -0.02], [0.075, 0.02], [0.06, 0.034], [-0.06, 0.034], [-0.075, 0.02]], 0.026, { bevel: 0.008 });
++  b.add(P, fuse([[pad, { at: [cheek, 0.845, -0.1], rot: [0.1, 0, 0] }], [pad, { at: [cheek, 0.745, -0.12], rot: [0.1, 0, 0] }]]), PALE, {}, Q);
++  b.add(P, fuse([0, 1, 2].map((i) => [block(0.014, 0.018, 0.05, { bevel: 0.004 }), { at: [cheek, 0.79 - i * 0.055, 0.115 + i * 0.012] }])), DARK, {}, Q);
++  b.add(P, hull([[-0.12, 0.55], [0.02, 0.53], [0.03, 0.6], [-0.1, 0.63]], 0.02, { bevel: 0.006 }), S.hazard, { at: [cheek + 0.004, 0, -0.06] }, Q);
++  b.add(P, bolts([[0, 0, 0]], 0.01), DARK, { at: [cheek, 0.9, 0.05], rot: [0, 0, -HALF_PI] }, Q);
++  b.add(P, bolts([[0, 0, 0]], 0.01), DARK, { at: [cheek, 0.55, 0.14], rot: [0, 0, -HALF_PI] }, Q);
++
++  // Roof: exposed reload drum with yellow bands, then the grey shoulder housing with its red beacon
++  b.add(P, hull([[-0.12, 0.96], [0.02, 0.965], [0.07, 0.945], [0.03, 0.995], [-0.1, 1.0]], 0.1, { bevel: 0.008 }), DARK, { at: [x, 0, 0] }, Q);
++  b.add(P, fuse([-0.09, -0.055, -0.02].map((z) => [block(0.085, 0.014, 0.018, { bevel: 0.004 }), { at: [x, 1.0, z] }])), MECH, {}, Q);
++  b.add(P, block(0.11, 0.016, 0.022, { bevel: 0.004 }), S.hazard, { at: [x, 0.99, 0.032], rot: [0.35, 0, 0] }, Q);
++  b.add(P, hull([[-0.34, 0.83], [-0.13, 0.9], [-0.12, 1.0], [-0.17, 1.045], [-0.3, 1.02], [-0.37, 0.92]], 0.15, { bevel: 0.018, top: 0.8 }), S.hull, { at: [x, 0, 0] }, Q);
++  b.add(P, block(0.06, 0.05, 0.05, { bevel: 0.01 }), DARK, { at: [x, 1.035, -0.31], rot: [0.3, 0, 0] }, Q);
++  b.add(P, block(0.034, 0.016, 0.026, { bevel: 0.004 }), S.lightRed, { at: [x, 1.064, -0.305], rot: [0.3, 0, 0] }, Q);
++  // Back plate: blast vents
++  b.add(P, fuse([0, 1, 2].map((i) => [block(0.13, 0.03, 0.03, { bevel: 0.007 }), { at: [x, 0.66 + i * 0.055, -0.318 - i * 0.006], rot: [0.5, 0, 0] }])), S.armorDark, {}, Q);
++}
+diff --git a/src/render3d/models/terran/hellion.ts b/src/render3d/models/terran/hellion.ts
+index 3f2bcb1..65760d9 100644
+--- a/src/render3d/models/terran/hellion.ts
++++ b/src/render3d/models/terran/hellion.ts
+@@ -1,189 +1,414 @@
+ import { block, clamp01, cylinder, horn, kick, lerp, ModelBuilder, S, sphere, stepCycle, tint, type Model, type Vec3 } from '../../kit';
+-import { beam, bolts, DARK, fuse, HALF_PI, hub, hull, louvres, MECH, PALE, rod, stage, turned, tyre } from './parts';
++import { beam, bolts, DARK, fuse, HALF_PI, hull, legSolver, louvres, MECH, PALE, rod, stage, turned } from './parts';
++import { archRing, coil, framework, guard, loft, lug, mudTyre, rim } from './wheels';
+ 
+-const PILOT = tint(S.bile, 0xff8a30, { glow: 2.2 });
+-const FRONT_R = 0.17;
++const PILOT = tint(S.bile, 0xff8a30, { glow: 2.4 });
++const CANOPY = tint(S.visor, 0xc46a18, { glow: 0.28, metal: 0.3, rough: 0.07 });
++const PANE = tint(S.visor, 0x6b3410, { glow: 0.12, metal: 0.4, rough: 0.07 });
++const SCORCHED = tint(S.steel, 0x4a4650, { metal: 0.8, rough: 0.4 });
++const HEAT = tint(S.steel, 0x5a6fa8, { metal: 0.9, rough: 0.3 });
++
++const FRONT_R = 0.165;
+ const REAR_R = 0.205;
++const FRONT_X = 0.305;
++const FRONT_Z = 0.44;
++const REAR_X = 0.385;
++const REAR_Z = -0.33;
++
++// The walker's limbs only exist in mech form. They are modelled standing upright, this far above the car,
++// and are shrunk to nothing inside the chassis while it drives.
++const LEG_UP = 0.8;
++const LEG_Z = 0.18;
++const ARM_UP = 0.4;
++const ARM_Z = 0.2;
++const HIP_Y = 0.46;
++const SHOULDER: Vec3 = [0.29, 0.92, 0];
++const ELBOW: Vec3 = [0.36, 0.68, -0.05];
+ 
+ /**
+- * Raider buggy that stands up into a flamer mech. The body tips nose-down: the front suspension becomes the
+- * legs, the rear wheels the shoulders, the hood slides back as a breastplate and the twin guns drop to arms.
++ * Raider buggy: long nose between leading front wheels, glazed spine canopy, engine and flame turret at the
++ * back. As a walker the chassis stands on its nose, so the canopy becomes the face, the rear wheels fold
++ * behind the shoulders, the front wheels ride on the calves and two flamer arms unfold.
+  */
+ export function hellion(): Model {
+   const b = new ModelBuilder();
+-  b.part('body', [0, 0.24, 0])
+-    .part('nose', [0, 0.26, 0.12], 'body')
+-    .part('turret', [0, 0.43, -0.14])
+-    .part('gunL', [0.075, 0.5, -0.1], 'turret')
+-    .part('gunR', [-0.075, 0.5, -0.1], 'turret');
++  b.part('root')
++    .part('torso', [0, 0.24, 0.1], 'root')
++    .part('body', [0, 0.24, 0.1], 'torso')
++    .part('nose', [0, 0.2, 0.3], 'torso')
++    .part('mount', [0, 0.46, -0.27], 'root')
++    .part('turret', [0, 0.46, -0.27], 'mount')
++    .part('muzzle', [0, 0.545, 0.33], 'mount')
++    .part('pelvis', [0, HIP_Y + LEG_UP, LEG_Z], 'root');
+   for (const [side, n] of [[1, 'L'], [-1, 'R']] as const) {
+-    b.part(`front${n}`, [0.15 * side, 0.22, 0.12], 'body')
+-      .part(`wheelF${n}`, [0.36 * side, FRONT_R, 0.4], `front${n}`)
+-      .part(`rear${n}`, [0.17 * side, 0.24, -0.3], 'body')
+-      .part(`wheelR${n}`, [0.37 * side, REAR_R, -0.36], `rear${n}`);
++    b.part(`susp${n}`, [0.09 * side, 0.19, 0.2], 'torso')
++      .part(`knuckle${n}`, [FRONT_X * side, FRONT_R, FRONT_Z], 'root')
++      .part(`wheelF${n}`, [FRONT_X * side, FRONT_R, FRONT_Z], `knuckle${n}`)
++      .part(`rear${n}`, [REAR_X * side, REAR_R, REAR_Z], 'torso')
++      .part(`wheelR${n}`, [REAR_X * side, REAR_R, REAR_Z], `rear${n}`)
++      .part(`thigh${n}`, [0.14 * side, HIP_Y + LEG_UP, LEG_Z], 'pelvis')
++      .part(`shin${n}`, [0.17 * side, 0.29 + LEG_UP, 0.13 + LEG_Z], `thigh${n}`)
++      .part(`foot${n}`, [0.18 * side, 0.1 + LEG_UP, LEG_Z], `shin${n}`)
++      .part(`arm${n}`, [SHOULDER[0] * side, SHOULDER[1] + ARM_UP, SHOULDER[2] + ARM_Z], 'mount')
++      .part(`gun${n}`, [ELBOW[0] * side, ELBOW[1] + ARM_UP, ELBOW[2] + ARM_Z], `arm${n}`);
+   }
+ 
+-  // Tub, open cockpit, roll cage
+-  b.add('body', hull([[-0.46, 0.17], [-0.4, 0.12], [0.22, 0.12], [0.3, 0.17], [0.28, 0.25], [0.1, 0.3], [-0.46, 0.33]], 0.32, { bevel: 0.022, top: 0.9 }), S.armor, { at: [0, 0, 0] });
+-  b.add('body', block(0.24, 0.06, 0.62, { bevel: 0.016 }), DARK, { at: [0, 0.115, -0.08] });
+-  b.add('body', fuse([-0.28, -0.12, 0.04].map((z) => [block(0.3, 0.03, 0.05, { bevel: 0.008 }), { at: [0, 0.1, z] }])), MECH);
+-  // Skid plate: the mech's back, so it gets real armour
+-  b.add('body', hull([[-0.42, 0.075], [-0.34, 0.055], [-0.1, 0.055], [-0.06, 0.09], [-0.42, 0.11]], 0.2, { bevel: 0.012 }), S.armor);
+-  b.add('body', block(0.05, 0.02, 0.2, { bevel: 0.006 }), PALE, { at: [0, 0.052, -0.22] });
+-  b.add('body', hull([[-0.1, 0], [0.1, -0.02], [0.09, 0.07], [-0.1, 0.11]], 0.045, { bevel: 0.012 }), S.armorDark, { at: [0.14, 0.27, 0.0] }, true);
+-  b.add('body', block(0.2, 0.05, 0.2, { bevel: 0.01 }), S.frame, { at: [0, 0.3, 0.0] });
+-  // Driver
+-  b.add('body', block(0.13, 0.1, 0.08, { bevel: 0.025 }), S.armorDark, { at: [0, 0.35, -0.01] });
+-  b.add('body', sphere(0.05, 12), PALE, { at: [0, 0.425, 0.0] });
+-  b.add('body', sphere(0.044, 12), S.visor, { at: [0, 0.427, 0.014], scale: [0.92, 0.5, 1] });
+-  b.add('body', hull([[0, 0], [0.012, 0], [-0.045, 0.085], [-0.06, 0.085]], 0.22, { bevel: 0.004, top: 0.75 }), tint(S.glass, 0x1d5f86, { glow: 0.12 }), { at: [0, 0.315, 0.145] });
+-
+-  // Rear: engine, twin tanks, exhausts
+-  b.add('body', block(0.24, 0.13, 0.15, { bevel: 0.025 }), MECH, { at: [0, 0.27, -0.45] });
+-  b.add('body', louvres(0.17, 0.1, 4, 0.03), DARK, { at: [0, 0.34, -0.45] });
+-  b.add('body', turned([[0, 0], [0.045, 0.01], [0.062, 0.04], [0.062, 0.2], [0.045, 0.23], [0, 0.24]], 14), S.hazard, { at: [0.1, 0.4, -0.52] }, true);
+-  b.add('body', turned([[0.063, 0], [0.068, 0.004], [0.068, 0.02], [0.063, 0.024]], 14), DARK, { at: [0.1, 0.4, -0.46] }, true);
+-  b.add('body', turned([[0.063, 0], [0.068, 0.004], [0.068, 0.02], [0.063, 0.024]], 14), DARK, { at: [0.1, 0.4, -0.36] }, true);
+-  b.add('body', horn([[0.09, 0.22, -0.48], [0.13, 0.2, -0.56], [0.13, 0.25, -0.62]], 0.024, 0.028, 8), S.steel, {}, true);
+-  b.add('body', block(0.07, 0.022, 0.012, { bevel: 0.003 }), S.lightRed, { at: [0, 0.27, -0.528] });
+-
+-  // Hood: long wedge with team flash, intake and lamps. Slides up the chest in mech form
+-  b.add('nose', hull([[0.1, 0.19], [0.5, 0.13], [0.62, 0.15], [0.61, 0.2], [0.4, 0.29], [0.1, 0.345]], 0.34, { bevel: 0.02, front: 0.62, top: 0.86 }), S.armor);
+-  b.add('nose', hull([[0.14, 0.33], [0.4, 0.275], [0.56, 0.205], [0.56, 0.225], [0.4, 0.3], [0.14, 0.355]], 0.09, { bevel: 0.006, front: 0.7 }), PALE);
+-  b.add('nose', louvres(0.07, 0.1, 3, 0.025), DARK, { at: [0.095, 0.322, 0.24], rot: [0.2, 0, 0] }, true);
+-  b.add('nose', block(0.05, 0.03, 0.03, { bevel: 0.008 }), S.lightWarm, { at: [0.075, 0.2, 0.575], rot: [0.35, 0.3, 0] }, true);
+-  b.add('nose', horn([[0.13, 0.14, 0.44], [0.11, 0.15, 0.62], [0, 0.16, 0.66], [-0.11, 0.15, 0.62], [-0.13, 0.14, 0.44]], 0.016, 0.016, 7, 14), MECH);
+-  b.add('nose', bolts([[0.12, 0.345, 0.14], [0.115, 0.3, 0.36]], 0.01), DARK, {}, true);
++  chassis(b);
++  nose(b);
++  runningGear(b);
++  turret(b);
++  legs(b);
++  arms(b);
+ 
+-  for (const [side, n] of [[1, 'L'], [-1, 'R']] as const) {
+-    // Front: long leading arm, armoured knuckle, and a bumper shoe that turns into the foot
+-    const f = `front${n}`;
+-    b.add(f, sphere(0.055, 10), DARK, { at: [0.16 * side, 0.22, 0.12] });
+-    b.add(f, beam([0.17 * side, 0.22, 0.12], [0.23 * side, 0.18, 0.4], 0.075, 0.06, { bevel: 0.016 }), MECH);
+-    b.add(f, rod([0.12 * side, 0.27, 0.18], [0.22 * side, 0.2, 0.37], 0.022), S.hazard);
+-    b.add(f, cylinder(0.045, 0.045, 0.12, 12, 0.008).rotateZ(HALF_PI), DARK, { at: [0.27 * side, FRONT_R, 0.4] });
+-    b.add(f, hull([[-0.13, 0.19], [0.05, 0.215], [0.17, 0.14], [0.21, 0.02], [0.225, 0.03], [0.19, 0.17], [0.06, 0.245], [-0.13, 0.215]], 0.18, { bevel: 0.008 }), S.armor, { at: [0.365 * side, FRONT_R, 0.4] });
+-    b.add(f, block(0.2, 0.17, 0.045, { bevel: 0.014, taper: [0.8, 1] }), DARK, { at: [0.355 * side, 0.17, 0.605] });
+-    b.add(f, block(0.15, 0.04, 0.055, { bevel: 0.01 }), S.hazard, { at: [0.355 * side, 0.235, 0.605] });
+-    b.add(f, beam([0.25 * side, 0.18, 0.4], [0.27 * side, 0.17, 0.6], 0.04, 0.05, { bevel: 0.01 }), MECH);
+-    b.add(`wheelF${n}`, tyre(FRONT_R, 0.13, 7), S.rubber, { at: [0.37 * side, FRONT_R, 0.4] });
+-    b.add(`wheelF${n}`, hub(FRONT_R * 0.62, 0.12), PALE, { at: [0.372 * side, FRONT_R, 0.4], rot: [0, side > 0 ? 0 : Math.PI, 0] });
+-
+-    // Rear: swing arm, high fender, and a flank strut that becomes the upper arm
+-    const r = `rear${n}`;
+-    b.add(r, beam([0.15 * side, 0.24, -0.26], [0.28 * side, REAR_R, -0.36], 0.09, 0.08, { bevel: 0.018 }), MECH);
+-    b.add(r, hull([[-0.22, 0.12], [-0.12, 0.235], [0.06, 0.25], [0.2, 0.14], [0.21, 0.17], [0.07, 0.285], [-0.13, 0.27], [-0.24, 0.14]], 0.2, { bevel: 0.009 }), S.armor, { at: [0.375 * side, REAR_R, -0.36] });
+-    b.add(r, block(0.07, 0.016, 0.17, { bevel: 0.005 }), PALE, { at: [0.375 * side, 0.483, -0.385], rot: [-0.06, 0, 0] });
+-    b.add('body', beam([0.27 * side, 0.29, -0.28], [0.32 * side, 0.3, -0.01], 0.07, 0.07, { bevel: 0.018 }), S.hull);
+-    b.add('body', sphere(0.05, 10), DARK, { at: [0.32 * side, 0.3, 0.0] });
+-    b.add(`wheelR${n}`, tyre(REAR_R, 0.17, 8), S.rubber, { at: [0.385 * side, REAR_R, -0.36] });
+-    b.add(`wheelR${n}`, hub(REAR_R * 0.62, 0.155), PALE, { at: [0.39 * side, REAR_R, -0.36], rot: [0, side > 0 ? 0 : Math.PI, 0] });
+-  }
++  const leg = {
++    L: legSolver('thighL', 'shinL', 'footL', [HIP_Y, 0], [0.29, 0.13], [0.1, 0]),
++    R: legSolver('thighR', 'shinR', 'footR', [HIP_Y, 0], [0.29, 0.13], [0.1, 0]),
++  };
+ 
+-  // Turret: ring, armoured mount with a lit slit (the mech's face), two flamers
+-  b.add('turret', cylinder(0.09, 0.11, 0.05, 14, 0.01), DARK, { at: [0, 0.435, -0.14] });
+-  b.add('turret', hull([[-0.13, 0], [0.08, 0], [0.12, 0.045], [0.08, 0.1], [-0.06, 0.125], [-0.15, 0.09]], 0.15, { bevel: 0.016, top: 0.8 }), S.armor, { at: [0, 0.455, -0.14] });
+-  b.add('turret', block(0.1, 0.022, 0.03, { bevel: 0.006 }), S.visor, { at: [0, 0.523, -0.04], rot: [-0.3, 0, 0] });
+-  b.add('turret', block(0.05, 0.02, 0.12, { bevel: 0.006 }), PALE, { at: [0, 0.582, -0.17], rot: [-0.12, 0, 0] });
+-  b.add('turret', horn([[0.05, 0.5, -0.27], [0.09, 0.47, -0.33], [0.08, 0.42, -0.38]], 0.016, 0.016, 7), S.rubber, {}, true);
+-  for (const [side, n] of [[1, 'L'], [-1, 'R']] as const) {
+-    const g = `gun${n}`;
+-    const x = 0.105 * side;
+-    b.add(g, hull([[-0.12, -0.04], [0.1, -0.045], [0.13, 0], [0.1, 0.045], [-0.1, 0.05]], 0.08, { bevel: 0.013 }), S.hull, { at: [x, 0.505, -0.06] });
+-    b.add(g, turned([[0, 0], [0.03, 0], [0.03, 0.05], [0.022, 0.06], [0.022, 0.2], [0.036, 0.22], [0.046, 0.31], [0.04, 0.315], [0.028, 0.24], [0, 0.23]], 12), MECH, { at: [x, 0.51, 0.05] });
+-    b.add(g, fuse([0, 1, 2].map((i) => [cylinder(0.031, 0.031, 0.014, 12, 0.003).rotateX(HALF_PI), { at: [x, 0.51, 0.13 + i * 0.035] }])), DARK);
+-    b.add(g, rod([x, 0.465, 0.03], [x, 0.478, 0.33], 0.011), S.hazard);
+-    b.add(g, sphere(0.018, 8), PILOT, { at: [x, 0.5, 0.345] });
+-    b.add(g, cylinder(0.034, 0.034, 0.11, 12, 0.01), S.hazard, { at: [x + 0.048 * side, 0.51, -0.1] });
+-  }
+-
+-  const armAt: Vec3 = [0.25, -0.44, 0.05];
+   return b.build({
+-    height: 0.75, radius: 0.6,
+-    muzzles: [{ part: 'gunL', at: [0.105, 0.51, 0.37] }, { part: 'gunR', at: [-0.105, 0.51, 0.37] }],
+-    exhausts: [{ part: 'body', at: [0.13, 0.26, -0.63] }, { part: 'body', at: [-0.13, 0.26, -0.63] }],
++    height: 0.95, radius: 0.62,
++    muzzles: [{ part: 'muzzle', at: [0, 0.545, 0.33] }],
++    exhausts: [{ part: 'body', at: [0.19, 0.43, -0.66] }, { part: 'body', at: [-0.19, 0.43, -0.66] }],
+   }, (p, s) => {
+-    const mech = s.alt;
++    const mech = clamp01(s.alt);
+     const car = 1 - mech;
+-    const tip = stage(mech, 0.1, 0.75);
+-    const rise = Math.sin(clamp01(mech) * Math.PI) * 0.1;
+-    const spray = kick(s.sinceAttack, 0.5);
+-    const shake = spray * Math.sin(s.time * 70) * 0.006;
+-    const rumble = (Math.sin(s.stride * 7.3 + s.seed * 6) + Math.sin(s.stride * 11.9)) * 0.009 * s.move * car + Math.sin(s.time * 26) * 0.0012 * car;
+-
+-    // Mech gait: straight telescoping legs, so the body bobs and rolls over each foot
+-    const phase = s.stride * 0.95 + s.seed;
+-    const wave = phase * Math.PI * 2;
++    const tip = stage(mech, 0.05, 0.7);
++    const grow = Math.max(0.0001, stage(mech, 0.25, 0.85));
++    const hop = Math.sin(mech * Math.PI) * 0.07;
++    const spray = kick(s.sinceAttack, 0.55);
++    const shudder = s.sinceAttack < 0.4 ? Math.sin(s.time * 75) * 0.004 : 0;
++    const lean = Math.max(-1, Math.min(1, s.turn * 0.25));
++    const aim = s.aim * s.combat;
++
++    // Car: springs work over the ground while the wheels stay on it
++    const drive = s.move * car;
++    const bounce = ((Math.sin(s.stride * 7.3 + s.seed * 6) + Math.sin(s.stride * 11.9)) * 0.008 + 0.004) * drive + Math.sin(s.time * 31) * 0.0012 * car;
++    const pitch = (Math.sin(s.stride * 5.1) * 0.014 - 0.02) * drive;
++
++    // Walker: short quick steps. Half a cycle of contact over twice the reach keeps the feet from sliding
+     const walk = s.move * mech;
+-    const bob = Math.abs(Math.sin(wave)) * 0.035 * walk;
+-    const aim = Math.max(-1, Math.min(1, s.aim)) * s.combat;
++    const phase = s.stride * 1.25 + s.seed;
++    const wave = phase * Math.PI * 2;
++    const breathe = Math.sin(s.time * 1.7 + s.seed * 6) * mech * (1 - s.move);
++    const bob = (Math.cos(wave * 2) * 0.014 - 0.02) * walk + breathe * 0.004;
++    const sway = Math.sin(wave) * walk;
++    const twist = Math.max(-1.5, Math.min(1.5, aim));
+ 
+-    const lean = Math.max(-1, Math.min(1, s.turn * 0.25));
+-    p.body.rx = HALF_PI * tip + Math.sin(s.stride * 5.1) * 0.012 * s.move * car;
+-    // The upright torso is shorter and broader; the wheels cancel the squash
+-    const squash = 1 - 0.27 * tip;
+-    p.body.sz = squash;
+-    p.body.sx = 1 + 0.18 * tip;
+-    p.body.y = 0.365 * tip + rise + rumble + bob;
+-    p.body.ry = aim * 0.8 * tip;
+-    p.body.rz = lean * 0.13 * car + Math.sin(wave) * 0.05 * walk;
+-    p.nose.z = -0.3 * stage(mech, 0.2, 0.8);
+-    p.nose.y = 0.085 * stage(mech, 0.1, 0.5);
+-
+-    const spin = mech < 0.3 ? 1 : 0;
+-    for (const [offset, side, f, wf, r, wr] of [[0, 1, 'frontL', 'wheelFL', 'rearL', 'wheelRL'], [0.5, -1, 'frontR', 'wheelFR', 'rearR', 'wheelRR']] as const) {
+-      const c = stepCycle(phase + offset, 0.55);
+-      p[f].rx = -c.swing * 0.42 * walk;
+-      p[f].z = -c.lift * 0.1 * walk - 0.012 * tip;
+-      p[f].x = -0.055 * side * tip;
+-      p[f].y = -rumble;
+-      p[r].y = -rumble + 0.03 * tip;
+-      // Rolled a quarter turn, the wheel's Y lies along the body's squashed Z
+-      p[r].rx = -HALF_PI * tip;
+-      p[r].sy = p[f].sz = 1 / squash;
+-      p[r].sx = p[f].sx = 1 / (1 + 0.18 * tip);
+-      p[wf].rx = (s.stride / FRONT_R) * spin;
+-      p[wf].ry = lean * 0.45 * car;
+-      p[wr].rx = (s.stride / REAR_R) * spin;
++    p.torso.rx = HALF_PI * tip + pitch + (0.1 + 0.05 * walk - 0.07 * spray) * tip;
++    p.torso.y = 0.31 * tip + hop + bounce + bob;
++    p.torso.z = -0.1 * tip;
++    // Standing on its nose, the chassis turns about its own long axis
++    p.torso.rz = lean * 0.1 * car - (twist * 0.75 + Math.cos(wave) * 0.07 * walk) * tip;
++    p.torso.ry = sway * 0.05;
++    // Upright, the hull is shorter and broader
++    p.body.sz = 1 - 0.2 * tip;
++    p.body.sx = 1 + 0.24 * tip;
++    p.nose.z = -0.25 * stage(mech, 0.1, 0.6);
++    p.nose.y = -0.075 * stage(mech, 0, 0.35);
++
++    p.mount.y = 0.605 * tip + hop + bounce * 0.9 + bob;
++    p.mount.z = 0.18 * tip;
++    p.mount.ry = lerp(aim, twist * 0.75, tip) + Math.sin(s.time * 0.5 + s.seed * 15) * 0.25 * (1 - s.combat) * (1 - s.move) * car;
++    p.mount.rz = lean * 0.08 * car - sway * 0.04;
++    p.turret.rx = -0.05 * s.combat * car - 0.04 * spray;
++    p.turret.z = -spray * 0.025 + shudder;
++    p.turret.y = -0.02 * tip;
++
++    p.pelvis.x = 0;
++    p.pelvis.y = lerp(-0.92, -LEG_UP, grow) + bob + hop;
++    p.pelvis.z = -LEG_Z;
++    p.pelvis.sx = p.pelvis.sy = p.pelvis.sz = grow;
++    p.pelvis.ry = Math.sin(wave + 0.4) * 0.09 * walk;
++
++    const spin = mech < 0.35 ? 1 : 0;
++    for (const side of SIDES) {
++      const n = side > 0 ? 'L' : 'R';
++      const c = stepCycle(phase + (side > 0 ? 0 : 0.5), 0.5);
++      const forward = c.swing * 0.2 * walk;
++      const lift = c.lift * 0.085 * walk;
++      if (mech > 0.2) leg[n](p, lift - bob, forward, c.lift * 0.25 * walk);
++
++      // Front wheels lead the car and later ride on the back of the calves
++      const k = p[KNUCKLE[n]];
++      k.x = 0.035 * side * tip;
++      k.y = 0.115 * tip + (lift + forward * -0.12) * 0.6;
++      k.z = -0.545 * tip + forward * 0.62;
++      k.rx = -0.25 * tip + forward * 0.8;
++      k.ry = lean * 0.45 * car;
++      p[WHEEL_F[n]].rx = (s.stride / FRONT_R) * spin;
++      const a = p[SUSP[n]];
++      a.rx = bounce * 3.4;
++      a.sx = a.sy = a.sz = Math.max(0.0001, 1 - stage(mech, 0.1, 0.5));
++
++      // Rear wheels fold up behind the shoulders, tops leaning out
++      const r = p[REAR[n]];
++      r.rx = -(HALF_PI + 0.1) * tip - pitch;
++      r.rz = -0.42 * side * tip;
++      r.x = -0.045 * side * tip;
++      r.y = -0.245 * tip - bounce;
++      r.z = 0.05 * tip;
++      p[WHEEL_R[n]].rx = (s.stride / REAR_R) * spin;
++
++      const arm = p[ARM[n]];
++      arm.sx = arm.sy = arm.sz = grow;
++      // Folded, both arms vanish inside the turret
++      arm.x = -SHOULDER[0] * side * (1 - grow);
++      arm.y = -ARM_UP - lerp(0.42, 0.605, tip);
++      arm.z = -ARM_Z - lerp(0.27, 0.18, tip);
++      const ready = s.combat;
++      const swing = Math.sin(wave + (side > 0 ? Math.PI : 0)) * 0.3 * walk * (1 - ready);
++      arm.rx = swing + 0.25 * (1 - ready) * tip + 0.12 * spray;
++      arm.rz = (0.06 + breathe * 0.02) * side;
++      const gun = p[GUN[n]];
++      gun.rx = 0.18 * (1 - ready) - swing * 0.4 - 0.1 * spray;
++      gun.ry = -0.1 * side * ready;
++      gun.z = -0.03 * spray + shudder;
+     }
+ 
+-    // Guns ride the turret as a buggy and hang from the shoulder struts as a mech
+-    const drop = stage(mech, 0.3, 0.95);
+-    p.turret.y = 0.55 * drop + rise + rumble * 0.8 + bob;
+-    p.turret.z = 0.13 * drop;
+-    p.turret.ry = lerp(aim, aim * 0.8, drop) + lean * -0.05;
+-    p.turret.rz = lean * 0.1 * car;
+-    p.turret.rx = 0.05 * walk;
+-    p.gunL.x = armAt[0] * drop;
+-    p.gunR.x = -armAt[0] * drop;
+-    p.gunL.y = p.gunR.y = armAt[1] * drop + shake;
+-    p.gunL.z = p.gunR.z = armAt[2] * drop - spray * 0.02;
+-    const relaxed = (1 - s.combat) * drop;
+-    p.gunL.rx = 0.3 * relaxed + Math.cos(wave) * 0.12 * walk;
+-    p.gunR.rx = 0.3 * relaxed - Math.cos(wave) * 0.12 * walk;
+-    p.gunL.ry = -0.06 * drop;
+-    p.gunR.ry = 0.06 * drop;
++    // One flame per shot: from the turret, or from the arms in turn
++    const hand = Math.round((s.time - s.sinceAttack) / s.attackPeriod) % 2 === 0 ? 1 : -1;
++    p.muzzle.x = 0.34 * hand * tip;
++    p.muzzle.y = lerp(0, -0.465, tip);
++    p.muzzle.z = lerp(0, 0.09, tip);
+ 
+     if (s.death > 0) {
+       const fall = clamp01(s.death * 2.2);
+       const t = fall * fall;
++      const up = Math.sin(fall * Math.PI);
+       if (mech > 0.5) {
+-        p.body.rx = HALF_PI + 1.1 * t;
+-        p.body.y -= 0.32 * t;
+-        p.turret.y -= 0.72 * t;
+-        p.turret.z += 0.45 * t;
+-        p.turret.rx = 1.1 * t;
++        // Knees give way, then it topples on its back with the turret torn loose
++        p.root.rx = -1.32 * t;
++        p.root.y = 0.17 * t;
++        p.root.z = 0.25 * t;
++        p.torso.rz += 0.25 * t;
++        leg.L(p, 0.14 * t, 0.1 * t, 0.5 * t);
++        leg.R(p, 0.05 * t, -0.12 * t, -0.4 * t);
++        p.armL.rz = 0.9 * t;
++        p.armR.rz = -0.6 * t;
++        p.armR.rx = -0.8 * t;
++        p.turret.ry = 0.9 * t;
++        p.turret.y -= 0.05 * t;
++        p.turret.z += -0.12 * t;
+       } else {
+-        p.body.rz = 0.22 * t;
+-        p.body.rx = -0.08 * t;
+-        p.body.y = Math.sin(fall * Math.PI) * 0.12 - 0.05 * t;
+-        p.turret.y = Math.sin(fall * Math.PI) * 0.2 - 0.03 * t;
+-        p.turret.rz = 0.4 * t;
+-        p.turret.x = -0.06 * t;
+-        p.wheelFL.rz = 0.6 * t;
+-        p.wheelFL.x = 0.06 * t;
+-        p.wheelRR.rz = 0.5 * t;
++        p.torso.rz = 0.24 * t;
++        p.torso.rx = -0.07 * t;
++        p.torso.y = up * 0.15 - 0.06 * t;
++        p.nose.rx = 0.2 * t;
++        p.mount.y = up * 0.3 - 0.06 * t;
++        p.mount.x = -0.1 * t;
++        p.mount.rz = 0.7 * t;
++        p.mount.ry = 0.8 * t;
++        p.knuckleL.rz = -1.1 * t;
++        p.knuckleL.x = 0.13 * t;
++        p.knuckleL.y = up * 0.12 - 0.05 * t;
++        p.knuckleR.rz = 0.3 * t;
++        p.rearR.rz = 0.5 * t;
++        p.rearR.x = -0.05 * t;
++        p.rearL.y = -0.06 * t;
+       }
+     }
+   });
+ }
++
++const SIDES = [1, -1] as const;
++const KNUCKLE = { L: 'knuckleL', R: 'knuckleR' } as const;
++const WHEEL_F = { L: 'wheelFL', R: 'wheelFR' } as const;
++const WHEEL_R = { L: 'wheelRL', R: 'wheelRR' } as const;
++const SUSP = { L: 'suspL', R: 'suspR' } as const;
++const REAR = { L: 'rearL', R: 'rearR' } as const;
++const ARM = { L: 'armL', R: 'armR' } as const;
++const GUN = { L: 'gunL', R: 'gunR' } as const;
++
++function chassis(b: ModelBuilder): void {
++  // Tub and keel
++  b.add('body', hull([[-0.48, 0.18], [-0.41, 0.115], [0.24, 0.11], [0.33, 0.15], [0.32, 0.22], [0.1, 0.29], [-0.3, 0.32], [-0.48, 0.3]], 0.25, { bevel: 0.018, top: 0.86 }), S.hull);
++  // Heat shield under the belly; it is the walker's back, so it gets real plates
++  b.add('body', hull([[-0.4, 0.075], [-0.1, 0.06], [-0.06, 0.1], [-0.4, 0.125]], 0.2, { bevel: 0.012 }), S.armor);
++  b.add('body', hull([[-0.04, 0.06], [0.2, 0.075], [0.22, 0.11], [-0.04, 0.115]], 0.17, { bevel: 0.012, front: 0.7 }), S.armor);
++  b.add('body', fuse([-0.31, -0.24, -0.17].map((z) => [block(0.1, 0.014, 0.03, { bevel: 0.004 }), { at: [0, 0.062, z] }])), DARK);
++  b.add('body', bolts([[0.08, 0.128, -0.37], [0.08, 0.128, -0.13]], 0.01), DARK, { rot: [0, 0, 0] }, true);
++
++  // Glazed canopy over the driver
++  const rings = ([[-0.215, 0.05, 0.325, 0.03], [-0.17, 0.082, 0.32, 0.085], [-0.05, 0.098, 0.31, 0.115], [0.08, 0.092, 0.295, 0.108], [0.18, 0.07, 0.275, 0.08], [0.25, 0.035, 0.26, 0.03]] as const)
++    .map(([z, w, y, h]) => archRing(z, w, y, h, 7));
++  // Lit crown between darker side panes
++  b.add('body', loft(rings.map((r) => r.slice(2, 5))), CANOPY);
++  b.add('body', loft(rings.map((r) => r.slice(0, 3))), PANE);
++  b.add('body', loft(rings.map((r) => r.slice(4, 7))), PANE);
++  b.add('body', framework(rings, [2, 4], [1, 3, 4], 0.0075), DARK);
++  b.add('body', framework(rings, [0, 6], [0, 5], 0.014), PALE);
++  // Rails frame the canopy from shoulder to nose
++  b.add('body', hull([[-0.33, 0.29], [-0.31, 0.38], [-0.22, 0.42], [-0.02, 0.405], [0.16, 0.36], [0.31, 0.27], [0.32, 0.22], [0.14, 0.3], [-0.05, 0.33]], 0.045, { bevel: 0.012 }), S.armor, { at: [0.05, 0.022, 0], rot: [0, 0, -0.18] }, true);
++  b.add('body', bolts([[0, 0.435, -0.2], [0, 0.424, -0.06], [0, 0.39, 0.08], [0, 0.345, 0.2]], 0.0085), PALE, { at: [0.05, 0.017, 0], rot: [0, 0, -0.18] }, true);
++
++  // Flank pods: plate, inset, vents, and a fuel cell slung underneath
++  b.add('body', hull([[-0.17, 0.2], [0.02, 0.145], [0.2, 0.15], [0.29, 0.205], [0.17, 0.29], [-0.08, 0.325], [-0.17, 0.3]], 0.07, { bevel: 0.016, front: 0.8 }), S.armor, { at: [0.145, -0.03, 0], rot: [0, -0.06, 0.2] }, true);
++  b.add('body', hull([[-0.07, 0], [0.09, -0.02], [0.13, 0.015], [0.08, 0.055], [-0.07, 0.075]], 0.02, { bevel: 0.007 }), PALE, { at: [0.196, 0.215, 0.05], rot: [0, -0.06, 0.2] }, true);
++  b.add('body', fuse([0, 1, 2].map((i) => [block(0.02, 0.05, 0.016, { bevel: 0.004, shear: [0, 0.015] }), { at: [0, 0, i * -0.03] }])), DARK, { at: [0.192, 0.262, -0.065], rot: [0, 0, 0.2] }, true);
++  b.add('body', turned([[0, 0], [0.024, 0.004], [0.032, 0.02], [0.032, 0.2], [0.024, 0.216], [0, 0.22]], 10), MECH, { at: [0.165, 0.128, -0.14] }, true);
++  b.add('body', turned([[0.033, 0], [0.036, 0.003], [0.036, 0.018], [0.033, 0.021]], 10), S.hazard, { at: [0.165, 0.128, -0.1] }, true);
++  b.add('body', turned([[0.033, 0], [0.036, 0.003], [0.036, 0.018], [0.033, 0.021]], 10), S.hazard, { at: [0.165, 0.128, 0.02] }, true);
++
++  // Engine bay: block, header pipes, radiator, tail plate
++  b.add('body', block(0.2, 0.12, 0.17, { bevel: 0.022, taper: [0.8, 0.9] }), MECH, { at: [0, 0.335, -0.4] });
++  b.add('body', fuse([-0.05, 0, 0.05].map((z) => [horn([[0.05, 0.375, 0], [0.105, 0.385, -0.005], [0.125, 0.34, -0.01], [0.12, 0.28, -0.01]], 0.013, 0.013, 5, 5), { at: [0, 0, -0.4 + z] }])), S.brass, {}, true);
++  b.add('body', louvres(0.12, 0.1, 4, 0.024), DARK, { at: [0, 0.4, -0.43] });
++  b.add('body', hull([[-0.53, 0.2], [-0.49, 0.17], [-0.46, 0.18], [-0.46, 0.33], [-0.5, 0.34]], 0.23, { bevel: 0.012 }), S.armorDark);
++  b.add('body', fuse([-0.06, -0.02, 0.02, 0.06].map((x) => [block(0.02, 0.085, 0.016, { bevel: 0.004 }), { at: [x, 0.265, -0.533] }])), S.frame);
++  b.add('body', block(0.05, 0.018, 0.014, { bevel: 0.004 }), S.lightRed, { at: [0.085, 0.325, -0.512] }, true);
++  // Afterburner cans: drilled sleeve with a burning rim. Shoulder stacks on the walker
++  const can: Vec3 = [0.135, 0.35, -0.38];
++  const canRot: Vec3 = [Math.PI + 0.26, -0.2, 0];
++  b.add('body', turned([[0, 0], [0.04, 0], [0.05, 0.03], [0.05, 0.07], [0.043, 0.085], [0.043, 0.1]], 14), MECH, { at: can, rot: canRot }, true);
++  b.add('body', turned([[0.04, 0.09], [0.054, 0.095], [0.06, 0.105], [0.06, 0.225], [0.054, 0.235], [0.045, 0.235]], 14), S.armor, { at: can, rot: canRot }, true);
++  b.add('body', turned([[0.05, 0.232], [0.054, 0.236], [0.053, 0.252], [0.045, 0.254], [0.036, 0.2]], 14), SCORCHED, { at: can, rot: canRot }, true);
++  b.add('body', turned([[0.037, 0.225], [0.03, 0.2], [0.012, 0.19], [0, 0.2]], 10), tint(S.thruster, 0xff7a28, { glow: 1.3 }), { at: can, rot: canRot }, true);
++  b.add('body', fuse(Array.from({ length: 12 }, (_, i) => {
++    const a = (i / 6) * Math.PI * 2 + (i > 5 ? 0.52 : 0);
++    return [lug(0.018, 0.006, 0.024, 0.8), { at: [Math.sin(a) * 0.057, Math.cos(a) * 0.057, i > 5 ? 0.19 : 0.145], rot: [0, 0, -a] }] as const;
++  })), S.frame, { at: can, rot: canRot }, true);
++
++  // Rear swing arms with coil-overs
++  b.add('body', beam([0.11, 0.2, -0.22], [0.29, REAR_R, REAR_Z], 0.05, 0.05, { bevel: 0.012 }), MECH, {}, true);
++  b.add('body', beam([0.1, 0.2, -0.43], [0.29, REAR_R, REAR_Z - 0.02], 0.04, 0.04, { bevel: 0.01 }), MECH, {}, true);
++  b.add('body', rod([0.12, 0.34, -0.3], [0.28, 0.225, REAR_Z], 0.014), S.steel, {}, true);
++  b.add('body', coil([0.13, 0.333, -0.302], [0.25, 0.247, -0.323], 0.026, 0.0065), S.hazard, {}, true);
++  // Whip aerial
++  b.add('body', rod([-0.09, 0.32, -0.49], [-0.115, 0.68, -0.56], 0.006, 5, 0.003), DARK);
++  b.add('body', cylinder(0.013, 0.016, 0.04, 8), MECH, { at: [-0.09, 0.335, -0.492] });
++}
++
++function nose(b: ModelBuilder): void {
++  b.add('nose', hull([[0.2, 0.12], [0.5, 0.095], [0.6, 0.115], [0.6, 0.17], [0.46, 0.225], [0.2, 0.275]], 0.15, { bevel: 0.014, front: 0.86, top: 0.9 }), S.armorDark);
++  // Hood: raised centre plate, two bolted steps of bare chisel plate at the tip
++  b.add('nose', hull([[0.25, 0.25], [0.29, 0.285], [0.44, 0.245], [0.46, 0.2]], 0.105, { bevel: 0.01, front: 0.85, top: 0.8 }), S.armor);
++  b.add('nose', block(0.028, 0.014, 0.12, { bevel: 0.004 }), PALE, { at: [0, 0.27, 0.355], rot: [0.26, 0, 0] });
++  b.add('nose', hull([[0.42, 0.2], [0.57, 0.165], [0.6, 0.18], [0.55, 0.222], [0.44, 0.25]], 0.15, { bevel: 0.01, front: 0.8, top: 0.85 }), PALE);
++  b.add('nose', hull([[0.5, 0.085], [0.64, 0.08], [0.7, 0.115], [0.67, 0.15], [0.52, 0.185]], 0.165, { bevel: 0.012, front: 0.72, top: 0.88 }), PALE);
++  b.add('nose', bolts([[0.05, 0, 0]], 0.009), DARK, { at: [0, 0.234, 0.5], rot: [0.32, 0, 0] }, true);
++  b.add('nose', bolts([[0.055, 0, 0]], 0.009), DARK, { at: [0, 0.171, 0.595], rot: [0.28, 0, 0] }, true);
++  b.add('nose', fuse([0, 1].map((i) => [block(0.05, 0.02, 0.012, { bevel: 0.004 }), { at: [0, 0.116 - i * 0.026, 0.69 - i * 0.012] }])), S.frame);
++  // Lamps in dark cans on both cheeks
++  b.add('nose', turned([[0.014, 0], [0.024, 0.006], [0.026, 0.045], [0.021, 0.05], [0.018, 0.034], [0, 0.034]], 10), DARK, { at: [0.068, 0.235, 0.42], rot: [0.1, 0.1, 0] }, true);
++  b.add('nose', cylinder(0.018, 0.018, 0.01, 10, 0.003).rotateX(HALF_PI), S.lightWarm, { at: [0.072, 0.2315, 0.46], rot: [0.1, 0.1, 0] }, true);
++  // Tow bar
++  b.add('nose', horn([[0.06, 0.1, 0.62], [0.05, 0.07, 0.68], [0, 0.065, 0.7], [-0.05, 0.07, 0.68], [-0.06, 0.1, 0.62]], 0.009, 0.009, 6, 10), DARK);
++}
++
++function runningGear(b: ModelBuilder): void {
++  // Leading arms of the front axle
++  b.add('suspL', beam([0.09, 0.15, 0.2], [0.225, 0.13, 0.43], 0.034, 0.028, { bevel: 0.007 }), MECH, {}, 'suspR');
++  b.add('suspL', beam([0.08, 0.13, 0.46], [0.225, 0.13, 0.45], 0.03, 0.026, { bevel: 0.007 }), MECH, {}, 'suspR');
++  b.add('suspL', beam([0.085, 0.215, 0.27], [0.225, 0.2, 0.43], 0.026, 0.024, { bevel: 0.006 }), DARK, {}, 'suspR');
++  b.add('suspL', rod([0.085, 0.29, 0.25], [0.215, 0.17, 0.41], 0.012), S.steel, {}, 'suspR');
++  b.add('suspL', coil([0.098, 0.278, 0.266], [0.192, 0.191, 0.382], 0.023, 0.006), S.hazard, {}, 'suspR');
++  b.add('suspL', cylinder(0.026, 0.026, 0.05, 10, 0.006).rotateZ(HALF_PI), DARK, { at: [0.09, 0.15, 0.2] }, 'suspR');
++
++  for (const [part, wheel, x, r, z, w] of [['knuckle', 'wheelF', FRONT_X, FRONT_R, FRONT_Z, 0.15], ['rear', 'wheelR', REAR_X, REAR_R, REAR_Z, 0.18]] as const) {
++    const [spokes, well] = rim(r * 0.62, w * 0.98, 5);
++    const at: Vec3 = [x, r, z];
++    b.add(`${wheel}L`, mudTyre(r, w, part === 'rear' ? 11 : 10), S.rubber, { at }, `${wheel}R`);
++    b.add(`${wheel}L`, spokes, PALE, { at }, `${wheel}R`);
++    b.add(`${wheel}L`, well, DARK, { at }, `${wheel}R`);
++
++    // Upright, axle and an armoured shell that leaves the tread bare
++    const L = `${part}L`;
++    const R = `${part}R`;
++    const k = r / FRONT_R;
++    const outer = x + w / 2 + 0.02;
++    b.add(L, cylinder(0.05 * k, 0.05 * k, 0.03, 12, 0.006).rotateZ(HALF_PI), DARK, { at: [x - w / 2 + 0.005, r, z] }, R);
++    b.add(L, guard(r + 0.014, r + 0.038, -1.45, 0.3, w * 0.62, 5), S.armor, { at: [x + w * 0.16, r, z] }, R);
++    b.add(L, guard(r + 0.036, r + 0.047, -0.95, -0.1, w * 0.26, 3), PALE, { at: [x + w * 0.16, r, z] }, R);
++    b.add(L, beam([x - w / 2 - 0.004, r, z - 0.01], [x - w * 0.2, r * 2.09, z - 0.05], 0.018, 0.04, { bevel: 0.004 }), MECH, {}, R);
++    const q = (points: ReadonlyArray<readonly [number, number]>): Array<readonly [number, number]> => points.map(([a, c]) => [z + a * k, r + c * k]);
++    b.add(L, hull(q([[-0.175, 0.02], [-0.19, 0.07], [-0.12, 0.17], [0.03, 0.198], [0.1, 0.17], [0.075, 0.11], [-0.03, 0.06], [-0.1, -0.02], [-0.15, -0.03]]), 0.036, { bevel: 0.009 }), S.armor, { at: [outer, 0, 0] }, R);
++    b.add(L, hull(q([[-0.13, 0.065], [-0.1, 0.125], [-0.02, 0.155], [0.02, 0.125], [-0.055, 0.075], [-0.1, 0.035]]), 0.016, { bevel: 0.005 }), PALE, { at: [outer + 0.018, 0, 0] }, R);
++    b.add(L, fuse([0, 1].map((i) => [block(0.012, 0.034 * k, 0.012, { bevel: 0.003 }), { at: [outer + 0.026, r + (0.095 + i * 0.018) * k, z + (-0.078 + i * 0.03) * k], rot: [-0.7, 0, 0] }])), DARK, {}, R);
++  }
++
++  // Yellow roller bars on bent pipes ahead of the front wheels
++  const x = FRONT_X;
++  b.add('knuckleL', horn([[x - 0.09, FRONT_R, FRONT_Z], [x - 0.092, 0.13, FRONT_Z + 0.12], [x - 0.08, 0.115, FRONT_Z + 0.2]], 0.012, 0.011, 7, 8), PALE, {}, 'knuckleR');
++  b.add('knuckleL', horn([[x + 0.096, FRONT_R + 0.02, FRONT_Z - 0.01], [x + 0.1, 0.135, FRONT_Z + 0.12], [x + 0.08, 0.115, FRONT_Z + 0.2]], 0.012, 0.011, 7, 8), PALE, {}, 'knuckleR');
++  b.add('knuckleL', cylinder(0.021, 0.021, 0.15, 10, 0.004).rotateZ(HALF_PI), S.hazard, { at: [x, 0.115, FRONT_Z + 0.205] }, 'knuckleR');
++  b.add('knuckleL', fuse([-0.08, 0.08].map((dx) => [cylinder(0.0245, 0.0245, 0.018, 10, 0.004).rotateZ(HALF_PI), { at: [x + dx, 0.115, FRONT_Z + 0.205] }])), DARK, {}, 'knuckleR');
++}
++
++function turret(b: ModelBuilder): void {
++  const y = 0.545;
++  const T = 'turret';
++  // Slewing ring, pedestal and yoke
++  b.add(T, cylinder(0.075, 0.085, 0.035, 16, 0.008), DARK, { at: [0, 0.415, -0.27] });
++  b.add(T, cylinder(0.05, 0.062, 0.06, 12, 0.008), MECH, { at: [0, 0.455, -0.27] });
++  b.add(T, hull([[-0.34, 0.46], [-0.2, 0.46], [-0.17, 0.5], [-0.2, 0.57], [-0.32, 0.57], [-0.36, 0.5]], 0.022, { bevel: 0.006 }), S.hull, { at: [0.062, 0, 0] }, true);
++  b.add(T, cylinder(0.026, 0.026, 0.025, 10, 0.005).rotateZ(HALF_PI), DARK, { at: [0.076, y, -0.26] }, true);
++  // Flame projector: pressure drum, collars, long lance, heat-blued bell
++  b.add(T, turned([[0, -0.2], [0.032, -0.2], [0.05, -0.18], [0.056, -0.16], [0.056, -0.02], [0.046, 0]], 16), S.armor, { at: [0, y, -0.27] });
++  b.add(T, turned([[0, -0.255], [0.02, -0.25], [0.036, -0.235], [0.038, -0.205], [0.03, -0.195]], 14), DARK, { at: [0, y, -0.27] });
++  b.add(T, fuse([-0.13, -0.05].map((z) => [turned([[0.056, 0], [0.062, 0.004], [0.062, 0.018], [0.056, 0.022]], 16), { at: [0, y, -0.27 + z] }])), PALE);
++  b.add(T, turned([[0.046, 0], [0.042, 0.03], [0.03, 0.04], [0.03, 0.09], [0.036, 0.095], [0.036, 0.115], [0.021, 0.125], [0.019, 0.42]], 14), MECH, { at: [0, y, -0.27] });
++  b.add(T, fuse([0, 1, 2, 3].map((i) => [cylinder(0.029, 0.029, 0.012, 10, 0.003).rotateX(HALF_PI), { at: [0, y, -0.105 + i * 0.026] }])), DARK);
++  b.add(T, turned([[0.019, 0], [0.028, 0.012], [0.028, 0.03], [0.024, 0.04], [0.032, 0.075], [0.046, 0.12], [0.043, 0.128], [0.034, 0.118], [0.02, 0.07], [0, 0.065]], 14), HEAT, { at: [0, y, 0.195] });
++  b.add(T, turned([[0, 0], [0.014, 0.002], [0.01, 0.03], [0, 0.04]], 8), PILOT, { at: [0, y, 0.262] });
++  // Gas line and igniter under the lance
++  b.add(T, rod([0, y - 0.036, -0.16], [0, y - 0.034, 0.24], 0.0075, 6), S.brass);
++  b.add(T, fuse([0.02, 0.15].map((z) => [block(0.022, 0.048, 0.018, { bevel: 0.004 }), { at: [0, y - 0.02, z] }])), DARK);
++  // Fuel cells either side in armoured jackets
++  b.add(T, hull([[-0.44, 0.5], [-0.17, 0.495], [-0.14, 0.525], [-0.15, 0.585], [-0.4, 0.6], [-0.45, 0.57]], 0.07, { bevel: 0.016 }), S.armor, { at: [0.02, 0.012, 0], rot: [0, 0, -0.14] }, true);
++  b.add(T, turned([[0.022, 0], [0.03, 0.004], [0.03, 0.03], [0.024, 0.036], [0.02, 0.016], [0, 0.016]], 12), DARK, { at: [0.095, 0.55, -0.15] }, true);
++  b.add(T, hull([[-0.36, 0.585], [-0.24, 0.58], [-0.24, 0.602], [-0.36, 0.608]], 0.036, { bevel: 0.005 }), PALE, { at: [0.02, 0.012, 0], rot: [0, 0, -0.14] }, true);
++  b.add(T, block(0.014, 0.036, 0.13, { bevel: 0.005 }), S.hazard, { at: [0.133, 0.54, -0.29], rot: [0, 0, -0.14] }, true);
++  b.add(T, horn([[0.095, 0.55, -0.44], [0.085, 0.52, -0.5], [0.04, 0.5, -0.5], [0.01, 0.54, -0.49]], 0.012, 0.012, 6, 9), S.rubber, {}, true);
++  // Sight
++  b.add(T, block(0.034, 0.03, 0.07, { bevel: 0.008 }), DARK, { at: [0, 0.615, -0.31] });
++  b.add(T, block(0.02, 0.014, 0.008, { bevel: 0.003 }), S.lightRed, { at: [0, 0.617, -0.274] });
++}
++
++function legs(b: ModelBuilder): void {
++  const up = (x: number, y: number, z: number): Vec3 => [x, y + LEG_UP, z + LEG_Z];
++  b.add('pelvis', block(0.22, 0.1, 0.15, { bevel: 0.02, taper: [0.85, 0.9] }), DARK, { at: up(0, 0.46, -0.03) });
++  b.add('pelvis', cylinder(0.055, 0.055, 0.3, 14, 0.01).rotateZ(HALF_PI), MECH, { at: up(0, 0.46, 0) });
++  b.add('pelvis', block(0.1, 0.13, 0.03, { bevel: 0.01, taper: [1.3, 1] }), S.armor, { at: up(0, 0.41, -0.115), rot: [0.12, 0, 0] });
++
++  const thigh = hull([[-0.05, -0.02], [0.03, -0.04], [0.09, 0.09], [0.08, 0.19], [-0.01, 0.22], [-0.07, 0.15]], 0.12, { bevel: 0.018 });
++  b.add('thighL', beam(up(0.145, 0.46, 0), up(0.17, 0.29, 0.13), 0.095, 0.1, { bevel: 0.02 }), MECH, {}, 'thighR');
++  b.add('thighL', thigh, S.armor, { at: up(0.185, 0.3, 0.045), rot: [0.25, 0, 0], scale: [0.95, 0.95, 0.95] }, 'thighR');
++  b.add('thighL', block(0.07, 0.07, 0.02, { bevel: 0.007 }), PALE, { at: up(0.185, 0.415, 0.135), rot: [-0.15, 0, 0] }, 'thighR');
++  b.add('thighL', rod(up(0.12, 0.42, 0.04), up(0.13, 0.3, 0.12), 0.014), S.steel, {}, 'thighR');
++
++  b.add('shinL', cylinder(0.05, 0.05, 0.15, 12, 0.01).rotateZ(HALF_PI), DARK, { at: up(0.175, 0.29, 0.125) }, 'shinR');
++  b.add('shinL', beam(up(0.175, 0.29, 0.12), up(0.18, 0.1, 0), 0.085, 0.09, { bevel: 0.018 }), MECH, {}, 'shinR');
++  b.add('shinL', hull([[0.12, 0.35], [0.19, 0.31], [0.17, 0.22], [0.09, 0.11], [0.05, 0.12], [0.09, 0.23]], 0.135, { bevel: 0.014, top: 1.08 }), S.armor, { at: up(0.18, 0, 0) }, 'shinR');
++  b.add('shinL', hull([[0.17, 0.33], [0.205, 0.305], [0.195, 0.27], [0.165, 0.275]], 0.07, { bevel: 0.007 }), PALE, { at: up(0.18, 0, 0) }, 'shinR');
++  b.add('shinL', rod(up(0.18, 0.27, 0.05), up(0.18, 0.12, -0.05), 0.018), S.hazard, {}, 'shinR');
++  // Axle that carries the front wheel on the calf
++  b.add('shinL', cylinder(0.03, 0.03, 0.09, 10, 0.006).rotateZ(HALF_PI), DARK, { at: up(0.245, 0.24, 0.02) }, 'shinR');
++
++  b.add('footL', cylinder(0.04, 0.04, 0.13, 10, 0.008).rotateZ(HALF_PI), DARK, { at: up(0.18, 0.1, 0) }, 'footR');
++  b.add('footL', hull([[-0.1, 0], [0.09, 0], [0.09, 0.05], [0.03, 0.105], [-0.06, 0.1], [-0.11, 0.05]], 0.145, { bevel: 0.016, top: 0.82 }), S.hull, { at: up(0.18, 0, 0) }, 'footR');
++  b.add('footL', fuse([-0.04, 0.04].map((x) => [hull([[0.07, 0], [0.19, 0], [0.2, 0.025], [0.15, 0.06], [0.07, 0.068]], 0.068, { bevel: 0.01, front: 0.8 }), { at: up(0.18 + x, 0, 0) }])), MECH, {}, 'footR');
++  b.add('footL', hull([[0.0, 0.1], [0.05, 0.095], [0.115, 0.055], [0.11, 0.075], [0.04, 0.12]], 0.09, { bevel: 0.006 }), S.armor, { at: up(0.18, 0, 0) }, 'footR');
++}
++
++function arms(b: ModelBuilder): void {
++  const up = (x: number, y: number, z: number): Vec3 => [x, y + ARM_UP, z + ARM_Z];
++  // Shoulder, pauldron and upper arm
++  b.add('armL', cylinder(0.055, 0.055, 0.12, 14, 0.012).rotateZ(HALF_PI), DARK, { at: up(0.26, 0.92, 0) }, 'armR');
++  b.add('armL', hull([[-0.1, 0.9], [-0.095, 0.985], [-0.04, 1.03], [0.06, 1.025], [0.115, 0.97], [0.12, 0.88], [0.08, 0.9], [0, 0.93]], 0.15, { bevel: 0.02, top: 0.82 }), S.armor, { at: up(0.335, 0, 0), rot: [0, 0, -0.16] }, 'armR');
++  b.add('armL', hull([[-0.05, 1.02], [0.05, 1.018], [0.05, 1.045], [-0.04, 1.045]], 0.07, { bevel: 0.008 }), PALE, { at: up(0.335, 0, 0), rot: [0, 0, -0.16] }, 'armR');
++  b.add('armL', beam(up(0.32, 0.92, 0), up(ELBOW[0], ELBOW[1], ELBOW[2]), 0.07, 0.08, { bevel: 0.016 }), MECH, {}, 'armR');
++  b.add('armL', rod(up(0.32, 0.86, 0.05), up(0.36, 0.7, 0.02), 0.015), S.hazard, {}, 'armR');
++
++  // Forearm flamer
++  const x = ELBOW[0];
++  const y = ELBOW[1];
++  const G = 'gunL';
++  b.add(G, cylinder(0.045, 0.045, 0.12, 12, 0.01).rotateZ(HALF_PI), DARK, { at: up(x, y, ELBOW[2]) }, 'gunR');
++  b.add(G, hull([[-0.13, y - 0.05], [0.13, y - 0.055], [0.17, y - 0.02], [0.14, y + 0.04], [-0.02, y + 0.06], [-0.14, y + 0.03]], 0.1, { bevel: 0.018 }), S.hull, { at: up(x, 0, 0) }, 'gunR');
++  b.add(G, hull([[-0.1, y + 0.03], [0.1, y + 0.015], [0.13, y + 0.03], [0.06, y + 0.075], [-0.08, y + 0.08]], 0.12, { bevel: 0.014, top: 0.75 }), S.armor, { at: up(x, 0, 0) }, 'gunR');
++  b.add(G, turned([[0, 0], [0.035, 0], [0.035, 0.03], [0.027, 0.04], [0.025, 0.14], [0.034, 0.15], [0.034, 0.17], [0.03, 0.18], [0.043, 0.235], [0.039, 0.24], [0.024, 0.19], [0, 0.185]], 12), SCORCHED, { at: up(x, y - 0.005, 0.14) }, 'gunR');
++  b.add(G, fuse([0, 1, 2].map((i) => [cylinder(0.033, 0.033, 0.013, 10, 0.003).rotateX(HALF_PI), { at: up(x, y - 0.005, 0.2 + i * 0.027) }])), DARK, {}, 'gunR');
++  b.add(G, sphere(0.016, 8), PILOT, { at: up(x, y - 0.005, 0.33) }, 'gunR');
++  b.add(G, turned([[0, 0], [0.024, 0.004], [0.03, 0.018], [0.03, 0.15], [0.024, 0.165], [0, 0.17]], 10), S.hazard, { at: up(x + 0.075, y, -0.09) }, 'gunR');
++  b.add(G, horn([up(x + 0.07, y, 0.07), up(x + 0.06, y - 0.01, 0.13), up(x + 0.02, y - 0.01, 0.17)], 0.01, 0.01, 6), S.rubber, {}, 'gunR');
++}
+diff --git a/src/render3d/models/terran/wheels.ts b/src/render3d/models/terran/wheels.ts
+new file mode 100644
+index 0000000..c6f89bf
+--- /dev/null
++++ b/src/render3d/models/terran/wheels.ts
+@@ -0,0 +1,212 @@
++import { BufferAttribute, BufferGeometry, ExtrudeGeometry, Path, Shape, Vector2 } from 'three';
++import { block, cylinder, lathe, type Placement, type Vec3 } from '../../kit';
++import { between, distance, fuse, HALF_PI } from './parts';
++
++/** Running gear and drilled or lofted panels shared by the Hellion and the Cyclone. */
++
++type Piece = readonly [BufferGeometry, Placement?];
++type Outline = ReadonlyArray<readonly [number, number]>;
++
++function flat(positions: number[], edge?: number[]): BufferGeometry {
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
++  geometry.setAttribute('edge', new BufferAttribute(edge ? new Float32Array(edge) : new Float32Array(positions.length / 3), 1));
++  geometry.computeVertexNormals();
++  return geometry;
++}
++
++/** Small block standing on y = 0 without a base: tread lugs, ribs, slats. `top` narrows the outer face. */
++export function lug(w: number, h: number, d: number, top = 0.72): BufferGeometry {
++  const x = w / 2;
++  const z = d / 2;
++  const a: Vec3[] = [[-x, 0, -z], [x, 0, -z], [x, 0, z], [-x, 0, z]];
++  const b: Vec3[] = a.map(([px, , pz]) => [px * (1 - (1 - top) * (d / Math.max(w, d))), h, pz * top]);
++  const out: number[] = [...b[0], ...b[2], ...b[1], ...b[0], ...b[3], ...b[2]];
++  for (let i = 0; i < 4; i++) {
++    const j = (i + 1) % 4;
++    out.push(...a[i], ...b[j], ...a[j], ...a[i], ...b[i], ...b[j]);
++  }
++  return flat(out);
++}
++
++/** Fat off-road tyre around the X axis: rounded carcass, V tread and shoulder blocks on both sides. */
++export function mudTyre(r: number, w: number, rows = 12): BufferGeometry {
++  const h = w / 2;
++  const c = r * 0.9;
++  const pieces: Piece[] = [[lathe([
++    [r * 0.6, -h * 0.72], [r * 0.7, -h * 0.94], [c * 0.93, -h * 0.94], [c, -h * 0.62], [c, h * 0.62], [c * 0.93, h * 0.94], [r * 0.7, h * 0.94], [r * 0.6, h * 0.72],
++  ], 18, true).rotateZ(HALF_PI)]];
++  const bar = lug(w * 0.5, r * 0.115, r * 0.17);
++  const shoulder = lug(r * 0.15, r * 0.09, r * 0.24, 0.8);
++  for (let i = 0; i < rows; i++) {
++    for (const side of [1, -1]) {
++      const a = ((i + (side > 0 ? 0 : 0.5)) / rows) * Math.PI * 2;
++      const at = (radius: number, x: number): Vec3 => [x, Math.cos(a) * radius, Math.sin(a) * radius];
++      pieces.push([fuse([[bar, { rot: [0, side * 0.42, 0] }]]), { at: at(c * 0.985, side * w * 0.235), rot: [a, 0, 0] }]);
++      pieces.push([fuse([[shoulder, { rot: [0, 0, -side * 1.05] }]]), { at: at(c * 0.935, side * h * 0.8), rot: [a, 0, 0] }]);
++    }
++  }
++  return fuse(pieces);
++}
++
++/** Dished steel rim around the X axis with its face toward +X. Returns [rim, dark well behind the spokes]. */
++export function rim(r: number, w: number, spokes = 6): [BufferGeometry, BufferGeometry] {
++  const h = w / 2;
++  const arm = block(w * 0.14, r * 0.66, r * 0.2, { bevel: r * 0.04, taper: [1, 1.5] });
++  const nut = lug(r * 0.13, w * 0.04, r * 0.13, 0.8).rotateZ(-HALF_PI);
++  const pieces: Piece[] = [
++    [lathe([[r, h * 0.55], [r * 1.02, h * 0.96], [r * 0.93, h], [r * 0.84, h * 0.86], [r * 0.82, h * 0.4]], 16, true).rotateZ(-HALF_PI)],
++    [lathe([[r * 0.36, h * 0.3], [r * 0.34, h * 0.8], [r * 0.26, h * 0.92], [r * 0.15, h * 0.92], [r * 0.13, h * 1.06], [0, h * 1.06]], 12, true).rotateZ(-HALF_PI)],
++  ];
++  for (let i = 0; i < spokes; i++) {
++    const a = (i / spokes) * Math.PI * 2;
++    pieces.push([arm, { at: [h * 0.62, Math.cos(a) * r * 0.56, Math.sin(a) * r * 0.56], rot: [a, 0, 0] }]);
++    pieces.push([nut, { at: [h * 0.94, Math.cos(a + 0.5) * r * 0.21, Math.sin(a + 0.5) * r * 0.21] }]);
++  }
++  const well = lathe([[r * 1.01, -h * 0.9], [r * 1.01, h * 0.5], [r * 0.8, h * 0.34], [0, h * 0.34]], 16, true).rotateZ(-HALF_PI);
++  // Inner face: drum and hub flange
++  const back = lathe([[0, -h * 0.6], [r * 0.5, -h * 0.6], [r * 0.55, -h * 0.5], [r * 0.9, -h * 0.45], [r, -h * 0.85]], 16, true).rotateZ(-HALF_PI);
++  // Brake disc and mounting flange, seen when the wheel is turned inside out
++  pieces.push([lathe([[r * 0.24, -h * 0.62], [r * 0.24, -h * 0.72], [r * 0.52, -h * 0.72], [r * 0.52, -h * 0.62]], 14, true).rotateZ(-HALF_PI)]);
++  return [fuse(pieces), fuse([[well], [back]])];
++}
++
++/** Coil spring from a to b. */
++export function coil(a: Vec3, b: Vec3, r: number, wire: number, turns = 4): BufferGeometry {
++  const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
++  const SIDES = 8;
++  const TUBE = 4;
++  const steps = turns * SIDES;
++  const point = (i: number, k: number): Vec3 => {
++    const t = (i / SIDES) * Math.PI * 2;
++    const q = (k / TUBE) * Math.PI * 2;
++    const radius = r + Math.cos(q) * wire;
++    return [Math.cos(t) * radius, Math.sin(t) * radius, (i / steps - 0.5) * length + Math.sin(q) * wire];
++  };
++  const out: number[] = [];
++  for (let i = 0; i < steps; i++) {
++    for (let k = 0; k < TUBE; k++) {
++      out.push(...point(i, k), ...point(i + 1, k), ...point(i + 1, k + 1), ...point(i, k), ...point(i + 1, k + 1), ...point(i, k + 1));
++    }
++  }
++  const dx = b[0] - a[0];
++  const dy = b[1] - a[1];
++  const dz = b[2] - a[2];
++  return fuse([[flat(out), {
++    at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
++    rot: [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0],
++  }]]);
++}
++
++/** Skin over cross-sections with equal point counts, back to front, each going counter-clockwise seen from the front. */
++export function loft(rings: ReadonlyArray<ReadonlyArray<Vec3>>, caps = true): BufferGeometry {
++  const n = rings[0].length;
++  const out: number[] = [];
++  for (let i = 0; i < rings.length - 1; i++) {
++    for (let k = 0; k < n; k++) {
++      const a = rings[i][k];
++      const b = rings[i][(k + 1) % n];
++      const c = rings[i + 1][(k + 1) % n];
++      const d = rings[i + 1][k];
++      out.push(...a, ...b, ...c, ...a, ...c, ...d);
++    }
++  }
++  if (caps) {
++    for (let k = 1; k < n - 1; k++) {
++      const f = rings[rings.length - 1];
++      out.push(...f[0], ...f[k], ...f[k + 1]);
++      const r = rings[0];
++      out.push(...r[0], ...r[k + 1], ...r[k]);
++    }
++  }
++  return flat(out);
++}
++
++/** Half-round section across X at depth z, from the left sill over the roof to the right sill. */
++export function archRing(z: number, halfWidth: number, base: number, height: number, points = 7): Vec3[] {
++  return Array.from({ length: points }, (_, k) => {
++    const a = (k / (points - 1)) * Math.PI;
++    return [Math.cos(a) * halfWidth, base + Math.sin(a) * height, z] as const;
++  });
++}
++
++/** Thin bar without chamfers. */
++function strut(a: Vec3, b: Vec3, r: number): Piece {
++  return [cylinder(r, r, distance(a, b) + r * 0.8, 5, 0).rotateX(HALF_PI), between(a, b)];
++}
++
++/** Struts along chosen ridges (`along`) and hoops (`across`) of lofted rings: canopy frames. */
++export function framework(rings: ReadonlyArray<ReadonlyArray<Vec3>>, along: readonly number[], across: readonly number[], r: number): BufferGeometry {
++  const pieces: Piece[] = [];
++  for (const k of along) for (let i = 0; i < rings.length - 1; i++) pieces.push(strut(rings[i][k], rings[i + 1][k], r));
++  for (const i of across) for (let k = 0; k < rings[i].length - 1; k++) pieces.push(strut(rings[i][k], rings[i][k + 1], r));
++  return fuse(pieces);
++}
++
++/** Plate facing +Z with six-sided holes right through it. */
++export function drilled(outline: Outline, holes: Outline, holeRadius: number, depth: number): BufferGeometry {
++  const shape = new Shape(outline.map(([x, y]) => new Vector2(x, y)));
++  for (const [x, y] of holes) {
++    const path = new Path();
++    path.setFromPoints(Array.from({ length: 6 }, (_, i) => {
++      const a = -(i / 6) * Math.PI * 2 + Math.PI / 6;
++      return new Vector2(x + Math.cos(a) * holeRadius, y + Math.sin(a) * holeRadius);
++    }));
++    shape.holes.push(path);
++  }
++  const geometry = new ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 });
++  geometry.translate(0, 0, -depth / 2);
++  geometry.setAttribute('edge', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1));
++  return geometry;
++}
++
++/** Curved band around the X axis from angle a0 to a1 (0 = up, positive toward +Z): mudguards. */
++export function guard(r0: number, r1: number, a0: number, a1: number, w: number, steps = 5): BufferGeometry {
++  const out: number[] = [];
++  const edge: number[] = [];
++  const h = w / 2;
++  const e = Math.min((r1 - r0) * 0.45, w * 0.1);
++  // Section: chamfered outside, flat inside
++  const section: Outline = [[-h, r0], [-h, r1 - e], [-h + e, r1], [h - e, r1], [h, r1 - e], [h, r0]];
++  const at = (k: number, i: number): Vec3 => {
++    const [x, r] = section[k % section.length];
++    const a = a0 + ((a1 - a0) * i) / steps;
++    return [x, Math.cos(a) * r, Math.sin(a) * r];
++  };
++  for (let i = 0; i < steps; i++) {
++    for (let k = 0; k < section.length; k++) {
++      out.push(...at(k, i), ...at(k + 1, i + 1), ...at(k + 1, i), ...at(k, i), ...at(k, i + 1), ...at(k + 1, i + 1));
++      const chamfer = k === 1 || k === 3 ? 1 : 0;
++      for (let q = 0; q < 6; q++) edge.push(chamfer);
++    }
++  }
++  for (let k = 1; k < section.length - 1; k++) {
++    out.push(...at(0, 0), ...at(k, 0), ...at(k + 1, 0), ...at(0, steps), ...at(k + 1, steps), ...at(k, steps));
++    for (let q = 0; q < 6; q++) edge.push(0);
++  }
++  return flat(out, edge);
++}
++
++/** Raised frame facing +Z: `outer` with a matching opening `inner`, chamfered in front and behind. */
++export function bezel(outer: Outline, inner: Outline, depth: number, bevel: number): BufferGeometry {
++  const n = outer.length;
++  const out: number[] = [];
++  const edge: number[] = [];
++  const h = depth / 2;
++  const mix = (k: number, t: number): readonly [number, number] => [outer[k][0] + (inner[k][0] - outer[k][0]) * t, outer[k][1] + (inner[k][1] - outer[k][1]) * t];
++  const width = Math.hypot(outer[0][0] - inner[0][0], outer[0][1] - inner[0][1]);
++  const e = Math.min(0.4, bevel / width);
++  const section: ReadonlyArray<readonly [number, number, number]> = [[0, -h, 0], [0, h - bevel, 1], [e, h, 0], [1 - e, h, 1], [1, h - bevel, 0], [1, -h, 0]];
++  const at = (k: number, i: number): Vec3 => {
++    const [t, z] = section[i];
++    const [x, y] = mix(k % n, t);
++    return [x, y, z];
++  };
++  for (let k = 0; k < n; k++) {
++    for (let i = 0; i < section.length - 1; i++) {
++      out.push(...at(k, i), ...at(k + 1, i), ...at(k + 1, i + 1), ...at(k, i), ...at(k + 1, i + 1), ...at(k, i + 1));
++      for (let q = 0; q < 6; q++) edge.push(section[i][2]);
++    }
++  }
++  return flat(out, edge);
++}

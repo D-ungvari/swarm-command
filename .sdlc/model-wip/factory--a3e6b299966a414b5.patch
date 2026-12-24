@@ -1,0 +1,501 @@
+diff --git a/src/render3d/models/structures/terran/factory.ts b/src/render3d/models/structures/terran/factory.ts
+index 2e29bb0..552f0f5 100644
+--- a/src/render3d/models/structures/terran/factory.ts
++++ b/src/render3d/models/structures/terran/factory.ts
+@@ -1,132 +1,386 @@
+-import { block, cylinder, lathe, ModelBuilder, plate, S, type Model } from '../../../kit';
+-import { blink, bolts, chip, digits, hazard, loft, radial, railing, Rig, rod, roofPlate, slab, T, vent } from './parts';
++import { BufferAttribute, BufferGeometry } from 'three';
++import { block, cylinder, lathe, ModelBuilder, plate, S, smooth, tint, type Model, type Surface, type Vec3 } from '../../../kit';
++import { chip, digits, dish, loft, radial, Rig, rod, slab, stripes, T, vent } from './parts';
+ 
+-/** Heavy assembly bay: an open roof pit under a travelling gantry, twin smokestacks and a wide vehicle door. */
++const ORANGE = tint(S.hazard, 0xc8741a, { metal: 0.35, rough: 0.5 });
++const LED = tint(S.lightGreen, 0x2cff6a, { glow: 1.1 });
++const BEAM = tint(S.lightWarm, 0xfff0d0, { glow: 1.6 });
++/** Tunnel lining that seems lit by the furnace behind it. */
++const LINING = tint(S.steel, 0xc06a24, { glow: 0.55 });
++const LEG = tint(S.steel, 0x525960, { metal: 0.7 });
++const DECK = tint(S.steel, 0x565c63);
++/** Tread nearest the opening, warmed by the light inside. */
++const TREAD_LIT = tint(S.hull, 0xc79a66, { metal: 0.4, glow: 0.06 });
++const TREAD = tint(S.hull, 0x9c9182, { metal: 0.5 });
++
++/** Corner towers stand at +-TOWER, the roof deck lies at ROOF. */
++const TOWER = 0.93;
++const ROOF = 1.2;
++const RAMP_TILT = Math.atan2(0.32, 0.72);
++
++/** Cut-corner picture frame lying flat, with a chamfered top rim. Bottom at y = 0. */
++function rim(w: number, d: number, corner: number, thick: number, h: number, bevel = 0.025): BufferGeometry {
++  const ring = (inset: number, y: number): number[][] => {
++    const x = w / 2 - inset;
++    const z = d / 2 - inset;
++    const c = corner - inset * 0.586;
++    return [[-x + c, y, z], [x - c, y, z], [x, y, z - c], [x, y, -z + c], [x - c, y, -z], [-x + c, y, -z], [-x, y, -z + c], [-x, y, z - c]];
++  };
++  const rings = [ring(0, 0), ring(0, h - bevel), ring(bevel, h), ring(thick - bevel, h), ring(thick, h - bevel), ring(thick, 0)];
++  const out: number[] = [];
++  const edge: number[] = [];
++  for (let k = 0; k < rings.length - 1; k++) {
++    for (let i = 0; i < 8; i++) {
++      const j = (i + 1) % 8;
++      out.push(...rings[k][i], ...rings[k][j], ...rings[k + 1][j], ...rings[k][i], ...rings[k + 1][j], ...rings[k + 1][i]);
++      const e = k === 1 || k === 3 ? 1 : 0;
++      edge.push(e, e, e, e, e, e);
++    }
++  }
++  const geometry = new BufferGeometry();
++  geometry.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
++  geometry.computeVertexNormals();
++  geometry.setAttribute('edge', new BufferAttribute(new Float32Array(edge), 1));
++  return geometry;
++}
++
++/** Bolt head on a wall that faces local +Z. */
++function stud(f: Rig, at: Vec3, size = 0.02, surface: Surface = T.pale, lean = 0): void {
++  f.add(rod(size, 0.024, 5, size * 0.8), surface, at, [Math.PI / 2 - lean, 0, 0]);
++}
++
++/** Armoured corner tower: dark leg, pale collar, team-coloured cap with three clamp louvres on the inner edge. */
++function tower(r: Rig, sx: 1 | -1, sz: 1 | -1, claws: string): void {
++  const t = r.frame([TOWER * sx, 0, TOWER * sz]);
++  t.add(loft([[0, 0.86, 0.86, 0.1], [0.05, 0.86, 0.86, 0.1], [0.1, 0.78, 0.78, 0.08]]), S.steel);
++  t.add(loft([[0.06, 0.72, 0.72, 0.06], [0.66, 0.74, 0.74, 0.06]]), LEG);
++  t.add(loft([[0.6, 0.78, 0.78, 0.06], [0.665, 0.89, 0.89, 0.08], [0.715, 0.89, 0.89, 0.08], [1.03, 0.85, 0.85, 0.08]]), S.hull);
++  t.add(loft([[0.985, 0.865, 0.865, 0.08], [1.02, 0.865, 0.865, 0.08]]), T.black);
++  t.add(loft([
++    [1.01, 0.9, 0.9, 0.09], [1.035, 0.93, 0.93, 0.1], [1.12, 0.92, 0.92, 0.1],
++    [1.335, 0.735, 0.735, 0.08, -0.07 * sx, -0.07 * sz], [1.375, 0.67, 0.67, 0.07, -0.07 * sx, -0.07 * sz],
++  ]), S.armor);
++
++  // Side toward the front or the back: team plate with an inset panel, control box and work light below
++  const f = t.frame([0, 0, 0], sz > 0 ? 0 : Math.PI);
++  const inner = -sx * sz; // local X direction of the building's middle
++  f.add(plate([[-0.31, 0], [0.31, 0], [0.35, 0.08], [0.31, 0.36], [-0.31, 0.36], [-0.35, 0.08]], 0.06, 0.016), S.armor, [0, 0.68, 0.44], [-0.06, 0, 0]);
++  f.add(plate([[-0.22, 0], [0.22, 0], [0.25, 0.07], [0.21, 0.25], [-0.21, 0.25], [-0.25, 0.07]], 0.03, 0.004), T.black, [0, 0.73, 0.461], [-0.06, 0, 0]);
++  f.add(plate([[-0.2, 0], [0.2, 0], [0.23, 0.065], [0.195, 0.22], [-0.195, 0.22], [-0.23, 0.065]], 0.04, 0.012), S.armor, [0, 0.745, 0.466], [-0.06, 0, 0]);
++  f.add(plate([[-0.18, 0], [0.18, 0], [0.18, 0.3], [0.1, 0.38], [-0.18, 0.38]], 0.04, 0.012), T.mid, [-0.04 * inner, 0.15, 0.37]);
++  f.add(chip(0.16, 0.05, 0.012), T.black, [-0.04 * inner, 0.44, 0.392]).add(chip(0.18, 0.014, 0.03), S.steel, [-0.04 * inner, 0.45, 0.405]);
++  f.add(block(0.055, 0.42, 0.04, { bevel: 0.01 }), ORANGE, [0.24 * inner, 0.36, 0.365]);
++  f.add(block(0.06, 0.2, 0.04, { bevel: 0.01 }), T.black, [0.17 * inner, 0.3, 0.375]);
++  f.add(chip(0.026, 0.14, 0.02), LED, [0.17 * inner, 0.3, 0.4]);
++  for (const y of [0.2, 0.26, 0.32]) f.add(chip(0.2, 0.014, 0.02), S.gunmetal, [-0.04 * inner, y, 0.392]);
++  // Leg structure on both outer sides: corner post, kick plate, hydraulic strut
++  for (const [h, side] of [[f, -inner], [t.frame([0, 0, 0], (Math.PI / 2) * sx), sx * sz]] as const) {
++    h.add(block(0.09, 0.5, 0.05, { bevel: 0.014 }), S.steel, [0.325 * side, 0.36, 0.365]);
++    h.add(block(0.62, 0.075, 0.05, { bevel: 0.016 }), S.steel, [0, 0.135, 0.375]);
++    for (const x of [-0.24, 0, 0.24]) stud(h, [x, 0.135, 0.405], 0.016);
++    h.add(rod(0.024, 0.26, 7), T.pale, [0.18 * side, 0.42, 0.405]).add(rod(0.034, 0.16, 8), S.gunmetal, [0.18 * side, 0.3, 0.405]);
++    h.add(chip(0.09, 0.05, 0.07), S.gunmetal, [0.18 * side, 0.56, 0.4]);
++  }
++  // Outer flank: armoured window over a light bar
++  const g = t.frame([0, 0, 0], (Math.PI / 2) * sx);
++  g.add(block(0.62, 0.05, 0.05, { bevel: 0.012 }), S.steel, [0, 0.98, 0.425]);
++  g.add(plate([[-0.17, 0], [0.17, 0], [0.14, 0.24], [-0.14, 0.24]], 0.05, 0.014), S.steel, [0, 0.725, 0.435], [-0.06, 0, 0]);
++  g.add(plate([[-0.125, 0], [0.125, 0], [0.105, 0.17], [-0.105, 0.17]], 0.02, 0.003), S.glass, [0, 0.76, 0.458], [-0.06, 0, 0]);
++  for (const s of [1, -1]) g.add(block(0.09, 0.24, 0.03, { bevel: 0.01 }), T.pale, [0.29 * s, 0.85, 0.435], [-0.06, 0, 0]);
++  g.add(chip(0.36, 0.034, 0.02), T.black, [0, 0.69, 0.442]).add(chip(0.32, 0.022, 0.02), BEAM, [0, 0.69, 0.447]);
++  g.add(plate([[-0.24, 0], [0.24, 0], [0.24, 0.4], [-0.24, 0.4]], 0.04, 0.012), T.mid, [0, 0.13, 0.365]);
++  g.add(block(0.055, 0.42, 0.04, { bevel: 0.01 }), ORANGE, [0.29, 0.36, 0.36]).add(chip(0.4, 0.014, 0.02), S.gunmetal, [0, 0.33, 0.388]);
++
++  // Chamfered shoulders: raised panels with corner bolts
++  for (const [s, turn] of [[f, inner], [g, -sx * sz]] as const) {
++    s.add(chip(0.555, 0.02, 0.175), T.black, [0, 1.216, 0.378], [0.88, 0, 0]);
++    s.add(slab(0.38, 0.05, 0.165, 0.022, 0.014), S.armor, [-0.08 * turn, 1.224, 0.385], [0.88, 0, 0]);
++    s.add(slab(0.135, 0.05, 0.165, 0.022, 0.014), S.armorDark, [0.2 * turn, 1.224, 0.385], [0.88, 0, 0]);
++    for (const x of [-0.035, 0, 0.035]) s.add(chip(0.014, 0.012, 0.1), T.black, [0.2 * turn + x, 1.241, 0.406], [0.88, 0, 0]);
++    s.add(chip(0.1, 0.012, 0.03), S.gunmetal, [-0.08 * turn, 1.21, 0.438], [0.88, 0, 0]).add(chip(0.07, 0.012, 0.03), T.mark, [-0.2 * turn, 1.283, 0.383], [0.88, 0, 0]);
++    for (const x of [-0.33, 0.33]) s.add(rod(0.028, 0.03, 6, 0.02), T.pale, [x, 1.165, 0.425], [0.88, 0, 0]);
++    for (const x of [-0.2, 0, 0.2]) s.add(chip(0.07, 0.045, 0.03), S.gunmetal, [x, 1.08, 0.465]);
++  }
++  // Top: machine bed under the louvres and a service hatch on the outer half
++  const top = t.frame([-0.07 * sx, 1.375, -0.07 * sz]);
++  top.add(slab(0.36, 0.025, 0.56, 0.05, 0.01), S.gunmetal, [-0.11 * sx, 0.006, 0]);
++  top.add(chip(0.1, 0.012, 0.5), T.black, [-0.2 * sx, 0.02, 0]);
++  r.on('heat').add(chip(0.06, 0.012, 0.44), T.furnace, [(TOWER - 0.07 - 0.2) * sx, 1.4, (TOWER - 0.07) * sz]);
++  if (sz < 0) {
++    // Service hatch
++    top.add(slab(0.2, 0.035, 0.28, 0.04, 0.012), S.armorDark, [0.19 * sx, 0.012, 0.1 * sz]);
++    top.add(chip(0.02, 0.02, 0.12), T.pale, [0.16 * sx, 0.036, 0.1 * sz]).add(cylinder(0.02, 0.02, 0.2, 6), S.gunmetal, [0.29 * sx, 0.02, 0.1 * sz], [Math.PI / 2, 0, 0]);
++  } else {
++    // Round vent and a beacon
++    top.add(lathe([[0.115, 0], [0.115, 0.03], [0.095, 0.045], [0.08, 0.045], [0.075, 0.01]], 16, true), S.steel, [0.19 * sx, 0, 0.1 * sz]);
++    top.add(rod(0.08, 0.012, 14), T.black, [0.19 * sx, 0.008, 0.1 * sz]);
++    for (const x of [-0.04, 0, 0.04]) top.add(chip(0.014, 0.014, 0.14), S.gunmetal, [(0.19 + x) * sx, 0.03, 0.1 * sz]);
++  }
++  // Lifting eyes at the outer corners
++  for (const z of [-0.29, 0.29]) top.add(chip(0.05, 0.05, 0.03), S.steel, [0.285 * sx, 0.015, z]);
++  top.add(chip(0.15, 0.012, 0.035), T.mark, [0.19 * sx, 0.004, -0.14 * sz]).add(chip(0.15, 0.012, 0.035), T.mark, [0.19 * sx, 0.004, -0.2 * sz]);
++  top.add(rod(0.038, 0.54, 8), S.steel, [-0.09 * sx, 0.03, 0], [Math.PI / 2, 0, 0]);
++  top.add(chip(0.3, 0.008, 0.012), T.black, [0.17 * sx, 0.001, -0.06 * sz]).add(chip(0.012, 0.008, 0.6), T.black, [0.075 * sx, 0.001, 0]);
++  const finger = plate([[-0.03, -0.02], [0.045, -0.02], [0.085, 0.05], [0.17, 0.06], [0.22, 0.03], [0.245, -0.08], [0.3, -0.08], [0.295, 0.055], [0.225, 0.125], [0.08, 0.135], [-0.02, 0.07]], 0.085, 0.016);
++  const c = r.on(claws).frame([(TOWER - 0.16) * sx, 1.405, (TOWER - 0.07) * sz], sx > 0 ? Math.PI : 0);
++  for (const z of [-0.17, 0, 0.17]) {
++    c.add(finger, T.pale, [0, 0, z]);
++    c.add(chip(0.07, 0.012, 0.04), S.gunmetal, [0.14, 0.132, z], [0, 0, -0.07]);
++    c.add(chip(0.06, 0.05, 0.12), S.gunmetal, [0.005, 0.0, z]);
++  }
++}
++
++/** Loading ramp running down toward local +Z, with treads, arrows and warning-striped flaps. */
++function ramp(f: Rig): void {
++  const at = (x: number, u: number, h: number): Vec3 => [x, 0.355 - 0.32 * u + h * Math.cos(RAMP_TILT), 0.74 + 0.72 * u + h * Math.sin(RAMP_TILT)];
++  const tilt: Vec3 = [RAMP_TILT, 0, 0];
++  f.add(block(0.88, 0.05, 0.78, { bevel: 0.012 }), S.gunmetal, at(0, 0.5, 0), tilt);
++  const arrow = plate([[-0.085, 0.045], [0, -0.06], [0.085, 0.045]], 0.014, 0.003);
++  for (const u of [0.11, 0.37, 0.63]) {
++    f.add(block(0.56, 0.035, 0.185, { bevel: 0.01 }), u < 0.2 ? TREAD_LIT : TREAD, at(0, u, 0.035), tilt);
++    f.add(arrow, S.armor, at(0, u, 0.057), [RAMP_TILT - Math.PI / 2, 0, 0]);
++    for (const x of [-0.23, 0.23]) f.add(rod(0.014, 0.012, 5), S.gunmetal, at(x, u, 0.056), tilt);
++  }
++  f.add(block(0.62, 0.045, 0.17, { bevel: 0.014, taper: [0.92, 0.8] }), S.hull, at(0, 0.885, 0.035), tilt);
++  for (const x of [-0.2, 0, 0.2]) f.add(rod(0.024, 0.016, 8, 0.018), S.gunmetal, at(x, 0.885, 0.062), tilt);
++  const flap = stripes(0.74, 0.12, 6).rotateY(Math.PI / 2);
++  for (const s of [1, -1]) {
++    f.add(block(0.13, 0.03, 0.76, { bevel: 0.008 }), ORANGE, at(0.365 * s, 0.5, 0.04), tilt);
++    f.add(flap, T.black, at(0.365 * s, 0.5, 0.0565), tilt);
++    f.add(block(0.03, 0.05, 0.78, { bevel: 0.008 }), S.steel, at(0.43 * s, 0.5, 0.045), tilt);
++    f.add(rod(0.035, 0.1, 8), S.gunmetal, at(0.36 * s, 0, 0.03), [0, 0, Math.PI / 2]);
++    // Stabiliser leg beside the ramp
++    f.add(block(0.075, 0.5, 0.11, { bevel: 0.018, taper: [1, 1.25] }), T.pale, [0.5 * s, 0.36, 1.12], [-0.62, 0, 0]);
++    f.add(cylinder(0.05, 0.05, 0.1, 10), S.gunmetal, [0.5 * s, 0.17, 1.27], [0, 0, Math.PI / 2]);
++    f.add(block(0.11, 0.07, 0.2, { bevel: 0.02, taper: [0.8, 0.6] }), S.steel, [0.5 * s, 0.05, 1.3]);
++  }
++}
++
++/** Four armoured corner towers round a low machine hall, open below, with loading ramps in front and on the west side. */
+ export function factory(): Model {
+   const b = new ModelBuilder();
+   b.part('body')
+-    .part('gantry', [-0.3, 1.5, 0]).part('trolley', [-0.3, 1.52, 0], 'gantry').part('hook', [-0.3, 1.45, 0], 'trolley')
+-    .part('weld', [-0.3, 0.86, 0], 'hook')
+-    .part('door', [-0.3, 0.72, 1.2]).part('stackGlow', [1.02, 2.0, -0.6]).part('lamps', [0, 1.3, 0])
+-    .part('flywheel', [1.35, 0.55, 0.42]).part('hull', [-0.3, 0.7, 0]);
++    .part('clawNW', [-0.77, 1.405, -0.86]).part('clawNE', [0.77, 1.405, -0.86]).part('clawSW', [-0.77, 1.405, 0.86]).part('clawSE', [0.77, 1.405, 0.86])
++    .part('heat', [0, 1.4, 0])
++    .part('lidA', [-0.31, 1.4, -0.86]).part('lidB', [0, 1.4, -0.86]).part('lidC', [0.31, 1.4, -0.86])
++    .part('press', [0, 1.3, 0.48]).part('pit', [0, 1.22, 0.48])
++    .part('dish', [0.46, 1.9, 0.08]).part('mast', [0.64, 1.86, -0.2])
++    .part('fan', [-1.44, 0.34, 0.93]).part('hull', [0, 0.4, 0.4]).part('arms', [0, 0.72, 0.86]).part('weld', [0, 0.52, 0.84]);
+   const r = new Rig(b, 'body');
+-  const px = -0.3; // pit centre
+ 
+-  r.add(loft([[0, 2.74, 2.72, 0.3], [0.1, 2.74, 2.72, 0.3], [0.15, 2.64, 2.62, 0.28]]), S.gunmetal);
+-  // Bay walls around an open pit
++  tower(r, -1, -1, 'clawNW');
++  tower(r, 1, -1, 'clawNE');
++  tower(r, -1, 1, 'clawSW');
++  tower(r, 1, 1, 'clawSE');
++
++  // Tunnel under the hall: floor, warm lining and lamps, open to the south and west
++  r.add(chip(1.12, 0.34, 1.5), S.frame, [0, 0.18, 0]).add(chip(0.6, 0.34, 1.12), S.frame, [-0.45, 0.18, 0]);
++  r.add(chip(1.16, 0.02, 0.5), TREAD_LIT, [0, 0.355, 0.5]).add(chip(0.5, 0.02, 1.16), TREAD_LIT, [-0.5, 0.355, 0]);
++  r.add(chip(1.2, 0.36, 0.04), LINING, [0, 0.52, 0.02]).add(chip(0.04, 0.36, 1.2), LINING, [-0.14, 0.52, 0]);
++  for (const x of [-0.36, -0.12, 0.12, 0.36]) r.add(chip(0.05, 0.36, 0.03), S.frame, [x, 0.52, 0.05]).add(chip(0.03, 0.36, 0.05), S.frame, [-0.17, 0.52, x]);
++  r.add(chip(0.7, 0.03, 0.05), T.window, [0, 0.655, 0.6]).add(chip(0.05, 0.03, 0.7), T.window, [-0.6, 0.655, 0]);
++  ramp(r);
++  ramp(r.frame([0, 0, 0], -Math.PI / 2));
++
++  // Hall: rounded shoulders between the towers
++  r.add(loft([
++    [0.63, 1.9, 1.88, 0.3, 0.06, -0.05], [0.68, 2.0, 1.98, 0.3, 0.06, -0.05], [0.73, 2.04, 2.02, 0.3, 0.06, -0.05], [0.94, 2.04, 2.02, 0.3, 0.06, -0.05],
++    [1.05, 1.96, 1.97, 0.3, 0.06, -0.035], [1.13, 1.82, 1.87, 0.3, 0.06, -0.015], [1.18, 1.62, 1.74, 0.3, 0.06, 0],
++  ]), S.hull);
++  r.add(slab(1.56, 0.04, 1.66, 0.28, 0.015), DECK, [0.06, ROOF - 0.01, 0]);
++
++  // South shoulder: lintel with warning strip, lamps and a service panel each side of the hatch
++  r.add(block(0.92, 0.11, 0.06, { bevel: 0.02 }), S.gunmetal, [0, 0.7, 0.95]);
++  r.add(chip(0.8, 0.05, 0.012), ORANGE, [0, 0.7, 0.984]).add(stripes(0.8, 0.05, 9), T.black, [0, 0.7, 0.992], [Math.PI / 2, 0, 0]);
+   for (const s of [1, -1]) {
+-    r.add(block(0.26, 0.98, 2.3, { bevel: 0.05, taper: [0.8, 0.98] }), T.pale, [px + 0.9 * s, 0.6, 0]);
+-    r.add(block(0.3, 0.1, 2.34, { bevel: 0.025 }), S.gunmetal, [px + 0.9 * s, 0.52, 0]);
+-    r.add(block(0.2, 0.1, 2.36, { bevel: 0.025 }), S.steel, [px + 0.88 * s, 1.14, 0]);
+-    r.add(chip(0.05, 0.05, 2.3), S.hazard, [px + 0.88 * s, 1.21, 0]);
++    r.add(block(0.22, 0.12, 0.03, { bevel: 0.01 }), S.armor, [0.31 * s, 0.86, 0.965]);
++    r.add(chip(0.1, 0.02, 0.012), T.windowBlue, [0.31 * s, 0.86, 0.985]);
+   }
+-  r.add(block(2.0, 1.12, 0.4, { bevel: 0.05, taper: [0.96, 0.7] }), T.pale, [px, 0.66, -1.02]);
+-  r.add(block(2.0, 0.34, 0.34, { bevel: 0.05, taper: [0.96, 0.7] }), S.armorDark, [px, 1.02, 1.0]);
+-  r.add(chip(1.6, 0.04, 2.0), T.mid, [px, 0.36, 0]);
+-  r.add(chip(0.12, 0.02, 1.6), S.hazard, [px + 0.5, 0.39, 0]).add(chip(0.12, 0.02, 1.6), S.hazard, [px - 0.5, 0.39, 0]);
+-  for (let i = -2; i <= 2; i++) r.add(chip(0.05, 0.04, 0.28), T.furnace, [px + 0.755, 0.86, i * 0.36], [0, 0, 0]).add(chip(0.05, 0.04, 0.28), T.furnace, [px - 0.755, 0.86, i * 0.36]);
+-
+-  // Half-built vehicle on the line
+-  const car = r.on('hull').frame([px, 0, 0]);
+-  car.add(block(0.62, 0.16, 0.92, { bevel: 0.04, taper: [0.9, 0.85] }), S.armor, [0, 0.62, 0]);
+-  car.add(cylinder(0.2, 0.23, 0.12, 14), S.steel, [0, 0.75, -0.06]);
+-  car.add(block(0.2, 0.18, 1.02, { bevel: 0.05 }), S.gunmetal, [0.36, 0.5, 0], [0, 0, 0], true);
+-  for (let i = 0; i < 4; i++) car.add(cylinder(0.085, 0.085, 0.05, 10), S.steel, [0.47, 0.49, -0.36 + i * 0.24], [0, 0, Math.PI / 2], true);
+-  car.add(rod(0.035, 0.5, 8), T.pale, [0, 0.77, 0.3], [Math.PI / 2, 0, 0]);
+-
+-  // Side armour with ribs, west flank
+-  const west = r.frame([px, 0, 0], -Math.PI / 2);
+-  for (const z of [-0.78, 0, 0.78]) {
+-    west.add(block(0.62, 0.6, 0.12, { bevel: 0.035, taper: [0.95, 0.5] }), S.armor, [z, 0.5, 1.03]);
+-    west.add(block(0.3, 0.1, 0.05, { bevel: 0.012 }), S.gunmetal, [z, 0.42, 1.095]);
++  r.add(block(0.3, 0.14, 0.03, { bevel: 0.01 }), T.mid, [0, 0.86, 0.965]);
++  for (const y of [0.82, 0.86, 0.9]) r.add(chip(0.24, 0.014, 0.02), S.gunmetal, [0, y, 0.98]);
++  for (const x of [-0.32, 0.32]) {
++    r.add(slab(0.3, 0.05, 0.24, 0.03, 0.014), T.pale, [x, 1.07, 0.93], [1.0, 0, 0]);
++    r.add(chip(0.1, 0.012, 0.03), S.armor, [x, 1.1, 0.95], [1.0, 0, 0]);
+   }
+-  // Roof shutters folded back on both sides of the pit
+-  for (const z of [-0.74, 0, 0.74]) {
+-    roofPlate(r.frame([px - 0.82, 1.28, z], -Math.PI / 2), [0, 0, 0], 0.68, 0.4, [0.35, 0, 0]);
+-    r.add(cylinder(0.04, 0.04, 0.16, 8), S.steel, [px - 0.62, 1.22, z], [0, 0, 0]);
++  r.add(slab(0.28, 0.05, 0.24, 0.03, 0.014), S.hull, [0, 1.07, 0.93], [1.0, 0, 0]);
++  for (const x of [-0.06, 0, 0.06]) r.add(chip(0.02, 0.012, 0.12), T.black, [x, 1.086, 0.952], [1.0, 0, 0]);
++  for (const x of [-0.3, 0.3]) r.add(block(0.1, 0.05, 0.06, { bevel: 0.012 }), S.gunmetal, [x, 0.63, 0.95]).add(chip(0.07, 0.02, 0.05), T.window, [x, 0.6, 0.955]);
++  // West shoulder: barrel plates, louvres and the same lintel
++  const west = r.frame([0, 0, 0], -Math.PI / 2);
++  west.add(block(0.92, 0.11, 0.06, { bevel: 0.02 }), S.gunmetal, [0, 0.7, 0.95]);
++  west.add(chip(0.8, 0.05, 0.012), ORANGE, [0, 0.7, 0.984]).add(stripes(0.8, 0.05, 9), T.black, [0, 0.7, 0.992], [Math.PI / 2, 0, 0]);
++  for (const x of [-0.24, 0.24]) {
++    west.add(slab(0.42, 0.045, 0.22, 0.03, 0.014), T.pale, [x, 1.08, 0.885], [0.78, 0, 0]);
++    west.add(block(0.42, 0.17, 0.04, { bevel: 0.012 }), T.pale, [x, 0.86, 0.965]);
++    for (const i of [-1, 0, 1]) west.add(chip(0.035, 0.09, 0.014), T.black, [x + i * 0.065, 0.86, 0.985]);
++    west.add(chip(0.12, 0.012, 0.03), T.mark, [x, 1.115, 0.905], [0.78, 0, 0]);
+   }
+ 
+-  // Vehicle door, wide and low, with a loading apron
+-  r.add(block(0.24, 0.86, 0.36, { bevel: 0.05, taper: [0.9, 0.7] }), S.armor, [px + 0.86, 0.55, 1.12]);
+-  r.add(block(0.24, 0.86, 0.36, { bevel: 0.05, taper: [0.9, 0.7] }), S.armor, [px - 0.86, 0.55, 1.12]);
+-  r.add(chip(1.5, 0.6, 0.02), T.furnace, [px, 0.46, 1.1]);
+-  for (let i = -3; i <= 3; i++) r.add(chip(0.04, 0.6, 0.02), S.frame, [px + i * 0.21, 0.46, 1.112]);
+-  const door = r.on('door');
+-  for (let i = 0; i < 4; i++) door.add(block(1.5, 0.145, 0.06, { bevel: 0.02 }), i === 3 ? S.hazard : T.pale, [px, 0.76 - i * 0.155, 1.16]);
+-  door.add(block(0.5, 0.05, 0.04, { bevel: 0.01 }), S.gunmetal, [px, 0.45, 1.2]);
+-  r.add(block(1.66, 0.2, 0.34, { bevel: 0.05, taper: [0.97, 0.6] }), S.armor, [px, 0.96, 1.12]);
+-  hazard(r, [px, 0.88, 1.295], 1.4, 0.08, [Math.PI / 2 - 0.1, 0, 0]);
+-  r.add(block(1.62, 0.1, 0.3, { bevel: 0.03, taper: [0.95, 0.5], shear: [0, -0.06] }), S.gunmetal, [px, 0.05, 1.32]);
+-  digits(r, [px - 0.55, 1.07, 1.06], '04', 0.14);
+-
+-  // Travelling gantry crane
+-  const g = r.on('gantry');
++  // Roof plate with bay number, vent strip and conduits
++  r.add(slab(1.0, 0.09, 0.62, 0.12, 0.025), T.pale, [-0.24, ROOF + 0.045, -0.24]);
++  r.add(slab(0.5, 0.02, 0.38, 0.08, 0.008), S.hull, [-0.14, ROOF + 0.095, -0.24]);
++  digits(r, [-0.14, ROOF + 0.11, -0.24], '04', 0.24);
++  for (const x of [-0.64, 0.16]) for (const z of [-0.49, 0.01]) r.add(rod(0.02, 0.02, 6), S.gunmetal, [x, ROOF + 0.1, z]);
++  r.add(rim(0.2, 0.42, 0.04, 0.035, 0.05, 0.012), ORANGE, [-0.54, ROOF + 0.08, -0.24]);
++  r.add(chip(0.14, 0.01, 0.36), T.black, [-0.54, ROOF + 0.094, -0.24]);
++  for (let i = 0; i < 6; i++) r.add(chip(0.13, 0.012, 0.035), T.mid, [-0.54, ROOF + 0.11, -0.38 + i * 0.056], [0.5, 0, 0]);
++  r.pipe([[-0.74, ROOF + 0.05, 0.12], [-0.74, ROOF + 0.05, -0.5], [-0.66, ROOF + 0.05, -0.58], [0.2, ROOF + 0.05, -0.58], [0.3, ROOF + 0.05, -0.5]], 0.03, S.steel);
++  r.pipe([[-0.66, ROOF + 0.05, 0.12], [-0.66, ROOF + 0.06, 0.2], [-0.56, ROOF + 0.04, 0.24]], 0.022, S.brass);
++  for (const [x, z] of [[-0.74, -0.2], [-0.3, -0.58]] as const) r.add(block(0.08, 0.05, 0.08, { bevel: 0.012 }), S.gunmetal, [x, ROOF + 0.04, z]);
++
++  // Loose gear on the open deck: relay box and junctions west, spare drums in front of the bridge
++  r.add(slab(0.17, 0.11, 0.2, 0.03, 0.015), T.pale, [-0.64, ROOF + 0.06, 0.4]).add(chip(0.1, 0.012, 0.05), S.armor, [-0.64, ROOF + 0.12, 0.44]).add(chip(0.1, 0.012, 0.02), T.windowBlue, [-0.64, ROOF + 0.12, 0.35]);
++  r.pipe([[-0.64, ROOF + 0.06, 0.5], [-0.64, ROOF + 0.06, 0.6], [-0.56, ROOF + 0.05, 0.64]], 0.02, S.rubber, 6);
++  r.add(slab(0.24, 0.05, 0.2, 0.03, 0.012), S.steel, [0.66, ROOF + 0.03, 0.4]);
++  for (const x of [0.61, 0.71]) r.add(cylinder(0.045, 0.045, 0.13, 10), x < 0.65 ? ORANGE : T.pale, [x, ROOF + 0.11, 0.4]);
++
++  // Machine hatch over the front opening
++  r.add(rim(0.98, 0.78, 0.1, 0.12, 0.13, 0.02), T.pale, [0, ROOF - 0.05, 0.48]);
++  r.add(rim(0.82, 0.62, 0.16, 0.1, 0.2), ORANGE, [0, ROOF - 0.05, 0.48]);
++  for (const s of [1, -1]) for (const z of [0.13, 0.83]) r.add(chip(0.12, 0.012, 0.03), T.mark, [0.38 * s, ROOF + 0.082, z]);
++  r.add(chip(0.66, 0.02, 0.46), T.black, [0, ROOF + 0.02, 0.48]);
++  r.on('pit').add(chip(0.6, 0.014, 0.4), T.furnace, [0, ROOF + 0.026, 0.48]);
++  for (let i = 0; i < 6; i++) r.add(chip(0.05, 0.03, 0.42), S.frame, [-0.25 + i * 0.1, ROOF + 0.045, 0.48]);
+   for (const s of [1, -1]) {
+-    g.add(block(0.14, 0.34, 0.4, { bevel: 0.03, taper: [0.9, 0.5] }), S.hazard, [px + 0.88 * s, 1.38, 0]);
+-    g.add(cylinder(0.06, 0.06, 0.1, 10), S.gunmetal, [px + 0.88 * s, 1.25, 0.13], [0, 0, Math.PI / 2]);
+-    g.add(cylinder(0.06, 0.06, 0.1, 10), S.gunmetal, [px + 0.88 * s, 1.25, -0.13], [0, 0, Math.PI / 2]);
+-    g.add(block(1.9, 0.13, 0.07, { bevel: 0.02 }), S.hazard, [px, 1.55, 0.12 * s]);
+-    for (let i = -4; i <= 4; i++) g.add(chip(0.07, 0.1, 0.012), T.black, [px + i * 0.2, 1.55, 0.158 * s], [0, 0, 0.5]);
++    r.add(chip(0.62, 0.03, 0.03), S.steel, [0, ROOF + 0.085, 0.48 + 0.17 * s]);
++    r.add(chip(0.14, 0.012, 0.045), S.armor, [0.2 * s, ROOF + 0.152, 0.74]).add(chip(0.14, 0.012, 0.045), S.armor, [0.2 * s, ROOF + 0.152, 0.22]);
++    r.add(rod(0.022, 0.02, 6), S.gunmetal, [0.36 * s, ROOF + 0.155, 0.48]);
+   }
+-  const t = r.on('trolley').frame([px, 0, 0]);
+-  t.add(block(0.34, 0.16, 0.36, { bevel: 0.04 }), S.armor, [0, 1.65, 0]);
+-  t.add(cylinder(0.07, 0.07, 0.3, 10), S.gunmetal, [0, 1.76, 0], [Math.PI / 2, 0, 0]);
+-  const hook = r.on('hook').frame([px, 0, 0]);
+-  hook.add(rod(0.025, 0.42, 6), S.steel, [0.06, 1.38, 0], [0, 0, 0], true);
+-  hook.add(block(0.24, 0.12, 0.2, { bevel: 0.03 }), S.gunmetal, [0, 1.16, 0]);
+-  hook.add(block(0.05, 0.2, 0.07, { bevel: 0.012 }), T.pale, [0.1, 1.04, 0], [0, 0, -0.35], true);
+-  r.on('weld').add(lathe([[0, 0.82], [0.05, 0.88], [0.07, 0.94], [0, 1.0]], 8), T.weld, [px, 0, 0]);
+-
+-  // Power house on the east side with two smokestacks
+-  r.add(loft([[0.1, 0.66, 2.3, 0.14], [1.0, 0.62, 2.26, 0.14], [1.12, 0.5, 2.1, 0.1]]), S.hull, [1.0, 0, 0]);
+-  for (const z of [-0.6, 0.02]) {
+-    const stack = r.frame([1.02, 0, z]);
+-    stack.add(slab(0.5, 0.2, 0.5, 0.13, 0.04, 0.85), S.armor, [0, 1.18, 0]);
+-    stack.add(cylinder(0.14, 0.19, 0.75, 16), T.pale, [0, 1.6, 0]);
+-    stack.add(cylinder(0.18, 0.18, 0.09, 16), S.gunmetal, [0, 1.5, 0]);
+-    stack.add(cylinder(0.172, 0.176, 0.1, 16), S.hazard, [0, 1.75, 0]);
+-    stack.add(lathe([[0.14, 1.9], [0.19, 1.95], [0.19, 2.05], [0.14, 2.05], [0.12, 1.97]], 16, true), S.gunmetal);
+-    stack.add(rod(0.13, 0.02, 12), T.black, [0, 1.96, 0]);
+-    r.on('stackGlow').add(rod(0.115, 0.02, 12), T.furnace, [1.02, 1.995, z]);
++  const press = r.on('press').frame([0, ROOF, 0.48]);
++  press.add(block(0.26, 0.1, 0.4, { bevel: 0.03 }), S.gunmetal, [0, 0.12, 0]);
++  press.add(cylinder(0.065, 0.065, 0.3, 12), S.steel, [0, 0.17, 0], [Math.PI / 2, 0, 0]);
++  press.add(cylinder(0.075, 0.075, 0.05, 12), ORANGE, [0, 0.17, 0.06], [Math.PI / 2, 0, 0]).add(cylinder(0.075, 0.075, 0.05, 12), ORANGE, [0, 0.17, -0.06], [Math.PI / 2, 0, 0]);
++  press.add(rod(0.03, 0.3, 8), T.pale, [0.18, 0.11, 0.08], [0, 0, Math.PI / 2], true).add(rod(0.03, 0.3, 8), T.pale, [0.18, 0.11, -0.08], [0, 0, Math.PI / 2], true);
++
++  // Three charge boxes along the back edge
++  for (const [x, lid] of [[-0.31, 'lidA'], [0, 'lidB'], [0.31, 'lidC']] as const) {
++    const f = r.frame([x, 0, -0.86]);
++    f.add(loft([[1.02, 0.27, 0.32, 0.04], [1.32, 0.27, 0.32, 0.04]]), S.hull);
++    f.add(slab(0.285, 0.055, 0.335, 0.05, 0.015), ORANGE, [0, 1.345, 0]);
++    f.add(slab(0.2, 0.02, 0.25, 0.04, 0.005), T.black, [0, 1.375, 0]);
++    f.add(chip(0.18, 0.04, 0.02), S.gunmetal, [0, 1.25, 0.165]);
++    const l = r.on(lid).frame([x, 0, -0.86]);
++    l.add(loft([[1.37, 0.175, 0.21, 0.035], [1.42, 0.175, 0.21, 0.035], [1.465, 0.12, 0.13, 0.025]]), T.pale);
++    for (const z of [-0.07, 0.07]) l.add(chip(0.185, 0.02, 0.022), S.gunmetal, [0, 1.41, z]);
+   }
+-  roofPlate(r, [1.0, 1.14, 0.68], 0.46, 0.6);
+-  vent(r, [1.0, 1.19, 0.72], 0.26, 0.3, 4);
+-  const east = r.frame([1.0, 0, 0], Math.PI / 2);
+-  east.add(block(0.62, 0.5, 0.08, { bevel: 0.03 }), S.armor, [0.62, 0.56, 0.32]);
+-  east.add(block(0.5, 0.36, 0.08, { bevel: 0.03 }), S.gunmetal, [-0.42, 0.55, 0.32]);
+-  radial(8, 0, (a) => r.on('flywheel').add(chip(0.05, 0.2, 0.05), S.steel, [1.38, 0.55 + Math.cos(a) * 0.12, 0.42 + Math.sin(a) * 0.12], [a, 0, 0]));
+-  r.on('flywheel').add(cylinder(0.08, 0.08, 0.08, 12), S.hazard, [1.38, 0.55, 0.42], [0, 0, Math.PI / 2]);
+-  r.on('flywheel').add(lathe([[0.2, -0.03], [0.24, -0.03], [0.24, 0.03], [0.2, 0.03]], 18, true), S.steel, [1.38, 0.55, 0.42], [0, 0, Math.PI / 2]);
+-  r.pipe([[1.28, 1.0, -0.9], [1.3, 1.24, -0.88], [1.16, 1.36, -0.7]], 0.045, S.brass);
+-  r.pipe([[0.72, 1.06, 0.36], [0.68, 1.22, 0.36], [0.62, 1.2, 0.36], [0.6, 1.02, 0.36]], 0.04, S.brass);
+-  // Back wall machinery
+-  const back = r.frame([px, 0, -1.2], Math.PI);
+-  back.add(plate([[-0.8, 0], [0.8, 0], [0.62, 0.6], [-0.62, 0.6]], 0.12, 0.025), S.armor, [0, 0.3, 0.02], [-0.1, 0, 0]);
+-  roofPlate(r, [px, 1.24, -1.02], 1.5, 0.26);
+-  bolts(r, [px, 1.29, -1.02], 1.36, 0.16, 0.02, T.pale);
+-  railing(r, [px, 1.19, 1.02], 1.5, 6, 0, 0.1);
+-  for (const [x, z] of [[px + 0.86, 1.12], [px - 0.86, 1.12], [px - 0.86, -1.06]] as const) {
+-    r.add(rod(0.05, 0.08, 8), S.gunmetal, [x, 1.02 + (z < 0 ? 0.22 : 0), z]);
+-    r.on('lamps').add(rod(0.034, 0.06, 8, 0.025), T.furnace, [x, 1.08 + (z < 0 ? 0.22 : 0), z]);
++
++  // Bridge on the east side: split control block, orange collar between the halves
++  const deep = 0.64;
++  const bz = -0.06;
++  r.add(plate([[0.34, 1.16], [0.76, 1.16], [0.76, 1.87], [0.52, 1.87], [0.34, 1.68]], deep, 0.03), T.pale, [0, 0, bz]);
++  r.add(plate([[0.7, 1.1], [0.95, 1.1], [0.95, 1.7], [0.7, 1.76]], deep - 0.1, 0.01), S.frame, [0, 0, bz]);
++  r.add(plate([[0.83, 0.96], [0.92, 0.96], [0.92, 1.74], [0.83, 1.74]], deep + 0.04, 0.02), ORANGE, [0, 0, bz]);
++  r.add(plate([[0.92, 0.72], [1.2, 0.72], [1.28, 0.8], [1.28, 1.48], [1.12, 1.68], [0.92, 1.68]], deep - 0.02, 0.03), S.hull, [0, 0, bz]);
++  r.add(block(0.2, 0.03, 0.4, { bevel: 0.01 }), S.armor, [1.02, 1.685, bz]);
++  r.add(slab(0.26, 0.04, 0.4, 0.04, 0.012), S.armor, [1.205, 1.585, bz], [0, 0, -0.896]);
++  const cab = r.frame([0, 0, bz + deep / 2]);
++  cab.add(plate([[0.4, 1.28], [0.7, 1.28], [0.7, 1.8], [0.55, 1.8], [0.4, 1.64]], 0.03, 0.01), S.hull, [0, 0, 0.005]);
++  cab.add(chip(0.22, 0.05, 0.02), T.black, [0.57, 1.6, 0.022]).add(chip(0.19, 0.028, 0.02), T.window, [0.57, 1.6, 0.027]);
++  for (const y of [1.36, 1.41, 1.46]) cab.add(chip(0.2, 0.018, 0.02), S.gunmetal, [0.56, y, 0.02]);
++  cab.add(chip(0.025, 0.07, 0.02), LED, [0.795, 1.5, -0.045]);
++  cab.add(block(0.2, 0.34, 0.03, { bevel: 0.01 }), T.pale, [1.09, 1.34, -0.005]);
++  for (const y of [1.26, 1.32, 1.38, 1.44]) cab.add(chip(0.14, 0.02, 0.016), S.gunmetal, [1.09, y, 0.014]);
++  r.add(chip(0.02, 0.05, 0.44), T.black, [0.33, 1.56, bz]).add(chip(0.02, 0.03, 0.4), T.window, [0.326, 1.56, bz]);
++  r.add(chip(0.014, 0.2, 0.02), S.gunmetal, [0.334, 1.38, bz]);
++  r.add(slab(0.16, 0.03, 0.2, 0.03, 0.01), S.armor, [0.62, 1.88, 0.1]);
++
++  const side = r.frame([1.28, 0, bz], Math.PI / 2);
++  side.add(block(0.44, 0.34, 0.03, { bevel: 0.01 }), T.pale, [0, 1.24, 0]).add(chip(0.3, 0.05, 0.012), T.black, [0, 1.34, 0.016]).add(chip(0.26, 0.026, 0.012), T.window, [0, 1.34, 0.02]);
++  for (const y of [1.13, 1.18, 1.23]) side.add(chip(0.32, 0.02, 0.016), S.gunmetal, [0, y, 0.014]);
++  side.add(block(0.5, 0.05, 0.05, { bevel: 0.012 }), ORANGE, [0, 0.98, 0]).add(block(0.2, 0.1, 0.05, { bevel: 0.014 }), S.steel, [0, 0.88, 0]);
++  // Ladder up to the cabin, roof units and twin exhaust pipes behind
++  const ladder = r.frame([0.32, 0, bz], -Math.PI / 2);
++  for (const x of [0.13, 0.25]) ladder.add(chip(0.016, 0.42, 0.016), S.hazard, [x, 1.46, 0.012]);
++  for (let i = 0; i < 6; i++) ladder.add(chip(0.12, 0.012, 0.012), S.hazard, [0.19, 1.28 + i * 0.07, 0.012]);
++  r.add(block(0.14, 0.05, 0.12, { bevel: 0.012 }), S.gunmetal, [1.02, 1.715, bz - 0.12]).add(cylinder(0.05, 0.05, 0.05, 10), S.steel, [1.02, 1.72, bz + 0.1]).add(rod(0.036, 0.012, 10), T.black, [1.02, 1.745, bz + 0.1]);
++  for (const x of [1.02, 1.16]) {
++    r.pipe([[x, 1.2, -0.38], [x, 1.3, -0.5], [x, 1.55, -0.53], [x, 1.74, -0.56]], 0.042, S.steel);
++    r.add(lathe([[0.042, -0.05], [0.058, -0.04], [0.058, 0.03], [0.04, 0.03], [0.036, -0.02]], 12, true), S.gunmetal, [x, 1.74, -0.56], [-0.15, 0, 0]);
++    r.add(rod(0.038, 0.01, 10), T.black, [x, 1.745, -0.56], [-0.15, 0, 0]);
++  }
++  // Hoses from the towers into the hall
++  for (const s of [1, -1]) for (const z of [0.66, 0.74]) r.pipe([[0.5 * s, 1.08, z + 0.12], [0.44 * s, 1.2, z + 0.12], [0.4 * s, 1.16, z + 0.12]], 0.02, z > 0.7 ? S.rubber : S.brass, 6);
++  for (const x of [-0.92, -0.82]) for (const s of [1, -1]) r.pipe([[x, 1.1, 0.5 * s], [x, 1.2, 0.43 * s], [x + 0.04, 1.12, 0.34 * s]], 0.022, x < -0.9 ? S.rubber : S.brass, 6);
++
++  // Dish and whip antenna on top of it
++  r.add(cylinder(0.05, 0.075, 0.1, 10), S.gunmetal, [0.46, 1.83, 0.08], [0, 0, 0.35]);
++  const d = r.on('dish').frame([0.46, 0, 0.08]);
++  d.add(cylinder(0.035, 0.045, 0.14, 8), S.steel, [0, 1.94, 0]);
++  d.add(block(0.09, 0.07, 0.1, { bevel: 0.018 }), S.gunmetal, [0, 2.02, -0.02]);
++  dish(d, [0, 2.06, 0.06], 0.21, 0.62, T.pale, 16);
++  r.add(cylinder(0.05, 0.065, 0.08, 10), S.gunmetal, [0.64, 1.9, -0.2]);
++  const mast = r.on('mast');
++  mast.add(rod(0.028, 0.2, 6, 0.022), S.gunmetal, [0.64, 2.02, -0.2]).add(rod(0.016, 0.26, 6, 0.012), S.steel, [0.64, 2.24, -0.2]);
++  mast.add(cylinder(0.026, 0.026, 0.04, 8), T.pale, [0.64, 2.13, -0.2]).add(rod(0.01, 0.2, 5, 0.004), S.gunmetal, [0.64, 2.46, -0.2]);
++
++  // East side: dock that meets the add-on's coupler, wall vents and plumbing
++  r.add(block(0.4, 0.58, 0.74, { bevel: 0.04 }), S.gunmetal, [1.2, 0.33, 0.5]);
++  r.add(block(0.08, 0.54, 0.78, { bevel: 0.025 }), S.steel, [1.42, 0.33, 0.5]).add(chip(0.02, 0.34, 0.56), S.hazard, [1.46, 0.33, 0.5]).add(chip(0.02, 0.27, 0.48), T.black, [1.465, 0.33, 0.5]);
++  r.add(block(0.5, 0.6, 0.9, { bevel: 0.04 }), S.gunmetal, [0.86, 0.36, -0.12]);
++  vent(r, [1.12, 0.42, -0.24], 0.4, 0.3, 5, [Math.PI / 2, Math.PI / 2, 0]);
++  r.pipe([[1.12, 0.2, -0.46], [1.24, 0.3, -0.46], [1.24, 0.7, -0.42], [1.16, 0.86, -0.36]], 0.04, S.brass);
++  // North side: closed wall with louvres, tank and pipes
++  r.add(block(1.1, 0.62, 0.4, { bevel: 0.04 }), S.gunmetal, [0, 0.36, -0.86]);
++  vent(r, [-0.18, 0.42, -1.07], 0.5, 0.34, 6, [Math.PI / 2, Math.PI, 0]);
++  r.add(cylinder(0.13, 0.13, 0.5, 14, 0.04), S.hull, [0.32, 0.36, -1.14]).add(cylinder(0.14, 0.14, 0.05, 14), ORANGE, [0.32, 0.46, -1.14]).add(cylinder(0.14, 0.14, 0.04, 14), S.steel, [0.32, 0.22, -1.14]);
++  r.pipe([[0.32, 0.6, -1.14], [0.32, 0.74, -1.14], [0.32, 0.82, -1.04]], 0.04, S.brass);
++  r.add(block(0.5, 0.18, 0.05, { bevel: 0.015 }), S.armor, [-0.18, 0.86, -1.06]);
++
++  // Heat exchanger on the south-west leg
++  const hx = r.frame([-1.29, 0.34, 0.93], -Math.PI / 2);
++  hx.add(block(0.42, 0.36, 0.26, { bevel: 0.035, taper: [0.94, 0.85] }), S.steel, [0, 0, 0.02]);
++  hx.add(lathe([[0.115, -0.01], [0.15, -0.01], [0.15, 0.025], [0.115, 0.025]], 18, true), S.gunmetal, [0, 0, 0.145], [Math.PI / 2, 0, 0]);
++  hx.add(rod(0.12, 0.01, 16), T.black, [0, 0, 0.145], [Math.PI / 2, 0, 0]);
++  for (const x of [-0.17, 0.17]) for (const y of [-0.13, 0.13]) stud(hx, [x, y, 0.15], 0.016);
++  const fan = r.on('fan').frame([-1.29, 0.34, 0.93], -Math.PI / 2);
++  radial(5, 0, (a) => fan.add(chip(0.045, 0.1, 0.008), T.pale, [Math.sin(a) * 0.06, Math.cos(a) * 0.06, 0.157], [0, 0.4, -a]));
++
++  // Half-built vehicle that rolls to the front opening while the line runs
++  const car = r.on('hull').frame([0, 0, 0.36]);
++  car.add(block(0.4, 0.12, 0.6, { bevel: 0.035, taper: [0.85, 0.8] }), S.armor, [0, 0.5, 0]);
++  car.add(block(0.13, 0.13, 0.66, { bevel: 0.035 }), S.gunmetal, [0.23, 0.43, 0], [0, 0, 0], true);
++  car.add(cylinder(0.12, 0.14, 0.06, 12), S.steel, [0, 0.58, -0.04]).add(chip(0.1, 0.03, 0.02), T.mark, [0.1, 0.53, 0.28], [-0.3, 0, 0], true);
++  // Welding arms folded under the lintel
++  const arms = r.on('arms');
++  for (const s of [1, -1]) {
++    arms.add(block(0.09, 0.09, 0.1, { bevel: 0.02 }), S.gunmetal, [0.32 * s, 0.68, 0.86]);
++    arms.add(block(0.045, 0.2, 0.06, { bevel: 0.012 }), ORANGE, [0.28 * s, 0.6, 0.86], [0, 0, -0.4 * s]);
++    arms.add(rod(0.012, 0.1, 6), S.steel, [0.22 * s, 0.5, 0.86], [0, 0, -0.7 * s]);
++    r.on('weld').add(lathe([[0, 0.43], [0.028, 0.455], [0.034, 0.475], [0, 0.5]], 6), T.weld, [0.19 * s, 0, 0.86]);
+   }
+ 
+   return b.build({ height: 2.1, radius: 1.62 }, (p, s) => {
+     const w = s.busy;
+-    const sweep = s.time * (0.12 + w * 0.55);
+-    p.gantry.z = Math.sin(sweep) * 0.62 * (0.35 + 0.65 * w) - 0.25 * (1 - w);
+-    p.trolley.x = Math.sin(s.time * 0.83) * 0.4 * w;
+-    p.hook.y = -0.07 * w + 0.07 * Math.sin(s.time * 1.9) * w;
+-    const spark = w * (Math.sin(s.time * 47) * Math.sin(s.time * 6.1) > 0 ? 1 : 0.15);
+-    p.weld.sx = p.weld.sy = p.weld.sz = 0.001 + spark;
++    // Louvres clap open one corner after the other and show the heat below
++    const beat = s.time * 0.42;
++    const open = (phase: number): number => {
++      const u = beat + phase - Math.floor(beat + phase);
++      return w * (0.1 + 0.5 * smooth(u * 9) * (1 - smooth((u - 0.3) * 4)));
++    };
++    p.clawNW.rz = open(0);
++    p.clawSW.rz = open(0.25);
++    p.clawSE.rz = -open(0.5);
++    p.clawNE.rz = -open(0.75);
++    p.heat.y = -0.03 + 0.03 * w;
++    const pump = s.time * 5.2;
++    p.lidA.y = w * 0.035 * (1 + Math.sin(pump));
++    p.lidB.y = w * 0.035 * (1 + Math.sin(pump - 1.3));
++    p.lidC.y = w * 0.035 * (1 + Math.sin(pump - 2.6));
++    const stroke = s.time * 0.9 - Math.floor(s.time * 0.9);
++    p.press.x = w * 0.12 * Math.sin(s.time * 1.1);
++    p.press.y = w * (stroke < 0.15 ? -0.03 * (1 - stroke / 0.15) : 0.03 * smooth((stroke - 0.15) * 1.6)) - 0.01;
++    p.pit.y = -0.03 + 0.03 * w;
++    p.dish.ry = -0.35 + Math.sin(s.time * 0.37 + s.seed * 6) * 0.8;
++    p.mast.rz = 0.012 * Math.sin(s.time * 2.3);
++    p.mast.rx = 0.012 * Math.sin(s.time * 1.7);
++    p.fan.rx = -s.time * (1 + w * 14);
++    p.hull.z = w * 0.24;
++    p.hull.y = w * 0.006 * Math.sin(s.time * 31);
++    p.arms.y = 0.05 - w * (0.05 + 0.02 * Math.sin(s.time * 2.9));
++    p.weld.sx = p.weld.sy = p.weld.sz = 0.001 + w * (Math.sin(s.time * 47) * Math.sin(s.time * 6.1) > 0 ? 1.1 : 0.15);
+     if (s.build < 1) {
+-      // Overhanging pieces would be printed in mid-air, so they arrive with the finished building
+-      p.gantry.sx = p.gantry.sy = p.gantry.sz = 0.001;
++      // The mast tops the scaffold line, so it arrives with the finished building
++      p.mast.sy = p.mast.sx = p.mast.sz = 0.001;
+     }
+-    p.door.y = 0.3 * w;
+-    p.door.sy = 1 - 0.55 * w;
+-    p.stackGlow.y = -0.07 + w * 0.07;
+-    p.lamps.y = blink(s.time, 1.1, 0.5) ? 0 : -0.05;
+-    p.flywheel.rx = s.time * (0.8 + w * 7);
+-    p.hull.y = 0.015 * Math.sin(s.time * 24) * w;
+   });
+ }

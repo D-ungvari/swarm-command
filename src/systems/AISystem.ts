@@ -347,8 +347,30 @@ function pointOnWay(map: MapData, from: { x: number; y: number }, to: { x: numbe
   const arrive = findNearestWalkableTile(map, goal.col, goal.row, leave) ?? goal;
   const path = findPath(map, leave.col, leave.row, arrive.col, arrive.row);
   if (path.length === 0) return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-  const [col, row] = path[Math.min(path.length - 1, tiles ?? path.length >> 1)];
-  return tileToWorld(col, row);
+  const points = [from, ...path.map(([col, row]) => tileToWorld(col, row))];
+  const legs = points.slice(1).map((point, i) => Math.hypot(point.x - points[i].x, point.y - points[i].y));
+  let left = tiles === undefined ? legs.reduce((sum, leg) => sum + leg, 0) / 2 : tiles * TILE_SIZE;
+  for (let i = 0; i < legs.length; i++) {
+    if (left <= legs[i]) return { x: points[i].x + ((points[i + 1].x - points[i].x) * left) / legs[i], y: points[i].y + ((points[i + 1].y - points[i].y) * left) / legs[i] };
+    left -= legs[i];
+  }
+  return points[points.length - 1];
+}
+
+/** Tiles that must stay open across a passage before a tank may set up in it. */
+const TANK_ROOM = 7;
+
+/** Whether the ground is wide enough here that a sieged tank does not shut the army in behind it. */
+function roomToPass(map: MapData, x: number, y: number): boolean {
+  const { col, row } = worldToTile(x, y);
+  const open = (c: number, r: number): boolean => c >= 0 && r >= 0 && c < map.cols && r < map.rows && map.walkable[r * map.cols + c] === 1;
+  for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    let width = 1;
+    for (let i = 1; i < TANK_ROOM && open(col + dc * i, row + dr * i); i++) width++;
+    for (let i = 1; i < TANK_ROOM && open(col - dc * i, row - dr * i); i++) width++;
+    if (width < TANK_ROOM) return false;
+  }
+  return true;
 }
 
 /** Where the army waits: in front of the base closest to the enemy. */
@@ -561,13 +583,13 @@ function claimNewUnits(world: World): void {
 
     const armySet = brain.currentAIFaction === Faction.Terran ? brain.terranArmyEids : brain.armyEids;
     // Check if already in any roster
-    let inExpansionDefense = false;
+    let inExpansionDefense = [...brain.towerGuards.values()].includes(eid);
     for (const [, defenders] of brain.expansionDefenseEids) {
       if (defenders.has(eid)) { inExpansionDefense = true; break; }
     }
     if (armySet.has(eid) || brain.harassEids.has(eid) || brain.scoutEids.has(eid)
         || brain.defenseEids.has(eid) || brain.harassSquad1.has(eid) || brain.harassSquad2.has(eid)
-        || brain.garrisonEids.has(eid) || brain.vanguardEids.has(eid) || brain.terranArmyEids.has(eid) || inExpansionDefense) continue;
+        || brain.garrisonEids.has(eid) || brain.terranArmyEids.has(eid) || inExpansionDefense) continue;
 
     armySet.add(eid);
   }
@@ -1287,11 +1309,6 @@ const TERRAN_BUILDING_SCHEDULE: Array<{ minTime: number; type: number; colOffset
 const HARASS_SQUAD_SIZE = 4;
 const HARASS_PATROL_OFFSET = 10; // tiles to patrol between target and secondary point
 
-// ─────────────────────────────────────────
-// B.2 — Vanguard Map Presence
-// ─────────────────────────────────────────
-const VANGUARD_SIZE = 4;
-const VANGUARD_TILE = MAP_CENTER;
 
 
 // ─────────────────────────────────────────
@@ -1348,7 +1365,8 @@ class Brain {
   terranBuildingsPlaced: Set<number> = new Set();
   harassSquad1: Set<number> = new Set();
   harassSquad2: Set<number> = new Set();
-  vanguardEids: Set<number> = new Set();
+  readonly towerGuards = new Map<number, number>();
+  nextTower = 0;
   hasExpanded = false;
   expansionCount = 0;
   currentMap: MapData | null = null;
@@ -1983,42 +2001,23 @@ function moveHarassSquadToTarget(
   march(world, living(world, squad).filter((eid) => idle(world, eid) && Math.hypot(posX[eid] - at.x, posY[eid] - at.y) > 4 * TILE_SIZE), at.x, at.y);
 }
 
-// ─────────────────────────────────────────
-// B.2 — Vanguard Map Presence
-// ─────────────────────────────────────────
-function updateVanguard(world: World): void {
-  // Dead units already pruned in pruneDeadUnits()
-
-  const armySizeCap = Math.floor(MAX_WAVE_SIZE * DIFFICULTY_CONFIGS[brain.currentDifficulty].armySizeCapMultiplier);
-  const threshold = Math.min(
-    Math.floor((FIRST_WAVE_SIZES[brain.currentDifficulty] + brain.waveCount * WAVE_SIZE_GROWTH) * brain.personality.aggressionMult),
-    armySizeCap,
-  );
-
-  // At 50% wave threshold, split off units to vanguard
-  if (!brain.isAttacking && brain.armyEids.size >= threshold * 0.5 && brain.vanguardEids.size < VANGUARD_SIZE) {
-    const needed = VANGUARD_SIZE - brain.vanguardEids.size;
-    let moved = 0;
-    const sent: number[] = [];
-    for (const eid of brain.armyEids) {
-      if (moved >= needed) break;
-      if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-      brain.vanguardEids.add(eid);
-      brain.armyEids.delete(eid);
-      sent.push(eid);
-      moved++;
-    }
-    const centre = tileToWorld(VANGUARD_TILE.col, VANGUARD_TILE.row);
-    march(world, sent, centre.x, centre.y);
+/** One cheap soldier stands at each watchtower for its sight. */
+function holdTowers(world: World, map: MapData, army: Set<number>): void {
+  if (brain.isAttacking || army.size < TOWER_ARMY || brain.cachedGameTime < brain.nextTower) return;
+  brain.nextTower = brain.cachedGameTime + 20;
+  const kind = brain.currentAIFaction === Faction.Zerg ? UnitType.Zergling : UnitType.Marine;
+  for (let i = 0; i < map.watchtowerPositions.length; i++) {
+    if (brain.towerGuards.has(i)) continue;
+    const guard = living(world, army).find((eid) => unitType[eid] === kind);
+    if (guard === undefined) return;
+    army.delete(guard);
+    brain.towerGuards.set(i, guard);
+    const at = tileToWorld(map.watchtowerPositions[i].col, map.watchtowerPositions[i].row);
+    march(world, [guard], at.x, at.y);
   }
 }
-
-function mergeVanguardIntoArmy(): void {
-  for (const eid of brain.vanguardEids) {
-    brain.armyEids.add(eid);
-  }
-  brain.vanguardEids.clear();
-}
+/** Fewer soldiers than this stay together. */
+const TOWER_ARMY = 6;
 
 // ─────────────────────────────────────────
 // B.5 — Reactive Intel-Driven Threat Response
@@ -2184,7 +2183,7 @@ function enemiesWithin(world: World, eid: number, tiles: number, count: number):
   return false;
 }
 
-function runSpecialists(world: World, gameTime: number): void {
+function runSpecialists(world: World, map: MapData, gameTime: number): void {
   if (gameTime < brain.nextSpecialists) return;
   brain.nextSpecialists = gameTime + 0.25;
   const grounded = (other: number): boolean => isAir[other] === 0;
@@ -2202,7 +2201,7 @@ function runSpecialists(world: World, gameTime: number): void {
         break;
       }
       case UnitType.SiegeTank: {
-        if (siegeMode[eid] === SiegeMode.Mobile) { if (nearestEnemy(world, eid, 12, grounded) > 0) order(world, CommandType.SiegeToggle, [eid], { data: 1 }); }
+        if (siegeMode[eid] === SiegeMode.Mobile) { if (nearestEnemy(world, eid, 12, grounded) > 0 && roomToPass(map, posX[eid], posY[eid])) order(world, CommandType.SiegeToggle, [eid], { data: 1 }); }
         else if (siegeMode[eid] === SiegeMode.Sieged && nearestEnemy(world, eid, 15, grounded) === 0) { order(world, CommandType.SiegeToggle, [eid], { data: 2 }); resume = true; }
         break;
       }
@@ -2265,8 +2264,9 @@ function runAIAbilities(world: World, _gameTime: number): void {
 
 registerEntityLifecycleCleanup((_world, eid) => {
   for (const mind of brains.values()) {
-    for (const roster of [mind.armyEids, mind.harassEids, mind.scoutEids, mind.defenseEids, mind.queenEids, mind.harassSquad1, mind.harassSquad2, mind.vanguardEids, mind.terranArmyEids, mind.garrisonEids]) roster.delete(eid);
+    for (const roster of [mind.armyEids, mind.harassEids, mind.scoutEids, mind.defenseEids, mind.queenEids, mind.harassSquad1, mind.harassSquad2, mind.terranArmyEids, mind.garrisonEids]) roster.delete(eid);
     mind.regroup.delete(eid);
+    for (const [tower, guard] of mind.towerGuards) if (guard === eid) mind.towerGuards.delete(tower);
     mind.goals.delete(eid);
     mind.microAt[eid] = 0;
     for (const defenders of mind.expansionDefenseEids.values()) defenders.delete(eid);
@@ -2280,7 +2280,9 @@ function runTerranAI(
   map: MapData,
   resources: Record<number, PlayerResources>,
 ): void {
-  brain.currentMap = map;
+  updateDefenseGroup(world, gameTime);
+  if (++brain.tickCounter < DECISION_INTERVAL) return;
+  brain.tickCounter = 0;
   const diffConfig = DIFFICULTY_CONFIGS[brain.currentDifficulty];
 
   // ── APM refill for Terran AI ──
@@ -2292,14 +2294,13 @@ function runTerranAI(
 
   // Base defense check (B.1)
   checkBaseUnderAttack(world, gameTime, map, resources);
-  updateDefenseGroup(world, gameTime);
 
   // Macro management (worker production, supply, idle workers)
   runMacroManagement(world, map, resources, gameTime);
 
   runBunkers(world, map, resources, gameTime);
 
-  runSpecialists(world, gameTime);
+  runSpecialists(world, map, gameTime);
 
   // Clean up dead army units
   for (const eid of [...brain.terranArmyEids]) {
@@ -2318,6 +2319,7 @@ function runTerranAI(
     }
   }
 
+  holdTowers(world, map, brain.terranArmyEids);
   gatherTroops(world, map, brain.terranArmyEids);
   pressOn(world, brain.terranArmyEids);
 
@@ -2450,7 +2452,7 @@ function think(
   if (brain.currentAIFaction === Faction.Zerg) {
     manageQueens(world, map);
     spreadCreep(world, map, gameTime);
-    runSpecialists(world, gameTime);
+    runSpecialists(world, map, gameTime);
   }
 
   // Rebuild critical buildings if destroyed
@@ -2489,8 +2491,7 @@ function think(
     checkRegroupComplete(world, gameTime, diffConfig.waveIntervalBase);
   }
 
-  // B.2 — Vanguard map presence
-  updateVanguard(world);
+  holdTowers(world, map, brain.armyEids);
 
   // B.6 — Persistent harassment squads
   runHarassSquads(world);
@@ -2849,10 +2850,6 @@ function pruneDeadUnits(world: World): void {
   for (const eid of brain.defenseEids) {
     if (!entityExists(world, eid) || hpCurrent[eid] <= 0) brain.defenseEids.delete(eid);
   }
-  // B.2 — Prune vanguard
-  for (const eid of brain.vanguardEids) {
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) brain.vanguardEids.delete(eid);
-  }
   // Prune queens
   for (const eid of brain.queenEids) {
     if (!entityExists(world, eid) || hpCurrent[eid] <= 0) brain.queenEids.delete(eid);
@@ -3119,8 +3116,6 @@ function decideAttack(world: World, map: MapData, gameTime: number, diffConfig: 
   // APM-gated: committing to an attack wave costs action points
   if (!spendAPM(APM_COST_ATTACK_DECISION)) return;
 
-  // B.2 — Merge vanguard back into attack force
-  mergeVanguardIntoArmy();
 
   // Launch wave!
   brain.retreating = false;

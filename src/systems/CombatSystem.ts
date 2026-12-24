@@ -6,8 +6,8 @@ import { garrisonReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER,
-  posX, posY, bodyRadius, faction, hpCurrent, hpMax, loadedInto,
-  atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash, atkMinRange, atkHitCount, atkFlashTimer,
+  posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto,
+  atkDamage, atkCooldown, atkLastTime, atkSplash, atkMinRange, atkFlashTimer,
   targetEntity, commandMode,
   movePathIndex, setPath,
   unitType,
@@ -24,13 +24,13 @@ import { volleyDamage, volleyShots, weaponRange } from './weapons';
 import { bodyGap } from '../ecs/bodies';
 import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
-import { findPath } from '../map/Pathfinder';
-import { worldToTile, tileToWorld, type MapData } from '../map/MapData';
+import { sendTo } from '../map/Routes';
+import { closedByTank } from './SiegedGround';
+import { worldToTile, type MapData } from '../map/MapData';
 import { isTileVisible } from './FogSystem';
 import { type PlayerResources } from '../types';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
-import { simplifyPath } from '../utils/pathUtils';
 
 const PROJECTILE_SPEEDS: Partial<Record<UnitType, number>> = {
   [UnitType.Marine]: 700,
@@ -146,7 +146,7 @@ function strike(world: World, eid: number, victim: number, damage: number, gameT
   lastCombatTime[victim] = lastCombatTime[eid] = gameTime;
   events?.emit({ type: 'damage-indicator', damage: { x: posX[victim], y: posY[victim], amount: dealt, time: gameTime, color: faction[victim] === Faction.Terran ? 0xff4444 : 0xaaddff } });
   if (faction[victim] === Faction.Terran) { lastTerranHitTime = gameTime; lastTerranHitX = posX[victim]; lastTerranHitY = posY[victim]; }
-  if (hpCurrent[victim] <= 0) { killCount[eid]++; updateVeterancy(eid); pendingDamage[victim] = 0; }
+  if (hpCurrent[victim] <= 0) { killCount[eid]++; updateVeterancy(eid); }
   else if (gameTime >= nextHelpCall[victim]) { nextHelpCall[victim] = gameTime + 0.5; callForHelp(world, victim, eid); }
 }
 
@@ -184,6 +184,12 @@ function impale(world: World, eid: number, target: number, range: number, width:
 export function combatSystem(world: World, dt: number, gameTime: number, map: MapData, resources: Record<number, PlayerResources> = {}, events?: SimulationEventSink): void {
 
   const combatBits = POSITION | HEALTH | ATTACK;
+
+  // Counted afresh every tick: attackers die and change their minds in too many places to keep books
+  pendingDamage.fill(0, 0, world.nextEid);
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (targetEntity[eid] > 0 && hpCurrent[eid] > 0 && atkDamage[eid] > 0) pendingDamage[targetEntity[eid]] += atkDamage[eid];
+  }
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, combatBits)) continue;
@@ -237,7 +243,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // --- Target validation ---
     if (target >= 1) {
       if (!entityExists(world, target) || hpCurrent[target] <= 0 || loadedInto[target] > 0) {
-        pendingDamage[target] = Math.max(0, pendingDamage[target] - atkDamage[eid]);
         targetEntity[eid] = -1;
         if (commandMode[eid] === CommandMode.AttackTarget) {
           commandMode[eid] = CommandMode.Idle;
@@ -246,7 +251,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         (isAir[target] === 1 && !canTargetAir[eid]) ||
         (isAir[target] === 0 && !canTargetGround[eid])
       ) {
-        pendingDamage[target] = Math.max(0, pendingDamage[target] - atkDamage[eid]);
         targetEntity[eid] = -1;
         if (commandMode[eid] === CommandMode.AttackTarget) {
           commandMode[eid] = CommandMode.Idle;
@@ -299,13 +303,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (gap > range) {
       // Sieged tanks can't chase — drop target and let auto-acquire find in-range one
       if (fixed) {
-        pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
         targetEntity[eid] = -1;
         continue;
       }
       // HoldPosition: drop target instead of chasing — stay put
       if (commandMode[eid] === CommandMode.HoldPosition) {
-        pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
         targetEntity[eid] = -1;
         continue;
       }
@@ -313,10 +315,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       // AttackMove: chase up to CHASE_LEASH_RANGE then drop target and resume path.
       if (commandMode[eid] !== CommandMode.Move) {
         if (commandMode[eid] !== CommandMode.AttackTarget && gap > CHASE_LEASH_RANGE) {
-          pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - atkDamage[eid]);
           targetEntity[eid] = -1;
         } else {
-          chaseTarget(eid, tgt, map, gameTime);
+          chaseTarget(eid, tgt, range, map, gameTime);
         }
       }
       continue;
@@ -383,8 +384,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Apply damage
     hpCurrent[tgt] -= rawDmg;
 
-    // Overkill prevention: subtract delivered damage from pending total
-    pendingDamage[tgt] = Math.max(0, pendingDamage[tgt] - rawDmg);
 
     // Push damage event for floating indicator
     // Color based on victim faction: red if Terran got hit, blue-white if Zerg got hit
@@ -397,8 +396,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (hpCurrent[tgt] <= 0) {
       killCount[eid]++;
       updateVeterancy(eid);
-      // Clear pending damage for ALL units targeting this dead entity
-      pendingDamage[tgt] = 0;
       for (let a = 1; a < world.nextEid; a++) {
         if (targetEntity[a] === tgt) {
           targetEntity[a] = -1;
@@ -483,7 +480,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         if (hpCurrent[nearestEid] <= 0) {
           killCount[eid]++;
           updateVeterancy(eid);
-          pendingDamage[nearestEid] = 0;
         }
       }
     }
@@ -561,7 +557,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
           if (hpCurrent[other] <= 0) {
             killCount[eid]++;
             updateVeterancy(eid);
-            pendingDamage[other] = 0;
           }
         }
       }
@@ -602,7 +597,6 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
           if (hpCurrent[other] <= 0) {
             killCount[eid]++;
             updateVeterancy(eid);
-            pendingDamage[other] = 0;
           }
         }
       }
@@ -652,14 +646,32 @@ function burstDyingBanelings(world: World, gameTime: number, resources: Record<n
       const armor = baseArmor[other] + getArmorBonus(resources, faction[other], unitType[other] as UnitType);
       hpCurrent[other] -= Math.max(0.5, base + weapon - armor);
       lastCombatTime[other] = gameTime;
-      if (hpCurrent[other] <= 0) { killCount[eid]++; pendingDamage[other] = 0; }
+      if (hpCurrent[other] <= 0) { killCount[eid]++; }
       events?.emit({ type: 'damage-indicator', damage: { x: posX[other], y: posY[other], amount: base, time: gameTime, color: 0xff4444 } });
     }
   }
   burst.clear();
 }
 
-function chaseTarget(eid: number, tgt: number, map: MapData, gameTime: number): void {
+/** Paths lead from tile to tile, which can end just short of a target; the last bit goes straight at it. */
+function stepIntoReach(eid: number, tgt: number, range: number, map: MapData): boolean {
+  const short = bodyGap(eid, tgt) - range;
+  if (short > TILE_SIZE) return false;
+  const half = buildingType[tgt] > 0 ? bodyRadius[tgt] : 0;
+  const dx = Math.max(posX[tgt] - half, Math.min(posX[tgt] + half, posX[eid])) - posX[eid];
+  const dy = Math.max(posY[tgt] - half, Math.min(posY[tgt] + half, posY[eid])) - posY[eid];
+  const distance = Math.hypot(dx, dy);
+  if (distance < 1) return false;
+  const step = Math.min(distance, short + TILE_SIZE * 0.35);
+  const x = posX[eid] + (dx / distance) * step;
+  const y = posY[eid] + (dy / distance) * step;
+  const tile = worldToTile(x, y);
+  if (map.walkable[tile.row * map.cols + tile.col] !== 1 && !closedByTank(map, tile.row * map.cols + tile.col)) return false;
+  setPath(eid, [[x, y]]);
+  return true;
+}
+
+function chaseTarget(eid: number, tgt: number, range: number, map: MapData, gameTime: number): void {
   // Air units fly in a straight line — no A* needed
   // Offset based on eid to prevent stacking on the same pixel
   if (isAir[eid]) {
@@ -689,16 +701,7 @@ function chaseTarget(eid: number, tgt: number, map: MapData, gameTime: number): 
   chaseTargetX[eid] = tx;
   chaseTargetY[eid] = ty;
 
-  const startTile = worldToTile(posX[eid], posY[eid]);
-  const endTile = worldToTile(tx, ty);
-  const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-
-  if (tilePath.length > 0) {
-    const worldPath: Array<[number, number]> = simplifyPath(tilePath.map(([c, r]) => {
-      const wp = tileToWorld(c, r);
-      return [wp.x, wp.y] as [number, number];
-    }));
-    setPath(eid, worldPath);
-  }
+  if (stepIntoReach(eid, tgt, range, map)) return;
+  sendTo(eid, tx, ty, map);
 }
 

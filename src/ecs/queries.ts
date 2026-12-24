@@ -392,6 +392,9 @@ export function findFriendlyAt(world: World, wx: number, wy: number, myFaction: 
   return closestEid;
 }
 
+/** Priorities from first to last choice; 4 is a unit that enough friends already shoot at. */
+const TARGET_ORDER = [0, 1, 2, 4, 3] as const;
+
 /**
  * Find the best enemy target for auto-acquire, using SC2-style priority scoring.
  *
@@ -402,15 +405,15 @@ export function findFriendlyAt(world: World, wx: number, wy: number, myFaction: 
  *   3 — building
  *
  * Within each tier, prefer the closest entity.
- * Overkill prevention: skip targets where pendingDamage >= hpCurrent.
+ * Targets that enough friends already shoot at come after the other units, but before structures.
  * Flyers may be looked for further out, since some units have a longer weapon against them.
  */
 export function findBestTarget(world: World, eid: number, range: number, airRange = range): number {
   const myFac = faction[eid];
 
-  // Track best candidate per priority tier [0..3]
-  const bestEid = [0, 0, 0, 0];
-  const bestDist = [Infinity, Infinity, Infinity, Infinity];
+  // Closest candidate per priority
+  const bestEid = [0, 0, 0, 0, 0];
+  const bestDist = [Infinity, Infinity, Infinity, Infinity, Infinity];
 
   spatialHash.ensureBuilt(world);
   const candidates = spatialHash.queryRadius(posX[eid], posY[eid], Math.max(range, airRange) + bodyRadius[eid] + MAX_BODY_REACH);
@@ -426,9 +429,6 @@ export function findBestTarget(world: World, eid: number, range: number, airRang
     // Respect air/ground targeting restrictions
     if (isAir[other] === 1 && !canTargetAir[eid]) continue;
     if (isAir[other] === 0 && !canTargetGround[eid]) continue;
-
-    // Overkill prevention: skip heavily over-committed targets (allow 50% overshoot)
-    if (pendingDamage[other] >= hpCurrent[other] * 1.5) continue;
 
     const gap = bodyGap(eid, other);
     if (gap > (isAir[other] === 1 ? airRange : range)) continue;
@@ -446,6 +446,8 @@ export function findBestTarget(world: World, eid: number, range: number, airRang
     } else {
       score = 3; // building
     }
+    // Plenty of friends are already on it: shoot at something else, but never at nothing
+    if (score < 3 && pendingDamage[other] >= hpCurrent[other] * 1.5) score = 4;
 
     if (gap < bestDist[score]) {
       bestDist[score] = gap;
@@ -454,7 +456,7 @@ export function findBestTarget(world: World, eid: number, range: number, airRang
   }
 
   // Return highest-priority candidate
-  for (let s = 0; s <= 3; s++) {
+  for (const s of TARGET_ORDER) {
     if (bestEid[s] > 0) return bestEid[s];
   }
   return 0;

@@ -16,7 +16,7 @@ import { BuildState, BuildingType, CommandMode, WorkerState, WORKER_MINE_RANGE, 
 import type { PlayerResources } from '../types';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import { findNearestMineral } from '../ecs/queries';
-import { inBuildRange, startConstruction, type CreateBuilding } from './Construction';
+import { besideStructure, inBuildRange, walkToStructure, startConstruction, type CreateBuilding } from './Construction';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { findPath } from '../map/Pathfinder';
 import { cancelWorkerActivity, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
@@ -51,11 +51,14 @@ export function buildSystem(
         continue;
       }
 
-      const dx = posX[builder] - posX[eid];
-      const dy = posY[builder] - posY[eid];
-      const distSq = dx * dx + dy * dy;
-      const range = WORKER_MINE_RANGE * 2; // Buildings are larger, need more range
-      if (distSq > range * range) continue;
+      if (!besideStructure(builder, eid)) {
+        // Still on the way, or knocked off course
+        if (map && movePathIndex[builder] < 0 && !walkToStructure(builder, eid, map)) {
+          setOrderRelationship(world, 'builder', eid, -1);
+          commandMode[builder] = CommandMode.Idle;
+        }
+        continue;
+      }
 
       // Orbit SCV around building during construction
       const angle = (gameTime * 1.0) + eid * 0.5; // slow rotation, unique per building

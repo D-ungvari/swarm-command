@@ -3,7 +3,7 @@ import { AddonType, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, U
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { ADDON_DEFS } from '../../src/data/techTree';
 import {
-  addonPending, addonType, buildingType, buildState, commandMode, posX, posY, prodQueueLen, prodUnitType, resetComponents, workerTargetEid,
+  addonPending, addonType, buildingType, buildState, commandMode, hpCurrent, posX, posY, prodQueueLen, prodUnitType, resetComponents, workerTargetEid,
 } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
@@ -189,5 +189,20 @@ describe('worker jobs and add-ons', () => {
     step([{ type: CommandType.Cancel, units: [barracks] }]);
     expect(addonPending[barracks]).toBe(AddonType.None);
     expect(resources[Faction.Terran]).toMatchObject({ minerals: 1000, gas: 1000 });
+  });
+
+  it('lets another SCV finish a structure after its builder dies', () => {
+    const first = spawnWorker(world, { x: at(10), y: at(14) });
+    const second = spawnWorker(world, { x: at(24), y: at(14) });
+    step([{ type: CommandType.BuildPlace, data: BuildingType.SupplyDepot, wx: at(12), wy: at(14), units: [first] }]);
+    for (let i = 0; i < 90 && structures.length === 0; i++) step();
+    const depot = structures[0]!;
+    hpCurrent[first] = 0;
+    for (let i = 0; i < 120; i++) step();
+    expect(buildState[depot]).toBe(BuildState.UnderConstruction);
+
+    step([{ type: CommandType.Move, wx: posX[depot], wy: posY[depot], units: [second] }]);
+    for (let i = 0; i < 900 && buildState[depot] !== BuildState.Complete; i++) step();
+    expect(buildState[depot]).toBe(BuildState.Complete);
   });
 });

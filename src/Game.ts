@@ -18,7 +18,7 @@ import {
   addUnitComponents, addWorkerComponent, addResourceComponents, addBuildingComponents,
   POSITION, WORKER, MOVEMENT, BUILDING, UNIT_TYPE, SELECTABLE, HEALTH,
   posX, posY,
-  moveSpeed, renderWidth, renderHeight, renderTint,
+  moveSpeed, bodyRadius, renderWidth, renderHeight, renderTint,
   hpCurrent, hpMax, faction, unitType,
   atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash, atkHitCount, movePathIndex,
   bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount,
@@ -49,6 +49,7 @@ import {
   playerStart, enemyStart, type MapData, type MapType,
 } from './map/MapData';
 import type { TilePos } from './map/layouts';
+import { unitRadius } from './data/bodies';
 import { canPlace } from './systems/Construction';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
@@ -521,12 +522,12 @@ export class Game {
       // Normal game: spawn resource nodes + bases
       this.spawnResourceNodes();
       if (this.playerFaction === Faction.Zerg) {
-        this.spawnZergBase(playerStart(this.map), false);
-        this.spawnTerranAIBase(enemyStart(this.map));
+        this.spawnZergBase(playerStart(this.map));
+        this.spawnTerranBase(enemyStart(this.map));
         this.sendWorkersToMine(Faction.Terran); // auto-mine for AI workers
       } else {
         this.spawnTerranBase(playerStart(this.map));
-        this.spawnZergBase(enemyStart(this.map), true);
+        this.spawnZergBase(enemyStart(this.map));
         this.sendWorkersToMine(Faction.Zerg);   // auto-mine for AI workers
       }
       spawnRockEntities(this.world, this.map);
@@ -1368,25 +1369,13 @@ export class Game {
     this.spawnStartingWorkers(Faction.Terran, hall);
   }
 
-  /** @param withPool The AI's scripted openings assume a finished Spawning Pool. */
-  private spawnZergBase(hall: TilePos, withPool: boolean): void {
+  private spawnZergBase(hall: TilePos): void {
     const hatchery = this.spawnCompletedBuilding(BuildingType.Hatchery, Faction.Zerg, hall.col, hall.row);
-    if (withPool) this.spawnCompletedBuilding(BuildingType.SpawningPool, Faction.Zerg, hall.col - 6, hall.row);
     larvaCount[hatchery] = STARTING_LARVA;
     this.spawnStartingWorkers(Faction.Zerg, hall);
     const centre = tileToWorld(hall.col, hall.row);
     const inward = hall.col < MAP_COLS / 2 ? 1 : -1;
     this.spawnUnitAt(UnitType.Overlord, Faction.Zerg, centre.x + inward * 5 * TILE_SIZE, centre.y + inward * 4 * TILE_SIZE);
-  }
-
-  private spawnTerranAIBase(hall: TilePos): void {
-    this.spawnTerranBase(hall);
-    this.spawnCompletedBuilding(BuildingType.SupplyDepot, Faction.Terran, hall.col - 6, hall.row - 6);
-    this.spawnCompletedBuilding(BuildingType.Barracks, Faction.Terran, hall.col - 8, hall.row);
-    const centre = tileToWorld(hall.col, hall.row);
-    for (let i = 0; i < 4; i++) {
-      this.spawnUnitAt(UnitType.Marine, Faction.Terran, centre.x - (5 + i) * TILE_SIZE, centre.y - 4 * TILE_SIZE);
-    }
   }
 
   /** Send all idle workers of a given faction to mine the nearest mineral patch. */
@@ -1496,6 +1485,7 @@ export class Game {
     supplyProvided[eid] = 0;
     supplyCost[eid] = 0;
 
+    bodyRadius[eid] = (Math.min(def.tileWidth, def.tileHeight) * TILE_SIZE) / 2;
     renderWidth[eid] = def.tileWidth * TILE_SIZE;
     renderHeight[eid] = def.tileHeight * TILE_SIZE;
     renderTint[eid] = def.color;
@@ -1563,6 +1553,7 @@ export class Game {
     lastCombatTime[eid] = 0;
     supplyCost[eid] = def.supply;
 
+    bodyRadius[eid] = unitRadius(type);
     renderWidth[eid] = def.width;
     renderHeight[eid] = def.height;
     renderTint[eid] = def.color;

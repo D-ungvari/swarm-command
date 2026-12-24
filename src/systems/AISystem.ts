@@ -6,7 +6,7 @@ import {
   buildingType, buildState, targetEntity,
   setPath, movePathIndex,
   energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime,
-  addonPending, 
+  addonPending, vanished, upgradingTo, upgradeProgress, upgradeTimeTotal,
   larvaCount, 
   workerState, workerTargetEid, workerBaseX, workerBaseY,
   resourceRemaining,
@@ -14,14 +14,14 @@ import {
   morphTarget, morphProgress, morphTimeTotal,
   velX, velY,
 } from '../ecs/components';
-import { findNearestMineral } from '../ecs/queries';
+import { findNearbyMinerals, findNearestMineral, hasCompletedBuilding } from '../ecs/queries';
 import {
   Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, 
   BuildingType, BuildState,
   MAP_COLS, MAP_ROWS, UpgradeType,
   Difficulty, DIFFICULTY_CONFIGS,
   INJECT_LARVA_COST, INJECT_LARVA_TIME,
-  WorkerState, AddonType, isHatchType, MORPH_DEFS,
+  WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -31,9 +31,10 @@ import {
 } from '../map/MapData';
 import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
-import { productionOrder } from '../data/techTree';
+import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
-import { startAddon } from './Construction';
+import { assignBuilder, startAddon } from './Construction';
+import { cancelWorkerActivity, resolveOrderRelationship } from '../simulation/OrderTransitions';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { rng } from '../utils/SeededRng';
@@ -311,6 +312,8 @@ function aiQueueUnit(
 
   const uDef = UNIT_DEFS[uType];
   if (!uDef) return false;
+  const tech = UNIT_TECH[uType];
+  if (tech !== undefined && !hasCompletedBuilding(world, currentAIFaction, tech)) return false;
 
   // Check resources
   const order = productionOrder(uType);
@@ -356,6 +359,10 @@ function aiQueueUnit(
 
     const bDef = BUILDING_DEFS[buildingType[eid]];
     if (!bDef || !bDef.produces.includes(uType)) continue;
+
+    if (TECHLAB_UNITS.has(uType) && addonType[eid] !== AddonType.TechLab) continue;
+    // One in training at a time, two with a Reactor: money goes to other buildings first
+    if (!isHatchType(buildingType[eid]) && queuedCount(eid) >= (addonType[eid] === AddonType.Reactor ? 2 : 1)) continue;
 
     // Check queue not full
     if (addonPending[eid] > 0 || !hasQueueRoom(eid, uType) || !hasLarvaFor(eid, uType)) continue;
@@ -417,6 +424,26 @@ function claimNewUnits(world: World): void {
 // ─────────────────────────────────────────
 // Macro management helpers
 // ─────────────────────────────────────────
+const BASE_MINERAL_RANGE = 12 * TILE_SIZE;
+
+/** Finished bases that still have minerals, with how many workers mine at each. */
+function findMiningBases(world: World): Array<{ eid: number; patches: number; load: number }> {
+  const bases: Array<{ eid: number; patches: number; load: number }> = [];
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING | POSITION) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (buildState[eid] !== BuildState.Complete || (buildingType[eid] !== BuildingType.CommandCenter && !isHatchType(buildingType[eid]))) continue;
+    const patches = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE).length;
+    if (patches > 0) bases.push({ eid, patches, load: 0 });
+  }
+  for (let w = 1; w < world.nextEid; w++) {
+    if (!hasComponents(world, w, WORKER) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
+    if (workerState[w] === WorkerState.Idle || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
+    const home = bases.find((base) => Math.hypot(workerBaseX[w] - posX[base.eid], workerBaseY[w] - posY[base.eid]) <= TILE_SIZE);
+    if (home) home.load++;
+  }
+  return bases;
+}
+
 function assignIdleWorkers(world: World, map: MapData): void {
   // Pre-scan: count workers currently targeting each Refinery
   const gasWorkerCounts = new Map<number, number>();
@@ -444,11 +471,46 @@ function assignIdleWorkers(world: World, map: MapData): void {
     if (count < 3) unsaturatedRefineries.push(b);
   }
 
+  // Spread out: one worker per decision leaves a full base for an emptier one
+  const bases = findMiningBases(world);
+  if (bases.length > 1) {
+    const full = bases.reduce((a, b) => (b.load / b.patches > a.load / a.patches ? b : a));
+    const roomy = bases.reduce((a, b) => (b.load / b.patches < a.load / a.patches ? b : a));
+    if (full.load / full.patches - roomy.load / roomy.patches > 0.6 && full.load > full.patches) {
+      for (let w = 1; w < world.nextEid; w++) {
+        if (!hasComponents(world, w, WORKER | POSITION) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
+        if (workerState[w] !== WorkerState.MovingToResource || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
+        if (Math.hypot(workerBaseX[w] - posX[full.eid], workerBaseY[w] - posY[full.eid]) > TILE_SIZE) continue;
+        cancelWorkerActivity(world, w);
+        commandMode[w] = CommandMode.Idle;
+        full.load--;
+        break;
+      }
+    }
+  }
+
+  // Nobody idle: move a worker from minerals to gas, one per decision
+  if (unsaturatedRefineries.length > 0) {
+    const refinery = unsaturatedRefineries[0];
+    let nearest = 0;
+    let nearestDist = Infinity;
+    for (let w = 1; w < world.nextEid; w++) {
+      if (!hasComponents(world, w, WORKER | POSITION) || faction[w] !== currentAIFaction || hpCurrent[w] <= 0) continue;
+      if (workerState[w] !== WorkerState.MovingToResource || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
+      const distance = Math.hypot(posX[w] - posX[refinery], posY[w] - posY[refinery]);
+      if (distance < nearestDist) { nearest = w; nearestDist = distance; }
+    }
+    if (nearest > 0) {
+      cancelWorkerActivity(world, nearest);
+      commandMode[nearest] = CommandMode.Idle;
+    }
+  }
+
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, WORKER | POSITION)) continue;
     if (faction[eid] !== currentAIFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (workerState[eid] !== WorkerState.Idle) continue;
+    if (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build) continue;
 
     // Find nearest base for return trips
     let baseEid = 0;
@@ -490,9 +552,11 @@ function assignIdleWorkers(world: World, map: MapData): void {
     }
     if (assignedToGas) continue;
 
-    // Otherwise assign to nearest mineral
-    const mineralEid = findNearestMineral(world, posX[eid], posY[eid]);
+    // Otherwise mine at the base with the most room, on its least crowded patch
+    const base = bases.length > 0 ? bases.reduce((a, b) => (b.load / b.patches < a.load / a.patches ? b : a)) : null;
+    const mineralEid = base ? findNearbyMinerals(world, posX[base.eid], posY[base.eid], BASE_MINERAL_RANGE)[0] ?? 0 : findNearestMineral(world, posX[eid], posY[eid]);
     if (mineralEid === 0) continue;
+    if (base) { base.load++; baseEid = base.eid; }
 
     workerState[eid] = WorkerState.MovingToResource;
     workerTargetEid[eid] = mineralEid;
@@ -583,6 +647,7 @@ function aiBuildBuilding(
   const bDef = BUILDING_DEFS[bType];
   if (!bDef) return false;
   if (res.minerals < bDef.costMinerals || res.gas < bDef.costGas) return false;
+  if (bDef.requires !== null && !hasCompletedBuilding(world, currentAIFaction, bDef.requires)) return false;
 
   // Gas building: snap to nearest gas tile instead of using fixed offset
   let placeCol = col;
@@ -599,10 +664,112 @@ function aiBuildBuilding(
     placeRow = spot.row;
   }
 
+  const site = tileToWorld(placeCol, placeRow);
+  const worker = findAIBuilder(world, site.x, site.y);
+  if (worker === 0) return false;
   res.minerals -= bDef.costMinerals;
   res.gas -= bDef.costGas;
-  spawnBuildingFn(bType, currentAIFaction, placeCol, placeRow);
+  const building = spawnBuildingFn(bType, currentAIFaction, placeCol, placeRow);
+  putToWork(world, worker, building, map);
   return true;
+}
+
+/** Closest worker free to build something, or 0. */
+function findAIBuilder(world: World, x: number, y: number): number {
+  let best = 0;
+  let bestDist = Infinity;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, WORKER | POSITION) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (commandMode[eid] === CommandMode.Build || scoutEids.has(eid)) continue;
+    const distance = Math.hypot(posX[eid] - x, posY[eid] - y);
+    if (distance < bestDist) { best = eid; bestDist = distance; }
+  }
+  return best;
+}
+
+/** An SCV walks over and builds; a Drone is used up by the structure. */
+function putToWork(world: World, worker: number, building: number, map: MapData): void {
+  if (building <= 0) return;
+  if (currentAIFaction === Faction.Zerg) {
+    vanished[worker] = 1;
+    hpCurrent[worker] = 0;
+  } else {
+    assignBuilder(world, worker, building, map);
+  }
+}
+
+/** Send a new SCV to any structure whose builder was lost. */
+function resumeConstruction(world: World, map: MapData): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING | POSITION) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (buildState[eid] !== BuildState.UnderConstruction || resolveOrderRelationship(world, 'builder', eid) !== null) continue;
+    const worker = findAIBuilder(world, posX[eid], posY[eid]);
+    if (worker > 0) assignBuilder(world, worker, eid, map);
+  }
+}
+
+/** When each extra base is due, in seconds. Zerg expand first because their larva depend on it. */
+const EXPANSION_TIMES = {
+  [Faction.Zerg]: [45, 200, 420],
+  [Faction.Terran]: [80, 300, 540],
+};
+let savingForBase = false;
+
+function basesDue(gameTime: number): number {
+  const times = currentAIFaction === Faction.Zerg ? EXPANSION_TIMES[Faction.Zerg] : EXPANSION_TIMES[Faction.Terran];
+  const delay = currentDifficulty === Difficulty.Easy ? 2.5 : 1;
+  return 1 + times.filter((time) => gameTime >= time * delay).length;
+}
+
+/** Bases standing or under construction. */
+function basesStarted(world: World): number {
+  let count = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (buildingType[eid] === BuildingType.CommandCenter || isHatchType(buildingType[eid])) count++;
+  }
+  return count;
+}
+
+/** Zerg tech: Lair after the third minute, Hive after the seventh. */
+function advanceHatchery(world: World, res: PlayerResources, gameTime: number): void {
+  const next = !hasCompletedBuilding(world, currentAIFaction, BuildingType.Lair) ? BuildingType.Lair : BuildingType.Hive;
+  if (gameTime < (next === BuildingType.Lair ? 180 : 420)) return;
+  const def = BUILDING_DEFS[next]!;
+  if (res.minerals < def.costMinerals || res.gas < def.costGas) return;
+  if (def.requires !== null && !hasCompletedBuilding(world, currentAIFaction, def.requires)) return;
+  const from = next === BuildingType.Lair ? BuildingType.Hatchery : BuildingType.Lair;
+  let hall = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (upgradingTo[eid] !== 0 || buildingType[eid] === BuildingType.Hive) return;
+    if (hall === 0 && buildingType[eid] === from && buildState[eid] === BuildState.Complete) hall = eid;
+  }
+  if (hall === 0) return;
+  res.minerals -= def.costMinerals;
+  res.gas -= def.costGas;
+  upgradingTo[hall] = next;
+  upgradeProgress[hall] = upgradeTimeTotal[hall] = def.buildTime;
+}
+
+function countBuildings(world: World, type: BuildingType): number {
+  let count = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (hasComponents(world, eid, BUILDING) && faction[eid] === currentAIFaction && hpCurrent[eid] > 0 && buildingType[eid] === type) count++;
+  }
+  return count;
+}
+
+function countGasBuildings(world: World): number {
+  return countBuildings(world, BuildingType.Refinery) + countBuildings(world, BuildingType.Extractor);
+}
+
+function isBuildingNow(world: World, type: BuildingType): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (hasComponents(world, eid, BUILDING) && faction[eid] === currentAIFaction && buildingType[eid] === type &&
+      buildState[eid] === BuildState.UnderConstruction && hpCurrent[eid] > 0) return true;
+  }
+  return false;
 }
 
 function runMacroManagement(
@@ -617,6 +784,7 @@ function runMacroManagement(
 
   // 1. Assign idle workers to mine
   assignIdleWorkers(world, map);
+  if (currentAIFaction === Faction.Terran) resumeConstruction(world, map);
 
   // 2. Build supply when near cap (within 6 supply)
   const supplyGap = res.supplyProvided - res.supplyUsed;
@@ -630,7 +798,7 @@ function runMacroManagement(
     } else {
       // Terran: build Supply Depot
       const cc = findTerranCC(world);
-      if (cc > 0 && res.minerals >= 100) {
+      if (cc > 0 && res.minerals >= 100 && !isBuildingNow(world, BuildingType.SupplyDepot)) {
         const ccTile = worldToTile(posX[cc], posY[cc]);
         const depotCol = ccTile.col + 4 + rng.nextInt(3);
         const depotRow = ccTile.row + rng.nextInt(3) - 1;
@@ -639,14 +807,36 @@ function runMacroManagement(
     }
   }
 
+  // Bases go down on a clock, and everything else waits until this one is paid for
+  savingForBase = defenseEids.size === 0 && basesStarted(world) < basesDue(gameTime) && expansionCount < expansionLocations.length;
+  if (savingForBase) {
+    attemptExpansion(world, resources, spawnBuildingFn);
+    return;
+  }
+
   // 3. Keep making workers until saturated (max ~16 per base)
   const workerCount = countAIWorkers(world);
   const baseCount = countAIBases(world);
-  if (workerCount < workerCap && res.minerals >= 50) {
+  // Every extra base and gas building needs its own workers
+  const wanted = Math.min(50, workerCap + (baseCount - 1) * 14 + countGasBuildings(world) * 3);
+  // Past the opening, workers and troops grow together
+  const armyLags = gameTime > 120 && workerCount > 18 + baseCount * 3 && armyEids.size + terranArmyEids.size < workerCount * 0.6;
+  if (workerCount < wanted && res.minerals >= 50 && !armyLags) {
     if (currentAIFaction === Faction.Zerg) {
       aiQueueUnit(world, UnitType.Drone, resources);
     } else {
       aiQueueUnit(world, UnitType.SCV, resources);
+    }
+  }
+
+  if (currentAIFaction === Faction.Zerg) advanceHatchery(world, res, gameTime);
+
+  // Terran: more Barracks once the existing ones cannot spend the income
+  if (currentAIFaction === Faction.Terran && gameTime > 150 && res.minerals >= 350 && !isBuildingNow(world, BuildingType.Barracks)) {
+    const cc = findTerranCC(world);
+    if (cc > 0 && countBuildings(world, BuildingType.Barracks) < 1 + baseCount * 2) {
+      const at = worldToTile(posX[cc], posY[cc]);
+      aiBuildBuilding(world, BuildingType.Barracks, at.col - 6 - rng.nextInt(6), at.row - 7 + rng.nextInt(8), map, resources, spawnBuildingFn);
     }
   }
 
@@ -664,8 +854,8 @@ function runMacroManagement(
         if (bt === BuildingType.Barracks) firstBarracks = false;
         continue;
       }
-      // First Barracks gets TechLab (for Marauder), rest get Reactor
-      const addon = (bt === BuildingType.Barracks && firstBarracks) ? AddonType.TechLab : AddonType.Reactor;
+      // Tech Labs for Marauders and Siege Tanks, Reactors elsewhere
+      const addon = bt === BuildingType.Factory || (bt === BuildingType.Barracks && firstBarracks) ? AddonType.TechLab : AddonType.Reactor;
       // Wait for a gap in training, as a player would
       if (queuedCount(eid) === 0) startAddon(eid, addon, res);
       if (bt === BuildingType.Barracks) firstBarracks = false;
@@ -748,8 +938,8 @@ const MAX_SPAWNS_PER_DECISION = 6;
 
 const FIRST_WAVE_SIZES: Record<Difficulty, number> = {
   [Difficulty.Easy]: 6,
-  [Difficulty.Normal]: 4,
-  [Difficulty.Hard]: 4,
+  [Difficulty.Normal]: 8,
+  [Difficulty.Hard]: 8,
   [Difficulty.Brutal]: 3,
 };
 const WAVE_SIZE_GROWTH = 4;
@@ -900,19 +1090,19 @@ let expansionDefenseEids: Map<number, Set<number>> = new Map();
 const AI_BUILDING_SCHEDULE: Array<{ minTime: number; type: number; colOffset: number; rowOffset: number }> = [
   { minTime: 0,   type: BuildingType.SpawningPool,     colOffset: -4, rowOffset: 0 },
   { minTime: 30,  type: BuildingType.Extractor,         colOffset: 4,  rowOffset: -3 },
-  { minTime: 90,  type: BuildingType.RoachWarren,       colOffset: 5,  rowOffset: 0 },
-  { minTime: 120, type: BuildingType.EvolutionChamber,  colOffset: 0,  rowOffset: 5 },
-  { minTime: 180, type: BuildingType.HydraliskDen,      colOffset: 5,  rowOffset: 5 },
+  { minTime: 110,  type: BuildingType.RoachWarren,       colOffset: 5,  rowOffset: 0 },
+  { minTime: 270, type: BuildingType.EvolutionChamber,  colOffset: 0,  rowOffset: 5 },
+  { minTime: 250, type: BuildingType.HydraliskDen,      colOffset: 5,  rowOffset: 5 },
   { minTime: 240, type: BuildingType.Extractor,         colOffset: 7,  rowOffset: -3 },
-  { minTime: 150, type: BuildingType.BanelingNest,       colOffset: -3, rowOffset: 3 },
-  { minTime: 300, type: BuildingType.Spire,             colOffset: -5, rowOffset: 5 },
-  { minTime: 360, type: BuildingType.InfestationPit,    colOffset: -5, rowOffset: -3 },
-  { minTime: 250, type: BuildingType.LurkerDen,         colOffset: 6,  rowOffset: 3 },
-  { minTime: 420, type: BuildingType.UltraliskCavern,   colOffset: -6, rowOffset: 4 },
+  { minTime: 220, type: BuildingType.BanelingNest,       colOffset: -3, rowOffset: 3 },
+  { minTime: 400, type: BuildingType.Spire,             colOffset: -5, rowOffset: 5 },
+  { minTime: 440, type: BuildingType.InfestationPit,    colOffset: -5, rowOffset: -3 },
+  { minTime: 480, type: BuildingType.LurkerDen,         colOffset: 6,  rowOffset: 3 },
+  { minTime: 560, type: BuildingType.UltraliskCavern,   colOffset: -6, rowOffset: 4 },
   // Defensive structures
-  { minTime: 60,  type: BuildingType.SpineCrawler,     colOffset: -2, rowOffset: -4 },
-  { minTime: 75,  type: BuildingType.SpineCrawler,     colOffset: 2,  rowOffset: -4 },
-  { minTime: 150, type: BuildingType.SporeCrawler,     colOffset: 0,  rowOffset: -3 },
+  { minTime: 170, type: BuildingType.SpineCrawler,     colOffset: -2, rowOffset: -4 },
+  { minTime: 260, type: BuildingType.SpineCrawler,     colOffset: 2,  rowOffset: -4 },
+  { minTime: 300, type: BuildingType.SporeCrawler,     colOffset: 0,  rowOffset: -3 },
 ];
 let aiBuildingsPlaced: Set<number> = new Set();
 
@@ -920,14 +1110,15 @@ let aiBuildingsPlaced: Set<number> = new Set();
 // B.4b — Terran AI Building Schedule (time-gated)
 // ─────────────────────────────────────────
 const TERRAN_BUILDING_SCHEDULE: Array<{ minTime: number; type: number; colOffset: number; rowOffset: number }> = [
-  { minTime: 60,  type: BuildingType.Refinery,        colOffset: 4, rowOffset: -3 },
-  { minTime: 90,  type: BuildingType.Barracks,         colOffset: -5, rowOffset: 0 },
-  { minTime: 120, type: BuildingType.Factory,          colOffset: 5, rowOffset: 3 },
-  { minTime: 150, type: BuildingType.Armory,            colOffset: 5, rowOffset: -5 },
+  { minTime: 35,  type: BuildingType.Refinery,        colOffset: 4, rowOffset: -3 },
+  { minTime: 20,  type: BuildingType.Barracks,         colOffset: -5, rowOffset: 0 },
+  { minTime: 170, type: BuildingType.Refinery,        colOffset: 6, rowOffset: -3 },
+  { minTime: 110, type: BuildingType.Factory,          colOffset: 5, rowOffset: 3 },
+  { minTime: 330, type: BuildingType.Armory,            colOffset: 5, rowOffset: -5 },
   { minTime: 180, type: BuildingType.Starport,         colOffset: -5, rowOffset: 3 },
-  { minTime: 200, type: BuildingType.GhostAcademy,     colOffset: -5, rowOffset: -5 },
-  { minTime: 240, type: BuildingType.EngineeringBay,   colOffset: 0, rowOffset: -5 },
-  { minTime: 250, type: BuildingType.FusionCore,       colOffset: 0, rowOffset: 5 },
+  { minTime: 600, type: BuildingType.GhostAcademy,     colOffset: -5, rowOffset: -5 },
+  { minTime: 280, type: BuildingType.EngineeringBay,   colOffset: 0, rowOffset: -5 },
+  { minTime: 700, type: BuildingType.FusionCore,       colOffset: 0, rowOffset: 5 },
   { minTime: 300, type: BuildingType.Barracks,         colOffset: 5, rowOffset: -3 },
 ];
 let terranBuildingsPlaced: Set<number> = new Set();
@@ -1003,7 +1194,8 @@ export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Fa
   harassSquad2 = new Set();
   vanguardEids = new Set();
   terranArmyEids = new Set();
-  terranLastSpawnTime = 0;
+  terranLastWaveTime = 0;
+  savingForBase = false;
   personality = randomPersonality();
   intel = resetIntel();
   apmBudget = 0;
@@ -1079,6 +1271,7 @@ function executeBuildOrder(
   spawnBuildingFn: SpawnBuildingFn,
   map: MapData,
 ): void {
+  if (savingForBase) return;
   if (!activeBuildOrder || buildOrderIndex >= activeBuildOrder.length) return;
   if (world.nextEid >= MAX_ENTITIES - 50) return; // entity cap safety
 
@@ -1216,7 +1409,7 @@ function executeBuildOrder(
         completed = true;
         break;
       case 'expand':
-        if (attemptExpansion(resources, spawnBuildingFn)) {
+        if (attemptExpansion(world, resources, spawnBuildingFn)) {
           completed = true;
         }
         break;
@@ -1745,7 +1938,6 @@ function runAIAbilities(world: World, _gameTime: number): void {
 // Terran AI Module
 // ─────────────────────────────────────────
 let terranArmyEids: Set<number> = new Set();
-let terranLastSpawnTime = 0;
 
 registerEntityLifecycleCleanup((_world, eid) => {
   armyEids.delete(eid);
@@ -1793,72 +1985,58 @@ function runTerranAI(
   // Claim newly produced units into army
   claimNewUnits(world);
 
-  // Spawn Marines and Marauders via production queue (APM-gated)
+  // Keep every production building busy (APM-gated)
   const res = resources[currentAIFaction];
-  if (gameTime - terranLastSpawnTime > 15 && res && res.minerals >= 50 && world.nextEid < MAX_ENTITIES - 50 && spendAPM(APM_COST_SPAWN)) {
-    // Alternate Marines and Marauders
-    const useMarauder = terranArmyEids.size % 3 === 2 && res.minerals >= 100 && res.gas >= 25;
-    const uType = useMarauder ? UnitType.Marauder : UnitType.Marine;
-    if (aiQueueUnit(world, uType, resources)) {
-      terranLastSpawnTime = gameTime;
+  if (res && !savingForBase && world.nextEid < MAX_ENTITIES - 50) {
+    for (let i = 0; i < 4 && res.minerals >= 50 && apmBudget >= APM_COST_SPAWN; i++) {
+      if (!trainTerranUnit(world, resources)) break;
+      spendAPM(APM_COST_SPAWN);
     }
   }
 
-  // Attack when army is large enough
-  const targetSize = Math.min(4 + waveCount * 3, Math.floor(25 * diffConfig.armySizeCapMultiplier));
-  if (terranArmyEids.size >= targetSize) {
-    // Route through map center for visibility (B.9)
-    const midpoint = tileToWorld(64, 64);
-    const target = tileToWorld(playerBaseTile.col, playerBaseTile.row);
-    const midTile = worldToTile(midpoint.x, midpoint.y);
-    for (const eid of terranArmyEids) {
-      if (!entityExists(world, eid)) continue;
-      commandMode[eid] = CommandMode.AttackMove;
-
-      const startTile = worldToTile(posX[eid], posY[eid]);
-      const pathToMid = findPath(map, startTile.col, startTile.row, midTile.col, midTile.row);
-
-      if (pathToMid.length > 0) {
-        const worldPath: Array<[number, number]> = pathToMid.map(([c, r]) => {
-          const wp = tileToWorld(c, r);
-          return [wp.x, wp.y] as [number, number];
-        });
-        const targetTile = worldToTile(target.x, target.y);
-        const pathToTarget = findPath(map, midTile.col, midTile.row, targetTile.col, targetTile.row);
-        if (pathToTarget.length > 0) {
-          worldPath.push(...pathToTarget.map(([c, r]) => {
-            const wp = tileToWorld(c, r);
-            return [wp.x, wp.y] as [number, number];
-          }));
-        }
-        setPath(eid, worldPath);
-      } else {
-        const tilePath = findNearestWalkablePath(world, eid, target, map);
-        if (tilePath) setPath(eid, tilePath);
-      }
-    }
+  // Move out once the next wave is big enough
+  const targetSize = Math.min(TERRAN_FIRST_WAVE[currentDifficulty] + waveCount * 6, Math.floor(40 * diffConfig.armySizeCapMultiplier));
+  if (terranArmyEids.size >= targetSize && gameTime - terranLastWaveTime > TERRAN_WAVE_GAP) {
+    const target = findAttackTarget(world);
+    sendUnitsToAttack(world, map, terranArmyEids, target.x, target.y, pickAttackAngle(target.x, target.y, map));
+    terranLastWaveTime = gameTime;
     waveCount++;
     isAttacking = true;
-  } else {
+  } else if (terranArmyEids.size < 3) {
     isAttacking = false;
   }
 }
 
-function findNearestWalkablePath(
-  world: World,
-  eid: number,
-  target: { x: number; y: number },
-  map: MapData,
-): Array<[number, number]> | null {
-  void world;
-  const startTile = worldToTile(posX[eid], posY[eid]);
-  const endTile = worldToTile(target.x, target.y);
-  const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-  if (tilePath.length === 0) return null;
-  return tilePath.map(([c, r]) => {
-    const wp = tileToWorld(c, r);
-    return [wp.x, wp.y] as [number, number];
-  });
+const TERRAN_FIRST_WAVE: Record<Difficulty, number> = {
+  [Difficulty.Easy]: 6, [Difficulty.Normal]: 10, [Difficulty.Hard]: 12, [Difficulty.Brutal]: 14,
+};
+/** Seconds between waves, so reinforcements gather instead of trickling in. */
+const TERRAN_WAVE_GAP = 60;
+let terranLastWaveTime = 0;
+
+/** Queue the most useful unit that can be made now: tanks and Medivacs first, bio with everything else. */
+function trainTerranUnit(world: World, resources: Record<number, PlayerResources>): boolean {
+  const army = terranArmyEids.size;
+  const have = countArmy(world, terranArmyEids);
+  const wish: UnitType[] = [];
+  if ((have.get(UnitType.SiegeTank) ?? 0) < Math.max(1, army / 6)) wish.push(UnitType.SiegeTank);
+  if ((have.get(UnitType.Medivac) ?? 0) < army / 9) wish.push(UnitType.Medivac);
+  if ((have.get(UnitType.Marauder) ?? 0) < army / 4) wish.push(UnitType.Marauder);
+  wish.push(UnitType.Marine);
+  // With gas in the bank, sometimes hold minerals back for something better than a Marine
+  const res = resources[currentAIFaction];
+  if (res && res.gas >= 125 && res.minerals < 150 && wish.length > 1 && rng.next() < 0.7) return false;
+  return wish.some((type) => aiQueueUnit(world, type, resources));
+}
+
+function countArmy(world: World, army: Set<number>): Map<UnitType, number> {
+  const count = new Map<UnitType, number>();
+  for (const eid of army) {
+    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
+    const type = unitType[eid] as UnitType;
+    count.set(type, (count.get(type) ?? 0) + 1);
+  }
+  return count;
 }
 
 // ─────────────────────────────────────────
@@ -1915,7 +2093,7 @@ export function aiSystem(
 
   // Attempt expansion after wave 5
   if (waveCount >= 5 && !hasExpanded) {
-    attemptExpansion(resources, spawnBuildingFn);
+    attemptExpansion(world, resources, spawnBuildingFn);
   }
 
   // Emergency Overlord: prevent supply-lock outside build order
@@ -2411,23 +2589,25 @@ function pruneDeadUnits(world: World): void {
 let expansionLocations: TilePos[] = [];
 
 function attemptExpansion(
+  world: World,
   resources: Record<number, PlayerResources>,
   spawnBuilding: SpawnBuildingFn,
 ): boolean {
   if (expansionCount >= expansionLocations.length) return false;
 
   const res = resources[currentAIFaction];
-  if (!res || res.minerals < 300) return false;
+  const base = currentAIFaction === Faction.Zerg ? BuildingType.Hatchery : BuildingType.CommandCenter;
+  const cost = BUILDING_DEFS[base]!.costMinerals;
+  if (!res || res.minerals < cost) return false;
 
   const loc = expansionLocations[expansionCount];
-  if (!currentMap || !isBuildable(currentMap, loc.col, loc.row, 5, 5)) return false;
-  res.minerals -= 300;
-  spawnBuilding(BuildingType.Hatchery, currentAIFaction, loc.col, loc.row);
-  // Build a Spine Crawler at the expansion for defense
-  if (res.minerals >= 100) {
-    res.minerals -= 100;
-    spawnBuilding(BuildingType.SpineCrawler, currentAIFaction, loc.col + 4, loc.row + 4);
-  }
+  if (!currentMap) return false;
+  if (!isBuildable(currentMap, loc.col, loc.row, 5, 5)) { expansionCount++; return false; }
+  const site = tileToWorld(loc.col, loc.row);
+  const worker = findAIBuilder(world, site.x, site.y);
+  if (worker === 0) return false;
+  res.minerals -= cost;
+  putToWork(world, worker, spawnBuilding(base, currentAIFaction, loc.col, loc.row), currentMap);
   expansionCount++;
   hasExpanded = true;
   return true;
@@ -2601,6 +2781,7 @@ function isArmyReady(world: World, threshold: number = 0.7): boolean {
 }
 
 function trySpawnUnit(world: World, resources: Record<number, PlayerResources>): void {
+  if (savingForBase) return;
   if (world.nextEid >= MAX_ENTITIES - 50) return;
 
   // Composition targeting: build toward the active composition target
@@ -2608,7 +2789,9 @@ function trySpawnUnit(world: World, resources: Record<number, PlayerResources>):
     const current = countArmyComposition(world);
     const needed = findMostNeededUnit(activeComposition, current, resources);
     if (needed) {
-      aiQueueUnit(world, needed, resources);
+      if (aiQueueUnit(world, needed, resources)) return;
+      // Short of gas or tech: turn spare minerals into basic troops instead of waiting
+      if ((resources[currentAIFaction]?.minerals ?? 0) >= 250) aiQueueUnit(world, currentAIFaction === Faction.Zerg ? UnitType.Zergling : UnitType.Marine, resources);
       return;
     }
   }

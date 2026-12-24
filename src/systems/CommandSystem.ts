@@ -31,7 +31,7 @@ import {
   jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
-import { canPlace, inBuildRange, queueWorkerTask, startAddon, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { canPlace, inBuildRange, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -1082,6 +1082,22 @@ export function commandSystem(
         const friendlyBuilding = cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | BUILDING | RENDERABLE | HEALTH, (eid) => faction[eid] === playerFaction)
           : findFriendlyBuildingAt(world, wx, wy, playerFaction);
+        // Pick up construction where another SCV left off
+        if (friendlyBuilding > 0 && buildState[friendlyBuilding] === BuildState.UnderConstruction && playerFaction === Faction.Terran) {
+          const builder = resolveOrderRelationship(world, 'builder', friendlyBuilding);
+          let nearest = 0;
+          let nearestDist = Infinity;
+          for (const eid of units) {
+            if (unitType[eid] !== UnitType.SCV) continue;
+            const distance = Math.hypot(posX[eid] - posX[friendlyBuilding], posY[eid] - posY[friendlyBuilding]);
+            if (distance < nearestDist) { nearest = eid; nearestDist = distance; }
+          }
+          if (nearest > 0) {
+            if (builder === null || hpCurrent[builder] <= 0) assignBuilder(world, nearest, friendlyBuilding, map);
+            emitCommandPing(events, wx, wy, 0x44ff44, gameTime);
+            break;
+          }
+        }
         if (friendlyBuilding > 0 && hpCurrent[friendlyBuilding] < hpMax[friendlyBuilding]) {
           const scvs: number[] = [];
           const others: number[] = [];

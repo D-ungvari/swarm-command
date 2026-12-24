@@ -2,14 +2,15 @@ import { AddonType, BuildingType, CommandMode, Faction, TILE_SIZE, UnitType, Wor
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS } from '../data/techTree';
 import {
-  addonPending, addonProgress, addonTimeTotal, BUILDING, commandMode, faction, hpCurrent, isAir, MOVEMENT, movePathIndex, plannedBuilding, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, MOVEMENT, movePathIndex, plannedBuilding, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
 import { findNearestWalkableTile, isBuildable, isGeyserTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
 import type { CommandEffectResult } from '../simulation/Commands';
 import { unitOrders } from '../simulation/Orders';
-import { setOrderRelationship } from '../simulation/OrderTransitions';
+import { findPath } from '../map/Pathfinder';
+import { cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
 import type { PlayerResources } from '../types';
 
 export type CreateBuilding = (type: BuildingType, owner: Faction, col: number, row: number) => number;
@@ -69,6 +70,36 @@ export function startConstruction(
   targetEntity[worker] = -1;
   commandMode[worker] = CommandMode.Build;
   return { status: 'applied' };
+}
+
+/** Send an SCV to work on an unfinished structure. Returns false when it cannot get there. */
+export function assignBuilder(world: World, worker: number, building: number, map: MapData): boolean {
+  releaseBuilderAssignment(world, worker);
+  cancelWorkerActivity(world, worker);
+  unitOrders(world).clear(worker);
+  plannedBuilding[worker] = 0;
+  targetEntity[worker] = -1;
+  setOrderRelationship(world, 'builder', building, worker);
+  setOrderRelationship(world, 'worker', worker, building);
+  commandMode[worker] = CommandMode.Build;
+  return walkToStructure(worker, building, map);
+}
+
+/** Path to the edge of a structure. True when the worker is there already or on its way. */
+export function walkToStructure(worker: number, building: number, map: MapData): boolean {
+  movePathIndex[worker] = -1;
+  if (besideStructure(worker, building)) return true;
+  const from = worldToTile(posX[worker], posY[worker]);
+  const to = worldToTile(posX[building], posY[building]);
+  const path = findPath(map, from.col, from.row, to.col, to.row);
+  if (path.length === 0) return false;
+  setPath(worker, path.map(([col, row]) => { const at = tileToWorld(col, row); return [at.x, at.y] as [number, number]; }));
+  return true;
+}
+
+export function besideStructure(worker: number, building: number): boolean {
+  const at = worldToTile(posX[building], posY[building]);
+  return inBuildRange(worker, buildingType[building], at.col, at.row);
 }
 
 /** Pay for an add-on and start its timer. Returns false when the player cannot afford it. */

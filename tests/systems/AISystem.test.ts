@@ -28,7 +28,8 @@ vi.mock('../../src/map/Pathfinder', () => ({
   findPath: vi.fn(() => []),
 }));
 
-vi.mock('../../src/ecs/queries', () => ({
+vi.mock('../../src/ecs/queries', async (original) => ({
+  ...(await original<typeof import('../../src/ecs/queries')>()),
   findNearestCommandCenter: vi.fn(() => 0),
   findNearestMineral: vi.fn(() => 0),
 }));
@@ -142,8 +143,8 @@ describe('AISystem', () => {
 
       runOneDecision(50);
 
-      // No production should start — no larva available
-      expect(prodUnitType[hatchEid]).toBe(0);
+      // Only a Queen can be trained without larva
+      expect([0, UnitType.Queen]).toContain(prodUnitType[hatchEid]);
     });
 
     it('does not queue when resources are insufficient', () => {

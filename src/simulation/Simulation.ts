@@ -2,6 +2,7 @@ import { specialistSystem } from '../systems/SpecialistSystem';
 import { salvageSystem } from '../systems/CargoSystem';
 import type { CameraView } from '../input/CameraView';
 import type { GameCommand } from '../input/CommandQueue';
+import { takeOrders } from './AiOrders';
 import { CommandGateway } from './CommandGateway';
 import { type CommandEnvelope, type CommandExecutionResult } from './Commands';
 import type { World } from '../ecs/world';
@@ -107,7 +108,7 @@ export class Simulation {
     const commandBatch = this.commandGateway.execute(input.commands, executionTick, input.playerFaction, resources);
     this.tick = executionTick;
     const effects = commandSystem(
-      world, commandBatch.commands, input.viewport, map, gameTime, resources, input.playerFaction,
+      world, [...commandBatch.commands, ...takeOrders(world)], input.viewport, map, gameTime, resources, input.playerFaction,
       tickEvents, input.spawnBuilding,
     );
     let dispatchedIndex = 0;

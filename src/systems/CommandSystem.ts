@@ -66,14 +66,19 @@ export function commandSystem(
   map: MapData,
   gameTime: number,
   resources?: Record<number, PlayerResources>,
-  playerFaction: Faction = Faction.Terran,
-  events?: SimulationEventSink,
+  activeFaction: Faction = Faction.Terran,
+  allEvents?: SimulationEventSink,
   createBuilding?: (type: BuildingType, factionId: Faction, col: number, row: number) => number,
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
   const ready = resolveCastRange(world, commands, gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const hushed: SimulationEventSink = { emit: (event) => {
+    if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
+  } };
   for (const cmd of ready) {
+    const playerFaction = cmd.computer && cmd.units?.length ? faction[cmd.units[0]] as Faction : activeFaction;
+    const events = cmd.computer ? hushed : allEvents;
     let effect: CommandEffectResult | undefined;
     switch (cmd.type) {
       case CommandType.Stop:

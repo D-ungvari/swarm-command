@@ -1017,9 +1017,7 @@ export class Game {
       },
       afterDeath: () => {
         if (!this.scenarioManager?.getScenario()?.setup.disableAI) {
-          aiSystem(this.world, dt, this.gameTime, this.map,
-            (type, fac, x, y) => this.spawner.spawnUnitAt(type, fac, x, y), this.resources,
-            (type, fac, col, row) => this.spawner.spawnBuilding(type as BuildingType, fac as Faction, col, row));
+          aiSystem(this.world, dt, this.gameTime, this.map, this.resources);
         }
       },
     });

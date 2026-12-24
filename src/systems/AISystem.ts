@@ -1,38 +1,28 @@
-import { applyStim, toggleSiegeMode } from './CommandSystem';
 import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
 import { buildProgress, siegeMode, stimEndTime } from '../ecs/components';
 import { SiegeMode } from '../constants';
-import { deployZone, dropAutoTurret, leaveZone, setBurrow, spawnLocusts } from './SpecialistSystem';
 import { burrowed, isAir, zoneState } from '../ecs/components';
-import { board, isBunker } from './CargoSystem';
-import { isTumor, plantTumor, tumorReady, tumorSpot } from './CreepTumorSystem';
-import { cargoCapacity, cargoCount, loadedInto, prodUnitType } from '../ecs/components';
-import { CREEP_TUMOR_COST } from '../constants';
-import { calldownMule, isMule } from './OrbitalSystem';
+import { isBunker } from './CargoSystem';
+import { isTumor, tumorReady, tumorSpot } from './CreepTumorSystem';
+import { canTargetAir, canTargetGround, cargoCapacity, cargoCount, loadedInto, moveSpeed, plannedBuilding, prodUnitType } from '../ecs/components';
+import { CREEP_TUMOR_COST, LOCUST, TRANSFUSE_ENERGY_COST } from '../constants';
+import { isMule } from './OrbitalSystem';
+import { bodyGap } from '../ecs/bodies';
+import { CommandType, type GameCommand } from '../input/CommandQueue';
+import { giveOrder } from '../simulation/AiOrders';
+import { hasCastOrder } from './CastOrders';
 import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
-  POSITION, BUILDING, HEALTH, UNIT_TYPE, ATTACK, WORKER,
-  posX, posY, faction, hpCurrent, hpMax, commandMode, unitType,
-  buildingType, buildState, targetEntity,
-  setPath, movePathIndex,
-  energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime,
-  addonPending, vanished, upgradingTo, upgradeProgress, upgradeTimeTotal,
-  larvaCount, 
-  workerState, workerTargetEid, workerBaseX, workerBaseY,
-  resourceRemaining,
-  addonType,
-  morphTarget, morphProgress, morphTimeTotal,
-  velX, velY,
+  POSITION, BUILDING, HEALTH, UNIT_TYPE, WORKER, posX, posY, faction, hpCurrent, hpMax, commandMode, unitType, buildingType, buildState,
+  targetEntity, movePathIndex, energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime, addonPending, upgradingTo, upgradeProgress,
+  upgradeTimeTotal, larvaCount, workerState, workerTargetEid, workerBaseX, workerBaseY, resourceRemaining, addonType, morphTarget,
 } from '../ecs/components';
 import { findNearbyMinerals, findNearestMineral, hasCompletedBuilding } from '../ecs/queries';
 import {
-  Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, 
-  BuildingType, BuildState,
-  MAP_COLS, MAP_ROWS, UpgradeType,
-  Difficulty, DIFFICULTY_CONFIGS,
-  INJECT_LARVA_COST, INJECT_LARVA_TIME,
-  WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS, isCommandCenter, isTownHall, ORBITAL_CALL_COST,
+  Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, BuildingType, BuildState, MAP_COLS, MAP_ROWS, UpgradeType, Difficulty,
+  DIFFICULTY_CONFIGS, INJECT_LARVA_COST, WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS, isCommandCenter, isTownHall,
+  ORBITAL_CALL_COST,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -44,8 +34,8 @@ import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
 import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { addUnitsInProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount, SUPPLY_CAP, supplyInProduction } from './ProductionQueue';
-import { assignBuilder, startAddon } from './Construction';
-import { cancelWorkerActivity, resolveOrderRelationship } from '../simulation/OrderTransitions';
+import { canPlace, startAddon } from './Construction';
+import { resolveOrderRelationship } from '../simulation/OrderTransitions';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { rng } from '../utils/SeededRng';
@@ -302,8 +292,171 @@ const TERRAN_BIO: BuildOrderStep[] = [
 // Build Order State
 // ─────────────────────────────────────────
 
-type SpawnFn = (type: number, fac: number, x: number, y: number) => number;
-type SpawnBuildingFn = (type: number, fac: number, col: number, row: number) => number;
+
+// ─────────────────────────────────────────
+// Orders: everything a player would click goes through the same command code
+// ─────────────────────────────────────────
+function order(world: World, type: CommandType, units: number[], extra: Partial<GameCommand> = {}): void {
+  if (units.length === 0) return;
+  for (const eid of units) brain.ordered.add(eid);
+  // Target 0 means the ground, whoever happens to stand there
+  giveOrder(world, { type, units, targetEid: 0, ...extra });
+}
+
+function moveTo(world: World, units: number[], x: number, y: number): void {
+  for (const eid of units) brain.goals.delete(eid);
+  order(world, CommandType.Move, units, { wx: x, wy: y });
+}
+
+/** Attack-move, by way of a point if one is given. The units remember where they were going. */
+function march(world: World, units: number[], x: number, y: number, by?: { x: number; y: number }): void {
+  const goal = { x, y };
+  for (const eid of units) brain.goals.set(eid, goal);
+  if (by) order(world, CommandType.AttackMove, units, { wx: by.x, wy: by.y });
+  order(world, CommandType.AttackMove, units, { wx: x, wy: y, shiftHeld: by !== undefined });
+}
+
+/** After a bit of micro, go on to where the unit was sent. */
+function carryOn(world: World, eid: number): void {
+  const goal = brain.goals.get(eid);
+  if (goal) order(world, CommandType.AttackMove, [eid], { wx: goal.x, wy: goal.y, shiftHeld: true });
+}
+
+/** Standing around with nothing to do and nothing to shoot at. */
+function idle(world: World, eid: number): boolean {
+  return commandMode[eid] === CommandMode.Idle && movePathIndex[eid] < 0 && targetEntity[eid] <= 0 && loadedInto[eid] === 0 &&
+    !brain.ordered.has(eid) && !hasCastOrder(world, eid);
+}
+
+function living(world: World, units: Iterable<number>): number[] {
+  return [...units].filter((eid) => entityExists(world, eid) && hpCurrent[eid] > 0);
+}
+
+/** One small correction per unit and `seconds`; without the pause they would twitch between two ideas. */
+function mayMicro(eid: number, seconds: number): boolean {
+  if (brain.cachedGameTime < brain.microAt[eid] || brain.ordered.has(eid)) return false;
+  brain.microAt[eid] = brain.cachedGameTime + seconds;
+  return true;
+}
+
+/** A point on the way from one place to another, `tiles` along it or halfway. */
+function pointOnWay(map: MapData, from: { x: number; y: number }, to: { x: number; y: number }, tiles?: number): { x: number; y: number } {
+  const goal = worldToTile(to.x, to.y);
+  const start = worldToTile(from.x, from.y);
+  const leave = findNearestWalkableTile(map, start.col, start.row, goal) ?? start;
+  const arrive = findNearestWalkableTile(map, goal.col, goal.row, leave) ?? goal;
+  const path = findPath(map, leave.col, leave.row, arrive.col, arrive.row);
+  if (path.length === 0) return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  const [col, row] = path[Math.min(path.length - 1, tiles ?? path.length >> 1)];
+  return tileToWorld(col, row);
+}
+
+/** Where the army waits: in front of the base closest to the enemy. */
+function rallyPoint(world: World, map: MapData): { x: number; y: number } {
+  const [goalX, goalY] = towardsEnemy();
+  let front = 0;
+  let distance = Infinity;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !isTownHall(buildingType[eid]) || buildState[eid] !== BuildState.Complete) continue;
+    const d = Math.hypot(posX[eid] - goalX, posY[eid] - goalY);
+    if (d < distance) { distance = d; front = eid; }
+  }
+  if (front === 0) return tileToWorld(brain.aiBaseTile.col, brain.aiBaseTile.row);
+  if (front !== brain.rallyBase) {
+    brain.rallyBase = front;
+    brain.rally = pointOnWay(map, { x: posX[front], y: posY[front] }, { x: goalX, y: goalY }, RALLY_TILES);
+  }
+  return brain.rally;
+}
+const RALLY_TILES = 9;
+
+/** Fresh troops walk to the rally point instead of standing where they hatched. */
+function gatherTroops(world: World, map: MapData, army: Set<number>): void {
+  if (brain.cachedGameTime < brain.nextGather) return;
+  brain.nextGather = brain.cachedGameTime + 3;
+  const at = rallyPoint(world, map);
+  const stray = living(world, army).filter((eid) => (!brain.isAttacking || !brain.goals.has(eid)) && idle(world, eid) && Math.hypot(posX[eid] - at.x, posY[eid] - at.y) > 7 * TILE_SIZE);
+  order(world, CommandType.AttackMove, stray, { wx: at.x, wy: at.y });
+}
+
+/** Troops that reached their goal and found nothing left to fight go for the next closest structure. */
+function pressOn(world: World, army: Set<number>): void {
+  if (!brain.isAttacking || brain.cachedGameTime < brain.nextPress) return;
+  brain.nextPress = brain.cachedGameTime + 2;
+  const waiting = living(world, army).filter((eid) => brain.goals.has(eid) && idle(world, eid));
+  if (waiting.length === 0) return;
+  const lead = waiting[0];
+  let target = 0;
+  let distance = Infinity;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0 || isTumor(eid)) continue;
+    const d = Math.hypot(posX[eid] - posX[lead], posY[eid] - posY[lead]);
+    if (d < distance) { distance = d; target = eid; }
+  }
+  if (target > 0) march(world, waiting, posX[target], posY[target]);
+}
+
+// ─────────────────────────────────────────
+// Money and building sites
+// ─────────────────────────────────────────
+/** A structure whose worker is on the way. It is paid for on arrival, so its price is kept back until then. */
+interface Site {
+  type: BuildingType;
+  col: number;
+  row: number;
+  worker: number;
+  tries: number;
+  /** Undo whatever was ticked off when the worker set out. */
+  giveUp?: () => void;
+}
+
+/** Take money out of this decision's budget; it returns to the bank at the end and the order itself pays. */
+function reserve(res: PlayerResources, minerals: number, gas: number): void {
+  res.minerals -= minerals;
+  res.gas -= gas;
+  brain.heldMinerals += minerals;
+  brain.heldGas += gas;
+}
+
+function releaseMoney(res: PlayerResources | undefined): void {
+  if (res) { res.minerals += brain.heldMinerals; res.gas += brain.heldGas; }
+  brain.heldMinerals = brain.heldGas = 0;
+}
+
+function sendBuilder(world: World, site: Site): void {
+  const at = tileToWorld(site.col, site.row);
+  order(world, CommandType.BuildPlace, [site.worker], { data: site.type, wx: at.x, wy: at.y, targetEid: undefined });
+}
+
+/** Tick off sites that are under way and find a new worker for those that lost theirs. */
+function watchSites(world: World, map: MapData): void {
+  brain.sites = brain.sites.filter((site) => {
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (!hasComponents(world, eid, BUILDING) || buildingType[eid] !== site.type || hpCurrent[eid] <= 0) continue;
+      const tile = worldToTile(posX[eid], posY[eid]);
+      if (Math.abs(tile.col - site.col) <= 1 && Math.abs(tile.row - site.row) <= 1) return false;
+    }
+    if (hpCurrent[site.worker] > 0 && commandMode[site.worker] === CommandMode.Build && plannedBuilding[site.worker] === site.type) return true;
+    const at = tileToWorld(site.col, site.row);
+    const worker = ++site.tries > 4 || !canPlace(map, brain.currentAIFaction, site.type, site.col, site.row) ? 0 : findAIBuilder(world, at.x, at.y);
+    if (worker === 0) { site.giveUp?.(); return false; }
+    site.worker = worker;
+    sendBuilder(world, site);
+    return true;
+  });
+}
+
+/** Structures of a type that a worker is walking to. */
+function sitesOf(type: BuildingType): number {
+  return brain.sites.reduce((count, site) => count + (site.type === type ? 1 : 0), 0);
+}
+
+function crossesSite(col: number, row: number, width: number, height: number): boolean {
+  return brain.sites.some((site) => {
+    const def = BUILDING_DEFS[site.type]!;
+    return Math.abs(site.col - col) < (def.tileWidth + width) / 2 + 1 && Math.abs(site.row - row) < (def.tileHeight + height) / 2 + 1;
+  });
+}
 
 // ─────────────────────────────────────────
 // Fair-play production: queue units through buildings
@@ -322,13 +475,14 @@ function aiQueueUnit(
   if (tech !== undefined && !hasCompletedBuilding(world, brain.currentAIFaction, tech)) return false;
 
   // Check resources
-  const order = productionOrder(uType);
-  if (res.minerals < order.minerals || res.gas < order.gas) return false;
+  const price = productionOrder(uType);
+  if (res.minerals < price.minerals || res.gas < price.gas) return false;
   if (!hasSupplyFor(world, brain.currentAIFaction, res, uType)) return false;
 
   // Morph units (Baneling, Ravager, Lurker): find a source unit and morph it
   const morphDef = MORPH_DEFS.find(d => d.to === uType);
   if (morphDef) {
+    if (!hasCompletedBuilding(world, brain.currentAIFaction, morphDef.requires)) return false;
     // Check morph cost (morph cost replaces unit cost)
     if (res.minerals < morphDef.minerals || res.gas < morphDef.gas) return false;
     // Find a source unit that isn't already morphing
@@ -337,17 +491,9 @@ function aiQueueUnit(
       if (faction[eid] !== brain.currentAIFaction) continue;
       if (unitType[eid] !== morphDef.from) continue;
       if (hpCurrent[eid] <= 0) continue;
-      if (morphTarget[eid] !== 0) continue;
-      // Begin morph
-      res.minerals -= morphDef.minerals;
-      res.gas -= morphDef.gas;
-      morphTarget[eid] = morphDef.to;
-      morphProgress[eid] = morphDef.time;
-      morphTimeTotal[eid] = morphDef.time;
-      commandMode[eid] = CommandMode.Idle;
-      movePathIndex[eid] = -1;
-      velX[eid] = 0;
-      velY[eid] = 0;
+      if (morphTarget[eid] !== 0 || brain.ordered.has(eid)) continue;
+      reserve(res, morphDef.minerals, morphDef.gas);
+      order(world, CommandType.Morph, [eid], { data: morphDef.to });
       return true;
     }
     return false; // no source unit available
@@ -389,8 +535,8 @@ function aiQueueUnit(
   if (prodBuilding === 0) return false;
 
   // Deduct resources
-  res.minerals -= order.minerals;
-  res.gas -= order.gas;
+  res.minerals -= price.minerals;
+  res.gas -= price.gas;
   enqueueProduction(prodBuilding, uType);
   return true;
 }
@@ -450,7 +596,7 @@ function findMiningBases(world: World): Array<{ eid: number; patches: number; lo
   return bases;
 }
 
-function assignIdleWorkers(world: World, map: MapData): void {
+function assignIdleWorkers(world: World): void {
   // Pre-scan: count workers currently targeting each Refinery
   const gasWorkerCounts = new Map<number, number>();
   for (let w = 1; w < world.nextEid; w++) {
@@ -477,6 +623,8 @@ function assignIdleWorkers(world: World, map: MapData): void {
     if (count < 3) unsaturatedRefineries.push(b);
   }
 
+  /** Workers taken off their job, to be given a new one below. */
+  const freed = new Set<number>();
   // Spread out: one worker per decision leaves a full base for an emptier one
   const bases = findMiningBases(world);
   if (bases.length > 1) {
@@ -487,8 +635,8 @@ function assignIdleWorkers(world: World, map: MapData): void {
         if (!hasComponents(world, w, WORKER | POSITION) || isMule(w) || faction[w] !== brain.currentAIFaction || hpCurrent[w] <= 0) continue;
         if (workerState[w] !== WorkerState.MovingToResource || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
         if (Math.hypot(workerBaseX[w] - posX[full.eid], workerBaseY[w] - posY[full.eid]) > TILE_SIZE) continue;
-        cancelWorkerActivity(world, w);
-        commandMode[w] = CommandMode.Idle;
+        if (brain.ordered.has(w)) continue;
+        freed.add(w);
         full.load--;
         break;
       }
@@ -506,71 +654,34 @@ function assignIdleWorkers(world: World, map: MapData): void {
       const distance = Math.hypot(posX[w] - posX[refinery], posY[w] - posY[refinery]);
       if (distance < nearestDist) { nearest = w; nearestDist = distance; }
     }
-    if (nearest > 0) {
-      cancelWorkerActivity(world, nearest);
-      commandMode[nearest] = CommandMode.Idle;
-    }
+    if (nearest > 0) freed.add(nearest);
   }
 
+  const crews = new Map<number, number[]>();
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, WORKER | POSITION)) continue;
     if (faction[eid] !== brain.currentAIFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build) continue;
+    if (brain.ordered.has(eid) || (!freed.has(eid) && (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build))) continue;
 
-    // Find nearest base for return trips
-    let baseEid = 0;
-    let baseDist = Infinity;
-    for (let b = 1; b < world.nextEid; b++) {
-      if (!hasComponents(world, b, BUILDING | POSITION)) continue;
-      if (faction[b] !== brain.currentAIFaction) continue;
-      const isBase = brain.currentAIFaction === Faction.Zerg
-        ? isHatchType(buildingType[b])
-        : isCommandCenter(buildingType[b]);
-      if (!isBase) continue;
-      if (buildState[b] !== BuildState.Complete) continue;
-      if (hpCurrent[b] <= 0) continue;
-      const dx = posX[b] - posX[eid];
-      const dy = posY[b] - posY[eid];
-      const d = dx * dx + dy * dy;
-      if (d < baseDist) { baseDist = d; baseEid = b; }
+    // Gas first if a Refinery needs workers
+    const refinery = isMule(eid) ? 0 : unsaturatedRefineries.find((b) => (gasWorkerCounts.get(b) || 0) < 3) ?? 0;
+    if (refinery > 0) {
+      gasWorkerCounts.set(refinery, (gasWorkerCounts.get(refinery) || 0) + 1);
+      order(world, CommandType.Move, [eid], { wx: posX[refinery], wy: posY[refinery], targetEid: refinery });
+      continue;
     }
-    if (baseEid === 0) continue;
-
-    // Priority: assign to gas if a Refinery needs workers
-    let assignedToGas = false;
-    for (let ri = 0; ri < unsaturatedRefineries.length; ri++) {
-      const refEid = unsaturatedRefineries[ri];
-      const count = gasWorkerCounts.get(refEid) || 0;
-      if (count < 3) {
-        workerState[eid] = WorkerState.MovingToResource;
-        workerTargetEid[eid] = refEid;
-        workerBaseX[eid] = posX[baseEid];
-        workerBaseY[eid] = posY[baseEid];
-        commandMode[eid] = CommandMode.Move;
-        pathTo(eid, posX[refEid], posY[refEid], map);
-        gasWorkerCounts.set(refEid, count + 1);
-        assignedToGas = true;
-        // Remove from list if now saturated
-        if (count + 1 >= 3) unsaturatedRefineries.splice(ri, 1);
-        break;
-      }
-    }
-    if (assignedToGas) continue;
 
     // Otherwise mine at the base with the most room, on its least crowded patch
     const base = bases.length > 0 ? bases.reduce((a, b) => (b.load / b.patches < a.load / a.patches ? b : a)) : null;
-    const mineralEid = base ? findNearbyMinerals(world, posX[base.eid], posY[base.eid], BASE_MINERAL_RANGE)[0] ?? 0 : findNearestMineral(world, posX[eid], posY[eid]);
-    if (mineralEid === 0) continue;
-    if (base) { base.load++; baseEid = base.eid; }
-
-    workerState[eid] = WorkerState.MovingToResource;
-    workerTargetEid[eid] = mineralEid;
-    workerBaseX[eid] = posX[baseEid];
-    workerBaseY[eid] = posY[baseEid];
-    commandMode[eid] = CommandMode.Move;
-    pathTo(eid, posX[mineralEid], posY[mineralEid], map);
+    const patch = base ? findNearbyMinerals(world, posX[base.eid], posY[base.eid], BASE_MINERAL_RANGE)[0] ?? 0 : findNearestMineral(world, posX[eid], posY[eid]);
+    if (patch === 0) continue;
+    if (base) base.load++;
+    const crew = crews.get(patch);
+    if (crew) crew.push(eid); else crews.set(patch, [eid]);
   }
+  // One click per base: the order itself spreads a crew over the patches around
+  for (const [patch, crew] of crews) order(world, CommandType.Move, crew, { wx: posX[patch], wy: posY[patch], targetEid: patch });
 }
 
 function countAIWorkers(world: World): number {
@@ -622,7 +733,8 @@ function findOpenSite(map: MapData, col: number, row: number, width: number, hei
       for (let dc = -radius; dc <= radius; dc++) {
         if (Math.max(Math.abs(dr), Math.abs(dc)) !== radius) continue;
         if (isNearResource(map, col + dc, row + dr, MINERAL_LINE_CLEARANCE)) continue;
-        if (isBuildable(map, col + dc, row + dr, width + 2, height + 2)) return { col: col + dc, row: row + dr };
+        if (!isBuildable(map, col + dc, row + dr, width + 2, height + 2) || crossesSite(col + dc, row + dr, width, height)) continue;
+        if (brain.currentAIFaction !== Faction.Zerg || map.creepMap[(row + dr) * map.cols + col + dc] === 1) return { col: col + dc, row: row + dr };
       }
     }
   }
@@ -630,6 +742,7 @@ function findOpenSite(map: MapData, col: number, row: number, width: number, hei
 }
 
 function hasGasBuildingAt(world: World, col: number, row: number): boolean {
+  if (crossesSite(col, row, 1, 1)) return true;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION)) continue;
     if (buildingType[eid] !== BuildingType.Refinery && buildingType[eid] !== BuildingType.Extractor) continue;
@@ -646,7 +759,7 @@ function aiBuildBuilding(
   row: number,
   map: MapData,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
+  giveUp?: () => void,
 ): boolean {
   const res = resources[brain.currentAIFaction];
   if (!res) return false;
@@ -670,13 +783,13 @@ function aiBuildBuilding(
     placeRow = spot.row;
   }
 
-  const site = tileToWorld(placeCol, placeRow);
-  const worker = findAIBuilder(world, site.x, site.y);
+  const at = tileToWorld(placeCol, placeRow);
+  const worker = findAIBuilder(world, at.x, at.y);
   if (worker === 0) return false;
-  res.minerals -= bDef.costMinerals;
-  res.gas -= bDef.costGas;
-  const building = spawnBuildingFn(bType, brain.currentAIFaction, placeCol, placeRow);
-  putToWork(world, worker, building, map);
+  reserve(res, bDef.costMinerals, bDef.costGas);
+  const site: Site = { type: bType, col: placeCol, row: placeRow, worker, tries: 0, giveUp };
+  brain.sites.push(site);
+  sendBuilder(world, site);
   return true;
 }
 
@@ -686,31 +799,21 @@ function findAIBuilder(world: World, x: number, y: number): number {
   let bestDist = Infinity;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, WORKER | POSITION) || isMule(eid) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
-    if (commandMode[eid] === CommandMode.Build || brain.scoutEids.has(eid)) continue;
+    if (commandMode[eid] === CommandMode.Build || brain.ordered.has(eid)) continue;
     const distance = Math.hypot(posX[eid] - x, posY[eid] - y);
     if (distance < bestDist) { best = eid; bestDist = distance; }
   }
   return best;
 }
 
-/** An SCV walks over and builds; a Drone is used up by the structure. */
-function putToWork(world: World, worker: number, building: number, map: MapData): void {
-  if (building <= 0) return;
-  if (brain.currentAIFaction === Faction.Zerg) {
-    vanished[worker] = 1;
-    hpCurrent[worker] = 0;
-  } else {
-    assignBuilder(world, worker, building, map);
-  }
-}
 
 /** Send a new SCV to any structure whose builder was lost. */
-function resumeConstruction(world: World, map: MapData): void {
+function resumeConstruction(world: World): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
     if (buildState[eid] !== BuildState.UnderConstruction || resolveOrderRelationship(world, 'builder', eid) !== null) continue;
     const worker = findAIBuilder(world, posX[eid], posY[eid]);
-    if (worker > 0) assignBuilder(world, worker, eid, map);
+    if (worker > 0) order(world, CommandType.Move, [worker], { wx: posX[eid], wy: posY[eid], targetEid: eid });
   }
 }
 
@@ -726,9 +829,9 @@ function basesDue(gameTime: number): number {
   return 1 + times.filter((time) => gameTime >= time * delay).length;
 }
 
-/** Bases standing or under construction. */
+/** Bases standing, under construction or with a worker on the way. */
 function basesStarted(world: World): number {
-  let count = 0;
+  let count = sitesOf(BuildingType.Hatchery) + sitesOf(BuildingType.CommandCenter);
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
     if (isTownHall(buildingType[eid])) count++;
@@ -766,8 +869,7 @@ function runOrbitals(world: World, res: PlayerResources, gameTime: number): bool
       const patch = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE)
         .reduce((best, other) => (best === 0 || resourceRemaining[other] > resourceRemaining[best] ? other : best), 0);
       if (patch > 0) {
-        energy[eid] -= ORBITAL_CALL_COST;
-        calldownMule(world, brain.currentAIFaction, posX[patch], posY[patch], patch, gameTime);
+        order(world, CommandType.CalldownMule, [eid], { wx: posX[patch], wy: posY[patch], targetEid: patch });
       }
     } else if (buildingType[eid] === BuildingType.CommandCenter && upgradingTo[eid] === 0 && queuedCount(eid) === 0) {
       site = eid;
@@ -788,7 +890,7 @@ function runOrbitals(world: World, res: PlayerResources, gameTime: number): bool
 }
 
 function countBuildings(world: World, type: BuildingType): number {
-  let count = 0;
+  let count = sitesOf(type);
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hasComponents(world, eid, BUILDING) && faction[eid] === brain.currentAIFaction && hpCurrent[eid] > 0 && buildingType[eid] === type) count++;
   }
@@ -800,6 +902,7 @@ function countGasBuildings(world: World): number {
 }
 
 function isBuildingNow(world: World, type: BuildingType): boolean {
+  if (sitesOf(type) > 0) return true;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hasComponents(world, eid, BUILDING) && faction[eid] === brain.currentAIFaction && buildingType[eid] === type &&
       buildState[eid] === BuildState.UnderConstruction && hpCurrent[eid] > 0) return true;
@@ -826,7 +929,7 @@ function supplyComing(world: World): number {
     addUnitsInProduction(world, Faction.Zerg, unitsComing);
     return unitsComing[UnitType.Overlord] * 8;
   }
-  let coming = 0;
+  let coming = sitesOf(BuildingType.SupplyDepot) * 8;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.UnderConstruction) continue;
     if (buildingType[eid] === BuildingType.SupplyDepot) coming += 8;
@@ -854,7 +957,6 @@ function runMacroManagement(
   map: MapData,
   resources: Record<number, PlayerResources>,
   gameTime: number,
-  spawnBuildingFn: SpawnBuildingFn,
 ): void {
   const res = resources[brain.currentAIFaction];
   if (!res) return;
@@ -862,8 +964,8 @@ function runMacroManagement(
   brain.savingForTech = false;
 
   // 1. Assign idle workers to mine
-  assignIdleWorkers(world, map);
-  if (brain.currentAIFaction === Faction.Terran) resumeConstruction(world, map);
+  assignIdleWorkers(world);
+  if (brain.currentAIFaction === Faction.Terran) resumeConstruction(world);
 
   // 2. Supply ahead of what the production can use up while the next batch is made
   const gap = res.supplyProvided + supplyComing(world) - res.supplyUsed - supplyInProduction(world, brain.currentAIFaction);
@@ -874,7 +976,7 @@ function runMacroManagement(
       const cc = findTerranCC(world);
       if (cc > 0 && res.minerals >= 100) {
         const ccTile = worldToTile(posX[cc], posY[cc]);
-        aiBuildBuilding(world, BuildingType.SupplyDepot, ccTile.col + 4 + rng.nextInt(3), ccTile.row + rng.nextInt(3) - 1, map, resources, spawnBuildingFn);
+        aiBuildBuilding(world, BuildingType.SupplyDepot, ccTile.col + 4 + rng.nextInt(3), ccTile.row + rng.nextInt(3) - 1, map, resources);
       }
     }
   }
@@ -903,7 +1005,7 @@ function runMacroManagement(
   // Bases go down on a clock, and everything else waits until this one is paid for
   brain.savingForBase = brain.defenseEids.size === 0 && basesStarted(world) < basesDue(gameTime) && brain.expansionCount < brain.expansionLocations.length;
   if (brain.savingForBase) {
-    attemptExpansion(world, resources, spawnBuildingFn);
+    attemptExpansion(world, resources);
     return;
   }
 
@@ -931,7 +1033,7 @@ function runMacroManagement(
     const cc = findTerranCC(world);
     if (cc > 0 && countBuildings(world, BuildingType.Barracks) < 1 + baseCount * 2) {
       const at = worldToTile(posX[cc], posY[cc]);
-      aiBuildBuilding(world, BuildingType.Barracks, at.col - 6 - rng.nextInt(6), at.row - 7 + rng.nextInt(8), map, resources, spawnBuildingFn);
+      aiBuildBuilding(world, BuildingType.Barracks, at.col - 6 - rng.nextInt(6), at.row - 7 + rng.nextInt(8), map, resources);
     }
   }
 
@@ -941,7 +1043,7 @@ function runMacroManagement(
   if (gameTime > 200 && res.gas < 150 && res.minerals >= 75 && countGasBuildings(world) < gasWanted && !isBuildingNow(world, gasBuilding)) {
     for (const base of findMiningBases(world)) {
       const at = worldToTile(posX[base.eid], posY[base.eid]);
-      if (aiBuildBuilding(world, gasBuilding, at.col, at.row, map, resources, spawnBuildingFn)) break;
+      if (aiBuildBuilding(world, gasBuilding, at.col, at.row, map, resources)) break;
     }
   }
 
@@ -969,9 +1071,9 @@ function runMacroManagement(
 
   // 5. Build tech buildings on schedule
   if (brain.currentAIFaction === Faction.Terran) {
-    checkTerranBuildingSchedule(world, map, resources, spawnBuildingFn, gameTime);
+    checkTerranBuildingSchedule(world, map, resources, gameTime);
   } else {
-    checkAIBuildingSchedule(world, map, resources, spawnBuildingFn, gameTime);
+    checkAIBuildingSchedule(world, map, resources, gameTime);
   }
 }
 
@@ -1004,9 +1106,7 @@ const APM_BUDGETS: Record<Difficulty, number> = {
 // Action costs (in APM points per action)
 const APM_COST_SPAWN = 2;        // spawning a unit (legacy — used by Terran AI)
 const APM_COST_MACRO = 1;        // macro actions: production, supply, workers (muscle memory)
-const APM_COST_MOVE_CMD = 1;     // issuing a move/attack-move command
 const APM_COST_MICRO = 3;        // kiting, splitting, pulling back wounded
-const APM_COST_ABILITY = 2;      // using an ability (inject, etc.)
 const APM_COST_SCOUT = 1;        // sending a scout
 const APM_COST_ATTACK_DECISION = 5; // committing to an attack wave
 
@@ -1047,7 +1147,6 @@ const FIRST_WAVE_SIZES: Record<Difficulty, number> = {
 };
 const WAVE_SIZE_GROWTH = 4;
 const MAX_WAVE_SIZE = 30;
-const WAVE_COOLDOWN = 8;
 const HARASSMENT_INTERVALS: Record<Difficulty, number> = {
   [Difficulty.Easy]: 45,
   [Difficulty.Normal]: 45,
@@ -1062,8 +1161,6 @@ const RETREAT_REBUILT_RATIO = 0.5;   // army must be >= 50% rebuilt to re-attack
 // ─────────────────────────────────────────
 // Iteration 2: Micro behavior constants
 // ─────────────────────────────────────────
-const KITE_RANGE_BUFFER = 1.5;     // tiles beyond attack range to kite back to
-const STUTTER_STEP_WINDOW = 0.3;   // seconds — fraction of attack cooldown to move during
 const BANELING_CLUMP_THRESHOLD = 3; // enemies within splash range to detonate on
 const SURROUND_SPREAD_ANGLE = 0.4;  // radians — spread angle for zergling surround
 const WOUNDED_PULL_RATIO = 0.25;   // pull unit back when HP drops below 25%
@@ -1072,22 +1169,16 @@ const ROACH_REGEN_PULL_RATIO = 0.3; // pull Roaches back at 30% to regen
 // ─────────────────────────────────────────
 // Iteration 3: Engagement constants
 // ─────────────────────────────────────────
-const CONCAVE_SPREAD = 0.12;       // radians per unit in concave formation
-const ENGAGEMENT_ADVANTAGE_THRESHOLD = 0.8;  // attack if our value >= 80% of enemy
 const DISENGAGE_THRESHOLD = 0.4;   // disengage if our value drops below 40%
-const FLANK_SPLIT_RATIO = 0.3;     // 30% of fast units flank
 
 // ─────────────────────────────────────────
 // Iteration 4: Adaptive strategy constants
 // ─────────────────────────────────────────
-const TIMING_ATTACK_WINDOW = 30;   // seconds after scouting enemy expand to punish
 const TECH_SWITCH_COOLDOWN = 60;   // seconds between tech switches
 
 // ─────────────────────────────────────────
 // Iteration 5: Combat awareness constants
 // ─────────────────────────────────────────
-const SPLASH_SPREAD_DIST = 2.5;    // tiles to spread apart vs splash
-const THREAT_ZONE_RANGE = 14;      // tiles — avoid walking into siege tank range
 const SNIPE_HP_THRESHOLD = 0.2;    // focus units below 20% HP for kills
 const COORDINATED_ENGAGE_RANGE = 8; // tiles — all units must be within this to engage
 
@@ -1270,6 +1361,18 @@ class Brain {
   /** Units that must dig in, deploy or call help to be worth anything. */
   nextSpecialists = 0;
   readonly regroup = new Map<number, number>();
+  /** Where each unit was last sent to fight. */
+  readonly goals = new Map<number, { x: number; y: number }>();
+  /** Units that got an order in this decision; it takes effect with the next tick. */
+  readonly ordered = new Set<number>();
+  readonly microAt = new Float32Array(MAX_ENTITIES);
+  sites: Site[] = [];
+  heldMinerals = 0;
+  heldGas = 0;
+  rallyBase = 0;
+  rally = { x: 0, y: 0 };
+  nextGather = 0;
+  nextPress = 0;
   terranArmyEids: Set<number> = new Set();
   terranLastWaveTime = 0;
   expansionLocations: TilePos[] = [];
@@ -1364,7 +1467,6 @@ function executeBuildOrder(
   world: World,
   resources: Record<number, PlayerResources>,
   gameTime: number,
-  spawnBuildingFn: SpawnBuildingFn,
   map: MapData,
 ): void {
   if (brain.savingForBase || brain.savingForTech) return;
@@ -1483,7 +1585,7 @@ function executeBuildOrder(
           const hatchTile = worldToTile(posX[hatch], posY[hatch]);
           const col = hatchTile.col + step.action.colOffset;
           const row = hatchTile.row + step.action.rowOffset;
-          completed = aiBuildBuilding(world, step.action.type, col, row, map, resources, spawnBuildingFn);
+          completed = aiBuildBuilding(world, step.action.type, col, row, map, resources);
           if (completed) {
             // Mark in aiBuildingsPlaced to avoid duplicate from schedule
             for (let i = 0; i < AI_BUILDING_SCHEDULE.length; i++) {
@@ -1505,7 +1607,7 @@ function executeBuildOrder(
         completed = true;
         break;
       case 'expand':
-        if (attemptExpansion(world, resources, spawnBuildingFn)) {
+        if (attemptExpansion(world, resources)) {
           completed = true;
         }
         break;
@@ -1579,24 +1681,17 @@ function checkBaseUnderAttack(world: World, gameTime: number, map: MapData, reso
   // Peel off 40% of army to defend (minimum DEFENSE_PEEL_MIN, max DEFENSE_PEEL_MAX)
   const peelCount = Math.min(DEFENSE_PEEL_MAX, Math.max(DEFENSE_PEEL_MIN, Math.floor(armySet.size * DEFENSE_PEEL_RATIO)));
   let peeled = 0;
+  const squad: number[] = [];
   for (const eid of armySet) {
     if (peeled >= peelCount) break;
     if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
 
-    commandMode[eid] = CommandMode.AttackMove;
-    const startTile = worldToTile(posX[eid], posY[eid]);
-    const endTile = worldToTile(threatX, threatY);
-    const tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-    if (tilePath.length > 0) {
-      setPath(eid, tilePath.map(([c, r]) => {
-        const wp = tileToWorld(c, r);
-        return [wp.x, wp.y] as [number, number];
-      }));
-    }
+    squad.push(eid);
     brain.defenseEids.add(eid);
     armySet.delete(eid);
     peeled++;
   }
+  march(world, squad, threatX, threatY);
 }
 
 function updateDefenseGroup(world: World, gameTime: number): void {
@@ -1624,6 +1719,7 @@ function updateDefenseGroup(world: World, gameTime: number): void {
     for (const eid of brain.defenseEids) {
       if (entityExists(world, eid) && hpCurrent[eid] > 0) {
         armySet.add(eid);
+        brain.goals.delete(eid);
       }
     }
     brain.defenseEids.clear();
@@ -1638,7 +1734,6 @@ function checkAIBuildingSchedule(
   world: World,
   map: MapData,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
   gameTime: number,
 ): void {
   if (world.nextEid >= MAX_ENTITIES - 50) return;
@@ -1654,7 +1749,7 @@ function checkAIBuildingSchedule(
     if (gameTime >= entry.minTime) {
       const col = hatchTile.col + entry.colOffset;
       const row = hatchTile.row + entry.rowOffset;
-      if (aiBuildBuilding(world, entry.type, col, row, map, resources, spawnBuildingFn)) {
+      if (aiBuildBuilding(world, entry.type, col, row, map, resources, () => brain.aiBuildingsPlaced.delete(i))) {
         brain.aiBuildingsPlaced.add(i);
         brain.techSavingFrom = gameTime + TECH_SAVING_GAP;
       } else if ((brain.defenseEids.size === 0 || brain.armyEids.size >= 6) && gameTime > brain.techSavingFrom && gameTime > entry.minTime + 10) {
@@ -1674,7 +1769,6 @@ function checkCriticalBuildings(
   world: World,
   map: MapData,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
 ): void {
   if (world.nextEid >= MAX_ENTITIES - 50) return;
   const res = resources[brain.currentAIFaction];
@@ -1702,7 +1796,7 @@ function checkCriticalBuildings(
     if (!wasBuilt) continue;
 
     // Check if a living instance exists
-    let exists = false;
+    let exists = sitesOf(crit.type) > 0;
     for (let eid = 1; eid < world.nextEid; eid++) {
       if (!hasComponents(world, eid, BUILDING | POSITION)) continue;
       if (faction[eid] !== brain.currentAIFaction) continue;
@@ -1713,7 +1807,7 @@ function checkCriticalBuildings(
     }
     if (exists) continue;
 
-    aiBuildBuilding(world, crit.type, hatchTile.col + crit.colOffset, hatchTile.row + crit.rowOffset, map, resources, spawnBuildingFn);
+    aiBuildBuilding(world, crit.type, hatchTile.col + crit.colOffset, hatchTile.row + crit.rowOffset, map, resources);
   }
 }
 
@@ -1755,24 +1849,18 @@ function defendExpansions(world: World, map: MapData): void {
 
     const needed = targetDefenders - defenders.size;
     let assigned = 0;
+    const sent: number[] = [];
     for (const eid of brain.armyEids) {
       if (assigned >= needed) break;
       if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
       defenders.add(eid);
       brain.armyEids.delete(eid);
       // Send to expansion
-      commandMode[eid] = CommandMode.AttackMove;
-      const startTile = worldToTile(posX[eid], posY[eid]);
-      const tilePath = findPath(map, startTile.col, startTile.row, loc.col, loc.row);
-      if (tilePath.length > 0) {
-        const wp: Array<[number, number]> = tilePath.map(([c, r]) => {
-          const p = tileToWorld(c, r);
-          return [p.x, p.y] as [number, number];
-        });
-        setPath(eid, wp);
-      }
+      sent.push(eid);
       assigned++;
     }
+    const post = tileToWorld(loc.col, loc.row);
+    march(world, sent, ...towards(post.x, post.y, 5));
   }
 }
 
@@ -1783,7 +1871,6 @@ function checkTerranBuildingSchedule(
   world: World,
   map: MapData,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
   gameTime: number,
 ): void {
   const cc = findTerranCC(world);
@@ -1796,7 +1883,7 @@ function checkTerranBuildingSchedule(
     if (gameTime >= entry.minTime) {
       const col = ccTile.col + entry.colOffset;
       const row = ccTile.row + entry.rowOffset;
-      if (aiBuildBuilding(world, entry.type, col, row, map, resources, spawnBuildingFn)) {
+      if (aiBuildBuilding(world, entry.type, col, row, map, resources, () => brain.terranBuildingsPlaced.delete(i))) {
         brain.terranBuildingsPlaced.add(i);
       }
     }
@@ -1835,7 +1922,7 @@ function findHarassTarget(world: World, secondary: boolean): { col: number; row:
   return secondary ? brain.scoutWaypoints[brain.scoutWaypoints.length - 1] : brain.playerBaseTile;
 }
 
-function runHarassSquads(world: World, map: MapData): void {
+function runHarassSquads(world: World): void {
   // Dead units already pruned in pruneDeadUnits()
 
   // Fill squads from newly spawned units in armyEids
@@ -1845,8 +1932,8 @@ function runHarassSquads(world: World, map: MapData): void {
   // Dynamic harassment targets: find actual enemy worker clusters
   const target1 = findHarassTarget(world, false);
   const target2 = findHarassTarget(world, true);
-  moveHarassSquadToTarget(world, map, brain.harassSquad1, target1);
-  moveHarassSquadToTarget(world, map, brain.harassSquad2, target2);
+  moveHarassSquadToTarget(world, brain.harassSquad1, target1);
+  moveHarassSquadToTarget(world, brain.harassSquad2, target2);
 }
 
 function fillHarassSquad(squad: Set<number>, maxSize: number): void {
@@ -1865,7 +1952,6 @@ function fillHarassSquad(squad: Set<number>, maxSize: number): void {
 
 function moveHarassSquadToTarget(
   world: World,
-  map: MapData,
   squad: Set<number>,
   target: { col: number; row: number },
 ): void {
@@ -1889,29 +1975,15 @@ function moveHarassSquadToTarget(
     }
   }
 
-  for (const eid of squad) {
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-    // Only re-path units that have finished their path
-    if (movePathIndex[eid] >= 0) continue;
-
-    commandMode[eid] = CommandMode.AttackMove;
-    if (hasEnemyNearTarget) {
-      pathTo(eid, targetWorld.x, targetWorld.y, map);
-    } else {
-      // Patrol between target and a secondary point
-      const patrolTarget = tileToWorld(
-        target.col + HARASS_PATROL_OFFSET,
-        target.row + HARASS_PATROL_OFFSET,
-      );
-      pathTo(eid, patrolTarget.x, patrolTarget.y, map);
-    }
-  }
+  // Hang around close by while nobody is there
+  const at = hasEnemyNearTarget ? targetWorld : tileToWorld(target.col + HARASS_PATROL_OFFSET, target.row + HARASS_PATROL_OFFSET);
+  march(world, living(world, squad).filter((eid) => idle(world, eid) && Math.hypot(posX[eid] - at.x, posY[eid] - at.y) > 4 * TILE_SIZE), at.x, at.y);
 }
 
 // ─────────────────────────────────────────
 // B.2 — Vanguard Map Presence
 // ─────────────────────────────────────────
-function updateVanguard(world: World, map: MapData): void {
+function updateVanguard(world: World): void {
   // Dead units already pruned in pruneDeadUnits()
 
   const armySizeCap = Math.floor(MAX_WAVE_SIZE * DIFFICULTY_CONFIGS[brain.currentDifficulty].armySizeCapMultiplier);
@@ -1924,17 +1996,17 @@ function updateVanguard(world: World, map: MapData): void {
   if (!brain.isAttacking && brain.armyEids.size >= threshold * 0.5 && brain.vanguardEids.size < VANGUARD_SIZE) {
     const needed = VANGUARD_SIZE - brain.vanguardEids.size;
     let moved = 0;
+    const sent: number[] = [];
     for (const eid of brain.armyEids) {
       if (moved >= needed) break;
       if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
       brain.vanguardEids.add(eid);
       brain.armyEids.delete(eid);
-      // Send to map center
-      commandMode[eid] = CommandMode.AttackMove;
-      const dest = tileToWorld(VANGUARD_TILE.col, VANGUARD_TILE.row);
-      pathTo(eid, dest.x, dest.y, map);
+      sent.push(eid);
       moved++;
     }
+    const centre = tileToWorld(VANGUARD_TILE.col, VANGUARD_TILE.row);
+    march(world, sent, centre.x, centre.y);
   }
 }
 
@@ -1963,7 +2035,7 @@ function estimateThreatLevel(world: World): number {
 // ─────────────────────────────────────────
 // B.7 — AI Ability Usage
 // ─────────────────────────────────────────
-function manageQueens(world: World, gameTime: number, map: MapData, spawnBuildingFn: SpawnBuildingFn): void {
+function manageQueens(world: World, map: MapData): void {
   if (brain.currentAIFaction !== Faction.Zerg) return;
   if (world.nextEid >= MAX_ENTITIES - 50) return;
 
@@ -1980,25 +2052,36 @@ function manageQueens(world: World, gameTime: number, map: MapData, spawnBuildin
     const home = halls[rank % halls.length];
     const distance = Math.hypot(posX[home] - posX[eid], posY[home] - posY[eid]);
 
-    // Inject if energy available and Hatchery not already injected
+    if (hasCastOrder(world, eid)) continue;
     const layer = creepLayer(world, eid);
-    if (energy[eid] >= INJECT_LARVA_COST && injectTimer[home] <= 0 && !layer && distance <= QUEEN_LEASH) {
-      if (spendAPM(APM_COST_MACRO)) {
-        energy[eid] -= INJECT_LARVA_COST;
-        injectTimer[home] = gameTime + INJECT_LARVA_TIME;
-      }
+    const patient = energy[eid] >= TRANSFUSE_ENERGY_COST ? woundedNear(world, eid) : 0;
+    if (patient > 0 && spendAPM(APM_COST_MACRO)) {
+      order(world, CommandType.Transfuse, [eid], { targetEid: patient });
+    } else if (energy[eid] >= INJECT_LARVA_COST && injectTimer[home] <= 0 && !layer && distance <= QUEEN_LEASH) {
+      if (spendAPM(APM_COST_MACRO)) order(world, CommandType.InjectLarva, [eid], { targetEid: home });
     } else if (energy[eid] >= CREEP_TUMOR_COST && (layer || energy[eid] >= 2 * INJECT_LARVA_COST) && countTumors(world) < MAX_STARTER_TUMORS && spendAPM(APM_COST_MACRO)) {
       // Injects first; spare energy goes into creep
       const spot = tumorSpot(map, posX[eid], posY[eid], ...towardsEnemy(), 3);
-      if (spot) plantTumor(world, eid, spot.x, spot.y, map, gameTime, spawnBuildingFn);
-    }
-
-    if (distance > QUEEN_LEASH && movePathIndex[eid] < 0) {
-      commandMode[eid] = CommandMode.Move;
-      pathTo(eid, posX[home], posY[home], map);
+      if (spot) order(world, CommandType.PlantTumor, [eid], { wx: spot.x, wy: spot.y, targetEid: undefined });
+    } else if (distance > QUEEN_LEASH && idle(world, eid)) {
+      moveTo(world, [eid], posX[home], posY[home]);
     }
   }
 }
+
+/** The worst hurt friend close enough to be worth a Transfuse, or 0. */
+function woundedNear(world: World, queen: number): number {
+  let best = 0;
+  let worst = 0.4;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (eid === queen || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || hpMax[eid] < TRANSFUSE_WORTH || !hasComponents(world, eid, POSITION | HEALTH) || hasComponents(world, eid, BUILDING)) continue;
+    const left = hpCurrent[eid] / hpMax[eid];
+    if (left < worst && Math.hypot(posX[eid] - posX[queen], posY[eid] - posY[queen]) < 8 * TILE_SIZE) { worst = left; best = eid; }
+  }
+  return best;
+}
+/** Life a unit needs at full health for the energy to be well spent. */
+const TRANSFUSE_WORTH = 120;
 
 const QUEEN_LEASH = 8 * TILE_SIZE;
 
@@ -2023,8 +2106,15 @@ function towardsEnemy(): [number, number] {
   return [at.x, at.y];
 }
 
+/** A spot `tiles` in front of a base, on the enemy's side. */
+function towards(x: number, y: number, tiles: number): [number, number] {
+  const [goalX, goalY] = towardsEnemy();
+  const distance = Math.hypot(goalX - x, goalY - y) || 1;
+  return [x + ((goalX - x) / distance) * tiles * TILE_SIZE, y + ((goalY - y) / distance) * tiles * TILE_SIZE];
+}
+
 /** Chain creep towards the enemy, stopping short of their base. */
-function spreadCreep(world: World, map: MapData, gameTime: number, spawnBuildingFn: SpawnBuildingFn): void {
+function spreadCreep(world: World, map: MapData, gameTime: number): void {
   const [goalX, goalY] = towardsEnemy();
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!tumorReady(eid, gameTime) || faction[eid] !== brain.currentAIFaction || !hasComponents(world, eid, BUILDING)) continue;
@@ -2032,12 +2122,12 @@ function spreadCreep(world: World, map: MapData, gameTime: number, spawnBuilding
     // A little sideways variety keeps the chains from running into one line
     const spread = ((eid % 3) - 1) * 12 * TILE_SIZE;
     const spot = tumorSpot(map, posX[eid], posY[eid], goalX + spread, goalY - spread);
-    if (spot) plantTumor(world, eid, spot.x, spot.y, map, gameTime, spawnBuildingFn);
+    if (spot) order(world, CommandType.PlantTumor, [eid], { wx: spot.x, wy: spot.y, targetEid: undefined });
   }
 }
 
 
-function runBunkers(world: World, map: MapData, resources: Record<number, PlayerResources>, gameTime: number, spawnBuildingFn: SpawnBuildingFn): void {
+function runBunkers(world: World, map: MapData, resources: Record<number, PlayerResources>, gameTime: number): void {
   if (gameTime < 150) return;
   const [goalX, goalY] = towardsEnemy();
   for (let i = 0; i < Math.min(2, brain.expansionCount); i++) {
@@ -2045,7 +2135,7 @@ function runBunkers(world: World, map: MapData, resources: Record<number, Player
     const loc = brain.expansionLocations[i];
     const at = tileToWorld(loc.col, loc.row);
     const angle = Math.atan2(goalY - at.y, goalX - at.x);
-    if (aiBuildBuilding(world, BuildingType.Bunker, Math.round(loc.col + Math.cos(angle) * 7), Math.round(loc.row + Math.sin(angle) * 7), map, resources, spawnBuildingFn)) brain.bunkerSites.add(i);
+    if (aiBuildBuilding(world, BuildingType.Bunker, Math.round(loc.col + Math.cos(angle) * 7), Math.round(loc.row + Math.sin(angle) * 7), map, resources, () => brain.bunkerSites.delete(i))) brain.bunkerSites.add(i);
   }
   for (const eid of brain.garrisonEids) if (!entityExists(world, eid) || hpCurrent[eid] <= 0) brain.garrisonEids.delete(eid);
   let free = [...brain.garrisonEids].filter((eid) => loadedInto[eid] === 0);
@@ -2060,8 +2150,7 @@ function runBunkers(world: World, map: MapData, resources: Record<number, Player
     }
     free = free.filter((eid) => !coming.includes(eid));
     for (const eid of coming) {
-      if (Math.hypot(posX[eid] - posX[bunker], posY[eid] - posY[bunker]) <= 3 * TILE_SIZE) board(world, bunker, eid);
-      else if (movePathIndex[eid] < 0) { commandMode[eid] = CommandMode.Move; targetEntity[eid] = -1; pathTo(eid, posX[bunker], posY[bunker], map); }
+      if (!hasCastOrder(world, eid)) order(world, CommandType.LoadTransport, [bunker], { data: eid, targetEid: undefined });
     }
   }
   // Nobody to guard any more: back to the army
@@ -2092,26 +2181,26 @@ function enemiesWithin(world: World, eid: number, tiles: number, count: number):
   return false;
 }
 
-function runSpecialists(world: World, map: MapData, gameTime: number): void {
+function runSpecialists(world: World, gameTime: number): void {
   if (gameTime < brain.nextSpecialists) return;
   brain.nextSpecialists = gameTime + 0.25;
   const grounded = (other: number): boolean => isAir[other] === 0;
   const groundUnit = (other: number): boolean => isAir[other] === 0 && !hasComponents(world, other, BUILDING);
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) continue;
+    if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING) || loadedInto[eid] > 0 || hasCastOrder(world, eid)) continue;
     let resume = false;
     switch (unitType[eid]) {
       case UnitType.Lurker:
       case UnitType.WidowMine: {
         const reach = unitType[eid] === UnitType.Lurker ? 8 : 5;
         const seek = unitType[eid] === UnitType.Lurker ? grounded : (other: number): boolean => !hasComponents(world, other, BUILDING);
-        if (burrowed[eid] === 0) { if (nearestEnemy(world, eid, reach, seek) > 0) setBurrow(world, eid, true, gameTime); }
-        else if (nearestEnemy(world, eid, reach + 3, seek) === 0) resume = setBurrow(world, eid, false, gameTime);
+        if (burrowed[eid] === 0) { if (nearestEnemy(world, eid, reach, seek) > 0) order(world, CommandType.Burrow, [eid], { data: 1 }); }
+        else if (nearestEnemy(world, eid, reach + 3, seek) === 0) { order(world, CommandType.Burrow, [eid], { data: 2 }); resume = true; }
         break;
       }
       case UnitType.SiegeTank: {
-        if (siegeMode[eid] === SiegeMode.Mobile) { if (nearestEnemy(world, eid, 12, grounded) > 0) toggleSiegeMode(world, [eid], gameTime); }
-        else if (siegeMode[eid] === SiegeMode.Sieged && nearestEnemy(world, eid, 15, grounded) === 0) { toggleSiegeMode(world, [eid], gameTime); resume = true; }
+        if (siegeMode[eid] === SiegeMode.Mobile) { if (nearestEnemy(world, eid, 12, grounded) > 0) order(world, CommandType.SiegeToggle, [eid], { data: 1 }); }
+        else if (siegeMode[eid] === SiegeMode.Sieged && nearestEnemy(world, eid, 15, grounded) === 0) { order(world, CommandType.SiegeToggle, [eid], { data: 2 }); resume = true; }
         break;
       }
       case UnitType.Marine:
@@ -2119,25 +2208,32 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
         // Stim for a fight, not for a lone scout, and never on a wounded soldier
         if (brain.currentDifficulty === Difficulty.Easy || !brain.cachedResources?.[brain.currentAIFaction]?.upgrades[UpgradeType.StimPack]) break;
         if (stimEndTime[eid] > gameTime || hpCurrent[eid] < hpMax[eid] * 0.6 || targetEntity[eid] <= 0) break;
-        if (enemiesWithin(world, eid, 8, 4)) applyStim(world, [eid], gameTime);
+        if (enemiesWithin(world, eid, 8, 4)) order(world, CommandType.Stim, [eid]);
         break;
       }
       case UnitType.SwarmHost: {
+        if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < LOCUST.cooldown) break;
         const target = nearestEnemy(world, eid, 16, grounded);
-        if (target > 0) spawnLocusts(world, eid, posX[target], posY[target], gameTime);
+        if (target > 0) order(world, CommandType.SpawnLocusts, [eid], { wx: posX[target], wy: posY[target] });
         break;
       }
       case UnitType.Liberator: {
         if (zoneState[eid] === 0) {
           const target = nearestEnemy(world, eid, 10, groundUnit);
-          if (target > 0 && nearestEnemy(world, eid, 7, (other) => isAir[other] === 1) === 0) deployZone(world, eid, posX[target], posY[target], gameTime);
-        } else if (nearestEnemy(world, eid, 16, groundUnit) === 0) resume = leaveZone(eid, gameTime);
+          if (target > 0 && nearestEnemy(world, eid, 7, (other) => isAir[other] === 1) === 0) order(world, CommandType.DefenderZone, [eid], { wx: posX[target], wy: posY[target] });
+        } else if (nearestEnemy(world, eid, 16, groundUnit) === 0) { order(world, CommandType.FighterMode, [eid]); resume = true; }
         break;
       }
       case UnitType.Raven: {
         if (energy[eid] < 50) break;
         const target = nearestEnemy(world, eid, 7, grounded);
-        if (target > 0) dropAutoTurret(world, eid, (posX[eid] + posX[target]) / 2, (posY[eid] + posY[target]) / 2, map, gameTime);
+        if (target > 0) order(world, CommandType.AutoTurret, [eid], { wx: (posX[eid] + posX[target]) / 2, wy: (posY[eid] + posY[target]) / 2 });
+        break;
+      }
+      case UnitType.Ravager: {
+        if (gameTime - atkLastTime[eid] < 5) break;
+        const target = nearestEnemy(world, eid, 9, grounded);
+        if (target > 0) order(world, CommandType.CorrosiveBile, [eid], { wx: posX[target], wy: posY[target] });
         break;
       }
       default: break;
@@ -2149,9 +2245,8 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
     if (gameTime < at) continue;
     brain.regroup.delete(eid);
     if (!entityExists(world, eid) || hpCurrent[eid] <= 0 || !brain.isAttacking) continue;
-    const target = findAttackTarget(world);
-    commandMode[eid] = CommandMode.AttackMove;
-    pathTo(eid, target.x, target.y, map);
+    const goal = brain.goals.get(eid) ?? findAttackTarget(world);
+    march(world, [eid], goal.x, goal.y);
   }
 }
 
@@ -2169,6 +2264,8 @@ registerEntityLifecycleCleanup((_world, eid) => {
   for (const mind of brains.values()) {
     for (const roster of [mind.armyEids, mind.harassEids, mind.scoutEids, mind.defenseEids, mind.queenEids, mind.harassSquad1, mind.harassSquad2, mind.vanguardEids, mind.terranArmyEids, mind.garrisonEids]) roster.delete(eid);
     mind.regroup.delete(eid);
+    mind.goals.delete(eid);
+    mind.microAt[eid] = 0;
     for (const defenders of mind.expansionDefenseEids.values()) defenders.delete(eid);
   }
 });
@@ -2179,7 +2276,6 @@ function runTerranAI(
   gameTime: number,
   map: MapData,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
 ): void {
   brain.currentMap = map;
   const diffConfig = DIFFICULTY_CONFIGS[brain.currentDifficulty];
@@ -2189,18 +2285,18 @@ function runTerranAI(
   if (terranElapsed > 0) refillAPM(terranElapsed);
 
   // Build order execution (runs first, takes priority)
-  executeBuildOrder(world, resources, gameTime, spawnBuildingFn, map);
+  executeBuildOrder(world, resources, gameTime, map);
 
   // Base defense check (B.1)
   checkBaseUnderAttack(world, gameTime, map, resources);
   updateDefenseGroup(world, gameTime);
 
   // Macro management (worker production, supply, idle workers)
-  runMacroManagement(world, map, resources, gameTime, spawnBuildingFn);
+  runMacroManagement(world, map, resources, gameTime);
 
-  runBunkers(world, map, resources, gameTime, spawnBuildingFn);
+  runBunkers(world, map, resources, gameTime);
 
-  runSpecialists(world, map, gameTime);
+  runSpecialists(world, gameTime);
 
   // Clean up dead army units
   for (const eid of [...brain.terranArmyEids]) {
@@ -2219,11 +2315,14 @@ function runTerranAI(
     }
   }
 
+  gatherTroops(world, map, brain.terranArmyEids);
+  pressOn(world, brain.terranArmyEids);
+
   // Move out once the next wave is big enough
   const targetSize = Math.min(TERRAN_FIRST_WAVE[brain.currentDifficulty] + brain.waveCount * 6, Math.floor(40 * diffConfig.armySizeCapMultiplier));
   if (brain.terranArmyEids.size >= targetSize && gameTime - brain.terranLastWaveTime > TERRAN_WAVE_GAP) {
     const target = findAttackTarget(world);
-    sendUnitsToAttack(world, map, brain.terranArmyEids, target.x, target.y, pickAttackAngle(target.x, target.y, map));
+    sendUnitsToAttack(world, brain.terranArmyEids, target.x, target.y, pickAttackAngle(target.x, target.y, map));
     brain.terranLastWaveTime = gameTime;
     brain.waveCount++;
     brain.isAttacking = true;
@@ -2287,13 +2386,16 @@ export function aiSystem(
   dt: number,
   gameTime: number,
   map: MapData,
-  spawnFn: SpawnFn,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
 ): void {
   for (const mind of brains.values()) {
     brain = mind;
-    think(world, dt, gameTime, map, spawnFn, resources, spawnBuildingFn);
+    brain.ordered.clear();
+    watchSites(world, map);
+    const res = resources[brain.currentAIFaction];
+    if (res) for (const site of brain.sites) reserve(res, BUILDING_DEFS[site.type]!.costMinerals, BUILDING_DEFS[site.type]!.costGas);
+    think(world, dt, gameTime, map, resources);
+    releaseMoney(res);
   }
 }
 
@@ -2302,16 +2404,14 @@ function think(
   _dt: number,
   gameTime: number,
   map: MapData,
-  _spawnFn: SpawnFn,
   resources: Record<number, PlayerResources>,
-  spawnBuildingFn: SpawnBuildingFn,
 ): void {
   brain.currentMap = map;
   brain.cachedResources = resources;
   brain.cachedGameTime = gameTime;
 
   if (brain.currentAIFaction === Faction.Terran) {
-    runTerranAI(world, _dt, gameTime, map, resources, spawnBuildingFn);
+    runTerranAI(world, _dt, gameTime, map, resources);
     return;
   }
 
@@ -2341,25 +2441,25 @@ function think(
   const diffConfig = DIFFICULTY_CONFIGS[brain.currentDifficulty];
 
   // Macro management (idle workers, supply, worker production, tech buildings)
-  runMacroManagement(world, map, resources, gameTime, spawnBuildingFn);
+  runMacroManagement(world, map, resources, gameTime);
 
   // Injects and creep before the army gets to spend the action budget
   if (brain.currentAIFaction === Faction.Zerg) {
-    manageQueens(world, gameTime, map, spawnBuildingFn);
-    spreadCreep(world, map, gameTime, spawnBuildingFn);
-    runSpecialists(world, map, gameTime);
+    manageQueens(world, map);
+    spreadCreep(world, map, gameTime);
+    runSpecialists(world, gameTime);
   }
 
   // Rebuild critical buildings if destroyed
-  checkCriticalBuildings(world, map, resources, spawnBuildingFn);
+  checkCriticalBuildings(world, map, resources);
 
   // Attempt expansion after wave 5
   if (brain.waveCount >= 5 && !brain.hasExpanded) {
-    attemptExpansion(world, resources, spawnBuildingFn);
+    attemptExpansion(world, resources);
   }
 
   // Build order execution (runs first, takes priority)
-  executeBuildOrder(world, resources, gameTime, spawnBuildingFn, map);
+  executeBuildOrder(world, resources, gameTime, map);
 
   // Spawn units (APM-gated, macro cost)
   const spawnsThisTick = Math.min(MAX_SPAWNS_PER_DECISION, 2 + Math.floor(brain.waveCount / 2));
@@ -2371,7 +2471,7 @@ function think(
   // Scouting (APM-gated)
   if (gameTime - brain.lastScoutSendTime > SCOUT_INTERVAL && brain.scoutEids.size < 2) {
     if (spendAPM(APM_COST_SCOUT)) {
-      sendScout(world, map, gameTime);
+      sendScout(world, gameTime);
     }
   }
 
@@ -2387,10 +2487,10 @@ function think(
   }
 
   // B.2 — Vanguard map presence
-  updateVanguard(world, map);
+  updateVanguard(world);
 
   // B.6 — Persistent harassment squads
-  runHarassSquads(world, map);
+  runHarassSquads(world);
 
   // Staging check: army gathers before attack launch
   checkStagingComplete(world, map, gameTime);
@@ -2409,19 +2509,23 @@ function think(
     aiQueueUnit(world, UnitType.Ultralisk, resources);
   }
 
+  keepScouting(world);
+  if (!brain.isStaging && !brain.retreating) gatherTroops(world, map, brain.armyEids);
+  pressOn(world, brain.armyEids);
+
   // ── Iteration 2: Tactical micro (APM-gated) ──
   if (brain.isAttacking || brain.defenseEids.size > 0) {
-    runTacticalMicro(world, map, gameTime);
+    runTacticalMicro(world, gameTime);
   }
 
   // ── Iteration 3: Engagement positioning ──
   if (brain.isAttacking) {
-    runEngagementPositioning(world, map, gameTime);
+    runEngagementPositioning(world, gameTime);
   }
 
   // ── Iteration 5: Combat awareness ──
   if (brain.isAttacking || brain.defenseEids.size > 0) {
-    runCombatAwareness(world, map, gameTime);
+    runCombatAwareness(world);
   }
 
 
@@ -2555,7 +2659,7 @@ function getPhaseWeights() {
 // ─────────────────────────────────────────
 // Scouting
 // ─────────────────────────────────────────
-function sendScout(world: World, map: MapData, gameTime: number): void {
+function sendScout(world: World, gameTime: number): void {
   brain.lastScoutSendTime = gameTime;
 
   // Pick a Zergling from the army to send scouting
@@ -2575,8 +2679,17 @@ function sendScout(world: World, map: MapData, gameTime: number): void {
   const wp = brain.scoutWaypoints[rng.nextInt(brain.scoutWaypoints.length)];
   const dest = tileToWorld(wp.col, wp.row);
 
-  commandMode[scoutEid] = CommandMode.AttackMove;
-  pathTo(scoutEid, dest.x, dest.y, map);
+  moveTo(world, [scoutEid], dest.x, dest.y);
+}
+
+/** A scout that has seen one place goes on to the next. */
+function keepScouting(world: World): void {
+  for (const eid of living(world, brain.scoutEids)) {
+    if (!idle(world, eid)) continue;
+    const next = brain.scoutWaypoints[rng.nextInt(brain.scoutWaypoints.length)];
+    const dest = tileToWorld(next.col, next.row);
+    if (Math.hypot(posX[eid] - dest.x, posY[eid] - dest.y) > 6 * TILE_SIZE) moveTo(world, [eid], dest.x, dest.y);
+  }
 }
 
 // ─────────────────────────────────────────
@@ -2598,23 +2711,10 @@ function checkRetreat(world: World, map: MapData, gameTime: number): void {
     brain.isAttacking = false;
     brain.lastRetreatTime = gameTime;
 
-    // Regroup near Hatchery
-    const hatch = findZergHatchery(world);
-    if (hatch > 0) {
-      brain.regroupX = posX[hatch];
-      brain.regroupY = posY[hatch];
-    } else {
-      const base = tileToWorld(brain.aiBaseTile.col, brain.aiBaseTile.row);
-      brain.regroupX = base.x;
-      brain.regroupY = base.y;
-    }
-
-    // Send all army units back
-    for (const eid of brain.armyEids) {
-      if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-      commandMode[eid] = CommandMode.Move;
-      pathTo(eid, brain.regroupX, brain.regroupY, map);
-    }
+    const at = rallyPoint(world, map);
+    brain.regroupX = at.x;
+    brain.regroupY = at.y;
+    moveTo(world, living(world, brain.armyEids), at.x, at.y);
   }
 }
 
@@ -2657,69 +2757,6 @@ function checkRegroupComplete(world: World, gameTime: number, waveIntervalBase: 
 // ─────────────────────────────────────────
 // Focus fire (coordinate damage on priority targets)
 // ─────────────────────────────────────────
-function assignFocusTargets(world: World): void {
-  // Find priority targets near our army: Medivacs > Siege Tanks > Marauders > Marines
-  const enemyTargets: Array<{ eid: number; priority: number }> = [];
-  const armyCenter = getArmyCenter(world);
-  if (!armyCenter) return;
-
-  const scanRange = 12 * TILE_SIZE;
-  const scanRangeSq = scanRange * scanRange;
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, POSITION | HEALTH | UNIT_TYPE)) continue;
-    if (faction[eid] !== brain.enemyFaction) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    const dx = posX[eid] - armyCenter.x;
-    const dy = posY[eid] - armyCenter.y;
-    if (dx * dx + dy * dy > scanRangeSq) continue;
-
-    const ut = unitType[eid] as UnitType;
-    let priority = 1;
-    switch (ut) {
-      case UnitType.Medivac: priority = 5; break;   // Kill healers first
-      case UnitType.SiegeTank: priority = 4; break;  // Then big damage
-      case UnitType.Marine: priority = 3; break;      // Then DPS
-      case UnitType.Marauder: priority = 2; break;    // Then tanky
-      default: priority = 1;
-    }
-    enemyTargets.push({ eid, priority });
-  }
-
-  if (enemyTargets.length === 0) return;
-
-  // Sort by priority descending
-  enemyTargets.sort((a, b) => b.priority - a.priority);
-
-  // Assign units across top 3 priority targets to avoid overkill
-  const topTargets = enemyTargets.slice(0, Math.min(3, enemyTargets.length));
-  let targetIdx = 0;
-  // Track committed damage per target to distribute evenly
-  const committed = new Map<number, number>();
-  for (const t of topTargets) committed.set(t.eid, 0);
-
-  for (const eid of brain.armyEids) {
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-    // Only override if unit doesn't already have a valid target
-    if (targetEntity[eid] >= 1 && entityExists(world, targetEntity[eid]) && hpCurrent[targetEntity[eid]] > 0) {
-      continue;
-    }
-    // Pick the target with least committed damage relative to HP
-    let bestTgt = topTargets[0].eid;
-    let bestRatio = Infinity;
-    for (const t of topTargets) {
-      const ratio = (committed.get(t.eid) ?? 0) / Math.max(1, hpCurrent[t.eid]);
-      if (ratio < bestRatio) {
-        bestRatio = ratio;
-        bestTgt = t.eid;
-      }
-    }
-    targetEntity[eid] = bestTgt;
-    committed.set(bestTgt, (committed.get(bestTgt) ?? 0) + atkDamage[eid]);
-    targetIdx++;
-  }
-}
 
 function getArmyCenter(world: World): { x: number; y: number } | null {
   let sumX = 0, sumY = 0, count = 0;
@@ -2839,7 +2876,6 @@ function pruneDeadUnits(world: World): void {
 function attemptExpansion(
   world: World,
   resources: Record<number, PlayerResources>,
-  spawnBuilding: SpawnBuildingFn,
 ): boolean {
   if (brain.expansionCount >= brain.expansionLocations.length) return false;
 
@@ -2854,9 +2890,11 @@ function attemptExpansion(
   const site = tileToWorld(loc.col, loc.row);
   const worker = findAIBuilder(world, site.x, site.y);
   if (worker === 0) return false;
-  res.minerals -= cost;
-  putToWork(world, worker, spawnBuilding(base, brain.currentAIFaction, loc.col, loc.row), brain.currentMap);
-  brain.expansionCount++;
+  reserve(res, cost, 0);
+  const index = brain.expansionCount++;
+  const plan: Site = { type: base, col: loc.col, row: loc.row, worker, tries: 0, giveUp: () => { brain.expansionCount = Math.min(brain.expansionCount, index); } };
+  brain.sites.push(plan);
+  sendBuilder(world, plan);
   brain.hasExpanded = true;
   return true;
 }
@@ -3025,10 +3063,16 @@ function trySpawnUnit(world: World, resources: Record<number, PlayerResources>):
   }
 }
 
+const REINFORCEMENT_SIZE = 8;
+
 function decideAttack(world: World, map: MapData, gameTime: number, diffConfig: { waveIntervalBase: number; armySizeCapMultiplier: number }): void {
   if (brain.isAttacking) {
-    // During active attack, apply focus fire
-    assignFocusTargets(world);
+    // Reinforcements leave in groups, not one by one
+    const fresh = living(world, brain.armyEids).filter((eid) => !brain.goals.has(eid));
+    if (fresh.length >= REINFORCEMENT_SIZE) {
+      const target = findAttackTarget(world);
+      march(world, fresh, target.x, target.y);
+    }
     return;
   }
 
@@ -3090,35 +3134,22 @@ function decideAttack(world: World, map: MapData, gameTime: number, diffConfig: 
   if (brain.armyEids.size < 6) {
     brain.isAttacking = true;
     const angle = pickAttackAngle(target.x, target.y, map);
-    sendUnitsToAttack(world, map, brain.armyEids, target.x, target.y, angle);
+    sendUnitsToAttack(world, brain.armyEids, target.x, target.y, angle);
     return;
   }
 
   // Enter staging phase: gather army at staging point before attack
   brain.isStaging = true;
   brain.stagingStartTime = gameTime;
-  // Staging point: halfway between AI base and target
-  const hatch = findZergHatchery(world);
-  const baseX = hatch > 0 ? posX[hatch] : brain.aiBaseTile.col * TILE_SIZE;
-  const baseY = hatch > 0 ? posY[hatch] : brain.aiBaseTile.row * TILE_SIZE;
-  brain.stagingX = (baseX + target.x) / 2;
-  brain.stagingY = (baseY + target.y) / 2;
-  // Send army to staging point with attack-move
-  for (const eid of brain.armyEids) {
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-    commandMode[eid] = CommandMode.AttackMove;
-    const startTile = worldToTile(posX[eid], posY[eid]);
-    const endTile = worldToTile(brain.stagingX, brain.stagingY);
-    const tilePath = findPath(brain.currentMap!, startTile.col, startTile.row, endTile.col, endTile.row);
-    if (tilePath.length > 0) {
-      const wp: Array<[number, number]> = tilePath.map(([c, r]) => {
-        const p = tileToWorld(c, r);
-        return [p.x, p.y] as [number, number];
-      });
-      setPath(eid, wp);
-    }
-  }
+  // Gather halfway there
+  const at = pointOnWay(map, rallyPoint(world, map), target);
+  brain.stagingX = at.x;
+  brain.stagingY = at.y;
+  march(world, living(world, brain.armyEids), at.x, at.y);
 }
+
+/** Longest wait for stragglers before the attack starts anyway. */
+const STAGING_SECONDS = 25;
 
 /** Check staging completion and launch the actual attack */
 function checkStagingComplete(world: World, map: MapData, gameTime: number): void {
@@ -3137,7 +3168,7 @@ function checkStagingComplete(world: World, map: MapData, gameTime: number): voi
   }
 
   const percentStaged = totalAlive > 0 ? nearCount / totalAlive : 0;
-  const timeout = gameTime - brain.stagingStartTime > 5;
+  const timeout = gameTime - brain.stagingStartTime > STAGING_SECONDS;
 
   if (percentStaged >= 0.7 || timeout) {
     // Launch attack from staging point
@@ -3150,7 +3181,7 @@ function checkStagingComplete(world: World, map: MapData, gameTime: number): voi
       sendMultiProngAttack(world, map, target.x, target.y);
     } else {
       const angle = pickAttackAngle(target.x, target.y, map);
-      sendUnitsToAttack(world, map, brain.armyEids, target.x, target.y, angle);
+      sendUnitsToAttack(world, brain.armyEids, target.x, target.y, angle);
     }
   }
 }
@@ -3172,8 +3203,8 @@ function sendMultiProngAttack(world: World, map: MapData, targetX: number, targe
 
   const set1 = new Set(group1);
   const set2 = new Set(group2);
-  sendUnitsToAttack(world, map, set1, targetX, targetY, angle1);
-  sendUnitsToAttack(world, map, set2, targetX, targetY, angle2);
+  sendUnitsToAttack(world, set1, targetX, targetY, angle1);
+  sendUnitsToAttack(world, set2, targetX, targetY, angle2);
 }
 
 // Hard/Brutal multi-prong: 70% main force on primary target, 30% harass squad on alternate entry
@@ -3196,12 +3227,12 @@ function sendDifficultyMultiProngAttack(world: World, map: MapData, targetX: num
   const harassSquad = new Set(all.slice(mainCount));
 
   const mainAngle = pickAttackAngle(targetX, targetY, map);
-  sendUnitsToAttack(world, map, mainForce, targetX, targetY, mainAngle);
+  sendUnitsToAttack(world, mainForce, targetX, targetY, mainAngle);
 
   // Harass squad attacks the alternate entry point (far side of map)
   const harassTile = getHarassTarget();
   const harassWorld = tileToWorld(harassTile.col, harassTile.row);
-  sendUnitsToAttack(world, map, harassSquad, harassWorld.x, harassWorld.y);
+  sendUnitsToAttack(world, harassSquad, harassWorld.x, harassWorld.y);
 }
 
 function sendHarassment(world: World, map: MapData, gameTime: number): void {
@@ -3228,45 +3259,17 @@ function sendHarassment(world: World, map: MapData, gameTime: number): void {
 
   const target = findAttackTarget(world);
   const harassSet = new Set(toSend);
-  sendUnitsToAttack(world, map, harassSet, target.x, target.y);
+  sendUnitsToAttack(world, harassSet, target.x, target.y);
 }
 
-function sendUnitsToAttack(
-  world: World,
-  map: MapData,
-  units: Set<number>,
-  targetX: number,
-  targetY: number,
-  waypoint?: { x: number; y: number },
-): void {
-  const cols = Math.ceil(Math.sqrt(units.size));
-  const spacing = TILE_SIZE * 0.8;
-  let i = 0;
-
-  for (const eid of units) {
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-
-    const row = Math.floor(i / cols);
-    const col = i % cols;
-    const offsetX = (col - (cols - 1) / 2) * spacing;
-    const offsetY = (row - Math.floor(units.size / cols - 1) / 2) * spacing;
-    i++;
-
-    commandMode[eid] = CommandMode.AttackMove;
-
-    if (waypoint) {
-      // Route through waypoint then to target
-      pathTo(eid, waypoint.x + offsetX, waypoint.y + offsetY, map);
-    } else {
-      pathTo(eid, targetX + offsetX, targetY + offsetY, map);
-    }
-  }
+function sendUnitsToAttack(world: World, units: Set<number>, targetX: number, targetY: number, waypoint?: { x: number; y: number }): void {
+  march(world, living(world, units), targetX, targetY, waypoint);
 }
 
 // ═══════════════════════════════════════════
 // ITERATION 2: Tactical Micro Behaviors
 // ═══════════════════════════════════════════
-function runTacticalMicro(world: World, map: MapData, gameTime: number): void {
+function runTacticalMicro(world: World, gameTime: number): void {
   // Only run micro for difficulties that have APM budget for it
   if (brain.currentDifficulty === Difficulty.Easy) return;
 
@@ -3282,7 +3285,7 @@ function runTacticalMicro(world: World, map: MapData, gameTime: number): void {
 
     // ── Ranged kiting (Hydralisks, Roaches) ──
     if ((ut === UnitType.Hydralisk || ut === UnitType.Roach) && atkRange[eid] > 0) {
-      if (tryKiteBack(world, eid, map, gameTime)) {
+      if (tryKiteBack(world, eid, gameTime)) {
         microActions++;
         continue;
       }
@@ -3290,7 +3293,7 @@ function runTacticalMicro(world: World, map: MapData, gameTime: number): void {
 
     // ── Baneling target optimization ──
     if (ut === UnitType.Baneling) {
-      if (tryBanelingClumpTarget(world, eid, map)) {
+      if (tryBanelingClumpTarget(world, eid)) {
         microActions++;
         continue;
       }
@@ -3298,7 +3301,7 @@ function runTacticalMicro(world: World, map: MapData, gameTime: number): void {
 
     // ── Zergling surround ──
     if (ut === UnitType.Zergling) {
-      if (trySurroundTarget(world, eid, map)) {
+      if (trySurroundTarget(world, eid)) {
         microActions++;
         continue;
       }
@@ -3309,7 +3312,7 @@ function runTacticalMicro(world: World, map: MapData, gameTime: number): void {
       const hpRatio = hpCurrent[eid] / Math.max(1, hpMax[eid]);
       const pullThreshold = ut === UnitType.Roach ? ROACH_REGEN_PULL_RATIO : WOUNDED_PULL_RATIO;
       if (hpRatio < pullThreshold && hpRatio > 0) {
-        if (tryPullBack(world, eid, map)) {
+        if (tryPullBack(world, eid)) {
           microActions++;
           continue;
         }
@@ -3319,44 +3322,34 @@ function runTacticalMicro(world: World, map: MapData, gameTime: number): void {
 }
 
 /** Ranged units stutter-step: attack then back off during cooldown */
-function tryKiteBack(world: World, eid: number, map: MapData, gameTime: number): boolean {
+function tryKiteBack(world: World, eid: number, gameTime: number): boolean {
   const tgtEid = targetEntity[eid];
   if (tgtEid < 1 || !entityExists(world, tgtEid) || hpCurrent[tgtEid] <= 0) return false;
 
-  // Only kite if we recently attacked (within cooldown window)
-  const cooldown = atkCooldown[eid] / 1000; // ms to seconds
-  const timeSinceAttack = gameTime - atkLastTime[eid];
-  if (timeSinceAttack < 0.05 || timeSinceAttack > cooldown * STUTTER_STEP_WINDOW) return false;
-
-  if (!spendAPM(APM_COST_MICRO)) return false;
-
-  // Move away from target
+  // Backing off only pays against something with a shorter reach
+  if (atkRange[eid] <= atkRange[tgtEid] || hasComponents(world, tgtEid, BUILDING)) return false;
+  const wait = atkCooldown[eid] / 1000 - (gameTime - atkLastTime[eid]);
+  if (wait < 0.2 || bodyGap(eid, tgtEid) > atkRange[eid] - TILE_SIZE / 2) return false;
   const dx = posX[eid] - posX[tgtEid];
   const dy = posY[eid] - posY[tgtEid];
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  if (dist < 0.01) return false;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.01 || !mayMicro(eid, wait) || !spendAPM(APM_COST_MICRO)) return false;
 
-  const kiteDistPx = atkRange[eid] + KITE_RANGE_BUFFER * TILE_SIZE;
-  if (dist >= kiteDistPx) return false; // already at max range
-
-  const nx = dx / dist;
-  const ny = dy / dist;
-  const retreatX = posX[eid] + nx * TILE_SIZE * 2;
-  const retreatY = posY[eid] + ny * TILE_SIZE * 2;
-
-  commandMode[eid] = CommandMode.AttackMove; // will re-engage after moving
-  pathTo(eid, retreatX, retreatY, map);
+  // As far as it gets before the weapon is ready again
+  const step = Math.min(2 * TILE_SIZE, moveSpeed[eid] * wait);
+  order(world, CommandType.Move, [eid], { wx: posX[eid] + (dx / dist) * step, wy: posY[eid] + (dy / dist) * step });
+  if (brain.goals.has(eid)) carryOn(world, eid);
+  else order(world, CommandType.AttackMove, [eid], { wx: posX[tgtEid], wy: posY[tgtEid], shiftHeld: true });
   return true;
 }
 
 /** Banelings seek the densest enemy clump to maximize splash */
-function tryBanelingClumpTarget(world: World, eid: number, map: MapData): boolean {
+function tryBanelingClumpTarget(world: World, eid: number): boolean {
   let bestClump = 0;
   let bestX = 0, bestY = 0;
   const scanRange = 10 * TILE_SIZE;
   const scanRangeSq = scanRange * scanRange;
   const splashRange = 2 * TILE_SIZE;
-  const splashRangeSq = splashRange * splashRange;
 
   // Find enemy with most nearby allies
   for (let other = 1; other < world.nextEid; other++) {
@@ -3386,16 +3379,16 @@ function tryBanelingClumpTarget(world: World, eid: number, map: MapData): boolea
   }
 
   if (bestClump >= BANELING_CLUMP_THRESHOLD) {
-    if (!spendAPM(APM_COST_MICRO)) return false;
-    commandMode[eid] = CommandMode.AttackMove;
-    pathTo(eid, bestX, bestY, map);
+    if (!mayMicro(eid, 1) || !spendAPM(APM_COST_MICRO)) return false;
+    order(world, CommandType.Move, [eid], { wx: bestX, wy: bestY });
+    carryOn(world, eid);
     return true;
   }
   return false;
 }
 
 /** Zerglings try to surround the target instead of a-moving head-on */
-function trySurroundTarget(world: World, eid: number, map: MapData): boolean {
+function trySurroundTarget(world: World, eid: number): boolean {
   const tgtEid = targetEntity[eid];
   if (tgtEid < 1 || !entityExists(world, tgtEid) || hpCurrent[tgtEid] <= 0) return false;
 
@@ -3404,9 +3397,9 @@ function trySurroundTarget(world: World, eid: number, map: MapData): boolean {
   const dist = Math.sqrt(dx * dx + dy * dy);
 
   // Only surround when approaching (3-6 tiles out)
-  if (dist < 2 * TILE_SIZE || dist > 6 * TILE_SIZE) return false;
+  if (dist < 2 * TILE_SIZE || dist > 6 * TILE_SIZE || hasComponents(world, tgtEid, BUILDING)) return false;
 
-  if (!spendAPM(APM_COST_MICRO)) return false;
+  if (!mayMicro(eid, 3) || !spendAPM(APM_COST_MICRO)) return false;
 
   // Calculate angle to target and offset perpendicular
   const baseAngle = Math.atan2(dy, dx);
@@ -3418,14 +3411,13 @@ function trySurroundTarget(world: World, eid: number, map: MapData): boolean {
   const sx = posX[tgtEid] + Math.cos(surroundAngle) * surroundDist;
   const sy = posY[tgtEid] + Math.sin(surroundAngle) * surroundDist;
 
-  commandMode[eid] = CommandMode.AttackMove;
-  pathTo(eid, sx, sy, map);
+  order(world, CommandType.Move, [eid], { wx: sx, wy: sy });
+  carryOn(world, eid);
   return true;
 }
 
 /** Pull a wounded unit back toward the nearest hatchery for regen */
-function tryPullBack(world: World, eid: number, map: MapData): boolean {
-  if (!spendAPM(APM_COST_MICRO)) return false;
+function tryPullBack(world: World, eid: number): boolean {
 
   // Find safe point (hatchery or army center)
   const hatch = findZergHatchery(world);
@@ -3450,30 +3442,18 @@ function tryPullBack(world: World, eid: number, map: MapData): boolean {
   const nx = dx / dist;
   const ny = dy / dist;
 
-  commandMode[eid] = CommandMode.Move;
-  pathTo(eid, posX[eid] + nx * pullDist, posY[eid] + ny * pullDist, map);
+  if (!mayMicro(eid, 2) || !spendAPM(APM_COST_MICRO)) return false;
+  moveTo(world, [eid], posX[eid] + nx * pullDist, posY[eid] + ny * pullDist);
   return true;
 }
 
 // ═══════════════════════════════════════════
 // ITERATION 3: Smart Engagement Decisions
 // ═══════════════════════════════════════════
-function runEngagementPositioning(world: World, map: MapData, _gameTime: number): void {
+function runEngagementPositioning(world: World, _gameTime: number): void {
   if (brain.currentDifficulty < Difficulty.Normal) return;
 
-  const center = getArmyCenter(world);
-  if (!center) return;
-
-  // ── Pre-engagement: form concave before contact ──
-  if (!hasEnemyContact(world)) {
-    formConcave(world, map, center);
-    return;
-  }
-
-  // ── During engagement: flank with fast units ──
-  if (brain.currentDifficulty >= Difficulty.Hard) {
-    sendFlankingUnits(world, map);
-  }
+  if (!hasEnemyContact(world)) return;
 
   // ── Disengage check: if we're losing badly, pull out ──
   const armyValue = calculateArmyValue(world, brain.currentAIFaction);
@@ -3507,102 +3487,7 @@ function hasEnemyContact(world: World): boolean {
   return false;
 }
 
-/** Form a concave arc facing the enemy before engaging */
-function formConcave(world: World, map: MapData, center: { x: number; y: number }): void {
-  // Find direction toward the nearest known enemy
-  let enemyX = 0, enemyY = 0;
-  let found = false;
 
-  if (brain.intel.lastKnownEnemyX >= 0) {
-    enemyX = brain.intel.lastKnownEnemyX;
-    enemyY = brain.intel.lastKnownEnemyY;
-    found = true;
-  }
-  if (!found) {
-    const target = tileToWorld(brain.playerBaseTile.col, brain.playerBaseTile.row);
-    enemyX = target.x;
-    enemyY = target.y;
-  }
-
-  const dx = enemyX - center.x;
-  const dy = enemyY - center.y;
-  const baseAngle = Math.atan2(dy, dx);
-  const unitCount = brain.armyEids.size;
-  if (unitCount < 3) return;
-
-  let i = 0;
-  let actionsSpent = 0;
-  const maxActions = brain.currentDifficulty >= Difficulty.Hard ? 6 : 3;
-
-  for (const eid of brain.armyEids) {
-    if (actionsSpent >= maxActions) break;
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-    // Skip units already pathing
-    if (movePathIndex[eid] >= 0) { i++; continue; }
-
-    if (!spendAPM(APM_COST_MOVE_CMD)) break;
-
-    // Arc from -60° to +60° relative to enemy direction
-    const arcOffset = ((i / (unitCount - 1)) - 0.5) * Math.PI * CONCAVE_SPREAD * unitCount;
-    const angle = baseAngle + arcOffset;
-    const radius = 3 * TILE_SIZE; // formation radius from center
-    const fx = center.x + Math.cos(angle + Math.PI) * radius; // behind center, facing enemy
-    const fy = center.y + Math.sin(angle + Math.PI) * radius;
-
-    commandMode[eid] = CommandMode.AttackMove;
-    pathTo(eid, fx, fy, map);
-    i++;
-    actionsSpent++;
-  }
-}
-
-/** Send fast units (Zerglings) to flank while main army engages head-on */
-function sendFlankingUnits(world: World, map: MapData): void {
-  if (brain.armyEids.size < 8) return;
-
-  const flankCount = Math.floor(brain.armyEids.size * FLANK_SPLIT_RATIO);
-  let flanked = 0;
-
-  // Find enemy center
-  let enemyX = 0, enemyY = 0, enemyCount = 0;
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, POSITION | HEALTH)) continue;
-    if (faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0) continue;
-    enemyX += posX[eid];
-    enemyY += posY[eid];
-    enemyCount++;
-    if (enemyCount > 10) break; // sample
-  }
-  if (enemyCount === 0) return;
-  enemyX /= enemyCount;
-  enemyY /= enemyCount;
-
-  for (const eid of brain.armyEids) {
-    if (flanked >= flankCount) break;
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
-    const ut = unitType[eid] as UnitType;
-    if (ut !== UnitType.Zergling) continue; // only fast units flank
-    if (movePathIndex[eid] >= 0) continue; // already pathing
-
-    if (!spendAPM(APM_COST_MOVE_CMD)) break;
-
-    // Flank: approach from 90° offset
-    const center = getArmyCenter(world);
-    if (!center) break;
-    const dx = enemyX - center.x;
-    const dy = enemyY - center.y;
-    const baseAngle = Math.atan2(dy, dx);
-    const flankSide = flanked % 2 === 0 ? 1 : -1;
-    const flankAngle = baseAngle + flankSide * (Math.PI * 0.5);
-
-    const flankX = enemyX + Math.cos(flankAngle) * 4 * TILE_SIZE;
-    const flankY = enemyY + Math.sin(flankAngle) * 4 * TILE_SIZE;
-
-    commandMode[eid] = CommandMode.AttackMove;
-    pathTo(eid, flankX, flankY, map);
-    flanked++;
-  }
-}
 
 /** Calculate combined army value (HP * damage) for a faction */
 function calculateArmyValue(world: World, fac: number): number {
@@ -3741,7 +3626,7 @@ function getStrategyWeights(): Array<{ type: UnitType; costM: number; costG: num
 // ═══════════════════════════════════════════
 // ITERATION 5: Advanced Combat Awareness
 // ═══════════════════════════════════════════
-function runCombatAwareness(world: World, map: MapData, _gameTime: number): void {
+function runCombatAwareness(world: World): void {
   if (brain.currentDifficulty < Difficulty.Hard) return;
 
   let actionsThisTick = 0;
@@ -3753,93 +3638,20 @@ function runCombatAwareness(world: World, map: MapData, _gameTime: number): void
     if (actionsThisTick >= maxActions) break;
     if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
 
-    // ── Splash avoidance: spread out near siege tanks ──
-    if (trySplashAvoidance(world, eid, map)) {
-      actionsThisTick++;
-      continue;
-    }
-
     // ── Snipe low-HP targets for quick kills ──
     if (trySnipeLowHP(world, eid)) {
       actionsThisTick++;
       continue;
     }
-
-    // ── Threat zone avoidance: don't walk into siege tank range ──
-    if (tryAvoidThreatZone(world, eid, map)) {
-      actionsThisTick++;
-      continue;
-    }
   }
 }
 
-/** Spread apart when near enemy splash damage sources (Siege Tanks) */
-function trySplashAvoidance(world: World, eid: number, map: MapData): boolean {
-  const ut = unitType[eid] as UnitType;
-  // Only spread ranged/squishy units — Zerglings are expendable
-  if (ut === UnitType.Zergling || ut === UnitType.Baneling) return false;
-
-  // Check if any siege tank is in range
-  let hasSplashThreat = false;
-  let threatX = 0, threatY = 0;
-  const dangerRange = THREAT_ZONE_RANGE * TILE_SIZE;
-  const dangerRangeSq = dangerRange * dangerRange;
-
-  for (let other = 1; other < world.nextEid; other++) {
-    if (!hasComponents(world, other, POSITION | HEALTH | ATTACK)) continue;
-    if (faction[other] === brain.currentAIFaction || faction[other] === 0) continue;
-    if (hpCurrent[other] <= 0) continue;
-    if (unitType[other] !== UnitType.SiegeTank) continue;
-
-    const dx = posX[other] - posX[eid];
-    const dy = posY[other] - posY[eid];
-    if (dx * dx + dy * dy < dangerRangeSq) {
-      hasSplashThreat = true;
-      threatX = posX[other];
-      threatY = posY[other];
-      break;
-    }
-  }
-
-  if (!hasSplashThreat) return false;
-
-  // Check for nearby friendly clumping
-  let nearbyFriendlies = 0;
-  const clumpRange = SPLASH_SPREAD_DIST * TILE_SIZE;
-  const clumpRangeSq = clumpRange * clumpRange;
-
-  for (const otherEid of brain.armyEids) {
-    if (otherEid === eid) continue;
-    if (!entityExists(world, otherEid) || hpCurrent[otherEid] <= 0) continue;
-    const dx = posX[otherEid] - posX[eid];
-    const dy = posY[otherEid] - posY[eid];
-    if (dx * dx + dy * dy < clumpRangeSq) nearbyFriendlies++;
-  }
-
-  if (nearbyFriendlies < 2) return false; // not clumped enough to worry
-
-  if (!spendAPM(APM_COST_MICRO)) return false;
-
-  // Move perpendicular to threat direction to spread out
-  const dx = posX[eid] - threatX;
-  const dy = posY[eid] - threatY;
-  const angle = Math.atan2(dy, dx);
-  const spreadDir = rng.next() > 0.5 ? 1 : -1;
-  const spreadAngle = angle + spreadDir * Math.PI * 0.5;
-
-  const spreadX = posX[eid] + Math.cos(spreadAngle) * SPLASH_SPREAD_DIST * TILE_SIZE;
-  const spreadY = posY[eid] + Math.sin(spreadAngle) * SPLASH_SPREAD_DIST * TILE_SIZE;
-
-  commandMode[eid] = CommandMode.AttackMove;
-  pathTo(eid, spreadX, spreadY, map);
-  return true;
-}
 
 /** Retarget to an enemy with very low HP for a guaranteed kill */
 function trySnipeLowHP(world: World, eid: number): boolean {
   if (atkRange[eid] <= 0) return false; // melee units don't snipe
 
-  const scanRange = atkRange[eid] + 2 * TILE_SIZE;
+  const scanRange = atkRange[eid] + TILE_SIZE / 2;
   const scanRangeSq = scanRange * scanRange;
 
   let bestTarget = 0;
@@ -3849,7 +3661,7 @@ function trySnipeLowHP(world: World, eid: number): boolean {
     if (!hasComponents(world, other, POSITION | HEALTH)) continue;
     if (faction[other] === brain.currentAIFaction || faction[other] === 0) continue;
     if (hpCurrent[other] <= 0) continue;
-    if (hasComponents(world, other, BUILDING)) continue; // don't snipe buildings
+    if (hasComponents(world, other, BUILDING) || loadedInto[other] > 0 || (isAir[other] === 1 ? canTargetAir[eid] : canTargetGround[eid]) !== 1) continue;
 
     const dx = posX[other] - posX[eid];
     const dy = posY[other] - posY[eid];
@@ -3863,104 +3675,12 @@ function trySnipeLowHP(world: World, eid: number): boolean {
   }
 
   if (bestTarget > 0 && bestTarget !== targetEntity[eid]) {
-    if (!spendAPM(APM_COST_MICRO)) return false;
-    targetEntity[eid] = bestTarget;
-    commandMode[eid] = CommandMode.AttackTarget;
+    if (!mayMicro(eid, 1.5) || !spendAPM(APM_COST_MICRO)) return false;
+    order(world, CommandType.Move, [eid], { wx: posX[bestTarget], wy: posY[bestTarget], targetEid: bestTarget });
+    carryOn(world, eid);
     return true;
   }
   return false;
 }
 
-/** Avoid walking into siege tank range — path around if possible */
-function tryAvoidThreatZone(world: World, eid: number, map: MapData): boolean {
-  const ut = unitType[eid] as UnitType;
-  // Only avoid with non-melee units or high-value units
-  if (ut === UnitType.Zergling || ut === UnitType.Baneling) return false;
-  if (movePathIndex[eid] < 0) return false; // not currently moving
 
-  // Check for siege tanks in path
-  const dangerRange = 13 * TILE_SIZE; // siege range
-  const dangerRangeSq = dangerRange * dangerRange;
-  const warningRange = (13 + 3) * TILE_SIZE; // a bit beyond siege range
-  const warningRangeSq = warningRange * warningRange;
-
-  let threatFound = false;
-  let threatX = 0, threatY = 0;
-
-  for (let other = 1; other < world.nextEid; other++) {
-    if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-    if (faction[other] === brain.currentAIFaction || faction[other] === 0) continue;
-    if (hpCurrent[other] <= 0) continue;
-    if (unitType[other] !== UnitType.SiegeTank) continue;
-
-    const dx = posX[other] - posX[eid];
-    const dy = posY[other] - posY[eid];
-    const distSq = dx * dx + dy * dy;
-    if (distSq < warningRangeSq && distSq > dangerRangeSq * 0.25) {
-      threatFound = true;
-      threatX = posX[other];
-      threatY = posY[other];
-      break;
-    }
-  }
-
-  if (!threatFound) return false;
-
-  if (!spendAPM(APM_COST_MICRO)) return false;
-
-  // Path around: move perpendicular to threat direction
-  const dx = posX[eid] - threatX;
-  const dy = posY[eid] - threatY;
-  const angle = Math.atan2(dy, dx);
-  const avoidDir = rng.next() > 0.5 ? 1 : -1;
-  const avoidAngle = angle + avoidDir * Math.PI * 0.4;
-
-  const avoidX = posX[eid] + Math.cos(avoidAngle) * 5 * TILE_SIZE;
-  const avoidY = posY[eid] + Math.sin(avoidAngle) * 5 * TILE_SIZE;
-
-  commandMode[eid] = CommandMode.AttackMove;
-  pathTo(eid, avoidX, avoidY, map);
-  return true;
-}
-
-// ─────────────────────────────────────────
-// Utility
-// ─────────────────────────────────────────
-function pathTo(eid: number, destX: number, destY: number, map: MapData): void {
-  const startTile = worldToTile(posX[eid], posY[eid]);
-  let endTile = worldToTile(destX, destY);
-  let tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-
-  // Fallback: if destination is unwalkable, find nearest walkable tile
-  if (tilePath.length === 0) {
-    const nearest = findNearestWalkableTile(map, endTile.col, endTile.row);
-    if (nearest) {
-      endTile = nearest;
-      tilePath = findPath(map, startTile.col, startTile.row, endTile.col, endTile.row);
-    }
-  }
-
-  if (tilePath.length > 0) {
-    const worldPath: Array<[number, number]> = simplifyAIPath(tilePath.map(([c, r]) => {
-      const wp = tileToWorld(c, r);
-      return [wp.x, wp.y] as [number, number];
-    }));
-    setPath(eid, worldPath);
-  }
-}
-
-/** Remove collinear waypoints from AI paths */
-function simplifyAIPath(path: Array<[number, number]>): Array<[number, number]> {
-  if (path.length <= 2) return path;
-  const result: Array<[number, number]> = [path[0]];
-  for (let i = 1; i < path.length - 1; i++) {
-    const [px, py] = result[result.length - 1];
-    const [cx, cy] = path[i];
-    const [nx, ny] = path[i + 1];
-    if (Math.abs((cx - px) * (ny - cy) - (cy - py) * (nx - cx)) > 0.01) {
-      result.push(path[i]);
-    }
-  }
-  result.push(path[path.length - 1]);
-  return result;
-}

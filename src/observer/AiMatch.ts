@@ -59,7 +59,7 @@ export class AiMatch {
         dt: STEP, gameTime: this.time, commands: [], viewport: {} as CameraView, playerFaction: Faction.Terran, fogEnabled: false,
         spawnUnit, spawnProducedUnit: spawnUnit, spawnBuilding,
         clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
-        afterDeath: () => aiSystem(this.world, STEP, this.time, this.map, spawnUnit, this.resources, spawnBuilding),
+        afterDeath: () => aiSystem(this.world, STEP, this.time, this.map, this.resources),
       });
       this.watchdog.update(this.time);
       if (i % 60 === 0 && this.winner() !== null) return false;

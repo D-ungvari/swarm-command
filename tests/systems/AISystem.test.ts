@@ -6,7 +6,6 @@ import {
   cleanupEntities,
   createPlayerResources,
   Faction,
-  CommandMode,
   BuildingType,
   BuildState,
   UnitType,
@@ -16,11 +15,13 @@ import {
 } from '../../src/systems/AISystem';
 import {
   addWorkerComponent,
-  faction, hpCurrent, commandMode,
+  faction, hpCurrent,
   prodUnitType,
   larvaCount, workerState,
 } from '../../src/ecs/components';
 import { type World } from '../../src/ecs/world';
+import { CommandType } from '../../src/input/CommandQueue';
+import { takeOrders } from '../../src/simulation/AiOrders';
 import type { MapData } from '../../src/map/MapData';
 import type { PlayerResources } from '../../src/types';
 
@@ -86,19 +87,17 @@ describe('AISystem', () => {
 
   function track(eid: number): number { eids.push(eid); return eid; }
 
-  const noopSpawnFn = vi.fn(() => 0);
-  const noopBuildFn = vi.fn(() => 0);
 
   /** Run enough ticks for one decision cycle. */
   function runOneDecision(gameTime: number) {
     for (let i = 0; i < DECISION_INTERVAL; i++) {
-      aiSystem(world, dt, gameTime, map, noopSpawnFn, resources, noopBuildFn);
+      aiSystem(world, dt, gameTime, map, resources);
     }
   }
 
   /** Bootstrap cachedResources by running aiSystem once, so setAIMinerals works. */
   function initCachedResources() {
-    aiSystem(world, dt, 0, map, noopSpawnFn, resources, noopBuildFn);
+    aiSystem(world, dt, 0, map, resources);
   }
 
   describe('initial delay', () => {
@@ -107,7 +106,7 @@ describe('AISystem', () => {
       // (even with personality.timingOffset subtracted, 10-5=5 > 5 is borderline,
       //  so use gameTime=1 to be safe).
       for (let i = 0; i < 100; i++) {
-        aiSystem(world, dt, 1, map, noopSpawnFn, resources, noopBuildFn);
+        aiSystem(world, dt, 1, map, resources);
       }
       // No production should have been queued
       expect(prodUnitType[hatchEid]).toBe(0);
@@ -181,7 +180,7 @@ describe('AISystem', () => {
       // (vanguard units get AttackMove, army units stay in pool)
       // Check armySize OR that commandMode changed from Idle
       const wasClaimed = getAIState().armySize >= 1
-        || commandMode[eid] !== CommandMode.Idle;
+        || takeOrders(world).some((order) => order.units?.includes(eid));
       expect(wasClaimed).toBe(true);
     });
 
@@ -311,9 +310,8 @@ describe('AISystem', () => {
       }
 
       if (getAIState().isAttacking) {
-        const living = spawnedEids.filter(eid => hpCurrent[eid] > 0);
-        const attackMoving = living.filter(eid => commandMode[eid] === CommandMode.AttackMove);
-        expect(attackMoving.length).toBeGreaterThan(0);
+        const sent = takeOrders(world).filter((order) => order.type === CommandType.AttackMove).flatMap((order) => order.units ?? []);
+        expect(sent.some((eid) => spawnedEids.includes(eid))).toBe(true);
       }
     });
   });

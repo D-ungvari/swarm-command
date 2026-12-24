@@ -79,6 +79,8 @@ export interface GameCommand {
   units?: number[];
   data?: number;
   shiftHeld?: boolean;
+  /** Given by a computer player: obeyed like any other, but without pings and voice lines. */
+  computer?: boolean;
 }
 
 export class GameCommandQueue {

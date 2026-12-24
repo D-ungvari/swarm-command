@@ -135,3 +135,7 @@ The computer Zerg no longer piles its Overlords over the Hatchery: each has a po
 
 ## Loading time
 Workers (`render3d/modelPool.ts`, `modelWorker.ts`) build the models, first every full shape in the order of the tech tree (`modelList.ts`), then the lighter levels. The page runs only the skeleton of each factory (`kit/skeleton.ts`): 0.8 s of processor time for all 102, down from 4.7 s before shape helpers got their early return. A match starts once map objects and early models are there; a model needed sooner than its shape arrives is built on the spot. Without workers the page builds everything itself. Vertices take 40 bytes (was 48, and 56 where Float16Array is missing) and the index 2 bytes per corner below 65,536 vertices: 106 MB in Node, down from 160 MB.
+
+## Infantry, third round
+The Marauder is a new shape: no stacks, launchers as its longest lines, a lit visor between two shoulder slabs, a pale back with a painted chevron, and a stride of its own (1.6 cycles a second against 2.4 of the Marine). `models/terran/footwork.ts` places boots exactly on the ground under any pelvis, on foot and while turning; the Marauder and the Marine use it. Foot slide: Marine 9 % before, 1 % after; Marauder 4 % before, 2 % after. Both have three stances by seed, and the knees give way within 100 ms of death (`tests/render3d/Infantry.test.ts`). Evidence: typecheck PASS; `vitest run tests/render3d` 90 passed.
+Open: `STACKS` in `EntityRenderer.ts` still puffs smoke where the Marauder's stacks were.

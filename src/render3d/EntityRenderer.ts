@@ -101,7 +101,6 @@ const DOORS_OPEN = 0.85;
 /** Where engines cough when the gun goes off. */
 const STACKS: Readonly<Record<number, { at: NonNullable<Model['meta']['exhausts']>; size: number; delay: number } | undefined>> = {
   [UnitType.SiegeTank]: { at: [{ part: 'hull', at: [0.12, 0.57, -0.95] }, { part: 'hull', at: [-0.12, 0.57, -0.95] }], size: 0.2, delay: 0.03 },
-  [UnitType.Marauder]: { at: [{ part: 'pack', at: [0.155, 1.13, -0.38] }, { part: 'pack', at: [-0.155, 1.13, -0.38] }], size: 0.17, delay: 0.05 },
 };
 /** Doors of a structure: seconds they stay open after a unit is done. Production that ends with less than this left was not called off. */
 const OPEN_FOR = 1.1;

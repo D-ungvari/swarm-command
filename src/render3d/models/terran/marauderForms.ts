@@ -1,8 +1,8 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
-import type { Sculpt, Surface, Vec3 } from '../../kit';
+import { plate, type Sculpt, type Surface, type Vec3 } from '../../kit';
 import { skeleton, stubShape } from '../../kit/skeleton';
 
-/** Heavy-armour shapes for the Marauder: lofted hulls, curved plates with real thickness, ribbed hoses. */
+/** Heavy-armour shapes for the Marauder: lofted hulls, slabs, ribbed hoses. */
 
 interface Face { p: readonly Vec3[]; edge: number }
 
@@ -142,60 +142,12 @@ export function loft(axis: 'y' | 'z', sections: readonly Section[], options: Lof
   return solid(faces, crease);
 }
 
-export interface ShellOptions {
-  thick?: number;
-  bevel?: number;
-  /** Distance from the guiding surface along its normal. */
-  lift?: number;
-  /** Portion of the guiding surface that is covered. */
-  u?: readonly [number, number];
-  v?: readonly [number, number];
-  steps?: readonly [number, number];
-  crease?: number;
-}
-
-/** Armour plate that follows a guiding surface f(u, v), with thickness and a worn rim. */
-export function shell(f: (u: number, v: number) => Vec3, options: ShellOptions = {}): BufferGeometry {
+/** Flat plate from its outline seen from above, [x, z], with its top face toward +Y. */
+export function slab(outline: ReadonlyArray<readonly [number, number]>, thick: number, bevel = 0.012): BufferGeometry {
   if (skeleton.on) return stubShape(false);
-  const { thick = 0.03, bevel = 0.009, lift = 0, u: [u0, u1] = [0, 1], v: [v0, v1] = [0, 1], steps: [nu, nv] = [6, 6], crease = 0.4 } = options;
-  const at = (u: number, v: number, height: number): Vec3 => {
-    const e = 0.004;
-    const p = f(u, v);
-    const a = new Vector3(...f(u + e, v)).sub(new Vector3(...f(u - e, v)));
-    const b = new Vector3(...f(u, v + e)).sub(new Vector3(...f(u, v - e)));
-    const n = b.cross(a).normalize();
-    return [p[0] + n.x * height, p[1] + n.y * height, p[2] + n.z * height];
-  };
-  const span = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-  const um = (u0 + u1) / 2;
-  const vm = (v0 + v1) / 2;
-  const bu = bevel * (u1 - u0) / (span(f(u0, vm), f(um, vm)) + span(f(um, vm), f(u1, vm)));
-  const bv = bevel * (v1 - v0) / (span(f(um, v0), f(um, vm)) + span(f(um, vm), f(um, v1)));
-  const grid = (height: number, inset: number): Vec3[][] => Array.from({ length: nu + 1 }, (_, i) =>
-    Array.from({ length: nv + 1 }, (_, j) => at(
-      u0 + bu * inset + (u1 - u0 - 2 * bu * inset) * (i / nu),
-      v0 + bv * inset + (v1 - v0 - 2 * bv * inset) * (j / nv), height)));
-  const top = grid(lift + thick / 2, 1);
-  const side = grid(lift + thick / 2 - bevel, 0);
-  const under = grid(lift - thick / 2, 0);
-  const faces: Face[] = [];
-  for (let i = 0; i < nu; i++) {
-    for (let j = 0; j < nv; j++) {
-      faces.push({ p: [top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1]], edge: 0 });
-      faces.push({ p: [under[i][j + 1], under[i + 1][j + 1], under[i + 1][j], under[i][j]], edge: 0 });
-    }
-  }
-  const outline: Array<readonly [number, number]> = [];
-  for (let i = 0; i < nu; i++) outline.push([i, 0]);
-  for (let j = 0; j < nv; j++) outline.push([nu, j]);
-  for (let i = nu; i > 0; i--) outline.push([i, nv]);
-  for (let j = nv; j > 0; j--) outline.push([0, j]);
-  outline.forEach(([i, j], k) => {
-    const [m, n] = outline[(k + 1) % outline.length];
-    faces.push({ p: [top[m][n], top[i][j], side[i][j], side[m][n]], edge: 1 });
-    faces.push({ p: [side[m][n], side[i][j], under[i][j], under[m][n]], edge: 0 });
-  });
-  return solid(faces, crease);
+  let area = 0;
+  outline.forEach(([x, z], i) => { const [u, v] = outline[(i + 1) % outline.length]; area += x * v - u * z; });
+  return plate(area > 0 ? outline : [...outline].reverse(), thick, bevel).rotateX(Math.PI / 2);
 }
 
 /** Ribbed armoured hose through points. */

@@ -1,9 +1,10 @@
 import {
-  block, clamp01, cylinder, footAhead, footLift, lerp, ModelBuilder, S, smooth, tint, type AnimState, type Model, type PartPose, type Vec3,
+  block, clamp01, cylinder, lerp, ModelBuilder, S, smooth, tint, type AnimState, type Model, type PartPose, type Vec3,
 } from '../../kit';
+import { Leg, tread, type Gait, type Stance } from './footwork';
 import {
-  along, armSolver, box, cap, DARK, fuse, globe, HALF_PI, hose, hull, legSolver, MECH, onSurface, rivets, rod, shell, solid, spin,
-  turned, wrap, type LegSolver,
+  along, armSolver, box, cap, DARK, fuse, globe, HALF_PI, hose, hull, MECH, onSurface, rivets, rod, shell, solid, spin,
+  turned, wrap,
 } from './parts';
 
 const UNDERSUIT = tint(S.rubber, 0x1d2025, { rough: 0.7 });
@@ -28,9 +29,18 @@ const INTAKE_TILT: Vec3 = [-0.62, 0, -0.2];
 const FAN_L: Vec3 = [Math.sin(0.2), Math.cos(0.62) * Math.cos(0.2), -Math.sin(0.62) * Math.cos(0.2)];
 const FAN_R: Vec3 = [-FAN_L[0], FAN_L[1], FAN_L[2]];
 
-/** Ground covered in two steps, and the share of it each foot stays down. */
-const CYCLE = 1.34;
-const STANCE = 0.35;
+/** Tiles the helmet is carried higher than it was modelled. */
+const NECK = 0.034;
+const PELVIS: Vec3 = [0, 0.42, 0];
+/** A quick run: 2.4 cycles a second. */
+const GAIT: Gait = { length: 1.34, stance: 0.38, front: 0.155, strike: 0.24, push: 0.76, lift: 0.075 };
+/** The boots are modelled turned out by this much; tiles from the ankle to the ends of the sole. */
+const SPLAY = 0.16;
+const HEEL = 0.11;
+const TOE = 0.2;
+const legL = new Leg('L', PELVIS, [0.1, 0.42, 0], [KNEE_X, 0.265, 0.03], [ANKLE_X, 0.085, -0.01], HEEL, TOE, SPLAY);
+const legR = new Leg('R', PELVIS, [-0.1, 0.42, 0], [-KNEE_X, 0.265, 0.03], [-ANKLE_X, 0.085, -0.01], HEEL, TOE, -SPLAY);
+const stance: Stance = { walk: 0, pivot: 0, edge: 0.375 };
 /** Between the three shots of a burst; the effects use the same. */
 const SHOT_GAP = 0.055;
 
@@ -46,66 +56,10 @@ function sink(q: number): number {
   return t < 0.24 ? smooth(t / 0.24) : 1 - smooth((t - 0.24) / 0.76);
 }
 
-const column = new Float64Array(3);
-
-/** A direction of the ground seen from the end of a leg with these angles. */
-function underLeg(x: number, y: number, z: number, thigh: PartPose, shin: PartPose): void {
-  let c = Math.cos(thigh.rx);
-  let s = Math.sin(thigh.rx);
-  const y1 = y * c + z * s;
-  const z1 = z * c - y * s;
-  c = Math.cos(thigh.rz);
-  s = Math.sin(thigh.rz);
-  const y2 = y1 * c - x * s;
-  column[0] = x * c + y1 * s;
-  c = Math.cos(shin.rx);
-  s = Math.sin(shin.rx);
-  column[1] = y2 * c + z1 * s;
-  column[2] = z1 * c - y2 * s;
-}
-
-/** Lay the sole on the ground with this turn and pitch, however the leg above is spread. */
-function level(foot: PartPose, thigh: PartPose, shin: PartPose, turn: number, pitch: number): void {
-  const sy = Math.sin(turn);
-  const cy = Math.cos(turn);
-  const sp = Math.sin(pitch);
-  const cp = Math.cos(pitch);
-  underLeg(sy * cp, -sp, cy * cp, thigh, shin);
-  foot.ry = Math.atan2(column[0], column[2]);
-  foot.rx = Math.asin(Math.max(-1, Math.min(1, -column[1])));
-  underLeg(cy, 0, -sy, thigh, shin);
-  const side = column[1];
-  underLeg(sy * sp, cp, cy * sp, thigh, shin);
-  foot.rz = Math.atan2(side, column[1]);
-}
-
-/** One leg of the run: heel first, flat, then the ball of the foot stays put while the heel lifts. */
-function stride(solve: LegSolver, foot: PartPose, thigh: PartPose, shin: PartPose, p: Parameters<LegSolver>[0], s: AnimState, offset: number, run: number, shuffle: number, hipY: number, still: number, twist: number, toeOut: number): void {
-  const c = s.stride / CYCLE + offset;
-  const t = c - Math.floor(c);
-  let pitch: number;
-  if (t < 0.05) pitch = -0.24 * (1 - t / 0.05);
-  else if (t < STANCE) pitch = 0.62 * smooth((t - STANCE * 0.5) / (STANCE * 0.5));
-  else {
-    const u = (t - STANCE) / (1 - STANCE);
-    pitch = u < 0.3 ? 0.62 + 0.3 * smooth(u / 0.3) : lerp(0.92, -0.24, smooth((u - 0.3) / 0.6));
-  }
-  pitch *= run;
-  const lift = footLift(s.stride, CYCLE, offset, STANCE);
-  // The ankle circles whatever part of the sole is on the ground
-  const back = pitch > 0 ? -0.2 : 0.115;
-  const cos = Math.cos(pitch);
-  const sin = Math.sin(pitch);
-  const up = 0.085 * (cos - 1) - back * sin + lift * (0.1 * run + 0.05 * shuffle);
-  const ahead = (footAhead(s.stride, CYCLE, offset, STANCE) - 0.03) * run + 0.085 * sin + back * (cos - 1) + still + twist;
-  solve(p, up - hipY, ahead, pitch);
-  level(foot, thigh, shin, toeOut - twist * 6, pitch);
-}
-
 /** Heavy powered infantry: layered pauldrons as wide as the chest, sunken visored helmet, a rifle two thirds of its height. */
 export function marine(): Model {
   const b = new ModelBuilder();
-  b.part('hips', [0, 0.42, 0])
+  b.part('hips', PELVIS)
     .part('torso', [0, 0.48, 0], 'hips')
     .part('head', [0, 0.8, 0.02], 'torso')
     .part('rifle', GRIP, 'torso')
@@ -133,14 +87,12 @@ export function marine(): Model {
   buildRifle(b);
   buildLegs(b);
 
-  const legL = legSolver('thighL', 'shinL', 'footL', [0.42, 0], [0.265, 0.03], [0.085, -0.01]);
-  const legR = legSolver('thighR', 'shinR', 'footR', [0.42, 0], [0.265, 0.03], [0.085, -0.01]);
   const armL = armSolver('armL', 'foreL', SHOULDER, ELBOW, WRIST);
   const armR = armSolver('armR', 'foreR', [-SHOULDER[0], SHOULDER[1], SHOULDER[2]], [-ELBOW[0], ELBOW[1], ELBOW[2]], [-WRIST[0], WRIST[1], WRIST[2]]);
   const hand = new Float64Array(3);
 
   return b.build({
-    height: 0.95, radius: 0.36,
+    height: 0.97, radius: 0.36,
     muzzles: [{ part: 'rifle', at: [GRIP[0], GRIP[1] + 0.055, GRIP[2] + MUZZLE_Z] }],
   }, (p, s) => {
     const run = smooth(s.move / 0.35);
@@ -148,7 +100,13 @@ export function marine(): Model {
     const ready = smooth(s.combat);
     const relaxed = still * (1 - ready);
     const planted = ready * still;
-    const step = (s.stride / CYCLE + s.seed) * 2;
+    // Three ways to stand and to hold the rifle, no two soldiers quite alike; the shot itself always comes at the same moment
+    const kind = Math.floor(s.seed * 2.999);
+    const odd = (s.seed * 17) % 1 - 0.5;
+    const low = kind === 1 ? 1 : 0;
+    const tall = kind === 2 ? 1 : 0;
+    const cycle = s.stride / GAIT.length + s.seed;
+    const step = cycle * 2;
     const wave = step * Math.PI;
     const down = sink(step);
     const late = sink(step - 0.13);
@@ -193,29 +151,31 @@ export function marine(): Model {
     }
 
     const sway = Math.sin(wave);
-    const hipY = lerp(-0.026, -0.03 - down * 0.042, run) - 0.03 * planted - shot * 0.006 + shrug * 0.012 + breath * 0.002;
-    const hipX = sway * 0.016 * run + lean * 0.028 - 0.01 * planted;
-    p.hips.y = hipY;
-    p.hips.x = hipX;
+    p.hips.y = lerp(-0.026, -0.03 - down * 0.045, run) - (0.03 + 0.05 * low - 0.02 * tall) * planted - shot * 0.006 + shrug * 0.012 + breath * 0.002;
+    p.hips.x = sway * 0.016 * run + lean * 0.028 - 0.01 * planted + (0.022 * low - 0.022 * tall) * relaxed;
     p.hips.z = 0.03 * planted - shot * 0.006;
-    p.hips.ry = -Math.cos(wave) * 0.09 * run - 0.22 * planted;
+    p.hips.ry = -Math.cos(wave) * 0.09 * run - (0.22 - 0.12 * tall) * planted;
+    p.hips.rz = (0.05 * low - 0.05 * tall) * relaxed;
     // Feet stay where they stand while the hips move over them
-    const spread = 0.13 * planted + 0.03 * relaxed;
-    p.thighL.rz = spread - hipX * 2.9;
-    p.thighR.rz = -spread - hipX * 2.9;
-    const shuffle = still * clamp01(Math.abs(s.turn) / 2.5);
-    stride(legL, p.footL, p.thighL, p.shinL, p, s, s.seed, run, shuffle, hipY + 0.007 * planted, 0.1 * planted + 0.02 * lean, Math.sin(p.hips.ry) * 0.16, 0.16 * planted);
-    stride(legR, p.footR, p.thighR, p.shinR, p, s, s.seed + 0.5, run, shuffle, hipY + 0.007 * planted, -0.13 * planted - 0.02 * lean, -Math.sin(p.hips.ry) * 0.16, -0.3 * planted);
+    const wide = (0.038 + 0.025 * low - 0.014 * tall) * planted + (0.012 + 0.012 * odd) * relaxed;
+    const apart = 0.115 + 0.045 * low - 0.055 * tall;
+    stance.walk = run;
+    stance.pivot = still * Math.max(-1, Math.min(1, s.turn / 1.5));
+    tread(p, legL, GAIT, cycle, stance, apart * 0.9 * planted + (0.03 * tall + 0.04 * odd) * relaxed, wide, 0.16 * planted + 0.12 * low * relaxed);
+    tread(p, legR, GAIT, cycle + 0.5, stance, -apart * 1.1 * planted + (0.03 * low - 0.04 * odd) * relaxed, wide, -0.3 * planted - 0.12 * tall * relaxed);
 
     // The body turns side-on behind the gun
-    const blade = 0.42 * ready;
-    p.torso.ry = Math.max(-1.1, Math.min(1.1, s.aim)) * s.combat - blade - p.hips.ry + Math.cos(wave) * 0.1 * run + look * 0.22 - shot * 0.05;
-    p.torso.rx = 0.09 + 0.17 * run + down * 0.05 * run + 0.13 * ready + stim * 0.07 + breath * 0.012 + brace * 0.03 - shot * 0.07 - climb * 0.02 + check * 0.05;
-    p.torso.rz = -sway * 0.05 * run - s.turn * 0.02 + lean * 0.05 + shiver;
+    const blade = (0.42 + 0.2 * low - 0.26 * tall + 0.08 * odd) * ready;
+    p.torso.ry = Math.max(-1.1, Math.min(1.1, s.aim)) * s.combat - blade - p.hips.ry + Math.cos(wave) * 0.1 * run + look * 0.22 - shot * 0.05 + odd * 0.24 * relaxed;
+    p.torso.rx = 0.09 + 0.17 * run + down * 0.05 * run + (0.13 + 0.09 * low - 0.09 * tall) * ready + stim * 0.07 + breath * 0.012 + brace * 0.03 - shot * 0.07 - climb * 0.02 + check * 0.05;
+    p.torso.rz = -p.hips.rz - sway * 0.05 * run - s.turn * 0.02 + lean * 0.05 + shiver;
     p.torso.y = -shrug * 0.004;
-    p.head.rx = -0.05 - 0.17 * run - down * 0.04 * run - 0.1 * ready + breath * 0.015 + check * 0.28 - shot * 0.02 - shiver;
-    p.head.ry = blade * 0.95 - Math.cos(wave) * 0.05 * run + look * 0.75 - check * 0.35 + s.turn * 0.05 + shiver * 1.5;
+    p.head.rx = -0.05 - 0.17 * run - down * 0.04 * run - (0.1 + 0.08 * low - 0.08 * tall) * ready + breath * 0.015 + check * 0.28 - shot * 0.02 - shiver;
+    p.head.ry = blade * 0.95 - Math.cos(wave) * 0.05 * run + look * 0.75 - odd * 0.2 * relaxed - check * 0.35 + s.turn * 0.05 + shiver * 1.5;
     p.head.rz = -lean * 0.06 + check * 0.08;
+    // Carried a little out of the collar, so that the shoulders do not hide it from the side
+    p.head.y = NECK;
+    p.head.z = NECK * 0.4;
 
     // Loose armour arrives after the body: every step and every shot travels through it
     const rattle = shot * 0.5;
@@ -233,8 +193,8 @@ export function marine(): Model {
 
     // Rifle: low across the body when relaxed, braced against the chest on the run, levelled in combat
     const g = p.rifle;
-    g.ry = lerp(lerp(0.62, 0.74, run) - check * 0.12, 0.42, ready);
-    g.rx = lerp(0.3 + breath * 0.015 - 0.24 * run - jolt * 0.07 - check * 0.62, -0.2, ready) - climb * 0.07 - shot * 0.03 + brace * 0.035;
+    g.ry = lerp(lerp(0.62 + 0.2 * low - 0.1 * tall, 0.74, run) - check * 0.12, blade, ready);
+    g.rx = lerp(0.3 + (0.22 * tall - 0.42 * low) * still + breath * 0.015 - 0.24 * run - jolt * 0.07 - check * 0.62, -0.2 - 0.07 * low + 0.07 * tall, ready) - climb * 0.07 - shot * 0.03 + brace * 0.035;
     g.rz = lerp(-0.12 + check * 0.55, 0, ready) - shot * 0.025;
     g.x = lerp(-0.012 + check * 0.02, -0.045, ready);
     g.y = lerp(-0.025 + breath * 0.004 + run * 0.03 - jolt * 0.026 + check * 0.055, 0.045, ready) + climb * 0.004;
@@ -259,9 +219,10 @@ export function marine(): Model {
     armR(p, hand, -0.75, -0.55, -0.5);
     if (dying) {
       // The left arm lets go and lands outstretched
-      hand[0] = lerp(0.2, 0.5, fall);
-      hand[1] = lerp(0.52, 0.68, fall);
-      hand[2] = lerp(0.25, p.hips.rx > 0.3 ? 0.1 : -0.1, fall);
+      const across = p.hips.rz > 0.5 ? smooth((p.hips.rz - 0.5) * 2) : 0;
+      hand[0] = lerp(lerp(0.2, 0.5, fall), 0.02, across);
+      hand[1] = lerp(lerp(0.52, 0.68, fall), 0.6, across);
+      hand[2] = lerp(lerp(0.25, p.hips.rx > 0.9 ? 0.1 : -0.1, fall), 0.36, across);
       armL(p, hand, 0.3, -0.9, -0.3);
     } else {
       reach(LEFT_WRIST);
@@ -276,6 +237,8 @@ function die(p: Record<string, PartPose>, s: AnimState): number {
   const fall = clamp01(s.death * 2.2);
   const t = fall * fall;
   const thud = pulse(s.death * 2.2 - 1, 0.12, 0.35);
+  // The knees go within the first tenth of a second, whichever way he falls
+  const give = (1 - (1 - clamp01(s.death / 0.13)) ** 2) * (1 - smooth(fall));
   const g = p.rifle;
   const { hips, torso, head, thighL, thighR, shinL, shinR, footL, footR } = p;
   torso.ry *= 1 - fall;
@@ -287,15 +250,15 @@ function die(p: Record<string, PartPose>, s: AnimState): number {
   p.plateL.y = p.plateR.y = thud * 0.03;
   if (way < 0.4) {
     hips.rx = -1.45 * t;
-    hips.y = -0.225 * t * t + thud * 0.02;
+    hips.y = -0.225 * t * t - 0.115 * give + thud * 0.02;
     hips.rz = 0.12 * t;
-    thighL.rx = -0.62 * fall;
-    thighR.rx = -0.14 * fall;
-    shinL.rx = 1.25 * fall;
-    shinR.rx = 0.3 * fall;
-    footL.rx = footR.rx = 0.1 * fall;
-    torso.rx = -0.12 * fall;
-    head.rx = -0.25 * fall + thud * 0.2;
+    thighL.rx = -0.62 * fall - 0.95 * give;
+    thighR.rx = -0.14 * fall - 0.85 * give;
+    shinL.rx = 1.25 * fall + 1.75 * give;
+    shinR.rx = 0.3 * fall + 1.6 * give;
+    footL.rx = footR.rx = 0.1 * fall - 0.75 * give;
+    torso.rx = -0.12 * fall + 0.2 * give;
+    head.rx = -0.25 * fall + thud * 0.2 + 0.25 * give;
     head.ry = 0.4 * fall;
     g.ry = 0.62 + 0.75 * fall;
     g.rx = 0.2 - 0.5 * fall;
@@ -304,7 +267,7 @@ function die(p: Record<string, PartPose>, s: AnimState): number {
     return fall;
   }
   if (way < 0.72) {
-    const knees = smooth(s.death * 3.4);
+    const knees = 1 - (1 - clamp01(s.death / 0.24)) ** 2;
     const over = clamp01((s.death - 0.24) * 2.6) ** 2;
     const slam = pulse(s.death * 2.6 - 1.62, 0.12, 0.35);
     hips.rx = 1.42 * over;
@@ -328,17 +291,18 @@ function die(p: Record<string, PartPose>, s: AnimState): number {
     return over;
   }
   hips.ry = 1.3 * smooth(fall);
-  hips.rz = 1.36 * t;
+  hips.rz = 1.18 * t;
+  thighL.rz = -0.4 * fall;
   thighR.rz = 0.2 * fall;
-  hips.rx = -0.25 * t;
-  hips.y = -0.1 * t * t + thud * 0.018;
-  thighL.rx = -0.75 * fall;
-  thighR.rx = 0.2 * fall;
-  shinL.rx = 1.1 * fall;
-  shinR.rx = 0.45 * fall;
-  footL.rx = 0.25 * fall;
-  footR.rx = -0.5 * fall;
-  torso.rx = 0.2 * fall;
+  hips.rx = 0.62 * t;
+  hips.y = -0.1 * t * t - 0.115 * give + thud * 0.018;
+  thighL.rx = -0.75 * fall - 0.85 * give;
+  thighR.rx = 0.2 * fall - 0.95 * give;
+  shinL.rx = 1.1 * fall + 1.6 * give;
+  shinR.rx = 0.45 * fall + 1.75 * give;
+  footL.rx = 0.25 * fall - 0.75 * give;
+  footR.rx = -0.5 * fall - 0.75 * give;
+  torso.rx = 0.2 * fall + 0.25 * give;
   torso.rz = -0.1 * fall;
   head.rz = 0.35 * fall;
   head.rx = 0.1;
@@ -447,7 +411,7 @@ function buildHelmet(b: ModelBuilder): void {
 
 function buildPauldrons(b: ModelBuilder): void {
   // The rim hangs low outside and rides up at the neck
-  const form = cap(0.145, 0.158, 0.175, (phi) => 1.62 + 0.3 * Math.sin(phi) + 0.05 * Math.cos(2 * phi), 2.6);
+  const form = cap(0.145, 0.146, 0.172, (phi) => 1.62 + 0.3 * Math.sin(phi) + 0.05 * Math.cos(2 * phi), 2.6);
   // Main shell, stepped crown and a flared outer band, with dark gaps between them
   const layers: ReadonlyArray<readonly [ReturnType<typeof shell>, Parameters<ModelBuilder['add']>[2]]> = [
     [shell(form, { u: [-0.97, 1], v: [-0.98, 0.98], grid: [6, 6], t: 0.01, raise: -0.015, front: false, back: true }), UNDERSUIT],
@@ -460,7 +424,7 @@ function buildPauldrons(b: ModelBuilder): void {
     [rivets(form, [[0.8, -0.8], [0.8, 0.8]], 0.012, 0.024), DARK],
   ];
   for (const side of [1, -1] as const) {
-    const placed = { at: [0.27 * side, 0.735, -0.004] as Vec3, rot: [0, 0, -0.24 * side] as Vec3, scale: [side, 1, 1] as Vec3 };
+    const placed = { at: [0.272 * side, 0.716, -0.01] as Vec3, rot: [0, 0, -0.24 * side] as Vec3, scale: [side, 1, 1] as Vec3 };
     const part = side > 0 ? 'plateL' : 'plateR';
     for (const [geometry, surface] of layers) b.add(part, geometry, surface, placed);
     if (side > 0) {

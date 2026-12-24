@@ -1,4 +1,5 @@
-import { getHotkeyLayout } from './hotkeyLayout';
+import { chordOf, type KeyPress } from './KeyChord';
+import { getKeymap, type Keymap } from './Keymap';
 import { rooted } from '../systems/SpecialistSystem';
 import { ANTI_ARMOR, AUTO_TURRET, INTERFERENCE, LOCUST } from '../constants';
 import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
@@ -10,7 +11,7 @@ import {
   atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, posX, posY, resourceType, selected, unitType, WORKER, buildState,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
-import { commandCard, type CardButton, type CardPage } from './CommandCard';
+import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
 import { findEntityAt } from '../systems/SelectionSystem';
 import { getSelectionController } from './SelectionController';
 import { subgroupsOf } from './Subgroups';
@@ -115,7 +116,9 @@ export class InputProcessor {
   private acceptSimulationCommands = true;
   private lastCommandAdmission: CommandAdmission | null = null;
 
-  private readonly layout = getHotkeyLayout();
+  keymap: Keymap = getKeymap();
+  /** A card button was pressed from the keyboard. */
+  onHotkey?: (button: CardButton) => void;
   /** A control group was recalled from the keyboard; `centred` on the second tap. */
   onGroupKey?: (centred: boolean, group: number) => void;
 
@@ -208,7 +211,9 @@ export class InputProcessor {
     const frameState = this.input.state;
     const events = this.input.rawEvents;
     // Compatibility for older test/input adapters; the browser InputManager always supplies ordered events.
-    if (!events) this.processKeys(frameState);
+    if (!events) {
+      for (const code of frameState.keysJustPressed) this.processKey({ code, shift: frameState.shiftHeld, ctrl: frameState.ctrlHeld, alt: frameState.altHeld }, performance.now(), false);
+    }
     for (const event of [...(events ?? [])]) {
       const modeBeforeEvent = this.mode.current;
       const state: InputState = {
@@ -219,8 +224,8 @@ export class InputProcessor {
         keysJustPressed: event.kind === 'key' ? new Set([event.code]) : new Set(),
       };
       if (event.kind === 'key') {
-        if (this.mode.current.kind !== 'modal') this.processKeys(state, event.time, event.repeat);
-        if (!event.repeat) this.handleOrderedKeyEvent(event);
+        const used = this.mode.current.kind !== 'modal' && this.processKey(event, event.time, event.repeat);
+        if (!event.repeat && !used) this.handleOrderedKeyEvent(event);
       } else {
         const routed = this.handleOrderedPointerEvent(event);
         if (routed) {
@@ -260,7 +265,7 @@ export class InputProcessor {
   /** The command card for the current selection and mode. Hotkeys and on-screen buttons share it. */
   card(page: CardPage = this.page): CardButton[] {
     const settings = this.cardSettings();
-    return commandCard({ world: this.world, owner: this.playerFaction, page, groups: this.focusedSubgroups(), layout: this.layout, ...settings });
+    return commandCard({ world: this.world, owner: this.playerFaction, page, groups: this.focusedSubgroups(), keymap: this.keymap, ...settings });
   }
 
   /** Run a card button, from its hotkey or from a click. */
@@ -286,49 +291,81 @@ export class InputProcessor {
     }
   }
 
-  private processKeys(state: InputState, eventTime = performance.now(), repeat = false): void {
-    const keys = state.keysJustPressed;
+  /** Returns true when the press belonged to the command card, a control group or the cursor. */
+  private processKey(press: KeyPress, time: number, repeat: boolean): boolean {
+    const hit = this.cardButton(press);
+    let key = this.keymap.global(press);
+    // A key the player's profile puts on the card beats a default of the game
+    if (hit?.button.custom && key && !key.custom) key = null;
+    if (key?.id === 'targetchoose' && this.chooseTarget(press.shift)) return true;
     if (repeat) {
-      const held = state.ctrlHeld || state.altHeld ? undefined : this.card().find((button) => button.repeat && keys.has(button.key));
-      if (held) this.press(held, state.shiftHeld);
-      return;
+      if (hit && (hit.button.repeat || this.keymap.global(press)?.id === 'targetchoose')) this.pressKey(hit, press);
+      return hit !== null;
     }
+    if (key && this.runGlobal(key.id, press, time)) return true;
+    // A key of the game itself: Game handles it
+    if (key && !['targetchoose', 'targetcancel'].includes(key.id)) return false;
+    if (hit) { this.pressKey(hit, press); return true; }
+    if (press.code === 'Escape' || key?.id === 'targetcancel') this.mode.reset();
+    return false;
+  }
 
-    // Control groups: Ctrl sets, Shift adds, Alt moves units out of their old groups, double tap centres
-    for (let i = 0; i <= 9; i++) {
-      if (!keys.has(`Digit${i}`)) continue;
-      if (state.altHeld) {
-        this.selectionQueue.push({ type: CommandType.ControlGroupSteal, data: i, ...(state.shiftHeld ? { shiftHeld: true } : {}) });
-      } else if (state.ctrlHeld) {
-        this.selectionQueue.push({ type: CommandType.ControlGroupAssign, data: i });
-      } else if (state.shiftHeld) {
-        this.selectionQueue.push({ type: CommandType.ControlGroupAdd, data: i });
-      } else {
-        const doubleTap = this.lastRecalledGroup === i && eventTime - this.lastRecalledTime < GROUP_DOUBLE_TAP_MS;
-        this.selectionQueue.push({ type: doubleTap ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: i });
-        this.onGroupKey?.(doubleTap, i);
-        this.lastRecalledGroup = i;
-        this.lastRecalledTime = eventTime;
-        // The armed order belonged to the old selection
-        this.mode.reset();
+  private pressKey(hit: { button: CardButton; exact: boolean }, press: KeyPress): void {
+    this.onHotkey?.(hit.button);
+    // Shift that is part of the hotkey itself does not queue the order
+    this.press(hit.button, press.shift && !(hit.exact && hit.button.custom === true && chordOf(press).includes('Shift+')));
+  }
+
+  /** With an order armed the other commands still answer, so a mistyped key costs nothing. */
+  private cardButton(press: KeyPress): { button: CardButton; exact: boolean } | null {
+    return buttonFor(this.card(), press) ?? (this.mode.current.kind === 'command-targeting' ? buttonFor(this.card('main'), press) : null);
+  }
+
+  /** Use a key as the left button to place an armed order. Held down, it repeats, which is how players fire in quick succession. */
+  private chooseTarget(shift: boolean): boolean {
+    const { x, y } = this.input.state.mouse;
+    const click: PointerInputEvent = { kind: 'pointer', type: 'leftdown', source: 'mouse', pointerId: 'key', x, y, time: performance.now(), sequence: 0, shift, ctrl: false, alt: false, repeat: false };
+    if (this.mode.current.kind === 'command-targeting') this.issueTargetedOrder(click, shift);
+    else if (this.mode.current.kind === 'build-placement') this.placeStructure(click, shift);
+    else return false;
+    return true;
+  }
+
+  private runGlobal(id: string, press: KeyPress, time: number): boolean {
+    const group = /^controlgroup(recall|assign|append|assignandsteal|appendandsteal)(\d)$/.exec(id);
+    if (group) {
+      const data = Number(group[2]);
+      switch (group[1]) {
+        case 'assign': this.selectionQueue.push({ type: CommandType.ControlGroupAssign, data }); break;
+        case 'append': this.selectionQueue.push({ type: CommandType.ControlGroupAdd, data }); break;
+        case 'assignandsteal': this.selectionQueue.push({ type: CommandType.ControlGroupSteal, data }); break;
+        case 'appendandsteal': this.selectionQueue.push({ type: CommandType.ControlGroupSteal, data, shiftHeld: true }); break;
+        default: {
+          const doubleTap = this.lastRecalledGroup === data && time - this.lastRecalledTime < GROUP_DOUBLE_TAP_MS;
+          this.selectionQueue.push({ type: doubleTap ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data });
+          this.onGroupKey?.(doubleTap, data);
+          this.lastRecalledGroup = data;
+          this.lastRecalledTime = time;
+          // The armed order belonged to the old selection
+          this.mode.reset();
+        }
       }
-      return;
+      return true;
     }
-
-    if (keys.has('Tab')) {
-      this.mode.reset();
-      this.selectionQueue.push({ type: CommandType.CycleSubgroup, data: state.shiftHeld ? -1 : 1 });
+    switch (id) {
+      case 'subgroupnext': case 'subgroupprev':
+        this.mode.reset();
+        this.selectionQueue.push({ type: CommandType.CycleSubgroup, data: id === 'subgroupprev' ? -1 : 1 });
+        return true;
+      case 'game:cancel': this.pushSimulation({ type: CommandType.Cancel, units: this.snapshotSelection() }); return true;
+      case 'smartcommand': {
+        const { x, y } = this.input.state.mouse;
+        const click: PointerInputEvent = { kind: 'pointer', type: 'rightdown', source: 'mouse', pointerId: 'key', x, y, time, sequence: 0, shift: press.shift, ctrl: press.ctrl, alt: press.alt, repeat: false };
+        this.processPointerEvent(click, { ...this.input.state, shiftHeld: press.shift, ctrlHeld: press.ctrl, altHeld: press.alt });
+        return true;
+      }
+      default: return false;
     }
-    if (keys.has('Delete')) this.pushSimulation({ type: CommandType.Cancel, units: this.snapshotSelection() });
-
-    // Ctrl and Alt combinations belong to selection and camera, not to orders
-    if (state.ctrlHeld || state.altHeld) return;
-
-    // With an order armed the other commands still answer, so a mistyped key costs nothing
-    const button = this.card().find((candidate) => keys.has(candidate.key))
-      ?? (this.mode.current.kind === 'command-targeting' ? this.card('main').find((candidate) => keys.has(candidate.key)) : undefined);
-    if (button) this.press(button, state.shiftHeld);
-    else if (keys.has('Escape')) this.mode.reset();
   }
 
   /**

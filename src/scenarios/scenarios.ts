@@ -13,7 +13,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'groups-and-views',
     title: 'Groups and Views',
-    description: 'Four squads on 1 to 4, four saved views on F5 to F8. Press what the screen asks for, as fast as you can.',
+    description: 'Four squads in control groups 1 to 4, four saved views. Press what the screen asks for, as fast as you can.',
     category: 'macro',
     difficulty: 1,
     sc2Concept: 'Control group and camera hotkeys',
@@ -37,9 +37,9 @@ export const SCENARIOS: Scenario[] = [
     },
     objective: { type: 'hotkeys', label: 'Press the key that is shown. Speed counts, wrong keys cost points.' },
     tips: [
-      'Tap a number to select a group, twice to jump to it',
-      'F5 to F8 jump to a saved view. In a match, Ctrl + F5 saves one',
-      'Keep your left hand on 1 to 4 and reach for the function keys without looking',
+      'Tap a group key to select the group, twice to jump to it',
+      'The keys shown are the ones of your own layout, set in Options',
+      'Keep your hand on the group keys and reach for the camera keys without looking',
     ],
   },
   // ─── TERRAN SCENARIOS ─────────────────────────────────────

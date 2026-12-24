@@ -24,7 +24,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Original animated 3D models for every unit and structure, instanced, with combat effects
 - [x] Console in the style of the genre: minimap, wireframes, portrait, 15-slot command card
 - [x] Control groups: set, add, steal, double-tap to centre, tabs, subgroups with Tab
-- [x] Camera saves on F5 to F8, drawn above the minimap; Space for alerts, Backspace for town halls
+- [x] Eight camera saves on F5 to F8 with and without Shift, drawn above the minimap; Space for alerts, Backspace for town halls
 - [x] Real collision radii, edge-to-edge range, crowd settling, mutual defence
 - [x] Stats, costs, build times and upgrades checked against Liquipedia
 - [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
@@ -48,6 +48,8 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Workers use the closest town hall, keep their cargo through other orders, and have Return Cargo; a cancelled egg gives its larva back
 - [x] The seven open integration rules are tests now
 - [x] Grid hotkeys as an alternative to Standard
+- [x] Import of StarCraft II hotkey profiles (`.SC2Hotkeys`), on any of its five base layouts; every label follows the layout
+- [x] Casts and ability ranges measured from edge to edge, so Queens can inject from any side
 - [x] Hotkey drill for control groups and saved views; their use is part of the match report
 - [x] Zerg AI economy: Drones ahead of the army, Extractors tied to the Drone count
 - [x] Interface overhaul: shared fonts and tokens, size that follows the window, console frame per race, explained tooltips, production slots, idle and army buttons, pause menu, options, map previews, drill grid, new loading and end screens

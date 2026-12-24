@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { GameCommandQueue } from '../../src/input/CommandQueue';
+import { Keymap } from '../../src/input/Keymap';
+import { parseProfile } from '../../src/input/Sc2Hotkeys';
 import { InputProcessor } from '../../src/input/InputProcessor';
 import { InteractionModeController, isDoubleClick } from '../../src/input/InteractionMode';
 import { InputManager, type InputState } from '../../src/input/InputManager';
@@ -69,6 +71,38 @@ describe('C03 interaction modes and targeting', () => {
     );
     return { world, controller, processor, selectionQueue, simulationQueue, mode };
   }
+
+  it('places an order with a key bound to the left button, once per press or repeat', () => {
+    const events: OrderedInputEvent[] = [];
+    const { world, controller, processor, simulationQueue, mode } = makeProcessor(events);
+    processor.keymap = new Keymap('imported', parseProfile('Mine', '[Hotkeys]\nTargetChoose=LeftMouseButton,T\nControlGroupAssign1=Alt+Q\nControlGroupRecall1=Q\n[Commands]\nAttack=T\nMove=Shift+W'));
+    const marine = spawnUnit(world, { unitTypeId: UnitType.Marine, factionId: Faction.Terran, x: 100, y: 100 });
+    controller.replaceSelection([marine]);
+    let sequence = 0;
+    const key = (code: string, mods: { shift?: boolean; alt?: boolean; repeat?: boolean } = {}): void => {
+      sequence++;
+      events.push({ kind: 'key', code, time: sequence, sequence, source: 'keyboard', repeat: false, shift: false, ctrl: false, alt: false, ...mods });
+      processor.processFrame();
+    };
+    key('KeyT');
+    expect(mode.current).toEqual({ kind: 'command-targeting', command: 'attackMove' });
+    expect(simulationQueue.flush()).toEqual([]);
+    key('KeyT', { repeat: true });
+    expect(simulationQueue.flush()).toHaveLength(1);
+    expect(mode.current.kind).toBe('normal');
+    // Held on, the key arms and fires again
+    key('KeyT', { repeat: true });
+    key('KeyT', { repeat: true });
+    expect(simulationQueue.flush()).toHaveLength(1);
+    // Shift is part of this hotkey
+    key('KeyW', { shift: true });
+    expect(mode.current).toEqual({ kind: 'command-targeting', command: 'move' });
+    key('Escape');
+    key('KeyQ', { alt: true });
+    controller.clearSelection();
+    key('KeyQ');
+    expect(controller.getSelectedEntityIds()).toEqual([marine]);
+  });
 
   it('routes a right-click during command targeting to cancellation only', () => {
     const mode = new InteractionModeController();

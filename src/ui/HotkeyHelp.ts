@@ -1,43 +1,53 @@
 import type { Faction } from '../constants';
-import { getHotkeyLayout } from '../input/hotkeyLayout';
+import type { Keymap } from '../input/Keymap';
 import { hotkeyReference, type HotkeySection } from '../input/CommandCard';
 
-const GENERAL: HotkeySection[] = [
-  { title: 'Control groups', rows: [
-    ['1 to 0', 'Recall. Tap twice to centre'], ['Ctrl + number', 'Set group'], ['Shift + number', 'Add to group'],
-    ['Alt + number', 'Set, and leave other groups'], ['Alt + Shift + number', 'Add, and leave other groups'], ['Tab', 'Next unit type'],
-  ] },
-  { title: 'Camera', rows: [
-    ['F5 to F8', 'Go to saved view'], ['Shift or Ctrl + F5 to F8', 'Save view'], ['Space', 'Last alert'], ['Backspace', 'Next town hall'], ['Home', 'First town hall'],
-  ] },
-  { title: 'Selection', rows: [
-    ['F1', 'Next idle worker'], ['Ctrl + F1', 'All idle workers'], ['F2', 'Army'], ['F3', 'All workers'], ['Ctrl + click', 'Same type on screen'], ['Shift + click', 'Add or remove'],
-  ] },
-  { title: 'Orders', rows: [
-    ['A', 'Attack'], ['S', 'Stop'], ['H', 'Hold position'], ['P', 'Patrol'], ['M', 'Move'], ['G', 'Gather'], ['C', 'Return cargo'], ['Shift', 'Queue orders'], ['Esc', 'Back or cancel'], ['F10', 'Pause'],
-  ] },
-];
+function general(keymap: Keymap): HotkeySection[] {
+  const groups = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0], views = [0, 1, 2, 3, 4, 5, 6, 7];
+  const row = (id: string, label: string): readonly [string, string] => [keymap.label(id) || 'No key', label];
+  return [
+    { title: 'Control groups', rows: [
+      [keymap.rowLabel('controlgrouprecall', groups), 'Recall. Tap twice to centre'], [keymap.rowLabel('controlgroupassign', groups), 'Set'], [keymap.rowLabel('controlgroupappend', groups), 'Add'],
+      [keymap.rowLabel('controlgroupassignandsteal', groups), 'Set, and leave others'], [keymap.rowLabel('controlgroupappendandsteal', groups), 'Add, and leave others'],
+      row('subgroupnext', 'Next unit type'), row('subgroupprev', 'Previous unit type'),
+    ] },
+    { title: 'Camera', rows: [
+      [keymap.rowLabel('cameraview', views), 'Go to view'], [keymap.rowLabel('camerasave', views), 'Save view'],
+      row('alertrecall', 'Last alert'), row('towncamera', 'Next town hall'), row('game:first-hall', 'First town hall'), row('cameracenter', 'Centre on selection'),
+    ] },
+    { title: 'Selection', rows: [
+      row('idleworker', 'Next idle worker'), row('game:all-idle', 'All idle workers'), row('armyselect', 'Army'), row('game:workers', 'All workers'),
+      ['Ctrl + click', 'Same type on screen'], ['Shift + click', 'Add or remove'],
+    ] },
+    { title: 'Match', rows: [row('menugame', 'Menu'), row('pausegame', 'Pause'), row('game:faster', 'Faster'), row('game:slower', 'Slower')] },
+  ];
+}
 
-const GRID_HELP: HotkeySection[] = [
-  { title: 'Grid hotkeys', rows: [
-    ['Q W E R T', 'Top row of the command card'], ['A S D F G', 'Middle row'], ['Z X C V B', 'Bottom row'], ['Esc', 'Back or cancel'],
-  ] },
-  { title: 'Orders', rows: [
-    ['Q', 'Move'], ['W', 'Stop'], ['E', 'Hold position'], ['R', 'Patrol'], ['T', 'Attack'], ['A', 'Gather (workers)'], ['S', 'Return cargo (workers)'], ['Z', 'Build (workers)'], ['X', 'Build advanced (workers)'],
-    ['G', 'Rally point (structures)'], ['Shift', 'Queue orders'], ['F10', 'Pause'],
-  ] },
-];
-
-/** Full-screen hotkey list, opened with F11. */
+/** Full-screen list of the keys in the player's layout. */
 export class HotkeyHelp {
   private readonly panel = document.createElement('div');
 
-  constructor(container: HTMLElement, owner: Faction) {
+  constructor(container: HTMLElement, owner: Faction, keymap: Keymap) {
     this.panel.id = 'hotkey-help';
-    const sections = getHotkeyLayout() === 'grid' ? [...GENERAL.filter((s) => s.title !== 'Orders'), ...GRID_HELP] : [...GENERAL, ...hotkeyReference(owner)];
-    const list = sections.map(({ title, rows }) =>
-      `<section><h3>${title}</h3>${rows.map(([key, label]) => `<div class="row"><span>${label}</span><kbd>${key}</kbd></div>`).join('')}</section>`).join('');
-    this.panel.innerHTML = `<header><h2>Hotkeys</h2><button class="btn">Close</button></header><div class="list">${list}</div>`;
+    this.panel.innerHTML = '<header><h2>Hotkeys</h2><button class="btn">Close</button></header>';
+    const list = document.createElement('div');
+    list.className = 'list';
+    for (const { title, rows } of [...general(keymap), ...hotkeyReference(owner, keymap)]) {
+      const section = document.createElement('section');
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      section.append(heading, ...rows.map(([key, label]) => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const name = document.createElement('span'), cap = document.createElement('kbd');
+        name.textContent = label;
+        cap.textContent = key;
+        row.append(name, cap);
+        return row;
+      }));
+      list.appendChild(section);
+    }
+    this.panel.append(list);
     this.panel.querySelector('button')!.addEventListener('click', () => this.toggle());
     container.append(this.panel);
   }

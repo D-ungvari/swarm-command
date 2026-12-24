@@ -19,7 +19,7 @@ import { CoachPanel, controlReportHtml, macroReportHtml } from './ui/CoachPanel'
 import { queuedCount, supplyInProduction } from './systems/ProductionQueue';
 import { InputManager } from './input/InputManager';
 import { BattlefieldOverlay } from './rendering/BattlefieldOverlay';
-import { CameraSlotsRenderer } from './rendering/CameraSlotsRenderer';
+import { CAMERA_SLOTS, CameraSlotsRenderer } from './rendering/CameraSlotsRenderer';
 import { WorldMarkers, type AreaPreview, type PlacementPreview, type RangePreview } from './rendering/WorldMarkers';
 import { WorldView } from './render3d/WorldView';
 import { CameraGestures, type WorldCamera } from './render3d/WorldCamera';
@@ -65,12 +65,12 @@ import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from './simulation/Orders';
 import type { CommandAdmission } from './simulation/Commands';
+import { getKeymap } from './input/Keymap';
 import { Spawner } from './simulation/Spawner';
 import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 
 /** A gas building jumps to a geyser this close to the cursor. */
 const GEYSER_SNAP_TILES = 3;
-const CAMERA_KEYS = ['F5', 'F6', 'F7', 'F8'];
 const TARGET_HINTS: Record<CommandTarget, string> = {
   attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas',
   rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep',
@@ -238,7 +238,8 @@ export class Game {
   private lastIdleProducer = 0;
   private pauseMenu!: PauseMenu;
   private backgroundSuspended = false;
-  private cameraLocations: Array<{x: number, y: number} | null> = [null, null, null, null];
+  private readonly keymap = getKeymap();
+  private cameraLocations: Array<{x: number, y: number} | null> = Array.from({ length: CAMERA_SLOTS }, () => null);
   private lastAlertX = -1;
   private lastAlertY = -1;
   private lastAlertTime = -1;
@@ -413,7 +414,8 @@ export class Game {
 
     document.body.dataset.race = this.playerFaction === Faction.Zerg ? 'zerg' : 'terran';
     this.hudRenderer = new HudRenderer(container, this.playerFaction);
-    this.console = new Console(container, this.playerFaction, {
+    this.inputProcessor.onHotkey = (button) => this.console.flash(button.slot);
+    this.console = new Console(container, this.playerFaction, this.keymap, {
       onPress: (button, shift) => { if (this.acceptsOrders()) this.inputProcessor.press(button, shift); },
       onTile: (eid, action) => this.pickFromConsole(eid, action),
       onGroup: (group, center) => this.selectionQueue.push({ type: center ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: group }),
@@ -439,14 +441,14 @@ export class Game {
     });
     const corner = document.createElement('div');
     corner.id = 'corner-buttons';
-    for (const [label, key, action] of [['Menu', 'F10', () => this.setPaused(!this.paused)], ['Hotkeys', 'F11', () => this.hotkeyHelp.toggle()]] as const) {
+    for (const [label, key, action] of [['Menu', this.keymap.label('menugame'), () => this.setPaused(!this.paused)], ['Hotkeys', this.keymap.label('menuhelp') || this.keymap.label('game:help'), () => this.hotkeyHelp.toggle()]] as const) {
       const button = document.createElement('button');
-      button.innerHTML = `${label}<kbd>${key}</kbd>`;
+      button.innerHTML = key ? `${label}<kbd>${key}</kbd>` : label;
       button.addEventListener('click', () => { action(); button.blur(); });
       corner.appendChild(button);
     }
     container.appendChild(corner);
-    this.hotkeyHelp = new HotkeyHelp(container, this.playerFaction);
+    this.hotkeyHelp = new HotkeyHelp(container, this.playerFaction, this.keymap);
 
     this.gameOverRenderer = new GameOverRenderer(container);
     const order = this.coachEnabled && !this.scenarioManager ? BUILD_ORDERS.find((build) => build.faction === this.playerFaction) ?? null : null;
@@ -483,7 +485,7 @@ export class Game {
     this.simulation!.context.resources = this.resources;
     this.spawner = new Spawner(this.world, this.map, this.resources);
 
-    this.cameraSlots = new CameraSlotsRenderer(container, (slot) => this.recallCameraLocation(slot), (slot) => this.saveCameraLocation(slot));
+    this.cameraSlots = new CameraSlotsRenderer(container, this.keymap, (slot) => this.recallCameraLocation(slot), (slot) => this.saveCameraLocation(slot));
     this.minimapRenderer = new MinimapRenderer(container, this.viewport, this.map);
 
     // Apply custom starting minerals (set via setStartingMinerals before init)
@@ -624,12 +626,12 @@ export class Game {
     // Escape backs out of targeting, build pages and queues. It never pauses by accident; it only ends a pause.
     const pressed = this.input.state.keysJustPressed;
     if (pressed.has('Escape') && this.hotkeyHelp.open) this.hotkeyHelp.toggle();
-    else if (pressed.has('F10') || pressed.has('Pause') || (pressed.has('Escape') && this.paused)) this.setPaused(!this.paused);
+    else if (this.globalPressed('menugame', 'pausegame') || (pressed.has('Escape') && this.paused)) this.setPaused(!this.paused);
 
     this.handleMinimapClick();         // runs first — consumes minimap clicks
     this.cameraController?.update(
       frameTime / 1000,
-      this.input.state.keys,
+      this.keymap.heldCameraKeys(this.input.state.keys),
       (x, y) => this.isCameraHudPoint(x, y),
       isTouchDevice && this.input.state.mouse.isDragging,
     );
@@ -727,15 +729,27 @@ export class Game {
     if (this.handleCameraKey(event)) return;
     const mode = this.getInteractionModeController();
     if (mode.current.kind === 'modal') return;
-    if (event.code === 'F1' || event.code === 'F2' || event.code === 'F3') mode.reset();
-    switch (event.code) {
-      case 'F1': this.selectIdleWorkers(this.input.state.ctrlHeld); break;
-      case 'F2': this.selectAllCombatUnits(); break;
-      case 'F3': this.selectAllWorkers(); break;
-      case 'F9': this.fogEnabled = !this.fogEnabled; this.minimapRenderer.fogEnabled = this.fogEnabled; break;
-      case 'NumpadAdd': this.changeGameSpeed(1); break;
-      case 'NumpadSubtract': this.changeGameSpeed(-1); break;
+    const id = this.keymap.global(event)?.id;
+    if (id === 'idleworker' || id === 'game:all-idle' || id === 'armyselect' || id === 'game:workers') mode.reset();
+    switch (id) {
+      case 'idleworker': this.selectIdleWorkers(false); break;
+      case 'game:all-idle': this.selectIdleWorkers(true); break;
+      case 'armyselect': this.selectAllCombatUnits(); break;
+      case 'game:workers': this.selectAllWorkers(); break;
+      case 'game:fog': this.fogEnabled = !this.fogEnabled; this.minimapRenderer.fogEnabled = this.fogEnabled; break;
+      case 'game:faster': this.changeGameSpeed(1); break;
+      case 'game:slower': this.changeGameSpeed(-1); break;
     }
+  }
+
+  /** Whether a key of one of these commands went down this frame. For the few that also work while the match is paused. */
+  private globalPressed(...ids: string[]): boolean {
+    const { keysJustPressed, shiftHeld, ctrlHeld, altHeld } = this.input.state;
+    for (const code of keysJustPressed) {
+      const id = this.keymap.global({ code, shift: shiftHeld, ctrl: ctrlHeld, alt: altHeld })?.id;
+      if (id !== undefined && ids.includes(id)) return true;
+    }
+    return false;
   }
 
   private changeGameSpeed(step: number): void {
@@ -744,24 +758,35 @@ export class Game {
 
   /** Saved views, last alert and town-hall cycling. Returns true when the key belonged to the camera. */
   private handleCameraKey(event: KeyInputEvent): boolean {
-    const slot = CAMERA_KEYS.indexOf(event.code);
-    if (slot >= 0) {
-      const { ctrlHeld, shiftHeld } = this.input.state;
-      if (ctrlHeld || shiftHeld) this.saveCameraLocation(slot);
+    const id = this.keymap.global(event)?.id ?? '';
+    const view = /^camera(view|save)(\d)$/.exec(id);
+    if (view) {
+      const slot = Number(view[2]);
+      if (view[1] === 'save') this.saveCameraLocation(slot);
       else {
         this.recallCameraLocation(slot);
         this.recordControl('view', slot);
       }
       return true;
     }
-    if (event.code === 'Space') {
-      if (this.lastAlertTime > 0 && this.gameTime - this.lastAlertTime < 20) this.viewport.moveCenter(this.lastAlertX, this.lastAlertY);
-      else this.cycleTownHalls(false);
-      return true;
+    switch (id) {
+      case 'alertrecall':
+        if (this.lastAlertTime > 0 && this.gameTime - this.lastAlertTime < 20) this.viewport.moveCenter(this.lastAlertX, this.lastAlertY);
+        else this.cycleTownHalls(false);
+        return true;
+      case 'towncamera': this.cycleTownHalls(true); return true;
+      case 'game:first-hall': this.townHallCycle = -1; this.cycleTownHalls(true); return true;
+      case 'cameracenter': this.centerOnSelection(); return true;
+      default: return false;
     }
-    if (event.code === 'Backspace') { this.cycleTownHalls(true); return true; }
-    if (event.code === 'Home') { this.townHallCycle = -1; this.cycleTownHalls(true); return true; }
-    return false;
+  }
+
+  private centerOnSelection(): void {
+    const units = this.selectionController.getSelectedEntityIds();
+    if (units.length === 0) return;
+    let x = 0, y = 0;
+    for (const eid of units) { x += posX[eid]; y += posY[eid]; }
+    this.viewport.moveCenter(x / units.length, y / units.length);
   }
 
   /** Keyboard use of control groups and saved views feeds the report and the hotkey drill. */
@@ -786,7 +811,7 @@ export class Game {
       this.cameraSlots.saved(view.index);
     }
     this.drill = new ControlDrill({ groups: controlGroups, views });
-    this.drillPanel = new DrillPanel(this.containerEl!, this.drill);
+    this.drillPanel = new DrillPanel(this.containerEl!, this.drill, this.keymap);
   }
 
   private updateDrill(): void {
@@ -1119,7 +1144,7 @@ export class Game {
     const menu = this.paused && this.scenarioCountdown <= 0 && !this.scenarioResult?.isVisible && !this.gameOverRenderer.isShown;
     this.pauseMenu.show(menu);
     if (menu) this.modeIndicatorRenderer.showPaused();
-    if (this.input.state.keysJustPressed.has('F11')) this.hotkeyHelp.toggle();
+    if (this.globalPressed('menuhelp', 'game:help')) this.hotkeyHelp.toggle();
     this.minimapRenderer.render(this.world, this.gameTime);
 
     this.updateDrill();
@@ -1142,7 +1167,7 @@ export class Game {
       }
     }
 
-    if (this.input.state.keysJustPressed.has('F12')) this.debugOverlay.toggle();
+    if (this.globalPressed('game:debug')) this.debugOverlay.toggle();
     this.debugOverlay.update(this.world.nextEid - 1, 197, this.gameTime);
 
     const wasShown = this.gameOverRenderer.isShown;
@@ -1249,7 +1274,6 @@ export class Game {
   }
 
   private updateConsole(res: PlayerResources, macro: { idleWorkers: number; idleProduction: number; army: number }): void {
-    const mode = this.getInteractionModeController().current;
     const controller = this.selectionController;
     this.console.update({
       world: this.world, time: this.gameTime, card: this.inputProcessor.card(), armed: null, resources: res,
@@ -1257,10 +1281,6 @@ export class Game {
       groups: controller.getControlGroupInfo(this.playerFaction), activeGroup: controller.getLastActiveGroup(),
       idleWorkers: macro.idleWorkers, idleProduction: macro.idleProduction, army: macro.army,
     });
-    // Hotkeys dip their button too
-    if (mode.kind !== 'modal') {
-      for (const button of this.inputProcessor.card()) if (this.input.state.keysJustPressed.has(button.key)) this.console.flash(button.slot);
-    }
   }
 
   private modeHint(): string {

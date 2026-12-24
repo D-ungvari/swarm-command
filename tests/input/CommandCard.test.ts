@@ -8,6 +8,7 @@ import { commandCard, hotkeyReference, type CardButton, type CardPage } from '..
 import { CommandType, GameCommandQueue } from '../../src/input/CommandQueue';
 import type { OrderedInputEvent } from '../../src/input/InputEvents';
 import type { InputManager } from '../../src/input/InputManager';
+import { Keymap } from '../../src/input/Keymap';
 import { InputProcessor, type CardSettings } from '../../src/input/InputProcessor';
 import { subgroupsOf } from '../../src/input/Subgroups';
 import type { PlayerResources } from '../../src/types';
@@ -89,11 +90,11 @@ describe('command card', () => {
 
   it('puts every Grid hotkey where its button sits', () => {
     const barracks = structure(BuildingType.Barracks, Faction.Terran);
-    const ctx = { world, owner: Faction.Terran, page: 'main' as const, groups: subgroupsOf(world, [barracks]), resources: rich(), layout: 'grid' as const };
+    const ctx = { world, owner: Faction.Terran, page: 'main' as const, groups: subgroupsOf(world, [barracks]), resources: rich(), keymap: new Keymap('grid') };
     const key = (label: string): string | undefined => commandCard(ctx).find((button) => button.label === label)?.key;
-    expect(key('Marine')).toBe('KeyQ');
-    expect(key('Set Rally Point')).toBe('KeyG');
-    expect(key('Build Tech Lab')).toBe('KeyZ');
+    expect(key('Marine')).toBe('@KeyQ');
+    expect(key('Set Rally Point')).toBe('@KeyG');
+    expect(key('Build Tech Lab')).toBe('@KeyZ');
   });
 
   it('lists the same hotkeys in the reference as on the cards', () => {

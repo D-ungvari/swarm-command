@@ -1,3 +1,4 @@
+import { getKeymap } from '../input/Keymap';
 import type { ControlStats } from '../training/ControlStats';
 import { ON_TIME_MARGIN, type MacroReport, type MacroTracker } from '../training/MacroTracker';
 
@@ -46,8 +47,8 @@ export function controlReportHtml(controls: ControlStats, seconds: number): stri
   return [
     controls.recalls > 0
       ? row('Control groups', `${controls.groupsUsed} used, ${perMinute(controls.recalls)} recalls per minute`)
-      : row('Control groups', 'Never used. Ctrl + number sets one', 'coach-bad'),
-    controls.views > 0 ? row('Saved views', `${perMinute(controls.views)} jumps per minute`) : row('Saved views', 'Never used. Ctrl + F5 saves one', 'coach-late'),
+      : row('Control groups', `Never used. ${getKeymap().label('controlgroupassign1') || 'A right hotkey'} sets the first`, 'coach-bad'),
+    controls.views > 0 ? row('Saved views', `${perMinute(controls.views)} jumps per minute`) : row('Saved views', `Never used. ${getKeymap().label('camerasave0') || 'A right-click on the strip'} saves one`, 'coach-late'),
     row('Minimap jumps', String(controls.minimapJumps)),
   ].join('');
 }

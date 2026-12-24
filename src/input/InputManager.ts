@@ -1,4 +1,6 @@
 import { isTouchDevice } from '../utils/DeviceDetect';
+import { detectKeyboard, printedCode } from './KeyChord';
+import { getKeymap } from './Keymap';
 import type { OrderedInputEvent } from './InputEvents';
 import { isDoubleClick, type ClickSample } from './InteractionMode';
 
@@ -113,6 +115,7 @@ export class InputManager {
       altHeld: false,
     };
 
+    detectKeyboard().catch(() => { /* the first plain press of a key tells */ });
     this.bindEvents();
   }
 
@@ -124,8 +127,26 @@ export class InputManager {
     this.handlers.push({ target, event, handler });
   }
 
+  private pushKey(code: string, place: string, modifiers: { shift: boolean; ctrl: boolean; alt: boolean }, repeat: boolean): void {
+    this.pendingMouseEvents.push(Object.freeze({
+      kind: 'key', code, place, time: performance.now(), source: 'keyboard', ...modifiers, sequence: this.nextInputSequence++, repeat,
+    }));
+  }
+
   private bindEvents(): void {
     const el = this.canvas;
+    const keymap = getKeymap();
+
+    // The side buttons would leave the page. Bound mouse buttons count as keys.
+    this.on(window, 'mouseup', (e) => { if ((e as MouseEvent).button >= 3) e.preventDefault(); });
+    this.on(window, 'pointerdown', (e) => {
+      const pe = e as PointerEvent;
+      const code = ({ 1: 'Mouse3', 3: 'Mouse4', 4: 'Mouse5' } as Record<number, string>)[pe.button];
+      if (pe.pointerType !== 'mouse' || !code) return;
+      const modifiers = { shift: pe.shiftKey, ctrl: pe.ctrlKey, alt: pe.altKey };
+      if (pe.button >= 3) e.preventDefault();
+      if (keymap.uses({ code, ...modifiers })) this.pushKey(code, code, modifiers, false);
+    });
 
     // Tracked across the whole window: edge scrolling and the cursor must work over the console too
     this.on(window, 'pointermove', (e) => {
@@ -179,21 +200,19 @@ export class InputManager {
       const ke = e as KeyboardEvent;
       const target = ke.target as HTMLElement | null;
       if (target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-      if (isGameKey(ke)) ke.preventDefault();
-      this.rawKeysDown.add(ke.code);
-      this.rawKeysJustPressed.add(ke.code);
-      this.pendingMouseEvents.push(Object.freeze({
-        kind: 'key', code: ke.code, time: performance.now(), source: 'keyboard',
-        shift: ke.shiftKey, ctrl: ke.ctrlKey, alt: ke.altKey,
-        sequence: this.nextInputSequence++, repeat: ke.repeat,
-      }));
+      const code = printedCode(ke);
+      const modifiers = { shift: ke.shiftKey, ctrl: ke.ctrlKey || ke.metaKey, alt: ke.altKey };
+      if (isGameKey(ke) || keymap.uses({ code, place: ke.code, ...modifiers })) ke.preventDefault();
+      this.rawKeysDown.add(code);
+      this.rawKeysJustPressed.add(code);
+      this.pushKey(code, ke.code, modifiers, ke.repeat);
     });
 
     this.on(window, 'keyup', (e) => {
       const ke = e as KeyboardEvent;
       // Releasing Alt would otherwise open the browser menu
       if (ke.code === 'AltLeft' || ke.code === 'AltRight') ke.preventDefault();
-      this.rawKeysDown.delete(ke.code);
+      this.rawKeysDown.delete(printedCode(ke));
     });
 
     this.on(window, 'blur', () => this.clearTransientState());

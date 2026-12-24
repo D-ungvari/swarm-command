@@ -1,16 +1,18 @@
-const LABELS = ['F5', 'F6', 'F7', 'F8'];
+import type { Keymap } from '../input/Keymap';
+
+export const CAMERA_SLOTS = 8;
 
 /** Strip above the minimap showing which camera views are stored. */
 export class CameraSlotsRenderer {
   private readonly slots: HTMLDivElement[] = [];
 
-  constructor(container: HTMLElement, onRecall: (slot: number) => void, onSave: (slot: number) => void) {
+  constructor(container: HTMLElement, keymap: Keymap, onRecall: (slot: number) => void, onSave: (slot: number) => void) {
     const strip = document.createElement('div');
     strip.id = 'camera-slots';
     strip.title = 'Camera locations: click to go there, right-click to save the current view';
-    LABELS.forEach((label, slot) => {
+    for (let slot = 0; slot < CAMERA_SLOTS; slot++) {
       const el = document.createElement('div');
-      el.textContent = label;
+      el.textContent = keymap.label(`cameraview${slot}`).replace('Shift+', '⇧').replace('Ctrl+', '^') || String(slot + 1);
       el.addEventListener('pointerdown', (event) => {
         event.stopPropagation();
         if (event.button === 2) onSave(slot); else onRecall(slot);
@@ -18,7 +20,7 @@ export class CameraSlotsRenderer {
       el.addEventListener('contextmenu', (event) => event.preventDefault());
       this.slots.push(el);
       strip.appendChild(el);
-    });
+    }
     container.appendChild(strip);
   }
 

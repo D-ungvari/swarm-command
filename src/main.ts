@@ -6,6 +6,7 @@ import '@fontsource/chakra-petch/latin-600.css';
 import '@fontsource/chakra-petch/latin-700.css';
 import './ui/menu.css';
 import './ui/ui.css';
+import { getKeymap } from './input/Keymap';
 import { createOptions } from './ui/OptionsPanel';
 import { applyUiScale } from './ui/scale';
 import type { Game } from './Game';
@@ -130,13 +131,20 @@ async function launch(title: string, tips: readonly string[], configure: (game: 
   }
 }
 
-const TIPS = [
-  'Ctrl + F5 to F8 saves the view, F5 to F8 returns to it.', 'Ctrl + 1 to 0 sets a control group. Tap the number twice to jump there.',
-  'F1 finds your next idle worker, F2 selects the army.', 'Hold Shift to queue orders: build, then go back to mining.', 'Rally your town hall to a mineral patch and new workers start on their own.',
-];
+/** Loading screen hints, with the keys of the player's own layout. */
+function tips(): string[] {
+  const key = (id: string): string => getKeymap().label(id);
+  const pair = (a: string, b: string, text: string): string[] => (key(a) && key(b) ? [text] : []);
+  return [
+    ...pair('camerasave0', 'cameraview0', `${key('camerasave0')} saves the view, ${key('cameraview0')} returns to it.`),
+    ...pair('controlgroupassign1', 'controlgrouprecall1', `${key('controlgroupassign1')} sets a control group. Tap ${key('controlgrouprecall1')} twice to jump there.`),
+    ...pair('idleworker', 'armyselect', `${key('idleworker')} finds your next idle worker, ${key('armyselect')} selects the army.`),
+    'Hold Shift to queue orders: build, then go back to mining.', 'Rally your town hall to a mineral patch and new workers start on their own.',
+  ];
+}
 
 function startGame(): void {
-  void launch(MAPS[Number(mapInput?.value ?? 0)]?.[0] ?? 'Swarm Command', TIPS, configureMatch);
+  void launch(MAPS[Number(mapInput?.value ?? 0)]?.[0] ?? 'Swarm Command', tips(), configureMatch);
 }
 
 function configureMatch(game: Game): void {
@@ -186,7 +194,7 @@ function configureMatch(game: Game): void {
 function watchReplay(): void {
   const json = localStorage.getItem('swarm_last_replay');
   if (!json) return;
-  void launch('Replay', TIPS, (game) => game.prepareReplay(json));
+  void launch('Replay', tips(), (game) => game.prepareReplay(json));
 }
 
 document.getElementById('play-btn')?.addEventListener('click', startGame);

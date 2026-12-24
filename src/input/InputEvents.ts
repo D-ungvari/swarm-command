@@ -24,7 +24,10 @@ export interface PointerInputEvent extends OrderedInputEventBase {
 
 export interface KeyInputEvent extends OrderedInputEventBase {
   readonly kind: 'key';
+  /** Code of the letter printed on the key. */
   readonly code: string;
+  /** Code of the key's place, the same on every keyboard. */
+  readonly place?: string;
   readonly repeat: boolean;
 }
 

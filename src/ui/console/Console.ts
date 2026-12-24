@@ -15,7 +15,9 @@ import {
   resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
 } from '../../ecs/components';
 import { hasComponents, type World } from '../../ecs/world';
-import { keyLabel, type CardButton, type CardIcon } from '../../input/CommandCard';
+import { chordLabel } from '../../input/KeyChord';
+import type { Keymap } from '../../input/Keymap';
+import { type CardButton, type CardIcon } from '../../input/CommandCard';
 import type { Subgroup } from '../../input/Subgroups';
 import { UPGRADE_RESEARCH_OFFSET } from '../../systems/UpgradeSystem';
 import type { PlayerResources } from '../../types';
@@ -108,7 +110,7 @@ export class Console {
   private tiles: Array<{ eid: number; bar: HTMLElement }> = [];
   private live: Array<(state: ConsoleState) => void> = [];
 
-  constructor(container: HTMLElement, private readonly owner: Faction, private readonly hooks: ConsoleHooks) {
+  constructor(container: HTMLElement, private readonly owner: Faction, private readonly keymap: Keymap, private readonly hooks: ConsoleHooks) {
     this.element.id = 'console';
     this.element.className = owner === Faction.Zerg ? 'console zerg' : 'console';
     this.frame = new ConsoleFrame(owner);
@@ -145,8 +147,8 @@ export class Console {
       return { node, count };
     };
     this.quick = {
-      'idle-workers': quick('idle-workers', { kind: 'unit', type: zerg ? UnitType.Drone : UnitType.SCV }, 'F1', 'Idle workers. Click for the next one, Ctrl + click for all'),
-      army: quick('army', { kind: 'unit', type: zerg ? UnitType.Zergling : UnitType.Marine }, 'F2', 'Select the whole army'),
+      'idle-workers': quick('idle-workers', { kind: 'unit', type: zerg ? UnitType.Drone : UnitType.SCV }, keymap.label('idleworker'), 'Idle workers. Click for the next one, Ctrl + click for all'),
+      army: quick('army', { kind: 'unit', type: zerg ? UnitType.Zergling : UnitType.Marine }, keymap.label('armyselect'), 'Select the whole army'),
       'idle-production': quick('idle-production', { kind: 'building', type: zerg ? BuildingType.Hatchery : BuildingType.Barracks }, '', 'Production structures with nothing to do. Click for the next one'),
     };
     this.element.append(this.tabs, this.tip);
@@ -202,7 +204,7 @@ export class Console {
         if (button) {
           const subject = this.subject(button.icon);
           if (subject) this.icon(node, subject, this.owner); else if (button.icon.kind === 'glyph') node.innerHTML = glyphSvg(button.icon.name);
-          el('span', 'card-key', node).textContent = keyLabel(button.key);
+          el('span', 'card-key', node).textContent = chordLabel(button.key);
         }
       }
       if (!button) { node.className = 'card-slot'; continue; }
@@ -225,7 +227,7 @@ export class Console {
     if (button.energy) cost.push(`<span class="e">${button.energy} energy</span>`);
     if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
     if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
-    const html = `<header><b>${button.label}</b><kbd>${keyLabel(button.key)}</kbd></header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
+    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
     if (this.tip.innerHTML !== html) this.tip.innerHTML = html;
   }
 
@@ -250,7 +252,7 @@ export class Console {
     for (const entry of entries) {
       if (!entry) continue;
       const tab = el('div', entry.group === state.activeGroup ? 'group-tab on' : 'group-tab', this.tabs);
-      el('b', '', tab).textContent = String(entry.group);
+      el('b', '', tab).textContent = this.keymap.label(`controlgrouprecall${entry.group}`) || String(entry.group);
       this.icon(tab, entry.subject, this.owner);
       el('span', '', tab).textContent = String(entry.count);
       // The browser counts quick successive presses for us

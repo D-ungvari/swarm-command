@@ -37,6 +37,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; text-align: cent
 .options { display: grid; grid-template-columns: auto minmax(170px, 230px); gap: 12px 24px; align-items: center; font: 15px var(--font); color: var(--ink); }
 .options small { display: block; color: var(--dim); font-size: 13px; }
 .options select { width: 100%; padding: 9px 10px; font: 500 15px var(--font); color: var(--ink); background: #060c14; border: 1px solid var(--trim-dim); border-radius: 2px; }
+.options .btn.small { padding: 9px 16px; font-size: 15px; }
+.options .import-report { grid-column: 1 / -1; max-width: 520px; margin: 0; color: var(--dim); font-size: 14px; } .options .import-report.bad { color: #ff8a78; } .options .import-report:empty { display: none; }
 .options input[type='range'] { width: 100%; accent-color: var(--trim); }
 .options select:focus-visible, .options input:focus-visible { outline: 2px solid var(--trim-hot); outline-offset: 1px; }
 
@@ -101,7 +103,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; text-align: cent
 #hotkey-help header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; } #hotkey-help h2 { font: 700 30px var(--display); color: #fff; }
 #hotkey-help .list { flex: 1; overflow: auto; columns: 270px; column-gap: 34px; } #hotkey-help section { break-inside: avoid; margin-bottom: 18px; }
 #hotkey-help h3 { font: 600 16px var(--display); color: var(--trim-hot); border-bottom: 1px solid var(--trim-dim); margin-bottom: 5px; padding-bottom: 2px; }
-#hotkey-help .row { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; } #hotkey-help .row kbd { flex: none; }
+#hotkey-help .row { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; } #hotkey-help .row kbd { flex: 0 1 auto; max-width: 72%; white-space: normal; text-align: right; line-height: 1.35; }
 
 /* Pointers */
 #game-container, #game-container button { --p: #9fe0ff; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 2l21 9-9 3.500L10 24z' fill='%23123a5c' stroke='%23000' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M2 2l21 9-9 3.500L10 24z' fill='%231c5688' stroke='%23b5e6ff' stroke-width='1.800' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, default; }
@@ -113,5 +115,5 @@ body[data-cursor='enemy'] #game-container { cursor: url("data:image/svg+xml,%3Cs
 /* Minimap and saved views */
 #minimap { box-shadow: 0 0 0 1px #000, 0 0 0 3px var(--trim-dim), 0 0 0 4px #000, inset 0 0 20px #000; }
 #camera-slots { position: fixed; left: 14px; bottom: 264px; width: 218px; display: flex; gap: 3px; z-index: 10; }
-#camera-slots div { flex: 1; height: 24px; text-align: center; font: 600 14px/25px var(--display); color: var(--dim); background: rgba(6, 11, 18, .88); border: 1px solid var(--trim-dim); border-bottom: 0; cursor: pointer; user-select: none; clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px); }
+#camera-slots div { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; height: 24px; text-align: center; font: 600 12px/25px var(--display); color: var(--dim); background: rgba(6, 11, 18, .88); border: 1px solid var(--trim-dim); border-bottom: 0; cursor: pointer; user-select: none; clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px); }
 #camera-slots div.saved { color: #fff; background: var(--trim-dim); border-color: var(--trim); } #camera-slots div:hover { color: #fff; border-color: var(--trim-hot); }

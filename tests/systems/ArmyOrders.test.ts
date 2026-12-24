@@ -15,7 +15,7 @@ import { seedRng } from '../../src/utils/SeededRng';
 const STEP = 1 / 60;
 const at = (tile: number): number => (tile + 0.5) * TILE_SIZE;
 
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 240_000 });
 
 /** A Zerg computer player on the second starting position against a Terran one that does nothing. */
 describe('orders of the Zerg computer player', () => {

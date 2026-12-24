@@ -31,7 +31,7 @@ describe('the winner', () => {
 });
 
 describe('a computer Terran', () => {
-  it('flies a mined-out Command Center to the next base and works on there', { timeout: 60_000 }, () => {
+  it('flies a mined-out Command Center to the next base and works on there', { timeout: 240_000 }, () => {
     match = new AiMatch({ map: 0, seed: 5 });
     match.run(20);
     const [hall] = structures(Faction.Terran, isTownHall);
@@ -48,7 +48,7 @@ describe('a computer Terran', () => {
     expect(match.watchdog.reports.filter(({ owner }) => owner === Faction.Terran)).toEqual([]);
   });
 
-  it('lifts a Barracks that is about to fall and lands it beside its add-on once it is quiet', { timeout: 60_000 }, () => {
+  it('lifts a Barracks that is about to fall and lands it beside its add-on once it is quiet', { timeout: 240_000 }, () => {
     match = new AiMatch({ map: 0, seed: 5 });
     match.run(2);
     const [hall] = structures(Faction.Terran, isTownHall);

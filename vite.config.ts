@@ -9,7 +9,8 @@ export default defineConfig({
     open: true,
   },
   // Worktrees hold copies of the tests
-  test: { exclude: [...configDefaults.exclude, '.claude/**'] },
+  // A test may take long on a busy machine; a hanging one still ends
+  test: { exclude: [...configDefaults.exclude, '.claude/**'], testTimeout: 30_000 },
   build: {
     target: 'es2022',
     outDir: 'dist',

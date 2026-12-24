@@ -50,6 +50,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Grid hotkeys as an alternative to Standard
 - [x] Hotkey drill for control groups and saved views; their use is part of the match report
 - [x] Zerg AI economy: Drones ahead of the army, Extractors tied to the Drone count
+- [x] Interface overhaul: shared fonts and tokens, size that follows the window, console frame per race, explained tooltips, production slots, idle and army buttons, pause menu, options, map previews, drill grid, new loading and end screens
 
 ## What's Built (Shipped)
 

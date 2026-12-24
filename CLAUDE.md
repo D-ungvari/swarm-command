@@ -36,7 +36,7 @@ src/
 │   ├── world/           # Terrain, scenery, weather, fog of war, map themes
 │   └── fx/              # Particles, decals, combat effects
 ├── rendering/           # DOM and canvas HUD: minimap, alerts, camera slots, end screen
-├── ui/                  # Console, coach panel, hotkey help, CSS
+├── ui/                  # Console, pause menu, options, coach panel, hotkey help; ui.css holds the shared tokens
 ├── training/            # Build orders and the macro tracker
 └── scenarios/, replay/, stats/, audio/
 ```
@@ -48,7 +48,7 @@ src/
 - **Models are code**: units and structures are built from `render3d/kit` helpers and drawn as instanced batches. All designs are original; do not copy Blizzard assets.
 - **Sim and view are separate**: `simulation/` never touches the renderer; it emits events that `Game.ts` turns into effects.
 - **Unit bodies**: ranges and melee reach are edge to edge (`bodyGap`), using the radii in `data/bodies.ts`.
-- **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks.
+- **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks. Colours, fonts and sizes come from the tokens in `ui/ui.css`; panels are scaled by `--ui` (`ui/scale.ts`), so hit tests on them need `uiScale()`.
 - **Quality tiers**: `?quality=low|medium|high|ultra` or the start screen; automatic mode steps down on slow machines.
 
 ## Test Command

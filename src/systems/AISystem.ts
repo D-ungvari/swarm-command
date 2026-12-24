@@ -1,3 +1,7 @@
+import { applyStim, toggleSiegeMode } from './CommandSystem';
+import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
+import { buildProgress, siegeMode, stimEndTime } from '../ecs/components';
+import { SiegeMode } from '../constants';
 import { deployZone, dropAutoTurret, leaveZone, setBurrow, spawnLocusts } from './SpecialistSystem';
 import { burrowed, isAir, zoneState } from '../ecs/components';
 import { board, isBunker } from './CargoSystem';
@@ -39,7 +43,7 @@ import {
 import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
 import { productionOrder, UNIT_TECH } from '../data/techTree';
-import { enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
+import { addUnitsInProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount, SUPPLY_CAP, supplyInProduction } from './ProductionQueue';
 import { assignBuilder, startAddon } from './Construction';
 import { cancelWorkerActivity, resolveOrderRelationship } from '../simulation/OrderTransitions';
 import { UNIT_DEFS } from '../data/units';
@@ -62,7 +66,6 @@ type BuildOrderAction =
   | { kind: 'building'; type: number; colOffset: number; rowOffset: number }
   | { kind: 'attack' }
   | { kind: 'expand' }
-  | { kind: 'upgrade'; upgradeType: number }
   | { kind: 'set_worker_cap'; count: number }
   | { kind: 'set_composition'; comp: CompositionTarget };
 
@@ -208,7 +211,6 @@ const ZERG_ROACH_HYDRA_PUSH: BuildOrderStep[] = [
   { trigger: 'supply', triggerValue: 44, action: { kind: 'overlord' }, done: false, timeout: 30 },
   // Upgrade
   { trigger: 'time', triggerValue: 240, action: { kind: 'building', type: BuildingType.EvolutionChamber, colOffset: 0, rowOffset: 5 }, done: false, timeout: 30 },
-  { trigger: 'time', triggerValue: 260, action: { kind: 'upgrade', upgradeType: UpgradeType.ZergRanged }, done: false },
   // Hydra production
   { trigger: 'time', triggerValue: 240, action: { kind: 'unit', type: UnitType.Hydralisk, count: 2 }, done: false, timeout: 30 },
   { trigger: 'always', triggerValue: 0, action: { kind: 'unit', type: UnitType.Hydralisk, count: 2 }, done: false, timeout: 25 },
@@ -259,7 +261,6 @@ const ZERG_MACRO_HATCH_FIRST: BuildOrderStep[] = [
   { trigger: 'time', triggerValue: 200, action: { kind: 'building', type: BuildingType.Extractor, colOffset: 7, rowOffset: -3 }, done: false, timeout: 30 },
   { trigger: 'time', triggerValue: 210, action: { kind: 'building', type: BuildingType.EvolutionChamber, colOffset: 0, rowOffset: 5 }, done: false, timeout: 30 },
   { trigger: 'time', triggerValue: 230, action: { kind: 'building', type: BuildingType.HydraliskDen, colOffset: 5, rowOffset: 5 }, done: false, timeout: 30 },
-  { trigger: 'time', triggerValue: 250, action: { kind: 'upgrade', upgradeType: UpgradeType.ZergRanged }, done: false },
   // Army production
   { trigger: 'supply', triggerValue: 44, action: { kind: 'overlord' }, done: false, timeout: 30 },
   { trigger: 'always', triggerValue: 0, action: { kind: 'unit', type: UnitType.Roach, count: 2 }, done: false, timeout: 20 },
@@ -721,6 +722,9 @@ const EXPANSION_TIMES = {
   [Faction.Terran]: [80, 300, 540],
 };
 let savingForBase = false;
+/** Set while a Queen or a late tech building waits for minerals, so that Zerglings do not eat every coin. */
+let savingForTech = false;
+let techSavingFrom = 0;
 
 function basesDue(gameTime: number): number {
   const times = currentAIFaction === Faction.Zerg ? EXPANSION_TIMES[Faction.Zerg] : EXPANSION_TIMES[Faction.Terran];
@@ -816,6 +820,38 @@ function queensDue(world: World): boolean {
   return idleHall && queens < Math.min(4, countAIBases(world) + 1);
 }
 
+let nextResearchCheck = 0;
+
+/** Supply from depots going up and Overlords in eggs. */
+function supplyComing(world: World): number {
+  if (currentAIFaction === Faction.Zerg) {
+    unitsComing.fill(0);
+    addUnitsInProduction(world, Faction.Zerg, unitsComing);
+    return unitsComing[UnitType.Overlord] * 8;
+  }
+  let coming = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.UnderConstruction) continue;
+    if (buildingType[eid] === BuildingType.SupplyDepot) coming += 8;
+    else if (buildingType[eid] === BuildingType.CommandCenter && buildProgress[eid] > 0.75) coming += 15;
+  }
+  return coming;
+}
+const unitsComing = new Uint16Array(256);
+
+/** Supply the finished production buildings can fill in about the 21 seconds a depot takes. */
+function supplyMargin(world: World): number {
+  let margin = 2;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) continue;
+    const type = buildingType[eid];
+    if (isHatchType(type)) margin += 3;
+    else if (isTownHall(type)) margin += 2;
+    else if (type === BuildingType.Barracks || type === BuildingType.Factory || type === BuildingType.Starport) margin += addonType[eid] === AddonType.Reactor ? 3 : 2;
+  }
+  return Math.min(24, margin);
+}
+
 function runMacroManagement(
   world: World,
   map: MapData,
@@ -826,39 +862,45 @@ function runMacroManagement(
   const res = resources[currentAIFaction];
   if (!res) return;
 
+  savingForTech = false;
+
   // 1. Assign idle workers to mine
   assignIdleWorkers(world, map);
   if (currentAIFaction === Faction.Terran) resumeConstruction(world, map);
 
-  // 2. Build supply when near cap (within 6 supply)
-  const supplyGap = res.supplyProvided - res.supplyUsed;
-  if (supplyGap < 6 && res.supplyProvided < 200) {
+  // 2. Supply ahead of what the production can use up while the next batch is made
+  const gap = res.supplyProvided + supplyComing(world) - res.supplyUsed - supplyInProduction(world, currentAIFaction);
+  if (res.supplyProvided < SUPPLY_CAP && gap < supplyMargin(world)) {
     if (currentAIFaction === Faction.Zerg) {
       aiQueueUnit(world, UnitType.Overlord, resources);
-      // Emergency: queue a second Overlord if critically low
-      if (supplyGap <= 2) {
-        aiQueueUnit(world, UnitType.Overlord, resources);
-      }
     } else {
-      // Terran: build Supply Depot
       const cc = findTerranCC(world);
-      if (cc > 0 && res.minerals >= 100 && !isBuildingNow(world, BuildingType.SupplyDepot)) {
+      if (cc > 0 && res.minerals >= 100) {
         const ccTile = worldToTile(posX[cc], posY[cc]);
-        const depotCol = ccTile.col + 4 + rng.nextInt(3);
-        const depotRow = ccTile.row + rng.nextInt(3) - 1;
-        aiBuildBuilding(world, BuildingType.SupplyDepot, depotCol, depotRow, map, resources, spawnBuildingFn);
+        aiBuildBuilding(world, BuildingType.SupplyDepot, ccTile.col + 4 + rng.nextInt(3), ccTile.row + rng.nextInt(3) - 1, map, resources, spawnBuildingFn);
       }
     }
+  }
+
+  if (gameTime >= nextResearchCheck) {
+    nextResearchCheck = gameTime + 1;
+    runResearch(world, res, gameTime);
   }
 
   if (currentAIFaction === Faction.Terran && runOrbitals(world, res, gameTime)) return;
 
   // Without a Spawning Pool there are no Queens and no army: once the natural is down, save for it
-  if (currentAIFaction === Faction.Zerg && gameTime > 45 && res.minerals < 200 && basesStarted(world) > 1 && countBuildings(world, BuildingType.SpawningPool) === 0) return;
+  if (currentAIFaction === Faction.Zerg && gameTime > 45 && res.minerals < 200 && basesStarted(world) > 1 && countBuildings(world, BuildingType.SpawningPool) === 0) {
+    savingForTech = true;
+    return;
+  }
 
   // A Queen for every base and one more for creep come before anything else that costs minerals
-  if (currentAIFaction === Faction.Zerg && defenseEids.size === 0 && queensDue(world)) {
-    if (!aiQueueUnit(world, UnitType.Queen, resources) && res.minerals < UNIT_DEFS[UnitType.Queen]!.costMinerals) return;
+  if (currentAIFaction === Faction.Zerg && (defenseEids.size === 0 || armyEids.size + defenseEids.size >= 6) && queensDue(world)) {
+    if (!aiQueueUnit(world, UnitType.Queen, resources) && res.minerals < UNIT_DEFS[UnitType.Queen]!.costMinerals) {
+      savingForTech = true;
+      return;
+    }
   }
 
   // Bases go down on a clock, and everything else waits until this one is paid for
@@ -886,11 +928,19 @@ function runMacroManagement(
   if (currentAIFaction === Faction.Zerg) advanceHatchery(world, res, gameTime);
 
   // Terran: more Barracks once the existing ones cannot spend the income
-  if (currentAIFaction === Faction.Terran && gameTime > 150 && res.minerals >= 350 && !isBuildingNow(world, BuildingType.Barracks)) {
+  if (currentAIFaction === Faction.Terran && gameTime > 150 && res.minerals >= 350 && (res.minerals >= 700 || !isBuildingNow(world, BuildingType.Barracks))) {
     const cc = findTerranCC(world);
     if (cc > 0 && countBuildings(world, BuildingType.Barracks) < 1 + baseCount * 2) {
       const at = worldToTile(posX[cc], posY[cc]);
       aiBuildBuilding(world, BuildingType.Barracks, at.col - 6 - rng.nextInt(6), at.row - 7 + rng.nextInt(8), map, resources, spawnBuildingFn);
+    }
+  }
+
+  // Terran: gas for tanks, Medivacs and upgrades keeps pace with the bases
+  if (currentAIFaction === Faction.Terran && gameTime > 200 && res.gas < 75 && res.minerals >= 75 && countGasBuildings(world) < baseCount + 1 && !isBuildingNow(world, BuildingType.Refinery)) {
+    for (const base of findMiningBases(world)) {
+      const at = worldToTile(posX[base.eid], posY[base.eid]);
+      if (aiBuildBuilding(world, BuildingType.Refinery, at.col, at.row, map, resources, spawnBuildingFn)) break;
     }
   }
 
@@ -1113,8 +1163,6 @@ let playerBaseTile: TilePos = { col: 15, row: 15 }; // where the player base is
 let aiBaseTile: TilePos = { col: 112, row: 112 };
 let enemyFaction: Faction = Faction.Terran; // who the AI is fighting
 let waveCount = 0;
-let lastAIUpgradeWave = 0; // last wave count when AI upgraded
-let nextAIUpgradeType = 3; // ZergMelee=3, ZergRanged=4, ZergCarapace=5 cycling
 let tickCounter = 0;
 let lastDecisionTime = 0;
 let isAttacking = false;
@@ -1229,8 +1277,6 @@ export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Fa
   armyEids.clear();
   harassEids.clear();
   scoutEids.clear();
-  lastAIUpgradeWave = 0;
-  nextAIUpgradeType = 3;
   hasExpanded = false;
   expansionCount = 0;
   defenseEids = new Set();
@@ -1244,6 +1290,8 @@ export function initAI(difficulty: Difficulty = Difficulty.Normal, aiFaction: Fa
   expansionDefenseEids = new Map();
   aiBuildingsPlaced = new Set();
   terranBuildingsPlaced = new Set();
+  nextResearchCheck = nextSpecialists = techSavingFrom = 0;
+  savingForTech = false;
   bunkerSites.clear();
   regroup.clear();
   garrisonEids.clear();
@@ -1321,6 +1369,9 @@ export function setAIMinerals(m: number, g: number = 0): void {
 // ─────────────────────────────────────────
 // Build Order Execution
 // ─────────────────────────────────────────
+/** After this, unit choice follows tech and what was scouted. */
+const OPENING_ENDS = 390;
+
 function executeBuildOrder(
   world: World,
   resources: Record<number, PlayerResources>,
@@ -1328,7 +1379,13 @@ function executeBuildOrder(
   spawnBuildingFn: SpawnBuildingFn,
   map: MapData,
 ): void {
-  if (savingForBase) return;
+  if (savingForBase || savingForTech) return;
+  // The opening is over: its last step would otherwise repeat for the rest of the match
+  if (currentAIFaction === Faction.Zerg && gameTime > OPENING_ENDS) {
+    activeBuildOrder = null;
+    activeComposition = null;
+    workerCap = Math.max(workerCap, currentDifficulty === Difficulty.Easy ? 24 : 38);
+  }
   if (!activeBuildOrder || buildOrderIndex >= activeBuildOrder.length) return;
   if (world.nextEid >= MAX_ENTITIES - 50) return; // entity cap safety
 
@@ -1459,12 +1516,6 @@ function executeBuildOrder(
         }
         completed = true;
         break;
-      case 'upgrade':
-        if (res.upgrades[step.action.upgradeType] < 3) {
-          res.upgrades[step.action.upgradeType]++;
-        }
-        completed = true;
-        break;
       case 'expand':
         if (attemptExpansion(world, resources, spawnBuildingFn)) {
           completed = true;
@@ -1500,35 +1551,30 @@ function executeBuildOrder(
 // ─────────────────────────────────────────
 // Base Defense (B.1)
 // ─────────────────────────────────────────
+/** An enemy that can fight within `tiles` of a structure worth defending, or 0. Enemy structures and our outlying tumors do not count. */
+function threatNearBase(world: World, tiles: number): number {
+  const reach = (tiles * TILE_SIZE) ** 2;
+  threats.length = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== enemyFaction || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || atkDamage[eid] <= 0) continue;
+    if (hasComponents(world, eid, UNIT_TYPE | POSITION) && !hasComponents(world, eid, BUILDING)) threats.push(eid);
+  }
+  if (threats.length === 0) return 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || isTumor(eid)) continue;
+    for (const other of threats) if ((posX[other] - posX[eid]) ** 2 + (posY[other] - posY[eid]) ** 2 < reach) return other;
+  }
+  return 0;
+}
+const threats: number[] = [];
+
 function checkBaseUnderAttack(world: World, gameTime: number, map: MapData, resources: Record<number, PlayerResources>): void {
   if (gameTime - lastDefenseTime < 15) return; // 15s cooldown between defense activations
 
-  // Find if any enemy units are within DEFENSE_DETECTION_RANGE tiles of any AI building
-  let threatX = 0, threatY = 0;
-  let threatFound = false;
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, BUILDING)) continue;
-    if (faction[eid] !== currentAIFaction) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    const bx = posX[eid], by = posY[eid];
-    for (let other = 1; other < world.nextEid; other++) {
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (faction[other] === currentAIFaction || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0) continue;
-      const dx = posX[other] - bx, dy = posY[other] - by;
-      if (dx * dx + dy * dy < (DEFENSE_DETECTION_RANGE * TILE_SIZE) * (DEFENSE_DETECTION_RANGE * TILE_SIZE)) {
-        threatX = posX[other];
-        threatY = posY[other];
-        threatFound = true;
-        break;
-      }
-    }
-    if (threatFound) break;
-  }
-
-  if (!threatFound) return;
+  const threat = threatNearBase(world, DEFENSE_DETECTION_RANGE);
+  if (threat === 0) return;
+  const threatX = posX[threat];
+  const threatY = posY[threat];
   lastDefenseTime = gameTime;
 
   // Determine which army set to peel from
@@ -1571,26 +1617,7 @@ function updateDefenseGroup(world: World, gameTime: number): void {
     return;
   }
 
-  // Check if any enemy unit is within DEFENSE_CLEAR_RANGE tiles of any AI building
-  let enemyNearBase = false;
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, BUILDING)) continue;
-    if (faction[eid] !== currentAIFaction) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    const bx = posX[eid], by = posY[eid];
-    for (let other = 1; other < world.nextEid; other++) {
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (faction[other] === currentAIFaction || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0) continue;
-      const dx = posX[other] - bx, dy = posY[other] - by;
-      if (dx * dx + dy * dy < (DEFENSE_CLEAR_RANGE * TILE_SIZE) * (DEFENSE_CLEAR_RANGE * TILE_SIZE)) {
-        enemyNearBase = true;
-        break;
-      }
-    }
-    if (enemyNearBase) break;
-  }
+  const enemyNearBase = threatNearBase(world, DEFENSE_CLEAR_RANGE) > 0;
 
   if (enemyNearBase) {
     defenseAreaClearSince = 0;
@@ -1641,10 +1668,18 @@ function checkAIBuildingSchedule(
       const row = hatchTile.row + entry.rowOffset;
       if (aiBuildBuilding(world, entry.type, col, row, map, resources, spawnBuildingFn)) {
         aiBuildingsPlaced.add(i);
+        techSavingFrom = gameTime + TECH_SAVING_GAP;
+      } else if ((defenseEids.size === 0 || armyEids.size >= 6) && gameTime > techSavingFrom && gameTime > entry.minTime + 10) {
+        const def = BUILDING_DEFS[entry.type]!;
+        const possible = def.requires === null || hasCompletedBuilding(world, currentAIFaction, def.requires);
+        const bank = resources[currentAIFaction];
+        if (possible && bank.gas >= def.costGas && bank.minerals < def.costMinerals) savingForTech = true;
       }
     }
   }
 }
+/** Seconds of normal spending between two tech buildings that had to be saved for. */
+const TECH_SAVING_GAP = 20;
 
 /** Rebuild critical buildings if destroyed (prevents permanent tech death) */
 function checkCriticalBuildings(
@@ -2062,8 +2097,21 @@ function nearestEnemy(world: World, eid: number, tiles: number, wants: (other: n
   return best;
 }
 
+/** Whether at least `count` enemy units are close. */
+function enemiesWithin(world: World, eid: number, tiles: number, count: number): boolean {
+  const reach = (tiles * TILE_SIZE) ** 2;
+  for (let other = 1; other < world.nextEid; other++) {
+    if (faction[other] !== enemyFaction || hpCurrent[other] <= 0 || !hasComponents(world, other, UNIT_TYPE) || hasComponents(world, other, BUILDING)) continue;
+    if ((posX[other] - posX[eid]) ** 2 + (posY[other] - posY[eid]) ** 2 <= reach && --count === 0) return true;
+  }
+  return false;
+}
+
 /** Units that must dig in, deploy or call help to be worth anything. */
+let nextSpecialists = 0;
 function runSpecialists(world: World, map: MapData, gameTime: number): void {
+  if (gameTime < nextSpecialists) return;
+  nextSpecialists = gameTime + 0.25;
   const grounded = (other: number): boolean => isAir[other] === 0;
   const groundUnit = (other: number): boolean => isAir[other] === 0 && !hasComponents(world, other, BUILDING);
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -2076,6 +2124,19 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
         const seek = unitType[eid] === UnitType.Lurker ? grounded : (other: number): boolean => !hasComponents(world, other, BUILDING);
         if (burrowed[eid] === 0) { if (nearestEnemy(world, eid, reach, seek) > 0) setBurrow(world, eid, true, gameTime); }
         else if (nearestEnemy(world, eid, reach + 3, seek) === 0) resume = setBurrow(world, eid, false, gameTime);
+        break;
+      }
+      case UnitType.SiegeTank: {
+        if (siegeMode[eid] === SiegeMode.Mobile) { if (nearestEnemy(world, eid, 12, grounded) > 0) toggleSiegeMode(world, [eid], gameTime); }
+        else if (siegeMode[eid] === SiegeMode.Sieged && nearestEnemy(world, eid, 15, grounded) === 0) { toggleSiegeMode(world, [eid], gameTime); resume = true; }
+        break;
+      }
+      case UnitType.Marine:
+      case UnitType.Marauder: {
+        // Stim for a fight, not for a lone scout, and never on a wounded soldier
+        if (currentDifficulty === Difficulty.Easy || !cachedResources?.[currentAIFaction]?.upgrades[UpgradeType.StimPack]) break;
+        if (stimEndTime[eid] > gameTime || hpCurrent[eid] < hpMax[eid] * 0.6 || targetEntity[eid] <= 0) break;
+        if (enemiesWithin(world, eid, 8, 4)) applyStim(world, [eid], gameTime);
         break;
       }
       case UnitType.SwarmHost: {
@@ -2209,12 +2270,28 @@ function trainTerranUnit(world: World, resources: Record<number, PlayerResources
   const wish: UnitType[] = [];
   if ((have.get(UnitType.SiegeTank) ?? 0) < Math.max(1, army / 6)) wish.push(UnitType.SiegeTank);
   if ((have.get(UnitType.Medivac) ?? 0) < army / 9) wish.push(UnitType.Medivac);
+  if (cachedGameTime > 360 && (have.get(UnitType.Liberator) ?? 0) < army / 18) wish.push(UnitType.Liberator);
+  if (cachedGameTime > 420 && (have.get(UnitType.Raven) ?? 0) < 1) wish.push(UnitType.Raven);
   if ((have.get(UnitType.Marauder) ?? 0) < army / 4) wish.push(UnitType.Marauder);
   wish.push(UnitType.Marine);
-  // With gas in the bank, sometimes hold minerals back for something better than a Marine
+  // An idle building that could make something better than a Marine gets the minerals first, as long as the gas is there
   const res = resources[currentAIFaction];
-  if (res && res.gas >= 125 && res.minerals < 150 && wish.length > 1 && rng.next() < 0.7) return false;
-  return wish.some((type) => aiQueueUnit(world, type, resources));
+  for (const type of wish) {
+    if (aiQueueUnit(world, type, resources)) return true;
+    if (type !== UnitType.Marine && res.minerals < 400 && res.gas >= UNIT_DEFS[type]!.costGas && res.minerals < UNIT_DEFS[type]!.costMinerals && hasIdleProducer(world, type)) return false;
+  }
+  return false;
+}
+
+function hasIdleProducer(world: World, type: UnitType): boolean {
+  const tech = UNIT_TECH[type];
+  if (tech !== undefined && !hasCompletedBuilding(world, currentAIFaction, tech)) return false;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) continue;
+    if (addonPending[eid] > 0 || !BUILDING_DEFS[buildingType[eid]]!.produces.includes(type) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) continue;
+    if (queuedCount(eid) < (addonType[eid] === AddonType.Reactor ? 2 : 1)) return true;
+  }
+  return false;
 }
 
 function countArmy(world: World, army: Set<number>): Map<UnitType, number> {
@@ -2291,14 +2368,6 @@ export function aiSystem(
     attemptExpansion(world, resources, spawnBuildingFn);
   }
 
-  // Emergency Overlord: prevent supply-lock outside build order
-  const aiRes = resources[currentAIFaction];
-  if (currentAIFaction === Faction.Zerg && aiRes) {
-    if (aiRes.supplyProvided - aiRes.supplyUsed <= 2 && aiRes.supplyProvided < 200) {
-      aiQueueUnit(world, UnitType.Overlord, resources);
-    }
-  }
-
   // Build order execution (runs first, takes priority)
   executeBuildOrder(world, resources, gameTime, spawnBuildingFn, map);
 
@@ -2368,9 +2437,6 @@ export function aiSystem(
 
   // B.7 — AI ability usage (APM-gated)
   runAIAbilities(world, gameTime);
-
-  attemptAIUpgrade(resources, waveCount, diffConfig.upgradeStartWave);
-  attemptAIUnitResearch(resources, cachedGameTime);
 
   // Defend expansions with stationed guards
   defendExpansions(world, map);
@@ -2806,67 +2872,26 @@ function attemptExpansion(
   return true;
 }
 
-function attemptAIUpgrade(resources: Record<number, PlayerResources>, waveCount: number, upgradeStartWave: number): void {
-  if (waveCount < upgradeStartWave) return;
-  // B.8 — After wave 8: upgrade every wave instead of every 2
-  const upgradeInterval = waveCount >= 8 ? 1 : 2;
-  if (waveCount - lastAIUpgradeWave < upgradeInterval) return;
+/** Research in the order a player would want it, with the time from which it is worth the money. */
+const RESEARCH_PLAN: Record<Faction.Terran | Faction.Zerg, ReadonlyArray<readonly [UpgradeType, number]>> = {
+  [Faction.Terran]: [
+    [UpgradeType.StimPack, 150], [UpgradeType.CombatShield, 220], [UpgradeType.ConcussiveShells, 330],
+    [UpgradeType.InfantryWeapons, 280], [UpgradeType.InfantryArmor, 420], [UpgradeType.VehicleWeapons, 480],
+  ],
+  [Faction.Zerg]: [
+    [UpgradeType.MetabolicBoost, 90], [UpgradeType.GroovedSpines, 270], [UpgradeType.MuscularAugments, 330], [UpgradeType.AdrenalGlands, 480],
+    [UpgradeType.ZergRanged, 280], [UpgradeType.ZergCarapace, 390], [UpgradeType.ZergMelee, 480],
+  ],
+};
 
-  const res = resources[currentAIFaction];
-  if (!res) return;
-
-  const upgradeType = nextAIUpgradeType as UpgradeType;
-  const currentLevel = res.upgrades[upgradeType];
-  if (currentLevel >= 3) {
-    // This track maxed — try next
-    nextAIUpgradeType = ((nextAIUpgradeType - 3 + 1) % 3) + 3;
-    return;
-  }
-
-  // Cost check (simplified: 100m per upgrade)
-  if (res.minerals < 100) return;
-  res.minerals -= 100;
-
-  res.upgrades[upgradeType] = Math.min(3, currentLevel + 1) as 0 | 1 | 2 | 3;
-  lastAIUpgradeWave = waveCount;
-  nextAIUpgradeType = ((nextAIUpgradeType - 3 + 1) % 3) + 3;
-}
-
-/** AI auto-researches unit-specific upgrades at appropriate timings */
-function attemptAIUnitResearch(resources: Record<number, PlayerResources>, gameTime: number): void {
-  const res = resources[currentAIFaction];
-  if (!res) return;
-  const isTerran = currentAIFaction === Faction.Terran;
-  const isZerg = currentAIFaction === Faction.Zerg;
-
-  // Terran: Stim@120s, ConcShells@150s, SiegeTech@180s, CombatShield@200s
-  if (isTerran) {
-    if (gameTime >= 120 && !res.upgrades[UpgradeType.StimPack] && res.minerals >= 100 && res.gas >= 100) {
-      res.upgrades[UpgradeType.StimPack] = 1; res.minerals -= 100; res.gas -= 100;
-    }
-    if (gameTime >= 150 && !res.upgrades[UpgradeType.ConcussiveShells] && res.minerals >= 50 && res.gas >= 50) {
-      res.upgrades[UpgradeType.ConcussiveShells] = 1; res.minerals -= 50; res.gas -= 50;
-    }
-    if (gameTime >= 180 && !res.upgrades[UpgradeType.SiegeTech] && res.minerals >= 100 && res.gas >= 100) {
-      res.upgrades[UpgradeType.SiegeTech] = 1; res.minerals -= 100; res.gas -= 100;
-    }
-    if (gameTime >= 200 && !res.upgrades[UpgradeType.CombatShield] && res.minerals >= 100 && res.gas >= 100) {
-      res.upgrades[UpgradeType.CombatShield] = 1; res.minerals -= 100; res.gas -= 100;
-    }
-  }
-  // Zerg: MetabolicBoost@90s, GroovedSpines@200s, MuscularAugments@220s, AdrenalGlands@300s
-  if (isZerg) {
-    if (gameTime >= 90 && !res.upgrades[UpgradeType.MetabolicBoost] && res.minerals >= 100 && res.gas >= 100) {
-      res.upgrades[UpgradeType.MetabolicBoost] = 1; res.minerals -= 100; res.gas -= 100;
-    }
-    if (gameTime >= 200 && !res.upgrades[UpgradeType.GroovedSpines] && res.minerals >= 100 && res.gas >= 100) {
-      res.upgrades[UpgradeType.GroovedSpines] = 1; res.minerals -= 100; res.gas -= 100;
-    }
-    if (gameTime >= 220 && !res.upgrades[UpgradeType.MuscularAugments] && res.minerals >= 100 && res.gas >= 100) {
-      res.upgrades[UpgradeType.MuscularAugments] = 1; res.minerals -= 100; res.gas -= 100;
-    }
-    if (gameTime >= 300 && !res.upgrades[UpgradeType.AdrenalGlands] && res.minerals >= 200 && res.gas >= 200) {
-      res.upgrades[UpgradeType.AdrenalGlands] = 1; res.minerals -= 200; res.gas -= 200;
+/** Same buildings, prices and times as the player. Easy never gets past the single-step upgrades. */
+function runResearch(world: World, res: PlayerResources, gameTime: number): void {
+  for (const [type, from] of RESEARCH_PLAN[currentAIFaction as Faction.Terran | Faction.Zerg]) {
+    if (gameTime < from || (currentDifficulty === Difficulty.Easy && type < UpgradeType.StimPack)) continue;
+    if (getUpgradeCost(type, res.upgrades[type]) === null) continue;
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (faction[eid] !== currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) continue;
+      if (canStartResearch(eid, type) && startResearch(world, eid, type, res) === 'started') return;
     }
   }
 }
@@ -2974,7 +2999,7 @@ function isArmyReady(world: World, threshold: number = 0.7): boolean {
 }
 
 function trySpawnUnit(world: World, resources: Record<number, PlayerResources>): void {
-  if (savingForBase) return;
+  if (savingForBase || savingForTech) return;
   if (world.nextEid >= MAX_ENTITIES - 50) return;
 
   // Composition targeting: build toward the active composition target
@@ -2991,7 +3016,11 @@ function trySpawnUnit(world: World, resources: Record<number, PlayerResources>):
 
   // Fallback: Strategy-driven composition, then reactive, then phase weights
   const stratWeights = getStrategyWeights();
-  const options = stratWeights ?? getReactiveWeights();
+  const gasRich = (resources[currentAIFaction]?.gas ?? 0) > 300;
+  const options = (stratWeights ?? getReactiveWeights())
+    .filter(({ type }) => UNIT_TECH[type] === undefined || hasCompletedBuilding(world, currentAIFaction, UNIT_TECH[type]!))
+    .map((option) => (gasRich ? { ...option, weight: option.weight * (0.3 + option.costG / 50) } : option));
+  if (options.length === 0) return;
   const totalWeight = options.reduce((s, o) => s + o.weight, 0);
   let roll = rng.next() * totalWeight;
   let chosen = options[0];

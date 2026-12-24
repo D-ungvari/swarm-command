@@ -2,10 +2,10 @@ import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType,
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, depotLowered, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType } from '../ecs/components';
+import { addonPending, addonType, buildState, depotLowered, labResearch, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
-import { getUpgradeCost } from '../systems/UpgradeSystem';
+import { canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
 import { CommandType } from './CommandQueue';
 import type { CommandTarget } from './InteractionMode';
@@ -99,12 +99,13 @@ const RESEARCH: Partial<Record<number, ReadonlyArray<readonly [UpgradeType, stri
 /** Only offered with a Tech Lab attached. The real keys clash with trainees here, so Combat Shield moves off C. */
 const LAB_RESEARCH: Partial<Record<number, ReadonlyArray<readonly [UpgradeType, string]>>> = {
   [BuildingType.Barracks]: [[UpgradeType.StimPack, 'T'], [UpgradeType.CombatShield, 'V'], [UpgradeType.ConcussiveShells, 'E']],
-  [BuildingType.Factory]: [[UpgradeType.SiegeTech, 'G']],
+  [BuildingType.Factory]: [],
+  [BuildingType.Starport]: [],
 };
 
 const UPGRADE_GLYPHS: Partial<Record<number, string>> = {
   [UpgradeType.InfantryArmor]: 'shield', [UpgradeType.VehicleArmor]: 'shield', [UpgradeType.ZergCarapace]: 'shield', [UpgradeType.CombatShield]: 'shield',
-  [UpgradeType.StimPack]: 'stim', [UpgradeType.ConcussiveShells]: 'shell', [UpgradeType.SiegeTech]: 'siege', [UpgradeType.MetabolicBoost]: 'boost',
+  [UpgradeType.StimPack]: 'stim', [UpgradeType.ConcussiveShells]: 'shell', [UpgradeType.MetabolicBoost]: 'boost',
   [UpgradeType.MuscularAugments]: 'boost', [UpgradeType.ZergMelee]: 'claw', [UpgradeType.AdrenalGlands]: 'claw',
 };
 
@@ -210,12 +211,14 @@ function trainButton(ctx: CardContext, group: Subgroup, type: number, slot: numb
 function researchButton(ctx: CardContext, group: Subgroup, upgrade: UpgradeType, letter: string, slot: number): CardButton | null {
   const level = ctx.resources?.upgrades[upgrade] ?? 0;
   const cost = getUpgradeCost(upgrade, level);
-  if (!cost) return null;
+  // Gone from the card while under way, as in SC2
+  if (!cost || isResearching(ctx.world, ctx.owner, upgrade)) return null;
   const levelled = upgrade < UpgradeType.StimPack;
   // One building researches; prefer an idle one
-  const actor = group.ids.find((eid) => prodUnitType[eid] === 0 && (LAB_RESEARCH[group.type] === undefined || addonType[eid] === AddonType.TechLab)) ?? group.ids[0];
+  const actor = group.ids.find((eid) => canStartResearch(eid, upgrade)) ?? group.ids[0];
   return {
     slot, key: key(letter), label: `${UPGRADE_NAMES[upgrade]}${levelled ? ` Level ${level + 1}` : ''}`, icon: glyph(UPGRADE_GLYPHS[upgrade] ?? 'weapon'),
+    locked: requirement(ctx, researchRequirement(upgrade, level)),
     minerals: cost.minerals, gas: cost.gas, time: cost.time, action: { kind: 'command', command: CommandType.Research, data: upgrade, actors: [actor] },
   };
 }
@@ -227,7 +230,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   if (finished.length === 0) return [cancel];
   const def = BUILDING_DEFS[group.type]!;
   const ready: Subgroup = { ...group, ids: finished };
-  const busy = finished.some((eid) => prodUnitType[eid] > 0 || addonPending[eid] > 0 || upgradingTo[eid] > 0);
+  const busy = finished.some((eid) => prodUnitType[eid] > 0 || labResearch[eid] > 0 || addonPending[eid] > 0 || upgradingTo[eid] > 0);
 
   if (isHatchType(group.type)) {
     if (ctx.allowProduction !== false) {
@@ -389,7 +392,6 @@ function unitCard(ctx: CardContext): CardButton[] {
 function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): string | undefined {
   if (!ctx.resources) return undefined;
   if (ability.command === CommandType.Stim && !ctx.resources.upgrades[UpgradeType.StimPack]) return 'Requires Stimpack research';
-  if (type === UnitType.SiegeTank && !ctx.resources.upgrades[UpgradeType.SiegeTech]) return 'Requires Siege Tech research';
   return undefined;
 }
 

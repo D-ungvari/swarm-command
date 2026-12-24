@@ -6,7 +6,7 @@ import {
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import type { PlayerResources } from '../types';
-import { UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
+import { cancelResearch, UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
 
 export const SUPPLY_CAP = 200;
 const TRAINING_QUEUE = 5;
@@ -84,7 +84,7 @@ export function cancelLastProduction(eid: number, res: PlayerResources): boolean
     prodUnitType[eid] = 0;
     prodProgress[eid] = prodTimeTotal[eid] = 0;
   }
-  if (type === 0) return false;
+  if (type === 0) return cancelResearch(eid, res);
   const order = productionOrder(type);
   res.minerals += order.minerals;
   res.gas += order.gas;

@@ -51,7 +51,6 @@ export const UPGRADE_NAMES: Record<number, string> = {
   [UpgradeType.StimPack]: 'Stimpack',
   [UpgradeType.CombatShield]: 'Combat Shield',
   [UpgradeType.ConcussiveShells]: 'Concussive Shells',
-  [UpgradeType.SiegeTech]: 'Siege Tech',
   [UpgradeType.MetabolicBoost]: 'Metabolic Boost',
   [UpgradeType.AdrenalGlands]: 'Adrenal Glands',
   [UpgradeType.GroovedSpines]: 'Grooved Spines',

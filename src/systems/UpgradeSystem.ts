@@ -1,9 +1,10 @@
+import { hasCompletedBuilding } from '../ecs/queries';
 import { type World, hasComponents } from '../ecs/world';
 import {
   BUILDING, POSITION, HEALTH, UNIT_TYPE,
   buildingType, buildState, faction, prodUnitType, prodProgress, prodTimeTotal,
   hpCurrent, hpMax, moveSpeed, atkCooldown, atkRange, unitType,
-  addonType,
+  addonType, addonPending, labProgress, labResearch, labTimeTotal,
 } from '../ecs/components';
 import { METABOLIC_BOOST_SPEED, MUSCULAR_AUGMENTS_SPEED, ADRENAL_COOLDOWN_MULT } from '../constants';
 import { BuildState, BuildingType, UpgradeType, UnitType, AddonType, TILE_SIZE } from '../constants';
@@ -12,42 +13,19 @@ import type { PlayerResources } from '../types';
 // ── Upgrade costs per type per level (0→1, 1→2, 2→3) ──
 interface UpgradeCost { minerals: number; gas: number; time: number; }
 
+/** 160/190/220 Blizzard seconds, at Faster speed. */
+const LEVEL_TIMES = [114, 136, 157] as const;
+const levels = (...costs: [number, number, number]): [UpgradeCost, UpgradeCost, UpgradeCost] =>
+  costs.map((cost, i) => ({ minerals: cost, gas: cost, time: LEVEL_TIMES[i] })) as [UpgradeCost, UpgradeCost, UpgradeCost];
+
 const UPGRADE_COSTS: Record<number, [UpgradeCost, UpgradeCost, UpgradeCost]> = {
-  [UpgradeType.InfantryWeapons]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 150, gas: 150, time: 85 },
-    { minerals: 200, gas: 200, time: 90 },
-  ],
-  [UpgradeType.InfantryArmor]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 150, gas: 150, time: 85 },
-    { minerals: 200, gas: 200, time: 90 },
-  ],
-  [UpgradeType.VehicleWeapons]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 175, gas: 175, time: 85 },
-    { minerals: 250, gas: 250, time: 90 },
-  ],
-  [UpgradeType.ZergMelee]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 150, gas: 150, time: 85 },
-    { minerals: 200, gas: 200, time: 90 },
-  ],
-  [UpgradeType.ZergRanged]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 150, gas: 150, time: 85 },
-    { minerals: 200, gas: 200, time: 90 },
-  ],
-  [UpgradeType.ZergCarapace]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 150, gas: 150, time: 85 },
-    { minerals: 200, gas: 200, time: 90 },
-  ],
-  [UpgradeType.VehicleArmor]: [
-    { minerals: 100, gas: 100, time: 80 },
-    { minerals: 175, gas: 175, time: 85 },
-    { minerals: 250, gas: 250, time: 90 },
-  ],
+  [UpgradeType.InfantryWeapons]: levels(100, 175, 250),
+  [UpgradeType.InfantryArmor]: levels(100, 175, 250),
+  [UpgradeType.VehicleWeapons]: levels(100, 175, 250),
+  [UpgradeType.VehicleArmor]: levels(100, 175, 250),
+  [UpgradeType.ZergMelee]: levels(100, 150, 200),
+  [UpgradeType.ZergRanged]: levels(100, 150, 200),
+  [UpgradeType.ZergCarapace]: levels(150, 225, 300),
 };
 
 // ── Unit-specific research costs (single-level, boolean unlock) ──
@@ -56,8 +34,7 @@ interface ResearchDef { minerals: number; gas: number; time: number; }
 const RESEARCH_COSTS: Partial<Record<UpgradeType, ResearchDef>> = {
   [UpgradeType.StimPack]:         { minerals: 100, gas: 100, time: 100 },
   [UpgradeType.CombatShield]:     { minerals: 100, gas: 100, time: 79 },
-  [UpgradeType.ConcussiveShells]: { minerals: 50,  gas: 50,  time: 36 },
-  [UpgradeType.SiegeTech]:        { minerals: 100, gas: 100, time: 80 },
+  [UpgradeType.ConcussiveShells]: { minerals: 50,  gas: 50,  time: 43 },
   [UpgradeType.MetabolicBoost]:   { minerals: 100, gas: 100, time: 79 },
   [UpgradeType.AdrenalGlands]:    { minerals: 200, gas: 200, time: 93 },
   [UpgradeType.GroovedSpines]:    { minerals: 100, gas: 100, time: 57 },
@@ -74,14 +51,16 @@ export function getResearchCost(type: UpgradeType, currentLevel: number): Upgrad
 /** Which research types each building type can perform. */
 export const BUILDING_RESEARCH: Partial<Record<BuildingType, UpgradeType[]>> = {
   [BuildingType.Barracks]:      [UpgradeType.StimPack, UpgradeType.CombatShield, UpgradeType.ConcussiveShells],
-  [BuildingType.Factory]:       [UpgradeType.SiegeTech],
   [BuildingType.SpawningPool]:  [UpgradeType.MetabolicBoost, UpgradeType.AdrenalGlands],
   [BuildingType.HydraliskDen]:  [UpgradeType.GroovedSpines, UpgradeType.MuscularAugments],
+  [BuildingType.EngineeringBay]:   [UpgradeType.InfantryWeapons, UpgradeType.InfantryArmor],
+  [BuildingType.Armory]:           [UpgradeType.VehicleWeapons, UpgradeType.VehicleArmor],
+  [BuildingType.EvolutionChamber]: [UpgradeType.ZergMelee, UpgradeType.ZergRanged, UpgradeType.ZergCarapace],
 };
 
 /** Research types that require TechLab addon */
 const TECHLAB_RESEARCH = new Set([
-  UpgradeType.StimPack, UpgradeType.CombatShield, UpgradeType.ConcussiveShells, UpgradeType.SiegeTech,
+  UpgradeType.StimPack, UpgradeType.CombatShield, UpgradeType.ConcussiveShells,
 ]);
 
 /**
@@ -115,7 +94,7 @@ export function getUpgradeCost(type: UpgradeType, currentLevel: number): Upgrade
 
 const UPGRADE_BUILDINGS = new Set([
   BuildingType.EngineeringBay, BuildingType.EvolutionChamber, BuildingType.Armory,
-  BuildingType.Barracks, BuildingType.Factory,
+  BuildingType.Barracks,
   BuildingType.SpawningPool, BuildingType.HydraliskDen,
 ]);
 
@@ -131,24 +110,92 @@ export function upgradeSystem(world: World, dt: number, resources: Record<number
     if (!UPGRADE_BUILDINGS.has(bt)) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
 
+    if (labResearch[eid] > 0) {
+      labProgress[eid] -= dt;
+      if (labProgress[eid] <= 0) {
+        finishResearch(world, faction[eid], labResearch[eid] - 1, resources);
+        labResearch[eid] = labProgress[eid] = labTimeTotal[eid] = 0;
+      }
+    }
+
     const encoded = prodUnitType[eid];
     const upgradeType = decodeResearch(encoded);
     if (upgradeType === null) continue; // nothing being researched
 
     prodProgress[eid] -= dt;
     if (prodProgress[eid] <= 0) {
-      const fac = faction[eid];
-      const res = resources[fac];
-      if (res) {
-        const maxLevel = RESEARCH_COSTS[upgradeType] !== undefined ? 1 : 3;
-        res.upgrades[upgradeType] = Math.min(maxLevel, res.upgrades[upgradeType] + 1);
-        applyResearchEffects(world, fac, upgradeType);
-      }
+      finishResearch(world, faction[eid], upgradeType, resources);
       prodUnitType[eid] = 0;
       prodProgress[eid] = 0;
       prodTimeTotal[eid] = 0;
     }
   }
+}
+
+function finishResearch(world: World, owner: number, type: UpgradeType, resources: Record<number, PlayerResources>): void {
+  const res = resources[owner];
+  if (!res) return;
+  res.upgrades[type] = Math.min(RESEARCH_COSTS[type] !== undefined ? 1 : 3, res.upgrades[type] + 1);
+  applyResearchEffects(world, owner, type);
+}
+
+/** What `eid` is researching, in its own slot or its Tech Lab, or null. */
+export function researchAt(eid: number): UpgradeType | null {
+  return labResearch[eid] > 0 ? labResearch[eid] - 1 : decodeResearch(prodUnitType[eid]);
+}
+
+export function isResearching(world: World, owner: number, type: UpgradeType): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] === owner && hpCurrent[eid] > 0 && hasComponents(world, eid, BUILDING) && researchAt(eid) === type) return true;
+  }
+  return false;
+}
+
+const ZERG_LEVELS: ReadonlySet<UpgradeType> = new Set([UpgradeType.ZergMelee, UpgradeType.ZergRanged, UpgradeType.ZergCarapace]);
+/** The structure a player must own before starting the next level, or null. */
+export function researchRequirement(type: UpgradeType, level: number): BuildingType | null {
+  if (type === UpgradeType.AdrenalGlands) return BuildingType.Hive;
+  if (level === 0) return null;
+  if (ZERG_LEVELS.has(type)) return level === 1 ? BuildingType.Lair : BuildingType.Hive;
+  return type === UpgradeType.InfantryWeapons || type === UpgradeType.InfantryArmor ? BuildingType.Armory : null;
+}
+
+/** Whether `eid` has a free slot for this kind of research. */
+export function canStartResearch(eid: number, type: UpgradeType): boolean {
+  return canBuildingResearch(eid, type) && addonPending[eid] === 0 && (TECHLAB_RESEARCH.has(type) ? labResearch[eid] === 0 : prodUnitType[eid] === 0);
+}
+
+export type ResearchResult = 'started' | 'busy' | 'missing-tech' | 'done' | 'too-expensive';
+/** Pay for and begin the next level of `type` at `eid`. */
+export function startResearch(world: World, eid: number, type: UpgradeType, res: PlayerResources): ResearchResult {
+  const cost = getUpgradeCost(type, res.upgrades[type]);
+  if (!cost) return 'done';
+  const needs = researchRequirement(type, res.upgrades[type]);
+  if (!canBuildingResearch(eid, type) || (needs !== null && !hasCompletedBuilding(world, faction[eid], needs))) return 'missing-tech';
+  if (!canStartResearch(eid, type) || isResearching(world, faction[eid], type)) return 'busy';
+  if (res.minerals < cost.minerals || res.gas < cost.gas) return 'too-expensive';
+  res.minerals -= cost.minerals;
+  res.gas -= cost.gas;
+  if (TECHLAB_RESEARCH.has(type)) {
+    labResearch[eid] = type + 1;
+    labProgress[eid] = labTimeTotal[eid] = cost.time;
+  } else {
+    prodUnitType[eid] = encodeResearch(type);
+    prodProgress[eid] = prodTimeTotal[eid] = cost.time;
+  }
+  return 'started';
+}
+
+/** Stop research at `eid` for a full refund. */
+export function cancelResearch(eid: number, res: PlayerResources): boolean {
+  const type = researchAt(eid);
+  const cost = type === null ? null : getUpgradeCost(type, res.upgrades[type]);
+  if (!cost) return false;
+  res.minerals += cost.minerals;
+  res.gas += cost.gas;
+  if (labResearch[eid] > 0) labResearch[eid] = labProgress[eid] = labTimeTotal[eid] = 0;
+  else prodUnitType[eid] = prodProgress[eid] = prodTimeTotal[eid] = 0;
+  return true;
 }
 
 /** Apply immediate stat effects when a research completes (e.g. Combat Shield +10 HP) */

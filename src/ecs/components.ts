@@ -334,6 +334,10 @@ export const zoneY = new Float32Array(MAX_ENTITIES);
 /** Raven effects: cannot attack or cast; loses armour. */
 export const jammedUntil = new Float32Array(MAX_ENTITIES);
 export const armorShredEnd = new Float32Array(MAX_ENTITIES);
+/** Research in an attached Tech Lab, beside whatever the building trains: upgrade type + 1, or 0. */
+export const labResearch = new Uint8Array(MAX_ENTITIES);
+export const labProgress = new Float32Array(MAX_ENTITIES);
+export const labTimeTotal = new Float32Array(MAX_ENTITIES);
 export const expiresAt = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
@@ -525,6 +529,7 @@ export function resetComponents(eid: number): void {
   prodSlot2TimeTotal[eid] = 0;
   supplyProvided[eid] = 0;
   expiresAt[eid] = 0;
+  labResearch[eid] = 0; labProgress[eid] = 0; labTimeTotal[eid] = 0;
   digState[eid] = 0;
   digUntil[eid] = 0;
   zoneState[eid] = 0;

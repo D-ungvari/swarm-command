@@ -1,3 +1,4 @@
+import { labProgress, labResearch, labTimeTotal } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker } from '../../systems/CargoSystem';
 import { expiresAt, tumorReadyAt } from '../../ecs/components';
@@ -256,6 +257,7 @@ export class Console {
     if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: 1 - addonProgress[eid] / addonTimeTotal[eid] });
     if (upgradingTo[eid] > 0) out.push({ subject: { kind: 'building', type: upgradingTo[eid] }, label: BUILDING_DEFS[upgradingTo[eid]]?.name ?? '', fraction: upgradeTimeTotal[eid] > 0 ? 1 - upgradeProgress[eid] / upgradeTimeTotal[eid] : 0 });
     add(prodUnitType[eid], prodProgress[eid], prodTimeTotal[eid]);
+    if (labResearch[eid] > 0) add(labResearch[eid] - 1 + UPGRADE_RESEARCH_OFFSET, labProgress[eid], labTimeTotal[eid]);
     add(prodSlot2UnitType[eid], prodSlot2Progress[eid], prodSlot2TimeTotal[eid]);
     for (let i = 0; i < prodQueueLen[eid]; i++) {
       const slot = eid * PROD_QUEUE_MAX + i;

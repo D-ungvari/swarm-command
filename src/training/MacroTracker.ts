@@ -6,7 +6,7 @@ import {
 import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, UnitType, isHatchType, ORBITAL_CALL_COST, isCommandCenter } from '../constants';
 import type { PlayerResources } from '../types';
 import { addUnitsInProduction, supplyInProduction } from '../systems/ProductionQueue';
-import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
+import { researchAt } from '../systems/UpgradeSystem';
 import type { BuildOrder, StepGoal } from './buildOrders';
 
 const SAMPLE_INTERVAL = 0.25;
@@ -128,7 +128,7 @@ export class MacroTracker {
       case 'research': {
         if (res.upgrades[goal.type] > 0) return true;
         for (let eid = 1; eid < world.nextEid; eid++) {
-          if (faction[eid] === this.owner && hpCurrent[eid] > 0 && prodUnitType[eid] === UPGRADE_RESEARCH_OFFSET + goal.type) return true;
+          if (faction[eid] === this.owner && hpCurrent[eid] > 0 && researchAt(eid) === goal.type) return true;
         }
         return false;
       }

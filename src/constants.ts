@@ -214,7 +214,7 @@ export enum UpgradeType {
   StimPack         = 7,
   CombatShield     = 8,
   ConcussiveShells = 9,
-  SiegeTech        = 10,
+  // 10 was Siege Tech; tanks siege without research
   MetabolicBoost   = 11,
   AdrenalGlands    = 12,
   GroovedSpines    = 13,
@@ -437,17 +437,15 @@ export enum Difficulty {
 }
 
 export interface DifficultyConfig {
-  incomeMultiplier: number;       // multiply base AI income
-  upgradeStartWave: number;       // wave at which AI starts upgrading (99 = never)
   waveIntervalBase: number;       // seconds between waves
   armySizeCapMultiplier: number;  // multiply max army size
 }
 
 export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
-  [Difficulty.Easy]:   { incomeMultiplier: 0.5,  upgradeStartWave: 99, waveIntervalBase: 45, armySizeCapMultiplier: 0.7 },
-  [Difficulty.Normal]: { incomeMultiplier: 1.0,  upgradeStartWave: 5,  waveIntervalBase: 25, armySizeCapMultiplier: 1.0 },
-  [Difficulty.Hard]:   { incomeMultiplier: 1.5,  upgradeStartWave: 3,  waveIntervalBase: 18, armySizeCapMultiplier: 1.3 },
-  [Difficulty.Brutal]: { incomeMultiplier: 2.0,  upgradeStartWave: 1,  waveIntervalBase: 12, armySizeCapMultiplier: 1.6 },
+  [Difficulty.Easy]:   { waveIntervalBase: 45, armySizeCapMultiplier: 0.7 },
+  [Difficulty.Normal]: { waveIntervalBase: 25, armySizeCapMultiplier: 1.0 },
+  [Difficulty.Hard]:   { waveIntervalBase: 18, armySizeCapMultiplier: 1.3 },
+  [Difficulty.Brutal]: { waveIntervalBase: 12, armySizeCapMultiplier: 1.6 },
 };
 
 // ── AI constants ──

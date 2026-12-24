@@ -65,7 +65,7 @@ import type { PlayerResources } from '../types';
 import type { CameraView } from '../input/CameraView';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
-import { canBuildingResearch, encodeResearch, getUpgradeCost } from './UpgradeSystem';
+import { startResearch } from './UpgradeSystem';
 import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
@@ -126,11 +126,9 @@ export function commandSystem(
 
       case CommandType.SiegeToggle:
         if (cmd.units) {
-          // Siege mode requires SiegeTech research; other transforms (Viking, Hellion, Thor) are always available
-          const hasSiegeTech = resources && resources[playerFaction]?.upgrades[UpgradeType.SiegeTech];
           // data: 1 = into the special form, 2 = back out of it, absent = switch each unit
           const wanted = (inForm: boolean): boolean => cmd.data === undefined || (cmd.data === 1) !== inForm;
-          if (hasSiegeTech) toggleSiegeMode(world, cmd.units.filter((eid) => wanted(siegeMode[eid] !== SiegeMode.Mobile)), gameTime);
+          toggleSiegeMode(world, cmd.units.filter((eid) => wanted(siegeMode[eid] !== SiegeMode.Mobile)), gameTime);
           vikingTransform(world, cmd.units.filter((eid) => wanted(isAir[eid] === 1)));
           hellionTransform(cmd.units.filter((eid) => wanted(hellbatMode[eid] === 1)));
           thorModeSwitch(cmd.units.filter((eid) => wanted(thorMode[eid] === 1)));
@@ -1245,7 +1243,7 @@ function emitCommandPing(events: SimulationEventSink | undefined, x: number, y: 
   events?.emit({ type: 'command-ping', x, y, color, time });
 }
 
-function applyStim(world: World, units: number[], gameTime: number): void {
+export function applyStim(world: World, units: number[], gameTime: number): void {
   for (const eid of units) {
     const ut = unitType[eid] as UnitType;
     if (ut !== UnitType.Marine && ut !== UnitType.Marauder) continue;
@@ -1273,7 +1271,7 @@ function applyStim(world: World, units: number[], gameTime: number): void {
   }
 }
 
-function toggleSiegeMode(world: World, units: number[], gameTime: number): void {
+export function toggleSiegeMode(world: World, units: number[], gameTime: number): void {
   for (const eid of units) {
     if (unitType[eid] !== UnitType.SiegeTank) continue;
 
@@ -1525,33 +1523,12 @@ function executeResearch(
   const type = cmd.data as UpgradeType;
   const res = resources?.[playerFaction];
   if (!res) return effectRejected('unavailable');
-  if (!canResearchAtBuilding(eid, type)) return effectRejected('missing-prerequisite');
-  if (prodUnitType[eid] !== 0) return effectRejected('invalid-state');
-  const cost = getUpgradeCost(type, res.upgrades[type]);
-  if (!cost) return effectRejected('unavailable');
-  if (res.minerals < cost.minerals || res.gas < cost.gas) return effectRejected('insufficient-resources');
-
-  res.minerals -= cost.minerals;
-  res.gas -= cost.gas;
-  prodUnitType[eid] = encodeResearch(type);
-  prodProgress[eid] = cost.time;
-  prodTimeTotal[eid] = cost.time;
-  return { status: 'applied' };
-}
-
-/** Includes both unit research and the levelled upgrades shown by the existing HUD. */
-function canResearchAtBuilding(eid: number, type: UpgradeType): boolean {
-  const building = buildingType[eid];
-  if (canBuildingResearch(eid, type)) return true;
-  switch (building) {
-    case BuildingType.EngineeringBay:
-      return type === UpgradeType.InfantryWeapons || type === UpgradeType.InfantryArmor;
-    case BuildingType.Armory:
-      return type === UpgradeType.VehicleWeapons || type === UpgradeType.VehicleArmor;
-    case BuildingType.EvolutionChamber:
-      return type === UpgradeType.ZergMelee || type === UpgradeType.ZergRanged || type === UpgradeType.ZergCarapace;
-    default:
-      return false;
+  switch (startResearch(world, eid, type, res)) {
+    case 'started': return { status: 'applied' };
+    case 'missing-tech': return effectRejected('missing-prerequisite');
+    case 'busy': return effectRejected('invalid-state');
+    case 'done': return effectRejected('unavailable');
+    case 'too-expensive': return effectRejected('insufficient-resources');
   }
 }
 

@@ -80,9 +80,8 @@ def robot(x):
 
 def computer(x):
     y = squeeze(high(x, 130), 0.5)
-    doubled = 0.8 * y + 0.22 * np.pad(pitched(y, 1.006), (samples(0.011), 0))[:len(y)].copy() if len(y) > 1000 else y
-    n = min(len(doubled), len(y))
-    return echo_room(doubled[:n] + 0.12 * high(y[:n], 3200), 0.55, 0.09, 5200, 0.2, 0.012)
+    y = mix(0.8 * y, (0.011, 0.22, pitched(y, 1.006)), 0.12 * high(y, 3200))
+    return echo_room(y, 0.55, 0.09, 5200, 0.2, 0.012)
 
 
 def hive(x):
@@ -96,10 +95,9 @@ def hive(x):
         if j < len(f):
             moved[i] = z[j]
     under = signal.istft(moved, RATE, nperseg=2048, noverlap=1536)[1]
-    s = max(len(lows), len(under), len(x)) / RATE + 0.01
-    growl = low(noise(s), 90)
     y = mix(0.9 * x, (0.012, 0.55, lows), (0.0, 0.9, under[:len(x)]))
-    y = squeeze(y * (1 + 1.4 * growl[:len(y)]), 0.35)
+    growl = low(noise(len(y) / RATE), 90)
+    y = squeeze(y * (1 + 1.4 * growl), 0.35)
     # The words arrive with their own echo already around them
     ahead = echo_room(y[::-1], 0.5, 0.1, 2400, 0.28, 0.01)[::-1]
     return echo_room(drive(ahead * 1.5, 1.3), 0.9, 0.16, 2200, 0.3, 0.015)

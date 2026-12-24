@@ -40,6 +40,10 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Abilities for Raven, Liberator, Widow Mine, Swarm Host, Brood Lord and Lurker, for the player and the AI
 - [x] Tech Lab research beside unit production, SC2 upgrade times and tech requirements, no Siege Tech research
 - [x] AI researches at real buildings and prices, sieges tanks, stims, builds supply ahead, saves for Queens and tech
+- [x] Armour tags (Light, Armored, Massive, none), armoured structures, line attacks for Hellion and Lurker
+- [x] Medivac heals one patient at a time for energy, with a beam
+- [x] Start screen loads in 44 kB; engine and Three.js load behind it
+- [ ] Planetary Fortress
 
 ## What's Built (Shipped)
 

@@ -423,4 +423,31 @@ describe('AISystem', () => {
       expect(resources[Faction.Zerg].minerals).toBe(50); // default from createPlayerResources
     });
   });
+
+  describe('call to arms', () => {
+    const at = 117 * 32 + 16;
+    /** One Queen and twelve Drones at home against six attackers; returns the Drones sent to fight. */
+    function fighters(attacker: number): number[] {
+      initCachedResources();
+      track(spawnUnit(world, { factionId: Faction.Zerg, unitTypeId: UnitType.Queen, hp: 175, x: at, y: at - 100 }));
+      const drones: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        const eid = track(spawnUnit(world, { factionId: Faction.Zerg, unitTypeId: UnitType.Drone, hp: 40, x: at + i * 10, y: at + 100 }));
+        addWorkerComponent(world, eid);
+        drones.push(eid);
+      }
+      for (let i = 0; i < 6; i++) track(spawnUnit(world, { factionId: Faction.Terran, unitTypeId: attacker, hp: 45, x: at - 250, y: at + i * 12 }));
+      runOneDecision(200);
+      runOneDecision(201);
+      return takeOrders(world).filter((order) => order.type === CommandType.AttackMove).flatMap((order) => order.units ?? []).filter((eid) => drones.includes(eid));
+    }
+
+    it('sends workers to help soldiers who would lose alone', () => {
+      expect(fighters(UnitType.Marine).length).toBeGreaterThan(3);
+    });
+
+    it('keeps them away from units that burn many at once', () => {
+      expect(fighters(UnitType.Hellion)).toHaveLength(0);
+    });
+  });
 });

@@ -41,6 +41,7 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { rng } from '../utils/SeededRng';
 import { fightingWorth, forceNear, fullPrice } from './ArmyWorth';
 import { windingUp } from './weapons';
+import { sightOf } from './FogSystem';
 import { choosePlan, planId, planName, type BuildOrderStep, type CompositionTarget, type Plan, type Share } from '../data/aiPlans';
 
 // ─────────────────────────────────────────
@@ -446,7 +447,7 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
     if (!hasComponents(world, eid, WORKER | POSITION)) continue;
     if (faction[eid] !== brain.currentAIFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (brain.ordered.has(eid) || (!freed.has(eid) && (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build))) continue;
+    if (brain.ordered.has(eid) || brain.militia.has(eid) || (!freed.has(eid) && (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build))) continue;
 
     // Gas first if a Refinery needs workers
     const refinery = isMule(eid) ? 0 : unsaturatedRefineries.find((b) => (gasWorkerCounts.get(b) || 0) < brain.gasCrew) ?? 0;
@@ -645,7 +646,7 @@ function payable(res: PlayerResources, minerals: number, gas: number, gameTime: 
 /** Zerg tech: Lair after the third minute, Hive after the seventh. */
 function advanceHatchery(world: World, res: PlayerResources, gameTime: number): void {
   const next = !hasCompletedBuilding(world, brain.currentAIFaction, BuildingType.Lair) ? BuildingType.Lair : BuildingType.Hive;
-  if (gameTime < (next === BuildingType.Lair ? 180 : 420)) return;
+  if (gameTime < (next === BuildingType.Lair ? 180 : 420) || brain.threat.force > 150 || brain.unsafe.size > 0) return;
   const def = BUILDING_DEFS[next]!;
   if (def.requires !== null && !hasCompletedBuilding(world, brain.currentAIFaction, def.requires)) return;
   const from = next === BuildingType.Lair ? BuildingType.Hatchery : BuildingType.Lair;
@@ -803,7 +804,8 @@ function runMacroManagement(
   const army = brain.terranArmyEids.size + brain.defenseEids.size;
   const wanted = Math.min(MOST_WORKERS[brain.currentDifficulty], brain.workerCap + (basesStarted(world) - 1) * 16 + countGasBuildings(world) * 3);
   // Past the opening, workers and troops grow together. Zerg leans on Queens and larvae for safety, so its Drones run further ahead
-  const armyLags = zerg ? workerCount > 14 && armyWorth(world) < armyDue(world, gameTime) * (brain.threat.eid > 0 ? 1 : workerCount < 20 + baseCount * 7 ? 0.5 : 1)
+  const due = zerg ? armyDue(world, gameTime) : 0;
+  const armyLags = zerg ? workerCount > 14 && armyWorth(world, due) < due * (brain.threat.eid > 0 ? 1 : workerCount < 20 + baseCount * 7 ? 0.5 : 1)
     : gameTime > 150 && workerCount > 20 + baseCount * 7 && army < workerCount * 0.45;
   brain.dronesWanted = zerg && workerCount < wanted;
   // The first Zerg structures wait for no more Drones than a player would make first
@@ -1047,6 +1049,8 @@ class Brain {
   readonly knownBarracks = new Set<number>();
   /** Bases whose workers were sent away, with the time until which they stay away. */
   readonly unsafe = new Map<number, number>();
+  /** Workers called to arms because the base would fall without them. */
+  readonly militia = new Set<number>();
   dronesWanted = false;
   /** Workers per gas structure at the moment. */
   gasCrew = 3;
@@ -1793,7 +1797,7 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
 
 registerEntityLifecycleCleanup((_world, eid) => {
   for (const mind of brains.values()) {
-    for (const roster of [mind.armyEids, mind.harassEids, mind.scoutEids, mind.defenseEids, mind.queenEids, mind.terranArmyEids, mind.garrisonEids]) roster.delete(eid);
+    for (const roster of [mind.armyEids, mind.harassEids, mind.scoutEids, mind.defenseEids, mind.queenEids, mind.terranArmyEids, mind.garrisonEids, mind.militia]) roster.delete(eid);
     mind.regroup.delete(eid);
     for (const [tower, guard] of mind.towerGuards) if (guard === eid) mind.towerGuards.delete(tower);
     mind.goals.delete(eid);
@@ -1984,7 +1988,7 @@ function think(
 
   brain.threat = strongestThreat(world);
   const due = armyDue(world, gameTime);
-  const readiness = brain.currentDifficulty === Difficulty.Easy || due < 100 ? 1 : armyWorth(world) / due;
+  const readiness = brain.currentDifficulty === Difficulty.Easy || due < 100 ? 1 : armyWorth(world, due) / due;
   brain.weak = brain.threat.force > 300 || readiness < 0.6;
   brain.strong = brain.currentDifficulty !== Difficulty.Easy && brain.threat.force < 300 && readiness >= 1;
   const diffConfig = DIFFICULTY_CONFIGS[brain.currentDifficulty];
@@ -2346,8 +2350,9 @@ function armyDue(world: World, gameTime: number): number {
   return Math.max(Math.max(0, gameTime - ARMY_FROM) * pace, gameTime > ARMY_FROM ? brain.enemyKnown : 0, brain.threat.force * 1.5, rush);
 }
 
-function armyWorth(world: World): number {
-  let worth = worthOf(world, brain.armyEids) + worthOf(world, brain.queenEids);
+/** Queens hold a base but are slow off the creep: they stand in for half of the army that is due at most. */
+function armyWorth(world: World, due: number): number {
+  let worth = worthOf(world, brain.armyEids) + Math.min(worthOf(world, brain.queenEids), due * 0.5);
   unitsComing.fill(0);
   addUnitsInProduction(world, brain.currentAIFaction, unitsComing);
   for (const [type, price] of ARMY_PRICES) worth += unitsComing[type] * price;
@@ -2362,7 +2367,10 @@ function hatchArmy(world: World, resources: Record<number, PlayerResources>, gam
   const res = resources[brain.currentAIFaction];
   if (!res) return false;
   // Drones first while it is safe; money that they cannot use still becomes troops
-  if (brain.dronesWanted && res.minerals < 300 && armyWorth(world) >= armyDue(world, gameTime)) return false;
+  if (brain.dronesWanted && res.minerals < 300) {
+    const due = armyDue(world, gameTime);
+    if (armyWorth(world, due) >= due) return false;
+  }
 
   const have = new Map<number, number>();
   let total = 0;
@@ -2461,9 +2469,10 @@ function saveWorkers(world: World, gameTime: number, map: MapData): void {
     if (danger > (left ? 150 : 250) && danger > forceNear(world, brain.currentAIFaction, posX[eid], posY[eid], 12) * 0.8) brain.unsafe.set(eid, gameTime + 6);
   }
   for (const [hall, until] of brain.unsafe) if (gameTime > until || hpCurrent[hall] <= 0) brain.unsafe.delete(hall);
+  if (brain.currentDifficulty !== Difficulty.Easy) callToArms(world, halls);
   if (dangers.length === 0) return;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, WORKER | POSITION) || isMule(eid) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
+    if (!hasComponents(world, eid, WORKER | POSITION) || isMule(eid) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || brain.militia.has(eid)) continue;
     if (commandMode[eid] === CommandMode.Build || brain.ordered.has(eid) || workerState[eid] === WorkerState.Idle) continue;
     const hall = halls.find((at) => Math.hypot(workerBaseX[eid] - posX[at], workerBaseY[eid] - posY[at]) < TILE_SIZE) ?? 0;
     const travelling = hall === 0 || Math.hypot(posX[eid] - posX[hall], posY[eid] - posY[hall]) > 13 * TILE_SIZE;
@@ -2471,6 +2480,53 @@ function saveWorkers(world: World, gameTime: number, map: MapData): void {
     findRefuge(world, map, eid, halls);
   }
 }
+
+/** Workers join the fight for their base when the soldiers there cannot win it alone but together they can. */
+function callToArms(world: World, halls: readonly number[]): void {
+  let post = 0, force = 0, own = 0;
+  for (const hall of halls) {
+    const here = forceNear(world, brain.enemyFaction, posX[hall], posY[hall], 14);
+    if (here <= Math.max(200, force)) continue;
+    const guard = forceNear(world, brain.currentAIFaction, posX[hall], posY[hall], 14);
+    if (brain.militia.size > 0 || guard < here * 1.1) { post = hall; force = here; own = guard; }
+  }
+  // The nearest one on the ground; workers are no use where one shot kills several
+  let target = 0, distance = 16 * TILE_SIZE, butchers = false;
+  if (post > 0) {
+    for (const eid of dangers) {
+      const away = Math.hypot(posX[eid] - posX[post], posY[eid] - posY[post]);
+      if (away > 16 * TILE_SIZE) continue;
+      if (BUTCHERS.has(unitType[eid])) butchers = true;
+      if (isAir[eid] === 0 && away < distance) { target = eid; distance = away; }
+    }
+  }
+  const militia = living(world, brain.militia);
+  const crew: number[] = [];
+  if (target > 0 && !butchers) {
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (!hasComponents(world, eid, WORKER | POSITION) || isMule(eid) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || brain.militia.has(eid)) continue;
+      if (commandMode[eid] !== CommandMode.Build && hpCurrent[eid] > hpMax[eid] * 0.6 && Math.hypot(posX[eid] - posX[post], posY[eid] - posY[post]) < 14 * TILE_SIZE) crew.push(eid);
+    }
+  }
+  // Once in the fight they stay as long as it is not hopeless: running away costs more
+  const most = own + (militia.length + crew.length) * WORKER_WORTH;
+  if (target === 0 || butchers || most < force * (militia.length > 0 ? 0.7 : 1.2)) {
+    brain.militia.clear();
+    order(world, CommandType.Stop, militia.filter((eid) => !brain.ordered.has(eid)));
+    return;
+  }
+  const x = posX[target], y = posY[target];
+  crew.sort((a, b) => Math.hypot(posX[a] - x, posY[a] - y) - Math.hypot(posX[b] - x, posY[b] - y));
+  for (let have = own + militia.length * WORKER_WORTH; have < force * 1.5 && crew.length > 0; have += WORKER_WORTH) {
+    const eid = crew.shift()!;
+    brain.militia.add(eid);
+    militia.push(eid);
+  }
+  order(world, CommandType.AttackMove, militia.filter((eid) => !brain.ordered.has(eid) && targetEntity[eid] <= 0 && commandMode[eid] !== CommandMode.AttackMove), { wx: x, wy: y });
+}
+/** What a worker adds to a fight in the money of `fightingWorth`. */
+const WORKER_WORTH = 20;
+const BUTCHERS: ReadonlySet<number> = new Set([UnitType.Hellion, UnitType.SiegeTank, UnitType.Thor, UnitType.Banshee, UnitType.Battlecruiser, UnitType.WidowMine, UnitType.Liberator, UnitType.Baneling, UnitType.Ultralisk, UnitType.Lurker, UnitType.BroodLord]);
 
 function findRefuge(world: World, map: MapData, worker: number, halls: readonly number[]): void {
   let refuge = 0, patch = 0, distance = Infinity;
@@ -2489,21 +2545,19 @@ function findRefuge(world: World, map: MapData, worker: number, halls: readonly 
 function lookAround(world: World): void {
   eyes.length = 0;
   for (let eid = 1; eid < world.nextEid; eid++) if (faction[eid] === brain.currentAIFaction && hpCurrent[eid] > 0 && loadedInto[eid] === 0) eyes.push(eid);
-  const reach = (SIGHT_TILES * TILE_SIZE) ** 2;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION | HEALTH)) continue;
     const structure = hasComponents(world, eid, BUILDING);
     const hall = structure && isTownHall(buildingType[eid]);
     const barracks = structure && (buildingType[eid] === BuildingType.Barracks || buildingType[eid] === BuildingType.Factory);
     if (hall ? brain.knownHalls.has(eid) : barracks ? brain.knownBarracks.has(eid) : fightingWorth(world, eid) === 0) continue;
-    if (!eyes.some((eye) => (posX[eye] - posX[eid]) ** 2 + (posY[eye] - posY[eid]) ** 2 <= reach)) continue;
+    if (!eyes.some((eye) => (posX[eye] - posX[eid]) ** 2 + (posY[eye] - posY[eid]) ** 2 <= (sightOf(hasComponents(world, eye, BUILDING), eye) * TILE_SIZE) ** 2)) continue;
     if (hall) brain.knownHalls.add(eid);
     if (barracks) { brain.knownBarracks.add(eid); continue; }
     if (!hall || fightingWorth(world, eid) > 0) { brain.sightings.set(eid, brain.cachedGameTime); brain.sightedWorth[eid] = fightingWorth(world, eid); }
   }
 }
 const eyes: number[] = [];
-const SIGHT_TILES = 9;
 
 // ─────────────────────────────────────────
 // Scouting
@@ -2552,7 +2606,8 @@ function flyScout(world: World, gameTime: number): void {
   const enemy = tileToWorld(brain.playerBaseTile.col, brain.playerBaseTile.row);
   const home = tileToWorld(brain.aiBaseTile.col, brain.aiBaseTile.row);
   const way = Math.hypot(home.x - enemy.x, home.y - enemy.y);
-  const leave = hpCurrent[eid] < hpMax[eid] * 0.8 || brain.knownBarracks.size >= 3;
+  // What it sees is worth more than the Overlord: it turns back only once it has seen something
+  const leave = brain.knownBarracks.size >= (hpCurrent[eid] < hpMax[eid] * 0.8 ? 1 : 3);
   if (leave === brain.scoutLeft && (leave || gameTime > 20)) return;
   brain.scoutLeft = leave;
   const share = (leave ? 26 : 5) * TILE_SIZE / way;

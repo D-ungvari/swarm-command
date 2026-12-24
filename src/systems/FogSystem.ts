@@ -48,6 +48,10 @@ const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
   [BuildingType.CommandCenter]: 11, [BuildingType.OrbitalCommand]: 11, [BuildingType.PlanetaryFortress]: 11, [BuildingType.MissileTurret]: 11, [BuildingType.Hatchery]: 10, [BuildingType.Lair]: 11, [BuildingType.Hive]: 12,
   [BuildingType.Bunker]: 10, [BuildingType.CreepTumor]: 10, [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
 };
+/** How far a unit or structure sees, in tiles. */
+export function sightOf(structure: boolean, eid: number): number {
+  return (structure ? STRUCTURE_SIGHT[buildingType[eid]] : UNIT_SIGHT[unitType[eid]]) ?? DEFAULT_SIGHT;
+}
 
 /**
  * Updates the fog-of-war visibility grid from everything the viewer owns.
@@ -77,7 +81,7 @@ export function fogSystem(world: World, map?: MapData, viewer: number = activePl
     if (hpCurrent[eid] <= 0) continue;
 
     const isBuilding = hasComponents(world, eid, BUILDING);
-    const sightRange = (isBuilding ? STRUCTURE_SIGHT[buildingType[eid]] : UNIT_SIGHT[unitType[eid]]) ?? DEFAULT_SIGHT;
+    const sightRange = sightOf(isBuilding, eid);
     const sightRangeSq = sightRange * sightRange;
 
     // Convert world pos to tile

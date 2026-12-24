@@ -1,6 +1,7 @@
 import { UnitType } from '../constants';
 import { BUILDING, buildingType, unitType } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
+import { adrift } from '../systems/MobileStructures';
 
 /** Higher values come first in a mixed selection, so spellcasters answer hotkeys before the rank and file. */
 const PRIORITY: Partial<Record<number, number>> = {
@@ -14,6 +15,8 @@ const PRIORITY: Partial<Record<number, number>> = {
 
 export interface Subgroup {
   building: boolean;
+  /** A structure in the air or on its roots: it has a card of its own. */
+  adrift?: boolean;
   type: number;
   ids: number[];
 }
@@ -25,10 +28,11 @@ export function subgroupsOf(world: World, ids: readonly number[]): Subgroup[] {
     const building = hasComponents(world, eid, BUILDING);
     const type = building ? buildingType[eid] : unitType[eid];
     if (type <= 0) continue;
-    const key = building ? 1000 + type : type;
+    const loose = building && adrift(eid);
+    const key = building ? (loose ? 2000 : 1000) + type : type;
     const group = groups.get(key);
-    if (group) group.ids.push(eid); else groups.set(key, { building, type, ids: [eid] });
+    if (group) group.ids.push(eid); else groups.set(key, { building, ...(loose ? { adrift: true } : {}), type, ids: [eid] });
   }
   return [...groups.values()].sort((a, b) =>
-    Number(a.building) - Number(b.building) || (a.building ? 0 : (PRIORITY[b.type] ?? 0) - (PRIORITY[a.type] ?? 0)) || a.type - b.type);
+    Number(a.building) - Number(b.building) || (a.building ? 0 : (PRIORITY[b.type] ?? 0) - (PRIORITY[a.type] ?? 0)) || a.type - b.type || Number(a.adrift ?? false) - Number(b.adrift ?? false));
 }

@@ -1,7 +1,8 @@
 import type { TilePos } from '../map/layouts';
 import {
-  enemyStart, getResourceTiles, markBuildingTiles, playerStart, spawnRockEntities, tileToWorld, type MapData,
+  enemyStart, getResourceTiles, playerStart, spawnRockEntities, tileToWorld, type MapData,
 } from '../map/MapData';
+import { occupyGround } from '../map/Footprint';
 import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
@@ -199,10 +200,7 @@ export class Spawner {
       resourceRemaining[eid] = GAS_PER_GEYSER;
     }
 
-    // Mark tiles as occupied
-    // Units walk over a burrowed tumor, but nothing can be built on it
-    if (type === BuildingType.CreepTumor) (this.map.tumors ??= new Set()).add(row * this.map.cols + col);
-    else markBuildingTiles(this.map, col, row, def.tileWidth, def.tileHeight);
+    occupyGround(this.map, type, col, row);
 
     return eid;
   }

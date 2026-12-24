@@ -14,6 +14,7 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Next: strength of the computer Zerg, performance on real hardware, playtest AI difficulty.
 
 - Audio upgrade: effects, unit voices and announcers are in the game, with volume groups and subtitles. Evidence: typecheck PASS; `vitest` 641 passed; a 14-minute computer match asked for no sound that doesn't exist; Chromium played the greeting, selection and order lines for both races. Not verified by ear in a match.
+- Lift-off, landing, add-ons that stay behind and change hands, crawlers that uproot and root; the computer Terran saves falling and mined-out buildings. Evidence: typecheck PASS; `vitest` 785 passed; four 12-minute computer matches show the same kinds of confusion as before, and in 19-minute ones buildings lift off and land again. Not done: a Command Center that carries SCVs, an add-on ordered from the air, computer Zerg that moves its crawlers.
 - Model rework paused; see `.sdlc/model-wip/README.md`.
 
 ## Current Phase

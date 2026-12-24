@@ -25,5 +25,7 @@ export const OTHER_BASES: Readonly<Record<string, readonly [lefty: string, class
   'calldownmule/orbitalcommand': ['U', ''], 'scan/orbitalcommand': ['N', ''], 'supplydrop/orbitalcommand': ['L', ''], 'lower/supplydepot': ['O', ''],
   'raise/supplydepotlowered': ['O', ''], 'morphmorphalisk/queen': ['L', ''], 'buildcreeptumor/queen': ['I', ''],
   'buildcreeptumorpropagate/creeptumorburrowed': ['I', ''], 'burrowup': ['U', 'U'], 'lurkerburrowup': ['U', 'U'], 'fungalgrowth/infestor': ['L', ''],
+  'lift': ['F', ''], 'land': ['F', ''], 'spinecrawleruproot/spinecrawler': ['U', 'U'], 'spinecrawlerroot/spinecrawleruprooted': ['U', 'U'],
+  'sporecrawleruproot/sporecrawler': ['U', 'U'], 'sporecrawlerroot/sporecrawleruprooted': ['U', 'U'],
   'neuralparasite/infestor': ['N', ''], 'faceembrace/viper': ['U', ''], 'viperconsume/viper': ['I', ''],
 };

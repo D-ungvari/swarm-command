@@ -1,18 +1,20 @@
 import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
+import { MOBILE_FORMS } from '../data/mobileStructures';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
 import { addonPending, addonType, buildState, burrowed, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
+import { takesMoves, whyItStays } from '../systems/MobileStructures';
 import { canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
 import { CommandType } from './CommandQueue';
 import { chordLabel, matches, type KeyPress } from './KeyChord';
 import { Keymap } from './Keymap';
 import {
-  arePair, BUILDING_IDS, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, TRAIN_IDS, UPGRADE_IDS,
+  arePair, BUILDING_IDS, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, ROOT_IDS, TRAIN_IDS, UPGRADE_IDS, UPROOT_IDS,
 } from './sc2Ids';
 import type { CommandTarget } from './InteractionMode';
 import type { Subgroup } from './Subgroups';
@@ -29,6 +31,7 @@ export type CardAction =
   | { kind: 'target'; target: CommandTarget }
   | { kind: 'page'; page: 'build' | 'advanced' | 'larva' }
   | { kind: 'place'; building: number }
+  | { kind: 'settle'; building: number }
   | { kind: 'cancel' };
 
 export interface CardButton {
@@ -239,6 +242,28 @@ function researchButton(ctx: CardContext, group: Subgroup, upgrade: UpgradeType,
   };
 }
 
+/** Structures in the air or on their roots: they move like units and look for a place to settle. */
+function roamingCard(ctx: CardContext, group: Subgroup): CardButton[] {
+  const moving = group.ids.filter(takesMoves);
+  const flies = MOBILE_FORMS[group.type]!.air;
+  const everyone = ctx.groups.filter((other) => !other.building || other.adrift).flatMap((other) => other.ids);
+  const card: CardButton[] = [];
+  if (moving.length > 0) {
+    card.push(
+      { slot: 0, key: key('M'), label: 'Move', icon: glyph('move'), action: { kind: 'target', target: 'move' } },
+      { slot: 1, key: key('S'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: everyone } },
+      { slot: 2, key: key('H'), label: 'Hold Position', icon: glyph('hold'), action: { kind: 'command', command: CommandType.HoldPosition, actors: everyone } },
+      { slot: 3, key: key('P'), label: 'Patrol', icon: glyph('patrol'), action: { kind: 'target', target: 'patrol' } },
+    );
+    if (!flies) card.push({ slot: 4, key: key('A'), label: 'Attack', text: 'Walk along with an attack. It cannot fight on its roots.', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } });
+    card.push({ ...(flies ? { slot: 13, key: key('L'), label: 'Land', icon: glyph('land') } : { slot: 10, key: key('R'), label: 'Root', icon: glyph('root'), ids: ROOT_IDS[group.type] }), action: { kind: 'settle', building: group.type } });
+  }
+  if (!flies && moving.length < group.ids.length) {
+    card.push({ slot: 14, key: 'Escape', label: 'Cancel', text: 'Stop rooting.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Cancel, actors: group.ids.filter((eid) => !takesMoves(eid)) } });
+  }
+  return card;
+}
+
 function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   const card: CardButton[] = [];
   const cancel: CardButton = { slot: 14, key: 'Escape', label: 'Cancel', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Cancel, actors: group.ids } };
@@ -336,6 +361,13 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     const lowered = depotLowered[finished[0]] === 1;
     card.push({ slot: 0, key: key('R'), label: lowered ? 'Raise' : 'Lower', icon: glyph(lowered ? 'unburrow' : 'burrow'), action: { kind: 'command', command: CommandType.DepotLower, actors: finished } });
   }
+  const form = MOBILE_FORMS[group.type];
+  if (form) {
+    card.push({
+      ...(form.air ? { slot: 13, key: key('L'), label: 'Lift Off', icon: glyph('liftoff') } : { slot: 10, key: key('R'), label: 'Uproot', icon: glyph('uproot'), ids: UPROOT_IDS[group.type] }),
+      locked: finished.some((eid) => whyItStays(eid) === null) ? undefined : whyItStays(finished[0])!, action: { kind: 'command', command: CommandType.LeaveGround, actors: finished },
+    });
+  }
   if (def.produces.length > 0) card.push({ slot: 9, key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
   if (busy) card.push(cancel);
   return card;
@@ -365,7 +397,7 @@ function buildCard(ctx: CardContext, page: 'build' | 'advanced'): CardButton[] {
 
 function unitCard(ctx: CardContext): CardButton[] {
   const units = ctx.groups.filter((group) => !group.building);
-  const everyone = units.flatMap((group) => group.ids);
+  const everyone = [...units, ...ctx.groups.filter((group) => group.adrift)].flatMap((group) => group.ids);
   const card: CardButton[] = [
     { slot: 0, key: key('M'), label: 'Move', icon: glyph('move'), action: { kind: 'target', target: 'move' } },
     { slot: 1, key: key('S'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: everyone } },
@@ -445,7 +477,7 @@ export function commandCard(ctx: CardContext): CardButton[] {
   // Where two buttons want one key, a key the player chose comes before a default. The other button falls back to a free key.
   const settled: CardButton[] = [];
   for (const { raw, button } of [...card].sort((a, b) => Number(b.button.custom) - Number(a.button.custom))) {
-    button.text = describe(button);
+    button.text ??= describe(button);
     if (settled.some((other) => clash(other, button))) {
       button.keys = [...new Set([...button.keys!, raw.key])].filter((binding) => !settled.some((other) => other.keys!.includes(binding)));
       button.key = button.keys[0] ?? '';
@@ -499,6 +531,7 @@ function cardButtons(ctx: CardContext): CardButton[] {
   if (ctx.page === 'targeting') return [{ slot: 14, key: 'Escape', label: 'Cancel', icon: glyph('cancel'), action: { kind: 'cancel' } }];
   if (ctx.page === 'larva') return larvaCard(ctx);
   if (ctx.page === 'build' || ctx.page === 'advanced') return buildCard(ctx, ctx.page);
+  if (ctx.groups[0].adrift) return roamingCard(ctx, ctx.groups[0]);
   return ctx.groups[0].building ? structureCard(ctx, ctx.groups[0]) : unitCard(ctx);
 }
 
@@ -511,6 +544,8 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
   const show = (ids: readonly string[] | undefined, slot: number, letter: string): string =>
     keymap.cardKeys(ids ?? [], slot, key(letter)).keys.slice(0, 2).map(chordLabel).join(' or ') || 'No key';
   const order = (label: string, slot: number, letter: string): readonly [string, string] => [show(ORDER_IDS[label], slot, letter), label];
+  // The two halves of a switch share a row while they share a key
+  const pair = (on: readonly [string, string], off: readonly [string, string]): Array<readonly [string, string]> => on[0] === off[0] ? [[on[0], `${on[1]}, ${off[1]}`]] : [on, off];
   add('Orders', [
     order('Move', 0, 'M'), order('Stop', 1, 'S'), order('Hold Position', 2, 'H'), order('Patrol', 3, 'P'), order('Attack', 4, 'A'), order('Gather', 5, 'G'), order('Return Cargo', 6, 'C'),
     order('Set Rally Point', 9, 'Y'), order('Cancel', 14, 'Escape'), ['Shift', 'Queue orders'],
@@ -534,6 +569,8 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([slot, letter, label]) => order(label, slot, letter)) : []),
       ...(def.type === BuildingType.CreepTumor ? [order('Creep Tumor', 10, 'C')] : []),
       ...(def.type === BuildingType.Bunker ? [order('Use Stimpack', 5, 'T'), order('Load', 10, 'L'), order('Unload All', 11, 'D'), order('Salvage', 12, 'R')] : []),
+      ...(MOBILE_FORMS[def.type]?.air ? pair(order('Lift Off', 13, 'L'), order('Land', 13, 'L')) : []),
+      ...(UPROOT_IDS[def.type] ? pair([show(UPROOT_IDS[def.type], 10, 'R'), 'Uproot'], [show(ROOT_IDS[def.type], 10, 'R'), 'Root']) : []),
       ...(LAB_RESEARCH[def.type] ? [[show([LAB_IDS[def.type]!], 10, 'X'), 'Tech Lab'], [show([REACTOR_IDS[def.type]!], 11, 'C'), 'Reactor']] as Array<readonly [string, string]> : []),
       ...(RESEARCH[def.type] ?? []).map(([upgrade, letter], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], i, letter), UPGRADE_NAMES[upgrade]]),
       ...(LAB_RESEARCH[def.type] ?? []).map(([upgrade, letter], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], 5 + i, letter), UPGRADE_NAMES[upgrade]]),

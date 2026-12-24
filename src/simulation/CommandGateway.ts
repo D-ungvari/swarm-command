@@ -1,4 +1,5 @@
 import { isGasBuilding } from '../systems/Construction';
+import { adrift, takesMoves } from '../systems/MobileStructures';
 import { rooted } from '../systems/SpecialistSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
@@ -6,6 +7,7 @@ import {
 } from '../ecs/components';
 import { AddonType, BuildState, BuildingType, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { MOBILE_FORMS } from '../data/mobileStructures';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { PlayerResources } from '../types';
@@ -46,7 +48,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
-  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile,
+  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -62,7 +64,7 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
-  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile,
+  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
@@ -76,7 +78,11 @@ const WORLD_POINT_COMMANDS = new Set<number>([
   CommandType.Snipe, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
   CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
   CommandType.TacticalJump, CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.PlantTumor,
-  CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile,
+  CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.Settle,
+]);
+/** All that a structure in the air or on its roots answers to. */
+const ADRIFT_ANSWERS = new Set<number>([
+  CommandType.Move, CommandType.Stop, CommandType.HoldPosition, CommandType.Patrol, CommandType.AttackMove, CommandType.LeaveGround, CommandType.Settle, CommandType.Cancel,
 ]);
 /** Orders that dug-in and deployed units ignore. */
 const ROOTED_REFUSES = new Set<number>([CommandType.Move, CommandType.AttackMove, CommandType.Patrol]);
@@ -394,6 +400,15 @@ export class CommandGateway {
     playerFaction: Faction,
   ): boolean {
     if (commandType === CommandType.BuildPlace) return hasComponents(this.world, eid, WORKER);
+    if (commandType === CommandType.LeaveGround || commandType === CommandType.Settle) {
+      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete && MOBILE_FORMS[buildingType[eid]] !== undefined;
+    }
+    if (hasComponents(this.world, eid, BUILDING) && adrift(eid)) {
+      if (!ADRIFT_ANSWERS.has(commandType)) return false;
+      if (commandType === CommandType.Cancel) return true;
+      // Crawlers can be sent along with an attack, though they do not fight on the way
+      return takesMoves(eid) && (commandType !== CommandType.AttackMove || !MOBILE_FORMS[buildingType[eid]]?.air);
+    }
     if (commandType === CommandType.Produce) {
       if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) return false;
       const produces = BUILDING_DEFS[buildingType[eid]]?.produces;
@@ -458,6 +473,7 @@ export class CommandGateway {
     if (commandType === CommandType.BuildPlace) {
       return data !== undefined && BUILDING_DEFS[data] !== undefined;
     }
+    if (commandType === CommandType.Settle) return data === undefined || MOBILE_FORMS[data] !== undefined;
     if (commandType === CommandType.Research) {
       return data !== undefined && data >= 0 && data < UpgradeType.COUNT;
     }

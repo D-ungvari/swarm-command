@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, BuildState, Faction, isHatchType, UnitType } from '../../src/constants';
+import { AddonType, BuildingType, BuildState, Faction, isHatchType, Mobility, UnitType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { UNIT_DEFS } from '../../src/data/units';
-import { addonType, energy, larvaCount, resetComponents } from '../../src/ecs/components';
+import { isAddon } from '../../src/data/mobileStructures';
+import { addonType, energy, larvaCount, mobility, prodUnitType, resetComponents } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { commandCard, hotkeyReference, type CardButton, type CardPage } from '../../src/input/CommandCard';
 import { CommandType, GameCommandQueue } from '../../src/input/CommandQueue';
@@ -76,7 +77,7 @@ describe('command card', () => {
       expectNoClashes(card, page);
       return card.flatMap((button) => (button.action.kind === 'place' ? [button.action.building] : []));
     });
-    const buildable = structureTypes.filter((def) => def.faction === owner && def.type !== BuildingType.Lair && def.type !== BuildingType.Hive && def.type !== BuildingType.OrbitalCommand && def.type !== BuildingType.PlanetaryFortress && def.type !== BuildingType.CreepTumor);
+    const buildable = structureTypes.filter((def) => def.faction === owner && def.type !== BuildingType.Lair && def.type !== BuildingType.Hive && def.type !== BuildingType.OrbitalCommand && def.type !== BuildingType.PlanetaryFortress && def.type !== BuildingType.CreepTumor && !isAddon(def.type));
     expect([...offered].sort((a, b) => a - b)).toEqual(buildable.map((def) => def.type).sort((a, b) => a - b));
   });
 
@@ -86,6 +87,36 @@ describe('command card', () => {
       for (const a of ids) for (const b of ids) if (a !== b) expectNoClashes(cardFor([a, b], owner), `pair ${a}/${b}`);
       expectNoClashes(cardFor(ids, owner), 'whole army');
     }
+  });
+
+  it('swaps the work of a structure for orders to move once it is off the ground', () => {
+    for (const [type, owner, down, up, key] of [
+      [BuildingType.CommandCenter, Faction.Terran, 'Lift Off', 'Land', 'KeyL'], [BuildingType.Barracks, Faction.Terran, 'Lift Off', 'Land', 'KeyL'],
+      [BuildingType.SpineCrawler, Faction.Zerg, 'Uproot', 'Root', 'KeyR'], [BuildingType.SporeCrawler, Faction.Zerg, 'Uproot', 'Root', 'KeyR'],
+    ] as const) {
+      const eid = structure(type, owner);
+      expect(cardFor([eid], owner).find((button) => button.label === down)).toMatchObject({ key, locked: undefined, action: { kind: 'command', command: CommandType.LeaveGround, actors: [eid] } });
+      mobility[eid] = Mobility.Loose;
+      const card = cardFor([eid], owner);
+      expectNoClashes(card, `${type} on the move`);
+      expect(card.map((button) => button.label)).toEqual(['Move', 'Stop', 'Hold Position', 'Patrol', ...(owner === Faction.Zerg ? ['Attack'] : []), up]);
+      expect(card.every((button) => button.text)).toBe(true);
+      expect(card.at(-1)).toMatchObject({ key, action: { kind: 'settle', building: type } });
+      mobility[eid] = Mobility.Settling;
+      expect(cardFor([eid], owner).map((button) => button.label)).toEqual(owner === Faction.Zerg ? ['Cancel'] : []);
+    }
+  });
+
+  it('says what keeps a structure on the ground', () => {
+    const barracks = structure(BuildingType.Barracks, Faction.Terran);
+    prodUnitType[barracks] = UnitType.Marine;
+    expect(cardFor([barracks], Faction.Terran).find((button) => button.label === 'Lift Off')?.locked).toBe('Finish training first');
+  });
+
+  it('gives standing and flying structures of one type their own subgroups', () => {
+    const [stands, flies] = [structure(BuildingType.Barracks, Faction.Terran), structure(BuildingType.Barracks, Faction.Terran)];
+    mobility[flies] = Mobility.Loose;
+    expect(subgroupsOf(world, [flies, stands]).map((group) => group.ids)).toEqual([[stands], [flies]]);
   });
 
   it('puts every Grid hotkey where its button sits', () => {
@@ -175,6 +206,24 @@ describe('command card', () => {
       click('rightdown', 500, 200);
       expect(processor.interactionMode.current).toEqual({ kind: 'normal' });
       expect(orders.length).toBe(0);
+    });
+
+    it('lifts off with L and lands with L and a click', () => {
+      setUp(Faction.Terran);
+      const barracks = structure(BuildingType.Barracks, Faction.Terran);
+      selection = [barracks];
+      press('L');
+      expect(orders.flush()).toEqual([{ type: CommandType.LeaveGround, units: [barracks] }]);
+      mobility[barracks] = Mobility.Loose;
+      press('L');
+      expect(processor.interactionMode.current).toEqual({ kind: 'build-placement', buildingType: BuildingType.Barracks, settle: true });
+      processor.canPlaceAt = () => false;
+      click('leftdown', 300, 200);
+      expect(refused).toEqual([['invalid-location', undefined]]);
+      processor.canPlaceAt = () => true;
+      click('leftdown', 300, 200);
+      expect(orders.flush()).toEqual([{ type: CommandType.Settle, data: BuildingType.Barracks, wx: 300, wy: 200, units: [barracks] }]);
+      expect(processor.interactionMode.current).toEqual({ kind: 'normal' });
     });
 
     it('refuses a locked button and names what is missing', () => {

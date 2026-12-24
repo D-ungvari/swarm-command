@@ -1,4 +1,5 @@
 import { settleTumor } from './CreepTumorSystem';
+import { takeOverAddon } from './MobileStructures';
 import type { BuildingDef } from '../types';
 import { structureCargo } from '../data/cargo';
 import { type World, hasComponents, entityExists } from '../ecs/world';
@@ -43,6 +44,13 @@ export function armStructure(world: World, eid: number, def: BuildingDef): void 
   canTargetAir[eid] = def.canTargetAir ?? 0;
   targetEntity[eid] = -1;
   commandMode[eid] = CommandMode.HoldPosition;
+}
+
+/** Missile Turrets and Spore Crawlers see what is hidden, 11 tiles around. */
+export function startDetecting(eid: number): void {
+  if (buildingType[eid] !== BuildingType.MissileTurret && buildingType[eid] !== BuildingType.SporeCrawler) return;
+  isDetector[eid] = 1;
+  detectionRange[eid] = 11 * TILE_SIZE;
 }
 
 /**
@@ -121,12 +129,9 @@ export function buildSystem(
 
       if (def) armStructure(world, eid, def);
 
-      // Detector buildings: MissileTurret, SporeCrawler (range 11 tiles)
       const bt = buildingType[eid];
-      if (bt === BuildingType.MissileTurret || bt === BuildingType.SporeCrawler) {
-        isDetector[eid] = 1;
-        detectionRange[eid] = 11 * TILE_SIZE;
-      }
+      startDetecting(eid);
+      takeOverAddon(world, eid);
 
       // Release builder SCV (Terran only — Zerg drone was already consumed)
       if (!isZerg && builder > 0 && entityExists(world, builder)) {

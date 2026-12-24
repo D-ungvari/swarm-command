@@ -58,6 +58,7 @@ export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
   'Yamato Cannon': ['yamatogun'], 'Tactical Jump': ['hyperjump/battlecruiser'], 'Activate Mine': ['widowmineburrow/widowmine'], 'Deactivate Mine': ['widowmineunburrow/widowmine'],
   'Defender Mode': ['liberatoragmode/liberator'], 'Auto-Turret': ['autoturret/raven'], 'Interference Matrix': ['ravenscramblermissile/raven'], 'Anti-Armor Missile': ['ravenshreddermissile/raven'],
   'Calldown: MULE': ['calldownmule/orbitalcommand'], 'Calldown: Extra Supplies': ['supplydrop/orbitalcommand'], 'Scanner Sweep': ['scan/orbitalcommand'],
+  'Lift Off': ['lift'], Land: ['land'],
   Lower: ['lower/supplydepot'], Raise: ['raise/supplydepotlowered'],
   'Spawn Larva': ['morphmorphalisk/queen'], Transfusion: ['transfusion/queen'], 'Creep Tumor': ['buildcreeptumor/queen', 'buildcreeptumorpropagate/creeptumorburrowed'],
   Burrow: ['burrowdown'], Unburrow: ['burrowup'], 'Spawn Locusts': ['voidswarmhostspawnlocust/swarmhostmp', 'swarmhost/swarmhostmp'], 'Corrosive Bile': ['ravagercorrosivebile/ravager'],
@@ -69,6 +70,12 @@ export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
 export const LIBERATOR_FIGHTER = ['liberatoraamode/liberator'];
 export const LURKER_BURROW = ['burrowlurkermp'];
 export const LURKER_UNBURROW = ['lurkerburrowup'];
+export const UPROOT_IDS: Partial<Record<number, readonly string[]>> = {
+  [BuildingType.SpineCrawler]: ['spinecrawleruproot/spinecrawler'], [BuildingType.SporeCrawler]: ['sporecrawleruproot/sporecrawler'],
+};
+export const ROOT_IDS: Partial<Record<number, readonly string[]>> = {
+  [BuildingType.SpineCrawler]: ['spinecrawlerroot/spinecrawleruprooted'], [BuildingType.SporeCrawler]: ['sporecrawlerroot/sporecrawleruprooted'],
+};
 export const FORTRESS_STOP = ['stopplanetaryfortress/planetaryfortress', 'stop'];
 
 /** The two halves of a mode switch may share one key; the half that has something to do answers. */
@@ -82,5 +89,5 @@ export const arePair = (a: readonly string[], b: readonly string[]): boolean =>
 /** Every command id this game has a button for. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set([
   ...[TRAIN_IDS, MORPH_IDS, BUILDING_IDS, LAB_IDS, REACTOR_IDS].flatMap((table) => Object.values(table) as string[]), ...(Object.values(UPGRADE_IDS) as string[][]).flat(), ...Object.values(ORDER_IDS).flat(),
-  ...LIBERATOR_FIGHTER, ...LURKER_BURROW, ...LURKER_UNBURROW, ...FORTRESS_STOP,
+  ...(Object.values({ ...UPROOT_IDS }) as string[][]).flat(), ...(Object.values(ROOT_IDS) as string[][]).flat(), ...LIBERATOR_FIGHTER, ...LURKER_BURROW, ...LURKER_UNBURROW, ...FORTRESS_STOP,
 ]);

@@ -1,9 +1,10 @@
-import { BuildingType, BuildState, Faction, isTownHall, MAX_ENTITIES, ResourceType, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { BuildingType, BuildState, Faction, isTownHall, MAX_ENTITIES, Mobility, ResourceType, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
   addonPending, bileLandTime, boostEndTime, BUILDING, buildingType, buildProgress, buildState, burrowed, builderEid, causticTarget, cloaked, depotLowered, energy, expiresAt, faction,
-  fungalLandTime, hellbatMode, hpCurrent, injectTimer, isAir, jammedUntil, jumpChannelEnd, kd8LandTime, lastCombatTime, loadedInto, lockOnTarget, morphTarget, movePathIndex, neuralTarget,
+  fungalLandTime, hellbatMode, hpCurrent, injectTimer, isAir, jammedUntil, jumpChannelEnd, kd8LandTime, lastCombatTime, loadedInto, lockOnTarget, mobility, morphTarget, movePathIndex, neuralTarget,
   posX, posY, prodUnitType, RESOURCE, resourceRemaining, resourceType, siegeMode, snipeEnd, stimEndTime, thorMode, UNIT_TYPE, unitType, WORKER, workerState, workerTargetEid, zoneState,
 } from '../ecs/components';
+import { MOBILE_FORMS } from '../data/mobileStructures';
 import { hasComponents, type World } from '../ecs/world';
 import type { Notice } from './Speech';
 
@@ -25,7 +26,7 @@ const appears = (cue: string) => (_: number, now: number, before: number): strin
 /** Values that make a sound when they change, whoever changed them: the player, the computer or time. */
 const WATCHED: readonly Watched[] = [
   [siegeMode, (_, now) => now === SiegeMode.Unpacking ? 'siege-up' : now === SiegeMode.Packing ? 'siege-down' : null],
-  [isAir, (_, now) => now === 1 ? 'transform-up' : 'transform-down'],
+  [isAir, (eid, now) => buildingType[eid] > 0 ? null : now === 1 ? 'transform-up' : 'transform-down'],
   [hellbatMode, (_, now) => now === 1 ? 'transform-down' : 'transform-up'],
   [thorMode, () => 'gadget'],
   [cloaked, (eid, now) => unitType[eid] !== UnitType.Ghost && unitType[eid] !== UnitType.Banshee ? null : now === 1 ? 'cloak' : 'decloak'],
@@ -44,6 +45,9 @@ const WATCHED: readonly Watched[] = [
   [injectTimer, appears('inject')],
   [jammedUntil, rises('jam')],
   [depotLowered, (_, now) => now === 1 ? 'lower' : 'raise'],
+  // Half-grown roots that are pulled out again go from Settling to Loose
+  [mobility, (eid, now, before) => MOBILE_FORMS[buildingType[eid]]?.air ? (now === Mobility.Rising ? 'transform-up' : now === Mobility.Settling ? 'transform-down' : null)
+    : now === Mobility.Rising || (now === Mobility.Loose && before === Mobility.Settling) ? 'unburrow' : now === Mobility.Settling ? 'burrow' : null],
   [morphTarget, appears('morph')],
   [expiresAt, (eid, now, before) => buildingType[eid] === BuildingType.Bunker && before <= 0 && now > 0 ? 'salvage' : null],
 ];

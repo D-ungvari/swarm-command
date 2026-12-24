@@ -1,4 +1,4 @@
-import { BUILDING, MOVEMENT, POSITION, bodyRadius, getPathWaypoint, hpCurrent, isAir, movePathIndex, pathLengths, posX, posY, siegeMode, workerState } from '../ecs/components';
+import { MOVEMENT, POSITION, bodyRadius, getPathWaypoint, hpCurrent, isAir, movePathIndex, pathLengths, posX, posY, siegeMode, workerState } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import { SiegeMode, TILE_SIZE, WorkerState } from '../constants';
 import { type MapData, worldToTile } from '../map/MapData';
@@ -55,7 +55,7 @@ export function siegedGroundSystem(world: World, map: MapData): void {
 
 function sendAround(world: World, map: MapData): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (movePathIndex[eid] < 0 || isAir[eid] === 1 || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION | MOVEMENT) || hasComponents(world, eid, BUILDING)) continue;
+    if (movePathIndex[eid] < 0 || isAir[eid] === 1 || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION | MOVEMENT)) continue;
     const errand = workerState[eid] as WorkerState;
     if (errand === WorkerState.MovingToResource || errand === WorkerState.ReturningToBase) continue;
     let x = posX[eid];

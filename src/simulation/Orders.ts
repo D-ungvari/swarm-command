@@ -11,7 +11,7 @@ import { routeTo } from '../map/Routes';
 /** Development-only capacity. B03 must supply and certify the release ruleset limit. */
 export const DEVELOPMENT_MAX_UNIT_ORDERS = 64;
 
-export type UnitOrderKind = 'Move' | 'AttackMove' | 'AttackTarget' | 'Patrol' | 'HoldPosition';
+export type UnitOrderKind = 'Move' | 'AttackMove' | 'AttackTarget' | 'Patrol' | 'HoldPosition' | 'LeaveGround' | 'Settle';
 export interface UnitOrder {
   readonly token: string;
   readonly kind: UnitOrderKind;
@@ -103,7 +103,7 @@ export function unitOrders(world: World): UnitOrderStore {
 
 export function activateOrderRoute(world: World, eid: number, map: MapData, x?: number, y?: number): boolean {
   const order = unitOrders(world).active(eid);
-  if (!order || order.kind === 'HoldPosition' || order.kind === 'AttackTarget') return false;
+  if (!order || order.kind === 'HoldPosition' || order.kind === 'AttackTarget' || order.kind === 'LeaveGround') return false;
   const goalX = x ?? order.x;
   const goalY = y ?? order.y;
   const path = routeTo(eid, goalX, goalY, map);
@@ -152,6 +152,8 @@ export function modeForOrder(order: UnitOrder): CommandMode {
     case 'AttackTarget': return CommandMode.AttackTarget;
     case 'Patrol': return CommandMode.Patrol;
     case 'HoldPosition': return CommandMode.HoldPosition;
+    case 'Settle': return CommandMode.Move;
+    case 'LeaveGround': return CommandMode.Idle;
   }
 }
 

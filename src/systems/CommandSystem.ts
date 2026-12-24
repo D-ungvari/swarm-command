@@ -1,3 +1,4 @@
+import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { plantTumor, type TumorRefusal } from './CreepTumorSystem';
 import { board, salvage, unloadAll } from './CargoSystem';
@@ -21,6 +22,7 @@ import { canPlace, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorker
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
+import { MOBILE_FORMS } from '../data/mobileStructures';
 import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
@@ -85,13 +87,14 @@ export function commandSystem(
         if (cmd.units) {
           for (const eid of cmd.units) if (hasComponents(world, eid, BUILDING)) targetEntity[eid] = -1;
           for (const eid of cmd.units) { unitOrders(world).clear(eid); stoppedAt[eid] = gameTime; }
-          stopUnits(world, cmd.units.filter((eid) => !hasComponents(world, eid, BUILDING)));
+          stopUnits(world, cmd.units.filter((eid) => !standsStill(world, eid)));
         }
         break;
 
       case CommandType.HoldPosition:
         if (cmd.units) {
           for (const eid of cmd.units) {
+            if (standsStill(world, eid)) continue;
             const queued = issueSemanticOrder(world, eid, 'HoldPosition', posX[eid], posY[eid], false);
             if (queued.activated) holdUnits(world, [eid]);
           }
@@ -311,7 +314,7 @@ export function commandSystem(
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < ABDUCT_ENERGY_COST) continue;
           const myFac = faction[eid];
-          const tgt = pickTarget(world, cmd, eid, POSITION | HEALTH, ABDUCT_RANGE, (other) => faction[other] !== myFac && faction[other] !== 0);
+          const tgt = pickTarget(world, cmd, eid, POSITION | HEALTH, ABDUCT_RANGE, (other) => faction[other] !== myFac && faction[other] !== 0 && !hasComponents(world, other, BUILDING));
           if (tgt === 0) continue;
           energy[eid] -= ABDUCT_ENERGY_COST;
           // Teleport target next to the Viper
@@ -562,8 +565,17 @@ export function commandSystem(
         break;
       }
 
+      case CommandType.LeaveGround:
+        effect = executeLeaveGround(world, cmd, map, gameTime, createBuilding);
+        break;
+
+      case CommandType.Settle:
+        effect = executeSettle(world, cmd, map);
+        if (effect.status === 'applied') emitCommandPing(events, cmd.wx!, cmd.wy!, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
+        break;
+
       case CommandType.Cancel:
-        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units)
+        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, (eid) => stopRooting(world, eid, map, gameTime))
           ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
         else effect = { status: 'rejected', reason: 'unavailable' };
         break;
@@ -722,8 +734,10 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
           : findEnemyAt(world, cmd.wx!, cmd.wy!, playerFaction);
         const units = focusStructures(world, cmd.units, enemy);
+        const crawlers = cmd.units.filter((eid) => takesMoves(eid) && !MOBILE_FORMS[buildingType[eid]]?.air);
+        if (!issuePathCommand(world, crawlers, cmd.wx!, cmd.wy!, map, CommandMode.Move, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
         if (units.length === 0) {
-          if (enemy > 0) emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff8844, gameTime);
+          if (enemy > 0 || crawlers.length > 0) emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff8844, gameTime);
           break;
         }
         if (enemy > 0) {
@@ -764,13 +778,22 @@ export function commandSystem(
             && (hasComponents(world, eid, BUILDING) ? isGasBuilding(buildingType[eid]) && faction[eid] === playerFaction : resourceType[eid] === ResourceType.Mineral))
           : findResourceAt(world, wx, wy);
         for (const eid of selectedBuildings) {
-          if (BUILDING_DEFS[buildingType[eid]]?.produces.length === 0) continue;
+          if (BUILDING_DEFS[buildingType[eid]]?.produces.length === 0 || adrift(eid)) continue;
           rallyX[eid] = wx;
           rallyY[eid] = wy;
           setOrderRelationship(world, 'rally', eid, rallyResource);
         }
 
         if (units.length === 0) break;
+
+        // Structures on the move simply go there, whatever was clicked. The others stay out of it, but armed ones may take aim.
+        const roaming = units.filter((eid) => takesMoves(eid));
+        if (!issuePathCommand(world, roaming, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+        units = units.filter((eid) => !hasComponents(world, eid, BUILDING) || (!adrift(eid) && hasComponents(world, eid, ATTACK)));
+        if (units.length === 0) {
+          emitCommandPing(events, wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
+          break;
+        }
 
         // Check if right-clicking on a mineral patch
         const resource = cmd.targetEid !== undefined
@@ -1295,7 +1318,7 @@ function executeResearch(
   playerFaction: Faction,
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
-  if (!eid || (cmd.units?.length ?? 0) !== 1 || faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete) {
+  if (!eid || (cmd.units?.length ?? 0) !== 1 || faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid)) {
     return effectRejected('invalid-state');
   }
   const type = cmd.data as UpgradeType;
@@ -1318,7 +1341,7 @@ function executeAddon(
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
   if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
-    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete ||
+    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid) ||
     ![BuildingType.Barracks, BuildingType.Factory, BuildingType.Starport].includes(buildingType[eid])) {
     return effectRejected('invalid-state');
   }
@@ -1337,7 +1360,7 @@ function executeBuildingUpgrade(
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
   if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
-    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || upgradingTo[eid] !== 0) {
+    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid) || upgradingTo[eid] !== 0) {
     return effectRejected('invalid-state');
   }
   const type = cmd.data as BuildingType;
@@ -1359,10 +1382,42 @@ function executeBuildingUpgrade(
   return { status: 'applied' };
 }
 
+function executeLeaveGround(world: World, cmd: GameCommand, map: MapData, gameTime: number, createBuilding?: CreateBuilding): CommandEffectResult {
+  let result: CommandEffectResult = effectRejected('invalid-state');
+  for (const eid of cmd.units ?? []) {
+    // Told ahead of time, on the way to where it lands
+    if (cmd.shiftHeld && adrift(eid)) {
+      result = issueSemanticOrder(world, eid, 'LeaveGround', posX[eid], posY[eid], true).accepted ? { status: 'applied' } : effectRejected('queue-full');
+    } else if (leaveGround(world, eid, map, gameTime, createBuilding)) result = { status: 'applied' };
+  }
+  return result;
+}
+
+/** One structure goes down per click: the nearest that is not on its way to another site already. */
+function executeSettle(world: World, cmd: GameCommand, map: MapData): CommandEffectResult {
+  const tile = worldToTile(cmd.wx!, cmd.wy!);
+  const store = unitOrders(world);
+  let best = 0;
+  let bestScore = Infinity;
+  for (const eid of cmd.units ?? []) {
+    if (!takesMoves(eid) || (cmd.data !== undefined && buildingType[eid] !== cmd.data)) continue;
+    const taken = store.snapshot(eid).some((order) => order.kind === 'Settle');
+    const score = Math.hypot(posX[eid] - cmd.wx!, posY[eid] - cmd.wy!) + (taken ? 1e6 : 0);
+    if (score < bestScore) { best = eid; bestScore = score; }
+  }
+  if (best === 0) return effectRejected('invalid-state');
+  if (!canPlace(map, faction[best] as Faction, buildingType[best], tile.col, tile.row)) return effectRejected('invalid-location');
+  const at = tileToWorld(tile.col, tile.row);
+  const queued = issueSemanticOrder(world, best, 'Settle', at.x, at.y, cmd.shiftHeld ?? false);
+  if (!queued.accepted) return effectRejected('queue-full');
+  if (queued.activated) activateUnitOrder(world, best, map);
+  return { status: 'applied' };
+}
+
 function executeOrbitalCall(
   world: World, cmd: GameCommand, resources: Record<number, PlayerResources> | undefined, owner: Faction, gameTime: number, events?: SimulationEventSink,
 ): CommandEffectResult {
-  const orbital = cmd.units?.find((eid) => energy[eid] >= ORBITAL_CALL_COST);
+  const orbital = cmd.units?.find((eid) => energy[eid] >= ORBITAL_CALL_COST && !adrift(eid));
   const { wx, wy } = cmd;
   if (orbital === undefined) return effectRejected('insufficient-energy');
   if (wx === undefined || wy === undefined || wx < 0 || wy < 0 || wx >= MAP_COLS * TILE_SIZE || wy >= MAP_ROWS * TILE_SIZE) return effectRejected('invalid-target');
@@ -1400,7 +1455,7 @@ function handleProductionCommand(
     const tech = UNIT_TECH[type];
     if ((tech !== undefined && !hasCompletedBuilding(world, faction[eid] as Faction, tech)) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) {
       rejection = effectRejected('missing-prerequisite');
-    } else if (addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid]))) {
+    } else if (adrift(eid) || addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid]))) {
       rejection = effectRejected('invalid-state');
     } else if (!hasLarvaFor(eid, type)) {
       rejection = effectRejected('no-larva');
@@ -1449,7 +1504,7 @@ function cancelWork(eid: number, res: PlayerResources): boolean {
   return cancelLastProduction(eid, res);
 }
 
-function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors?: readonly number[]): boolean {
+function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors: readonly number[] | undefined, stopRooting: (eid: number) => boolean): boolean {
   let canceled = false;
   const bits = SELECTABLE | POSITION | BUILDING;
   const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
@@ -1457,7 +1512,7 @@ function cancelSelectedBuildings(world: World, resources: Record<number, PlayerR
     if (!hasComponents(world, eid, bits)) continue;
     if (capturedActors === undefined && selected[eid] !== 1) continue;
     if (hpCurrent[eid] > 0 && buildState[eid] === BuildState.Complete && resources[faction[eid]] && !canceled) {
-      canceled = cancelWork(eid, resources[faction[eid]]);
+      canceled = adrift(eid) ? stopRooting(eid) : cancelWork(eid, resources[faction[eid]]);
       continue;
     }
     if (buildState[eid] !== BuildState.UnderConstruction) continue;
@@ -1490,6 +1545,7 @@ export function issuePathCommand(
   shiftQueue: boolean = false,
   preserveBuilderLink: boolean = false,
 ): boolean {
+  units = units.filter((eid) => !standsStill(world, eid));
   if (units.length === 0) return true;
   if (shiftQueue && units.some((eid) =>
     siegeMode[eid] !== SiegeMode.Sieged && siegeMode[eid] !== SiegeMode.Packing && siegeMode[eid] !== SiegeMode.Unpacking &&

@@ -1,7 +1,7 @@
 import { rooted } from './SpecialistSystem';
 import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
-  POSITION, MOVEMENT, BUILDING, WORKER,
+  POSITION, MOVEMENT, WORKER, buildingType,
   posX, posY, velX, velY,
   moveSpeed, moveTargetX, moveTargetY,
   movePathIndex, pathLengths, getPathWaypoint,
@@ -17,7 +17,9 @@ import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, M
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
+import { MOBILE_FORMS } from '../data/mobileStructures';
 import { clearWalk, sendTo } from '../map/Routes';
+import { standsStill } from './MobileStructures';
 import { closedByTank } from './SiegedGround';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 
@@ -307,7 +309,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       const row = Math.floor(posY[eid] / TILE_SIZE);
       if (col >= 0 && col < map.cols && row >= 0 && row < map.rows) {
         if (map.creepMap[row * map.cols + col] === 1) {
-          effectiveSpeed *= unitType[eid] === UnitType.Queen ? 2.67 : unitType[eid] === UnitType.Hydralisk && moveSpeed[eid] > 3.5 * TILE_SIZE ? MUSCULAR_AUGMENTS_ON_CREEP : 1.3;
+          effectiveSpeed *= buildingType[eid] > 0 ? MOBILE_FORMS[buildingType[eid]]?.onCreep ?? 1 : unitType[eid] === UnitType.Queen ? 2.67 : unitType[eid] === UnitType.Hydralisk && moveSpeed[eid] > 3.5 * TILE_SIZE ? MUSCULAR_AUGMENTS_ON_CREEP : 1.3;
         }
       }
     }
@@ -369,12 +371,12 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
   const bits = POSITION | MOVEMENT;
   spatialHash.ensureBuilt(world);
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, bits) || hasComponents(world, eid, BUILDING)) continue;
+    if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, bits) || standsStill(world, eid)) continue;
     const gathering = isGathering(world, eid);
     if (map && !gathering && isAir[eid] === 0 && movePathIndex[eid] < 0 && commandMode[eid] !== CommandMode.Build) leaveSolidGround(eid, map, dt);
     for (const other of spatialHash.queryRadius(posX[eid], posY[eid], bodyRadius[eid] + MAX_UNIT_RADIUS)) {
       if (other <= eid || bodyRadius[other] <= 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || isAir[eid] !== isAir[other]) continue;
-      if (!hasComponents(world, other, bits) || hasComponents(world, other, BUILDING)) continue;
+      if (!hasComponents(world, other, bits) || standsStill(world, other)) continue;
       // "Mineral walk": gathering workers pass through other units, as in SC2
       if (gathering || isGathering(world, other)) continue;
       const reach = bodyRadius[eid] + bodyRadius[other];

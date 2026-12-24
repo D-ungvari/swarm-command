@@ -16,6 +16,7 @@ import type { CommandEffectResult } from './Commands';
 import { buildSystem } from '../systems/BuildSystem';
 import { productionSystem } from '../systems/ProductionSystem';
 import { upgradeSystem } from '../systems/UpgradeSystem';
+import { mobileStructureSystem } from '../systems/MobileStructures';
 import { movementSystem } from '../systems/MovementSystem';
 import { fogSystem } from '../systems/FogSystem';
 import { detectionSystem } from '../systems/DetectionSystem';
@@ -124,6 +125,7 @@ export class Simulation {
     buildSystem(world, dt, resources, gameTime, map, input.spawnBuilding, tickEvents);
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
+    mobileStructureSystem(world, dt, gameTime, map, input.spawnBuilding, tickEvents);
     movementSystem(world, dt, map, gameTime);
     if (input.fogEnabled) fogSystem(world, map, input.fogViewer);
 

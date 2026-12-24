@@ -1,3 +1,4 @@
+import { takesMoves } from '../systems/MobileStructures';
 import { chordOf, type KeyPress } from './KeyChord';
 import { getKeymap, type Keymap } from './Keymap';
 import { rooted } from '../systems/SpecialistSystem';
@@ -281,6 +282,7 @@ export class InputProcessor {
         if (action.page === 'larva') this.mode.enterLarva(); else this.mode.enterBuildMenu(action.page);
         break;
       case 'place': this.mode.enterBuildPlacement(action.building); break;
+      case 'settle': this.mode.enterBuildPlacement(action.building, true); break;
       case 'target': this.mode.setTargeting(action.target, true); break;
       case 'command':
         // Hatching stays on the larva card so eggs can be laid in bulk
@@ -463,6 +465,15 @@ export class InputProcessor {
     const mode = this.mode.current;
     if (mode.kind !== 'build-placement') return;
     const at = this.viewport.toWorld(evt.x, evt.y);
+    if (mode.settle) {
+      const units = this.snapshotSelection().filter((eid) => takesMoves(eid) && buildingType[eid] === mode.buildingType);
+      if (units.length === 0) { this.mode.reset(); return; }
+      if (!this.canPlaceAt(mode.buildingType, at.x, at.y)) { this.onRefused?.('invalid-location'); return; }
+      this.pushSimulation({ type: CommandType.Settle, data: mode.buildingType, wx: at.x, wy: at.y, units, ...(shiftHeld ? { shiftHeld: true } : {}) });
+      if (!shiftHeld) this.mode.reset();
+      this.lastCompletedClickTarget = null;
+      return;
+    }
     const workers = this.snapshotSelection().filter((eid) => hasComponents(this.world, eid, WORKER) && unitType[eid] !== UnitType.MULE)
       // A Drone becomes the structure it was sent to put up, so it takes no second job
       .filter((eid) => !shiftHeld || unitType[eid] !== UnitType.Drone || commandMode[eid] !== CommandMode.Build);

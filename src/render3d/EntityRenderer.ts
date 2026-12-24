@@ -17,6 +17,8 @@ import {
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
 import { tumorReady } from '../systems/CreepTumorSystem';
 import { isTileVisible } from '../systems/FogSystem';
+import { MOBILE_FORMS } from '../data/mobileStructures';
+import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
 import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
 import { isZergStructure, LANDS_WHEN_ALTERNATE, propModel, SLOW_TURN, structureModel, TURRETED, unitModel } from './entityModels';
@@ -42,6 +44,8 @@ const CORPSE_SINK_SECONDS = 1.2;
 const SWING_LEAD = 0.07;
 /** A unit raises its weapon when its target is this close to its range, in pixels. */
 const READY_MARGIN = TILE_SIZE;
+/** How far the models of flying structures raise themselves, in tiles. */
+const FLIGHT_HEIGHT = 1.7;
 /** A shot out of the fog comes into view this far from its target. */
 const VEIL_TILES = 3;
 /** A visible hit is expected this long after a shot; until then a loss of health does not flash by itself. */
@@ -403,6 +407,8 @@ export class EntityRenderer implements Bodies {
     if (structure) {
       // Scouted structures stay on the map until someone looks again
       if (inSight) this.remembered[eid] = 1;
+      // but not the ones that got up and left
+      if (!inSight && takesMoves(eid)) this.remembered[eid] = 0;
       return this.remembered[eid] === 1;
     }
     if (!inSight) return false;
@@ -457,15 +463,19 @@ export class EntityRenderer implements Bodies {
     const progress = building ? Math.max(0, Math.min(1, buildProgress[eid])) : 1;
     const health = hpMax[eid] > 0 ? hpCurrent[eid] / hpMax[eid] : 1;
     this.noteDamage(eid, ctx.dt);
-    this.remember(eid, model, y);
+    const form = MOBILE_FORMS[type];
+    const up = form !== undefined && takesMoves(eid);
+    const tumor = type === BuildingType.CreepTumor;
+    this.alt[eid] = approach(this.alt[eid], up ? 1 : tumor ? burrowed[eid] : depotLowered[eid], ctx.dt * (form ? 1 / (up ? form.leaveTime : form.settleTime) : tumor ? 0.9 : 2.2));
+    // The models raise themselves; the height here is for rings, bars, shots and clicks
+    const lift = this.flightOf(eid);
+    this.remember(eid, model, y + lift);
     this.noteProduction(ctx, eid);
     if (!onScreen) { this.trackQuietly(eid); return; }
 
-    const tumor = type === BuildingType.CreepTumor;
     const own = ctx.playerFaction === Faction.None || ctx.playerFaction === faction[eid];
     const working = !building && (tumor ? own && tumorReady(eid, ctx.time) : prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0 || addonPending[eid] > 0);
     this.busy[eid] = approach(this.busy[eid], working ? 1 : 0, ctx.dt * 2);
-    this.alt[eid] = approach(this.alt[eid], tumor ? burrowed[eid] : depotLowered[eid], ctx.dt * (tumor ? 0.9 : 2.2));
     this.open[eid] = approach(this.open[eid], this.openUntil[eid] > ctx.time ? 1 : 0, ctx.dt * (this.openUntil[eid] > ctx.time ? 6 : 1.8));
     this.research[eid] = approach(this.research[eid], labResearch[eid] > 0 || prodUnitType[eid] >= UPGRADE_RESEARCH_OFFSET ? 1 : 0, ctx.dt * 2);
     this.larvaBurst[eid] = approach(this.larvaBurst[eid], 0, ctx.dt / BURST_FADE);
@@ -485,7 +495,7 @@ export class EntityRenderer implements Bodies {
     const look = this.resetLook(type === BuildingType.Rock ? Faction.None : faction[eid]);
     this.applyFlash(eid, look);
     if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
-    const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : 0;
+    const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : form && !form.air ? this.crawl(eid, s, up, ctx.dt) : 0;
     const offset = this.models.add(model, s, x, y, z, yaw, look);
     this.release(s, eid, model, offset, x, z);
     if (!building) this.smokeOf(eid, model, offset, ctx.dt);
@@ -507,7 +517,7 @@ export class EntityRenderer implements Bodies {
         this.effects.spark({ x: x + (a === 0 ? edge : a === 1 ? -edge : u), y: y + progress * model.meta.height * 0.95, z: z + (a === 2 ? edge : a === 3 ? -edge : u) });
       }
     } else if (health < 0.67 && type !== BuildingType.Rock) {
-      this.effects.burning(x, y, z, size * 0.5, 1 - health, !zerg, ctx.dt);
+      this.effects.burning(x, y + lift, z, size * 0.5, 1 - health, !zerg, ctx.dt);
     }
     if (type !== BuildingType.Rock) this.decals.add(Decal.Contact, x, z, size * 0.72, 0, 0.75);
     const addonKind = addonType[eid] || addonPending[eid];
@@ -530,6 +540,29 @@ export class EntityRenderer implements Bodies {
       }
     }
     if (isHatchType(type) && !building) this.drawBrood(ctx, eid, x, z);
+  }
+
+  /** How far a flying structure has raised itself. */
+  private flightOf(eid: number): number { return MOBILE_FORMS[buildingType[eid]]?.air ? FLIGHT_HEIGHT * this.alt[eid] : 0; }
+
+  /** Steps and heading of a Crawler on its roots. Rooted ones face the camera like every structure. */
+  private crawl(eid: number, s: AnimState, up: boolean, dt: number): number {
+    const vx = (posX[eid] - this.previousX[eid]) / TILE_SIZE * 60;
+    const vz = (posY[eid] - this.previousY[eid]) / TILE_SIZE * 60;
+    const speed = up ? Math.hypot(vx, vz) : 0;
+    const walking = speed > 0.25 && speed < 40;
+    if (this.alt[eid] === 0) this.yaw[eid] = 0;
+    if (dt > 0) {
+      const step = wrapAngle((walking ? Math.atan2(vx, vz) : up ? this.yaw[eid] : 0) - this.yaw[eid]) * (1 - Math.exp(-dt * 7));
+      this.yaw[eid] = wrapAngle(this.yaw[eid] + step);
+      this.turn[eid] += (Math.max(-4, Math.min(4, step / dt)) - this.turn[eid]) * (1 - Math.exp(-dt * 7));
+      this.move[eid] += ((walking ? 1 : 0) - this.move[eid]) * (1 - Math.exp(-dt * 9));
+      this.stride[eid] = (this.stride[eid] + (walking ? speed * dt : 0)) % 4096;
+    }
+    s.move = Math.min(this.move[eid], this.alt[eid]);
+    s.stride = this.stride[eid];
+    s.turn = this.turn[eid];
+    return this.yaw[eid];
   }
 
   /** Sees a unit finished: its time ran out, while a cancelled one still had some left. And sees an Orbital Command call a scan. */
@@ -1107,7 +1140,7 @@ export class EntityRenderer implements Bodies {
     const seed = ((eid * 73) % 97) / 97;
     const build = buildState[eid] === BuildState.UnderConstruction ? Math.max(0.03, Math.min(1, buildProgress[eid])) : 1;
     const owner = rock ? Faction.None : faction[eid];
-    this.ruins.add(model, x, y, z, this.field.heightAt(x, z), rock ? ((eid * 13) % 4) * (Math.PI / 2) : 0, owner, stuff, width / 2, ctx.time, seed, this.alt[eid], build, isAir[eid] === 1);
+    this.ruins.add(model, x, y - this.flightOf(eid), z, this.field.heightAt(x, z), rock ? ((eid * 13) % 4) * (Math.PI / 2) : MOBILE_FORMS[type]?.air === false ? this.yaw[eid] : 0, owner, stuff, width / 2, ctx.time, seed, this.alt[eid], build, isAir[eid] === 1);
     const kind = addonType[eid] || addonPending[eid];
     const addon = kind > 0 ? propModel(kind === 1 ? 'techLab' : 'reactor') : null;
     if (!addon) return;

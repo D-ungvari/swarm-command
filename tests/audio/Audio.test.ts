@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BuildState, BuildingType, Faction, SiegeMode, UnitType } from '../../src/constants';
+import { Mobility, BuildState, BuildingType, Faction, SiegeMode, UnitType } from '../../src/constants';
 import type { AudioEngine, PlayOptions } from '../../src/audio/AudioEngine';
 import { deathCue, EFFECTS, hasCue, shotFor, structureCue } from '../../src/audio/cues';
 import { Speech } from '../../src/audio/Speech';
 import { WorldEars } from '../../src/audio/WorldEars';
 import { UNIT_DEFS } from '../../src/data/units';
-import { BUILDING, buildState, buildingType, faction, hpCurrent, lastCombatTime, posX, POSITION, siegeMode, UNIT_TYPE, unitType } from '../../src/ecs/components';
+import { isAir, mobility, BUILDING, buildState, buildingType, faction, hpCurrent, lastCombatTime, posX, POSITION, siegeMode, UNIT_TYPE, unitType } from '../../src/ecs/components';
 import { addEntity, createWorld } from '../../src/ecs/world';
 
 /** Units that can't be given orders. */
@@ -112,6 +112,17 @@ describe('WorldEars', () => {
     ears.update(world, 1, Faction.Terran);
     expect(cues()).toEqual([]);
     expect(host.expect).toHaveBeenCalledWith(UnitType.SiegeTank);
+  });
+
+  it('hears a structure lift off and land once each', () => {
+    const { world, ears, depot } = scene();
+    buildState[depot] = BuildState.Complete;
+    ears.update(world, 1, Faction.Terran);
+    for (const [state, air] of [[Mobility.Rising, 0], [Mobility.Loose, 1], [Mobility.Settling, 1], [Mobility.Fixed, 0]]) {
+      mobility[depot] = state; isAir[depot] = air;
+      ears.update(world, 2 + state, Faction.Terran);
+    }
+    expect(cues()).toEqual(['transform-up', 'transform-down']);
   });
 
   it('hears a tank dig in and a structure finish', () => {

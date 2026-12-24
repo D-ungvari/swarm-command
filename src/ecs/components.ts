@@ -281,6 +281,15 @@ export const neuralStunEndTime = new Float32Array(MAX_ENTITIES);
 /** 0 = raised (default), 1 = lowered (walkable) */
 export const depotLowered = new Uint8Array(MAX_ENTITIES);
 
+// ── Structures that fly or walk ──
+/** Mobility: 0 = stands in its place, 1 = lifting off or uprooting, 2 = on the move, 3 = landing or rooting */
+export const mobility = new Uint8Array(MAX_ENTITIES);
+/** gameTime when it is up, or down again */
+export const mobilityUntil = new Float32Array(MAX_ENTITIES);
+/** Tile it is settling on */
+export const landCol = new Uint16Array(MAX_ENTITIES);
+export const landRow = new Uint16Array(MAX_ENTITIES);
+
 // ── Ability: Hellion/Hellbat Transform ──
 /** 0 = Hellion (ranged), 1 = Hellbat (melee) */
 export const hellbatMode = new Uint8Array(MAX_ENTITIES);
@@ -530,6 +539,10 @@ export function resetComponents(eid: number): void {
   neuralEndTime[eid] = 0;
   neuralStunEndTime[eid] = 0;
   depotLowered[eid] = 0;
+  mobility[eid] = 0;
+  mobilityUntil[eid] = 0;
+  landCol[eid] = 0;
+  landRow[eid] = 0;
   addonType[eid] = 0;
   addonPending[eid] = 0;
   addonProgress[eid] = 0;

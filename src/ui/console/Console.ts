@@ -2,9 +2,11 @@ import { volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown
 import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker } from '../../systems/CargoSystem';
-import { expiresAt, tumorReadyAt } from '../../ecs/components';
+import { adrift, takesMoves } from '../../systems/MobileStructures';
+import { MOBILE_FORMS } from '../../data/mobileStructures';
+import { expiresAt, mobility, mobilityUntil, tumorReadyAt } from '../../ecs/components';
 import './console.css';
-import { AddonType, ArmorClass, BuildState, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
+import { AddonType, ArmorClass, BuildState, Faction, isHatchType, Mobility, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
 import { BUILDING_DEFS } from '../../data/buildings';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
@@ -282,7 +284,7 @@ export class Console {
     const focused = state.subgroups[state.focus % Math.max(1, state.subgroups.length)];
     const lead = focused?.ids[0] ?? ids[0] ?? 0;
     const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
-    const key = `${ids.join()}|${state.focus}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}` : ''}`;
+    const key = `${ids.join()}|${state.focus}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]}` : ''}`;
     if (key !== this.bodyKey) {
       const sameUnits = this.bodyKey.split('|')[0] === ids.join();
       if (!sameUnits) this.page = 0;
@@ -304,7 +306,7 @@ export class Console {
     const period = Math.max(0.2, atkCooldown[lead] / 1000);
     const since = state.time - atkLastTime[lead];
     this.studio.portrait(this.portrait, this.subjectOf(world, lead), faction[lead], {
-      alt: siegeMode[lead] === 1 || hellbatMode[lead] === 1 || thorMode[lead] === 1 || (unitType[lead] === UnitType.Viking && isAir[lead] === 0) ? 1 : 0,
+      alt: takesMoves(lead) || siegeMode[lead] === 1 || hellbatMode[lead] === 1 || thorMode[lead] === 1 || (unitType[lead] === UnitType.Viking && isAir[lead] === 0) ? 1 : 0,
       combat: atkLastTime[lead] > 0 && since < 1.5 ? 1 : 0, sinceAttack: atkLastTime[lead] > 0 ? Math.min(99, since) : 99, attackPeriod: period,
       busy: queue.length > 0 ? 1 : 0, health: hpMax[lead] > 0 ? hpCurrent[lead] / hpMax[lead] : 1,
     });
@@ -366,6 +368,15 @@ export class Console {
       const bar = el('div', 'bar work', main);
       const fill = el('i', '', bar);
       this.live.push(() => { sub.textContent = `Under construction, ${Math.floor(buildProgress[eid] * 100)}%`; fill.style.width = `${buildProgress[eid] * 100}%`; });
+      return;
+    }
+    if (adrift(eid)) {
+      const flies = MOBILE_FORMS[buildingType[eid]]?.air;
+      sub.textContent = mobility[eid] === Mobility.Rising ? (flies ? 'Lifting off' : 'Uprooting') : mobility[eid] === Mobility.Settling ? (flies ? 'Landing' : 'Taking root') : flies ? 'In the air' : 'On its roots';
+      if (mobility[eid] === Mobility.Loose) { el('p', 'sel-text', row).textContent = flies ? 'Works again once it has landed.' : 'Works again once it has taken root on creep.'; return; }
+      const fill = el('i', '', el('div', 'bar work', main));
+      const total = mobility[eid] === Mobility.Rising ? MOBILE_FORMS[buildingType[eid]]!.leaveTime : MOBILE_FORMS[buildingType[eid]]!.settleTime;
+      this.live.push((state) => { fill.style.width = `${Math.max(0, Math.min(1, 1 - (mobilityUntil[eid] - state.time) / total)) * 100}%`; });
       return;
     }
     const attached = addonType[eid] === AddonType.TechLab ? 'With Tech Lab' : addonType[eid] === AddonType.Reactor ? 'With Reactor' : 'Structure';

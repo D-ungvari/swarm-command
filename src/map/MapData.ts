@@ -45,7 +45,7 @@ export interface MapData {
   watchtowerPositions: Array<{col: number, row: number}>;
   /** Town hall sites for the top-left player: main, natural, third, ... The other side is mirrored. */
   bases?: TilePos[];
-  /** Tiles under creep tumors: walkable, but closed to building. */
+  /** Tiles under creep tumors and add-ons without a building: walkable, but closed to building. */
   tumors?: Set<number>;
   theme?: TerrainTheme;
   cols: number;

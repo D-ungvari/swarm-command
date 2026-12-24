@@ -1,8 +1,8 @@
-import { AddonType, BuildingType, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { AddonType, BuildingType, CommandMode, Faction, Mobility, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_DEFS } from '../data/techTree';
 import {
-  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, MOVEMENT, movePathIndex, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, mobility, MOVEMENT, movePathIndex, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
@@ -14,7 +14,7 @@ import { cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } 
 import type { PlayerResources } from '../types';
 
 /** Grown out of another structure, never placed. */
-const UPGRADE_ONLY: ReadonlySet<number> = new Set([BuildingType.Lair, BuildingType.Hive, BuildingType.OrbitalCommand, BuildingType.PlanetaryFortress, BuildingType.CreepTumor]);
+const UPGRADE_ONLY: ReadonlySet<number> = new Set([BuildingType.Lair, BuildingType.Hive, BuildingType.OrbitalCommand, BuildingType.PlanetaryFortress, BuildingType.CreepTumor, BuildingType.TechLab, BuildingType.Reactor]);
 
 export type CreateBuilding = (type: BuildingType, owner: Faction, col: number, row: number) => number;
 
@@ -104,7 +104,7 @@ export function besideStructure(worker: number, building: number): boolean {
 /** Pay for an add-on and start its timer. Returns false when the player cannot afford it. */
 export function startAddon(eid: number, addon: AddonType.TechLab | AddonType.Reactor, res: PlayerResources): boolean {
   const def = ADDON_DEFS[addon];
-  if (res.minerals < def.minerals || res.gas < def.gas) return false;
+  if (mobility[eid] !== Mobility.Fixed || res.minerals < def.minerals || res.gas < def.gas) return false;
   res.minerals -= def.minerals;
   res.gas -= def.gas;
   addonPending[eid] = addon;
@@ -174,14 +174,14 @@ export function siteCentre(type: number, col: number, row: number): { x: number;
   return { x: at.x - (def.tileWidth % 2 === 0 ? TILE_SIZE / 2 : 0), y: at.y - (def.tileHeight % 2 === 0 ? TILE_SIZE / 2 : 0) };
 }
 
-/** Walk ground units off a site where a structure has just gone up. */
-function clearFootprint(world: World, worker: number, type: number, col: number, row: number, map: MapData): void {
+/** Walk ground units off a site where a structure has just gone up, come down or taken root. */
+export function clearFootprint(world: World, worker: number, type: number, col: number, row: number, map: MapData): void {
   const def = BUILDING_DEFS[type]!;
   const at = tileToWorld(col, row);
   const halfWidth = (def.tileWidth * TILE_SIZE) / 2;
   const halfHeight = (def.tileHeight * TILE_SIZE) / 2;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (eid === worker || isAir[eid] === 1 || hpCurrent[eid] <= 0 || !hasComponents(world, eid, UNIT_TYPE | MOVEMENT)) continue;
+    if (eid === worker || isAir[eid] === 1 || hpCurrent[eid] <= 0 || !hasComponents(world, eid, MOVEMENT)) continue;
     if (Math.abs(posX[eid] - at.x) > halfWidth || Math.abs(posY[eid] - at.y) > halfHeight) continue;
     const tile = worldToTile(posX[eid], posY[eid]);
     const exit = findNearestWalkableTile(map, tile.col, tile.row);

@@ -1,9 +1,9 @@
 import { hasComponents, type World } from '../ecs/world';
 import {
   BUILDING, POSITION, UNIT_TYPE,
-  buildState, buildingType, cargoCount, faction, hpCurrent, hpMax, loadedInto, posX, posY, siegeMode, unitType,
+  buildState, buildingType, cargoCount, faction, hpCurrent, hpMax, loadedInto, mobility, posX, posY, siegeMode, unitType,
 } from '../ecs/components';
-import { BuildingType, BuildState, MORPH_DEFS, SiegeMode, TILE_SIZE, UnitType } from '../constants';
+import { BuildingType, BuildState, Mobility, MORPH_DEFS, SiegeMode, TILE_SIZE, UnitType } from '../constants';
 import { UNIT_DEFS } from '../data/units';
 
 /** What a unit has cost in minerals and gas altogether, with everything it was morphed from. */
@@ -36,7 +36,7 @@ export function fightingWorth(world: World, eid: number): number {
   if (hasComponents(world, eid, BUILDING)) {
     if (buildState[eid] !== BuildState.Complete) return 0;
     if (buildingType[eid] === BuildingType.Bunker) return cargoCount[eid] * BUNKER_SEAT * health;
-    return (GUNS[buildingType[eid]] ?? 0) * health;
+    return mobility[eid] === Mobility.Fixed ? (GUNS[buildingType[eid]] ?? 0) * health : 0;
   }
   if (!hasComponents(world, eid, UNIT_TYPE | POSITION) || loadedInto[eid] > 0) return 0;
   return PRICES[unitType[eid]] * health * (siegeMode[eid] === SiegeMode.Sieged ? SIEGED : 1);

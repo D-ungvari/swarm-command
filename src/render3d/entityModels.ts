@@ -38,7 +38,8 @@ export function unitModel(type: number): Model | null {
 }
 
 export function structureModel(type: number): Model | null {
-  const factory = type === BuildingType.Rock ? PROP_MODELS.rocks : STRUCTURE_MODELS[type];
+  const prop = type === BuildingType.Rock ? 'rocks' : type === BuildingType.TechLab ? 'techLab' : type === BuildingType.Reactor ? 'reactor' : null;
+  const factory = prop ? PROP_MODELS[prop] : STRUCTURE_MODELS[type];
   return factory ? lit(getModel(factory), STRUCTURE_RIM) : null;
 }
 

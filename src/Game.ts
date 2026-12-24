@@ -12,7 +12,9 @@ import {
 } from './ecs/components';
 import { BUILDING_DEFS } from './data/buildings';
 import { generateMap, spawnRockEntities, tileToWorld, worldToTile, snapToGeyser, playerStart, type MapData, type MapType } from './map/MapData';
+import { MOBILE_FORMS } from './data/mobileStructures';
 import { canPlace, overlapsPlannedSite, siteCentre } from './systems/Construction';
+import { adrift } from './systems/MobileStructures';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
 import { CoachPanel, controlReportHtml, macroReportHtml } from './ui/CoachPanel';
@@ -1442,7 +1444,9 @@ export class Game {
     const mode = this.getInteractionModeController().current;
     switch (mode.kind) {
       case 'command-targeting': return TARGET_HINTS[mode.command];
-      case 'build-placement': return `Place ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. Hold Shift to line up several.`;
+      case 'build-placement':
+        if (mode.settle) return `${MOBILE_FORMS[mode.buildingType]?.air ? 'Land' : 'Root'} the ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. ${MOBILE_FORMS[mode.buildingType]?.air ? 'It needs room.' : 'It needs creep.'}`;
+        return `Place ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. Hold Shift to line up several.`;
       default: return '';
     }
   }
@@ -1480,7 +1484,7 @@ export class Game {
   }
 
   private hasIdleProduction(eid: number): boolean {
-    if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete || queuedCount(eid) > 0) return false;
+    if (!hasComponents(this.world, eid, BUILDING) || buildState[eid] !== BuildState.Complete || adrift(eid) || queuedCount(eid) > 0) return false;
     if ((BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0) === 0 || addonPending[eid] !== 0 || upgradingTo[eid] !== 0) return false;
     return !isHatchType(buildingType[eid]) || larvaCount[eid] > 0;
   }

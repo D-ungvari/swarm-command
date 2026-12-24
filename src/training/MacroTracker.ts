@@ -1,9 +1,9 @@
 import { type World, hasComponents } from '../ecs/world';
 import {
-  BUILDING, UNIT_TYPE, addonPending, addonType, buildState, buildingType, faction, hpCurrent, larvaCount,
+  BUILDING, UNIT_TYPE, addonPending, addonType, buildState, buildingType, faction, hpCurrent, larvaCount, mobility,
   prodUnitType, unitType, upgradingTo, workerState, WORKER, commandMode, energy,
 } from '../ecs/components';
-import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, UnitType, isHatchType, ORBITAL_CALL_COST, isCommandCenter } from '../constants';
+import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, Mobility, UnitType, isHatchType, ORBITAL_CALL_COST, isCommandCenter } from '../constants';
 import type { PlayerResources } from '../types';
 import { addUnitsInProduction, supplyInProduction } from '../systems/ProductionQueue';
 import { researchAt } from '../systems/UpgradeSystem';
@@ -101,7 +101,7 @@ export class MacroTracker {
           this.structures[BuildingType.CommandCenter]++;
           if (energy[eid] >= ORBITAL_CALL_COST) this.energyWasted += dt;
         }
-        if (isCommandCenter(type) && prodUnitType[eid] === 0 && upgradingTo[eid] === 0) this.townHallIdle += dt;
+        if (isCommandCenter(type) && mobility[eid] === Mobility.Fixed && prodUnitType[eid] === 0 && upgradingTo[eid] === 0) this.townHallIdle += dt;
         if (isHatchType(type) && larvaCount[eid] >= LARVA_MAX) this.larvaWasted += dt;
       } else if (hasComponents(world, eid, UNIT_TYPE)) {
         this.units[unitType[eid]]++;

@@ -6,6 +6,7 @@ import { activeScans, type Scan } from '../systems/OrbitalSystem';
 import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { forEachPlannedSite, siteCentre } from '../systems/Construction';
+import { takesMoves } from '../systems/MobileStructures';
 import {
   atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, blowStart, blowTarget, snipeEnd, snipeTarget, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
   fungalLandTime, fungalLandX, fungalLandY, hpCurrent, isAir, isDetector, kd8LandTime, kd8LandX, kd8LandY, lockOnEndTime, lockOnTarget, movePathIndex,
@@ -106,7 +107,7 @@ export class WorldMarkers {
       }
       if (atkRange[eid] > 0) lines.circle(x, z, atkRange[eid] / TILE_SIZE, ATTACK, 0.35, 0.05, 0.7);
       if (isDetector[eid] === 1 && detectionRange[eid] > 0) lines.circle(x, z, detectionRange[eid] / TILE_SIZE, 0x6fd8ff, 0.3, 0.05, 0.7);
-      return;
+      if (!takesMoves(eid)) return;
     }
     if (input.range && unitType[eid] === input.range.unitType) lines.circle(x, z, input.range.range / TILE_SIZE, input.range.color, 0.65, 0.07, 0.6);
     if (unitType[eid] === UnitType.SiegeTank && atkRange[eid] > 9 * TILE_SIZE) lines.circle(x, z, atkRange[eid] / TILE_SIZE, ATTACK, 0.35, 0.05, 0.8);

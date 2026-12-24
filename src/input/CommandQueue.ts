@@ -65,6 +65,10 @@ export const enum CommandType {
   InterferenceMatrix = 60,
   AntiArmorMissile = 61,
   ReturnCargo = 62,
+  /** Lift off or uproot. */
+  LeaveGround = 63,
+  /** Land or take root at a point; `data` is the structure type meant. */
+  Settle = 64,
 }
 
 export interface GameCommand {

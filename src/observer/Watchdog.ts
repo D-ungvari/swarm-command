@@ -1,10 +1,10 @@
-import { BuildingType, BuildState, CommandMode, Faction, MAX_ENTITIES, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { BuildingType, BuildState, CommandMode, Faction, isTownHall, MAX_ENTITIES, Mobility, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { bodyGap } from '../ecs/bodies';
 import {
   ATTACK, atkDamage, atkLastTime, bodyRadius, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, cloaked, commandMode, faction, hpCurrent, isAir, loadedInto,
-  morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, stoppedAt, targetEntity, UNIT_TYPE, unitType, velX, velY,
+  mobility, morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, stoppedAt, targetEntity, UNIT_TYPE, unitType, velX, velY,
   WORKER, workerCarrying, workerState, workerTargetEid,
 } from '../ecs/components';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -95,7 +95,10 @@ export class Watchdog {
     for (let eid = 1; eid < world.nextEid; eid++) {
       if (world.generation[eid] !== this.generation[eid]) this.forget(eid);
       if (hpCurrent[eid] <= 0 || (faction[eid] !== Faction.Terran && faction[eid] !== Faction.Zerg)) continue;
-      if (hasComponents(world, eid, BUILDING)) this.lookAtStructure(eid, time);
+      if (hasComponents(world, eid, BUILDING)) {
+        this.lookAtStructure(eid, time);
+        if (mobility[eid] === Mobility.Loose) this.lookAtUnit(eid, time);
+      }
       else if (hasComponents(world, eid, UNIT_TYPE | MOVEMENT)) this.lookAtUnit(eid, time);
     }
   }
@@ -200,8 +203,10 @@ export class Watchdog {
     const solid = isAir[eid] === 0 && loadedInto[eid] === 0 && map.walkable[tile.row * map.cols + tile.col] !== 1 && !closedByTank(map, tile.row * map.cols + tile.col) && !working;
     this.note('wall', eid, solid, time, facts);
 
+    if (mobility[eid] !== Mobility.Fixed) this.note('forgotten', eid, mode === CommandMode.Idle && !order && still, time, facts);
+
     if (worker) {
-      this.note('idle-worker', eid, !working && mode === CommandMode.Idle && !attacking, time, facts);
+      this.note('idle-worker', eid, !working && mode === CommandMode.Idle && !attacking && !this.waitsForHall(eid), time, facts);
       const load = workerCarrying[eid] > 0 ? 1 : 2;
       const trip = workerState[eid] === WorkerState.Idle || workerState[eid] === WorkerState.Repairing ? 0 : load;
       const same = trip !== 0 && trip === this.progress[eid];
@@ -235,6 +240,17 @@ export class Watchdog {
       if (hasComponents(this.world, other, UNIT_TYPE) && bodyGap(eid, other) <= weaponRange(eid, air) + TILE_SIZE * 0.5) return other;
     }
     return 0;
+  }
+
+  /** Its owner's only town halls are in the air, so there is nowhere to bring anything. */
+  private waitsForHall(eid: number): boolean {
+    let waiting = false;
+    for (let other = 1; other < this.world.nextEid; other++) {
+      if (hpCurrent[other] <= 0 || faction[other] !== faction[eid] || !isTownHall(buildingType[other]) || !hasComponents(this.world, other, BUILDING)) continue;
+      if (mobility[other] === Mobility.Fixed) return false;
+      waiting = true;
+    }
+    return waiting;
   }
 
   private farFromHome(eid: number): boolean {

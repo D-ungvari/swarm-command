@@ -9,7 +9,8 @@ export type InteractionMode =
   | { kind: 'command-targeting'; command: CommandTarget }
   | { kind: 'build-menu'; page: 'build' | 'advanced' }
   | { kind: 'larva' }
-  | { kind: 'build-placement'; buildingType: number }
+  /** `settle`: one of the selected structures goes down there, instead of a new one going up. */
+  | { kind: 'build-placement'; buildingType: number; settle?: boolean }
   | { kind: 'modal'; modal: string };
 
 /** One session's mutually exclusive pointer/keyboard interaction state. */
@@ -50,8 +51,8 @@ export class InteractionModeController {
     if (this.mode.kind !== 'modal') this.mode = { kind: 'normal' };
   }
 
-  enterBuildPlacement(buildingType: number): void {
-    this.mode = { kind: 'build-placement', buildingType };
+  enterBuildPlacement(buildingType: number, settle = false): void {
+    this.mode = { kind: 'build-placement', buildingType, ...(settle ? { settle } : {}) };
   }
 
   returnToBuildMenu(): void {

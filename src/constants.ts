@@ -136,6 +136,9 @@ export const enum BuildingType {
   PlanetaryFortress = 50,
   Bunker = 48,
   CreepTumor = 49,
+  /** An add-on standing by itself, left behind by the structure that built it. */
+  TechLab = 51,
+  Reactor = 52,
 }
 
 /** A Command Center in any of its forms. */
@@ -166,6 +169,18 @@ export const enum AddonType {
   None = 0,
   TechLab = 1,
   Reactor = 2,
+}
+
+// ── Structures that leave their place ──
+export const enum Mobility {
+  /** Standing where it was built, landed or rooted. */
+  Fixed = 0,
+  /** Lifting off or pulling its roots out. */
+  Rising = 1,
+  /** Flying, or walking about on its roots. */
+  Loose = 2,
+  /** Coming down or taking root again; the ground is taken already. */
+  Settling = 3,
 }
 
 // ── Building states ──

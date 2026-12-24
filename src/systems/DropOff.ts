@@ -1,16 +1,16 @@
-import { BuildState, isTownHall, TILE_SIZE } from '../constants';
-import { BUILDING, buildingType, buildState, faction, hpCurrent, POSITION, posX, posY, workerBaseX, workerBaseY } from '../ecs/components';
+import { BuildState, isTownHall, Mobility, TILE_SIZE } from '../constants';
+import { BUILDING, buildingType, buildState, faction, hpCurrent, mobility, POSITION, posX, posY, workerBaseX, workerBaseY } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 
 const LEDGE = TILE_SIZE;
 
-/** Finished town hall of `owner` closest to a point, or 0. */
+/** Finished town hall of `owner` closest to a point, or 0. One in the air takes nothing. */
 function nearestTownHall(world: World, owner: number, x: number, y: number): number {
   let best = 0;
   let bestDistance = Infinity;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, POSITION | BUILDING) || faction[eid] !== owner || !isTownHall(buildingType[eid])) continue;
-    if (buildState[eid] !== BuildState.Complete || hpCurrent[eid] <= 0) continue;
+    if (buildState[eid] !== BuildState.Complete || hpCurrent[eid] <= 0 || mobility[eid] !== Mobility.Fixed) continue;
     const distance = (posX[eid] - x) ** 2 + (posY[eid] - y) ** 2;
     if (distance < bestDistance) { best = eid; bestDistance = distance; }
   }

@@ -12,7 +12,9 @@ import {
   cargoCount, loadedInto,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
-import { clearBuildingTiles, worldToTile } from '../map/MapData';
+import { vacateGround } from '../map/Footprint';
+import { worldToTile } from '../map/MapData';
+import { takesMoves } from './MobileStructures';
 import { BuildingType, BuildState, CommandMode, WorkerState, Faction } from '../constants';
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
@@ -126,8 +128,8 @@ export function deathSystem(
           const idx = tile.row * map.cols + tile.col;
           map.destructibleHP[idx] = 0;
         }
-        if (bType === BuildingType.CreepTumor) map.tumors?.delete(tile.row * map.cols + tile.col);
-        else clearBuildingTiles(map, tile.col, tile.row, bDef.tileWidth, bDef.tileHeight);
+        // One that dies in the air or on foot has given its ground back already
+        if (!takesMoves(eid)) vacateGround(map, bType, tile.col, tile.row);
       }
       // Zerg building destroyed — mark creep for re-spread
       // Release supply

@@ -11,6 +11,10 @@ import { bodyGap } from '../ecs/bodies';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { giveOrder } from '../simulation/AiOrders';
 import { hasCastOrder } from './CastOrders';
+import { unitOrders } from '../simulation/Orders';
+import { ADDON_OFFSET, isAddon, MOBILE_FORMS } from '../data/mobileStructures';
+import { adrift, takesMoves, whyItStays } from './MobileStructures';
+import { lastCombatTime } from '../ecs/components';
 import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
@@ -289,7 +293,7 @@ function aiQueueUnit(
     const bDef = BUILDING_DEFS[buildingType[eid]];
     if (!bDef || !bDef.produces.includes(uType)) continue;
 
-    if (TECHLAB_UNITS.has(uType) && addonType[eid] !== AddonType.TechLab) continue;
+    if (adrift(eid) || (TECHLAB_UNITS.has(uType) && addonType[eid] !== AddonType.TechLab)) continue;
     // One in training at a time, two with a Reactor: money goes to other buildings first
     if (!isHatchType(buildingType[eid]) && queuedCount(eid) >= (addonType[eid] === AddonType.Reactor ? 2 : 1)) continue;
 
@@ -356,7 +360,7 @@ function findMiningBases(world: World): Array<{ eid: number; patches: number; lo
   const bases: Array<{ eid: number; patches: number; load: number }> = [];
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
-    if (buildState[eid] !== BuildState.Complete || !isTownHall(buildingType[eid]) || brain.unsafe.has(eid)) continue;
+    if (buildState[eid] !== BuildState.Complete || !isTownHall(buildingType[eid]) || adrift(eid) || brain.unsafe.has(eid)) continue;
     const patches = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE).length;
     if (patches > 0) bases.push({ eid, patches, load: 0 });
   }
@@ -442,6 +446,7 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
     if (nearest > 0) freed.add(nearest);
   }
 
+  const landing = bases.length === 0 ? landingSite(world) : null;
   const crews = new Map<number, number[]>();
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, WORKER | POSITION)) continue;
@@ -454,6 +459,12 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
     if (refinery > 0) {
       gasWorkerCounts.set(refinery, (gasWorkerCounts.get(refinery) || 0) + 1);
       order(world, CommandType.Move, [eid], { wx: posX[refinery], wy: posY[refinery], targetEid: refinery });
+      continue;
+    }
+
+    // The only base is in the air: walk to where it comes down and wait there
+    if (landing) {
+      if (movePathIndex[eid] < 0 && Math.hypot(posX[eid] - landing.x, posY[eid] - landing.y) > 8 * TILE_SIZE) moveTo(world, [eid], landing.x, landing.y);
       continue;
     }
 
@@ -475,6 +486,17 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
   }
   // One click per base: the order itself spreads a crew over the patches around
   for (const [patch, crew] of crews) order(world, CommandType.Move, crew, { wx: posX[patch], wy: posY[patch], targetEid: patch });
+}
+
+/** Where the last Command Center is about to land, or null while one still stands. */
+function landingSite(world: World): { x: number; y: number } | null {
+  if (brain.currentAIFaction !== Faction.Terran || findTerranCC(world) > 0) return null;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !adrift(eid) || !isTownHall(buildingType[eid]) || !hasComponents(world, eid, BUILDING)) continue;
+    const next = unitOrders(world).active(eid);
+    return next ? { x: next.x, y: next.y } : { x: posX[eid], y: posY[eid] };
+  }
+  return null;
 }
 
 function countAIWorkers(world: World): number {
@@ -508,7 +530,7 @@ function findTerranCC(world: World): number {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION)) continue;
     if (faction[eid] !== Faction.Terran) continue;
-    if (!isCommandCenter(buildingType[eid])) continue;
+    if (!isCommandCenter(buildingType[eid]) || adrift(eid)) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
     return eid;
@@ -667,7 +689,7 @@ function advanceHatchery(world: World, res: PlayerResources, gameTime: number): 
 function runOrbitals(world: World, res: PlayerResources, gameTime: number): boolean {
   let site = 0;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || buildState[eid] !== BuildState.Complete) continue;
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || buildState[eid] !== BuildState.Complete || adrift(eid)) continue;
     if (buildingType[eid] === BuildingType.OrbitalCommand && energy[eid] >= ORBITAL_CALL_COST) {
       const patch = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE)
         .reduce((best, other) => (best === 0 || resourceRemaining[other] > resourceRemaining[best] ? other : best), 0);
@@ -1698,6 +1720,101 @@ function runBunkers(world: World, map: MapData, resources: Record<number, Player
   for (const eid of free) brain.garrisonEids.delete(eid);
 }
 
+/** Below this share of its life, and still under fire, a structure is given up where it stands. */
+const FALLING = 0.35;
+/** An enemy force worth less than this near a landing site does not keep a structure in the air. */
+const NO_THREAT = 60;
+
+const threatened = (world: World, x: number, y: number, tiles = 13): boolean => forceNear(world, brain.enemyFaction, x, y, tiles) > NO_THREAT;
+
+/** Lift off what is about to fall and halls that have nothing left to mine, and set them down again where it is quiet. */
+function runLiftOffs(world: World, map: MapData, gameTime: number): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || !MOBILE_FORMS[buildingType[eid]] || buildState[eid] !== BuildState.Complete) continue;
+    const hall = isTownHall(buildingType[eid]);
+    if (takesMoves(eid)) {
+      if (unitOrders(world).count(eid) === 0) bringDown(world, map, eid, hall);
+      continue;
+    }
+    if (adrift(eid)) continue;
+    const falling = hpCurrent[eid] < hpMax[eid] * FALLING && gameTime - lastCombatTime[eid] < 4 && lastCombatTime[eid] > 0
+      && forceNear(world, brain.enemyFaction, posX[eid], posY[eid], 10) > forceNear(world, brain.currentAIFaction, posX[eid], posY[eid], 12) * 1.5;
+    if (!falling && !(hall && minedOut(world, eid) && nextHallSite(world, map, eid) !== null)) continue;
+    // Whoever is still in training is called off first; the money comes back
+    if (queuedCount(eid) > 0) { if (falling) order(world, CommandType.Cancel, [eid]); } else if (whyItStays(eid) === null) order(world, CommandType.LeaveGround, [eid]);
+  }
+}
+
+/** Neither minerals nor a working gas structure in reach. */
+function minedOut(world: World, hall: number): boolean {
+  if (findNearbyMinerals(world, posX[hall], posY[hall], BASE_MINERAL_RANGE).length > 0) return false;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (buildingType[eid] !== BuildingType.Refinery || hpCurrent[eid] <= 0 || resourceRemaining[eid] <= 0 || !hasComponents(world, eid, BUILDING)) continue;
+    if (Math.hypot(posX[eid] - posX[hall], posY[eid] - posY[hall]) < BASE_MINERAL_RANGE) return false;
+  }
+  return true;
+}
+
+/** The closest quiet base site with minerals on our side of the map, or null. */
+function nextHallSite(world: World, map: MapData, hall: number): TilePos | null {
+  let best: TilePos | null = null;
+  let distance = Infinity;
+  for (const site of [brain.aiBaseTile, ...brain.expansionLocations.slice(0, brain.expansionCount + 1)]) {
+    const at = tileToWorld(site.col, site.row);
+    const away = Math.hypot(at.x - posX[hall], at.y - posY[hall]);
+    if (away >= distance || !canPlace(map, brain.currentAIFaction, buildingType[hall], site.col, site.row) || crossesSite(site.col, site.row, 5, 5)) continue;
+    if (threatened(world, at.x, at.y) || goesDownAt(world, hall, at.x, at.y) || findNearbyMinerals(world, at.x, at.y, BASE_MINERAL_RANGE).length < 3) continue;
+    best = site;
+    distance = away;
+  }
+  return best;
+}
+
+/** Whether another structure of ours is on its way to this very place. */
+function goesDownAt(world: World, except: number, x: number, y: number): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (eid === except || faction[eid] !== brain.currentAIFaction || !takesMoves(eid) || !hasComponents(world, eid, BUILDING)) continue;
+    const next = unitOrders(world).active(eid);
+    if (next?.kind === 'Settle' && Math.hypot(next.x - x, next.y - y) < 5 * TILE_SIZE) return true;
+  }
+  return false;
+}
+
+function bringDown(world: World, map: MapData, eid: number, hall: boolean): void {
+  if (brain.ordered.has(eid)) return;
+  let site = hall ? nextHallSite(world, map, eid) : null;
+  if (!site && !threatened(world, posX[eid], posY[eid])) {
+    site = hall ? null : freeAddon(world, map, eid);
+    const near = findTerranCC(world);
+    const from = worldToTile(posX[near > 0 && !threatened(world, posX[near], posY[near]) ? near : eid], posY[near > 0 && !threatened(world, posX[near], posY[near]) ? near : eid]);
+    const { tileWidth, tileHeight } = BUILDING_DEFS[buildingType[eid]]!;
+    site ??= findOpenSite(map, from.col + (near > 0 ? 7 : 0), from.row, tileWidth, tileHeight);
+  }
+  if (site) {
+    const at = tileToWorld(site.col, site.row);
+    order(world, CommandType.Settle, [eid], { wx: at.x, wy: at.y, data: buildingType[eid] });
+    return;
+  }
+  // Nowhere to land yet: away from whoever drove it off
+  if (!threatened(world, posX[eid], posY[eid])) return;
+  const foe = closestFighter(world, posX[eid], posY[eid], 13);
+  if (foe === 0) return;
+  const angle = Math.atan2(posY[eid] - posY[foe], posX[eid] - posX[foe]);
+  const clamp = (value: number, tiles: number): number => Math.max(3 * TILE_SIZE, Math.min((tiles - 3) * TILE_SIZE, value));
+  moveTo(world, [eid], clamp(posX[eid] + Math.cos(angle) * 8 * TILE_SIZE, map.cols), clamp(posY[eid] + Math.sin(angle) * 8 * TILE_SIZE, map.rows));
+}
+
+/** Where a building would stand to take over an add-on that lost its own. */
+function freeAddon(world: World, map: MapData, eid: number): TilePos | null {
+  for (let addon = 1; addon < world.nextEid; addon++) {
+    if (!isAddon(buildingType[addon]) || faction[addon] !== brain.currentAIFaction || hpCurrent[addon] <= 0 || !hasComponents(world, addon, BUILDING)) continue;
+    const at = worldToTile(posX[addon], posY[addon]);
+    const site = { col: at.col - ADDON_OFFSET.col, row: at.row - ADDON_OFFSET.row };
+    if (canPlace(map, brain.currentAIFaction, buildingType[eid], site.col, site.row) && !threatened(world, posX[addon], posY[addon]) && !goesDownAt(world, eid, tileToWorld(site.col, site.row).x, tileToWorld(site.col, site.row).y)) return site;
+  }
+  return null;
+}
+
 /** Short-lived units fight by themselves and never join an army. */
 const SUMMONED: ReadonlySet<number> = new Set([UnitType.Locust, UnitType.Broodling, UnitType.AutoTurret]);
 
@@ -1836,6 +1953,7 @@ function runTerranAI(
   runMacroManagement(world, map, resources, gameTime);
 
   runBunkers(world, map, resources, gameTime);
+  runLiftOffs(world, map, gameTime);
 
   runSpecialists(world, map, gameTime);
 
@@ -1912,7 +2030,7 @@ function hasIdleProducer(world: World, type: UnitType): boolean {
   if (tech !== undefined && !hasCompletedBuilding(world, brain.currentAIFaction, tech)) return false;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) continue;
-    if (addonPending[eid] > 0 || !BUILDING_DEFS[buildingType[eid]]!.produces.includes(type) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) continue;
+    if (addonPending[eid] > 0 || adrift(eid) || !BUILDING_DEFS[buildingType[eid]]!.produces.includes(type) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) continue;
     if (queuedCount(eid) < (addonType[eid] === AddonType.Reactor ? 2 : 1)) return true;
   }
   return false;
@@ -2461,7 +2579,7 @@ function saveWorkers(world: World, gameTime: number, map: MapData): void {
   noteDangers(world, gameTime);
   const halls: number[] = [];
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !isTownHall(buildingType[eid]) || buildState[eid] !== BuildState.Complete) continue;
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !isTownHall(buildingType[eid]) || buildState[eid] !== BuildState.Complete || adrift(eid)) continue;
     halls.push(eid);
     // Once left, a base stays empty until the enemy is well away from it
     const left = brain.unsafe.has(eid);

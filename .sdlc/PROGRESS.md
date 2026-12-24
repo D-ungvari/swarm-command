@@ -150,3 +150,6 @@ The Zergling is one light red wedge over dark legs and runs with planted feet (s
 
 ## Queen and Viper, round three
 The Queen reads as one line from a broad crown to her eggs, and her healing starts at the pouch under her jaw; the Viper has a trunk, a hooked beak under a hood with sulphur glands, and two broad wings.
+
+## Tech Lab and Widow Mine, round three
+The Tech Lab is a low hall under one long green glass tank with a scanner arch, and no longer looks like a gun; the Widow Mine is a round dome painted like a target with a red light in the middle, burrowed too, and takes 3.2 steps a second instead of 6.

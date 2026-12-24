@@ -2,14 +2,13 @@ import {
   block, clamp01, cylinder, Detail, footAhead, footLift, gem, horn, lathe, ModelBuilder, plate, recoil, ring, S, smooth, sphere, tint,
   type AnimState, type Model, type Placement, type Poses, type Surface, type Vec3,
 } from '../../kit';
-import { skeleton, stubShape } from '../../kit/skeleton';
 import type { BufferGeometry } from 'three';
 import { mound } from '../zerg/anatomy';
 import { swing } from './radial';
 import { along, beam, bolts, box, DARK, fuse, HALF_PI, hide, hull, louvres, MECH, PALE, rod, stage, turned } from './parts';
 
 /** Sensor and warhead glow. */
-const EYE = tint(S.lightRed, 0xff1204, { glow: 0.95, detail: Detail.None });
+const EYE = tint(S.lightRed, 0xe60300, { glow: 0.42, detail: Detail.None });
 const PUPIL = tint(S.lightWarm, 0xffb060, { glow: 2.4 });
 const CORE = tint(S.lightWarm, 0xffa040, { glow: 2.2 });
 /** Small status lamps and joint caps. */
@@ -19,6 +18,9 @@ const DEAD_GLASS = tint(S.glass, 0x2a0806);
 const WARHEAD = tint(S.hazard, 0xc9301a, { rough: 0.4 });
 /** Leg blades: bare steel, worn bright. */
 const BARE = tint(S.hull, 0xc3c8cc, { metal: 0.6, rough: 0.36, wear: 0.7 });
+/** The three rings of the target: warning band, pale lid; the one between carries the team colour. */
+const BAND = tint(S.hazard, 0xf2ae14, { rough: 0.45, wear: 0.3 });
+const LID = tint(S.hull, 0xdfe2de, { metal: 0.1, rough: 0.5, wear: 0.35 });
 const SOIL: Surface = { color: 0x6b5344, metal: 0, rough: 0.95 };
 
 const LEGS = [0, 1, 2, 3] as const;
@@ -30,33 +32,24 @@ const SHINS = LEGS.map((i) => `shin${i}`);
 const SPIKES = LEGS.map((i) => `spike${i}`);
 
 // Leg joints in the plane of the leg: [distance from the body axis, height]
-const HIP = [0.122, 0.195] as const;
-const KNEE = [0.262, 0.335] as const;
-const ANKLE = [0.376, 0.2] as const;
-const FOOT = [0.432, 0] as const;
+const HIP = [0.18, 0.2] as const;
+const KNEE = [0.41, 0.335] as const;
+const ANKLE = [0.47, 0.17] as const;
+const FOOT = [0.5, 0] as const;
 const L1 = Math.hypot(KNEE[0] - HIP[0], KNEE[1] - HIP[1]);
 const L2 = Math.hypot(ANKLE[0] - KNEE[0], ANKLE[1] - KNEE[1]);
 const REST1 = Math.atan2(HIP[1] - KNEE[1], KNEE[0] - HIP[0]);
 const REST2 = Math.atan2(KNEE[1] - ANKLE[1], ANKLE[0] - KNEE[0]);
 
 /** Ground covered in one round of steps, and the share of it a foot stands. */
-const STRIDE = 0.66;
-const STANCE = 0.52;
+const STRIDE = 1.22;
+const STANCE = 0.44;
 /** The renderer runs `stride` on by this much per radian while the mine turns on the spot. */
 const PIVOT = 0.282;
-/** How far the body sinks when it digs in: only the lid stays above the ground. */
-const DEPTH = 0.374;
-const BODY_SCALE = 1.12;
+/** How far the body sinks when it digs in: only the crown of the dome stays above the ground. */
+const DEPTH = 0.36;
 /** The missile is modelled this far from its tube, up and forward in the open, so that the drum does not shade it. */
 const STORE = [0.1, 0.37] as const;
-
-/** Octagonal turned shape with flat faces, one of them toward +Z. */
-function oct(profile: ReadonlyArray<readonly [number, number]>): BufferGeometry {
-  if (skeleton.on) return stubShape(false);
-  const geometry = lathe(profile, 8, true).rotateY(Math.PI / 8);
-  geometry.computeVertexNormals();
-  return geometry;
-}
 
 /**
  * Puts the point of leg `i` on (x, y, z), measured from the body axis and the height the hips are at. `lean` tips the spike: negative
@@ -85,19 +78,18 @@ function placeLeg(p: Poses, i: number, x: number, y: number, z: number, lean: nu
 const noise = (n: number): number => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5; return v - Math.floor(v); };
 
 /**
- * Walking mine: an eight-sided launcher drum with one red eye under a scowling brow and two aerials, carried on four high-kneed legs
- * that end in steel spikes. It scuttles like a crab. Dug in, only the lid of the launcher shows.
+ * Walking mine: a round dome painted like a target, a yellow warning band outside, team colour, a pale lid, and one big red light in the
+ * middle. Four thin high-kneed legs carry it; it scuttles like a crab. Dug in, only the crown of the dome shows, light and all.
  */
 export function widowMine(): Model {
   const b = new ModelBuilder();
   b.part('chassis', [0, HIP[1], 0])
     .part('body', [0, 0.25, 0], 'chassis')
-    .part('lid', [0, 0.392, -0.108], 'body')
-    .part('lamp', [0, 0.43, 0], 'lid')
+    .part('lid', [0, 0.41, -0.185], 'body')
+    .part('lamp', [0, LAMP_Y, 0], 'lid')
     .part('missile', [0, 0.3 + STORE[0], STORE[1]], 'body')
     .part('eye', EYE_AT, 'body')
-    .part('brow', EYE_AT, 'body')
-    .part('aerials', [0, 0.36, -0.06], 'body');
+    .part('brow', EYE_AT, 'body');
   for (const i of LEGS) {
     const at = (j: readonly [number, number]): Vec3 => [SIN[i] * j[0], j[1], COS[i] * j[0]];
     b.part(THIGHS[i], at(HIP), 'chassis').part(SHINS[i], at(KNEE), THIGHS[i]).part(SPIKES[i], at(ANKLE), SHINS[i]);
@@ -107,7 +99,7 @@ export function widowMine(): Model {
   buildLegs(b);
   buildEarth(b);
 
-  return b.build({ height: 0.6, radius: 0.47, muzzles: [{ part: 'body', at: [0, 0.47, 0] }] }, animate);
+  return b.build({ height: 0.5, radius: 0.5, muzzles: [{ part: 'body', at: [0, 0.47, 0] }] }, animate);
 }
 
 function animate(p: Poses, s: AnimState): void {
@@ -136,14 +128,14 @@ function animate(p: Poses, s: AnimState): void {
   // Buried and bored, it lifts the lid a finger's breadth and looks round
   const peekAt = time * 0.17 - Math.floor(time * 0.17);
   const peek = stage(dig, 0.9, 1) * stutter * (peekAt < 0.12 ? Math.sin((peekAt / 0.12) * Math.PI) : 0);
-  p.lid.rx = -2 * open - peek * 0.16;
+  p.lid.rx = -2 * open - peek * 0.13;
   p.lid.ry = peek * Math.sin(time * 5) * 0.1;
-  const breath = 0.86 + 0.14 * Math.sin(s.time * (3 + 9 * s.combat) + s.seed * 6);
-  const glow = Math.max(0.0001, stutter * (breath + flare * 0.9));
+  const breath = 1.04 + 0.05 * Math.sin(s.time * (3 + 9 * s.combat) + s.seed * 6);
+  const glow = Math.max(0.0001, stutter * (breath + flare * 0.7));
   p.lamp.sx = p.lamp.sz = Math.min(1.2, glow);
   p.lamp.sy = Math.min(1.7, glow);
   p.lamp.y = 0.012 * flare;
-  p.eye.sx = p.eye.sy = p.eye.sz = Math.max(0.0001, stutter * (0.94 + breath * 0.06 + flare * 0.12));
+  p.eye.sx = p.eye.sy = p.eye.sz = Math.max(0.0001, stutter * (breath + flare * 0.12));
   const missile = p.missile;
   hide(p, 'missile', firing ? 1 : 0);
   missile.z = -STORE[1];
@@ -151,8 +143,8 @@ function animate(p: Poses, s: AnimState): void {
   const kickBack = recoil(s, 0.4);
 
   // ---- Body
-  // Darting glances: it snaps to a new direction, freezes, snaps again
-  const step = time * 0.85;
+  // Glances: every three seconds it turns to a new direction and freezes there
+  const step = time * 0.33;
   const from = Math.floor(step);
   const dart = step - from;
   const look = noise(from - 1) + (noise(from) - noise(from - 1)) * smooth(dart * 6);
@@ -162,52 +154,47 @@ function animate(p: Poses, s: AnimState): void {
   const drill = Math.sin(clamp01((dig - 0.08) / 0.88) * Math.PI);
   const crouch = stage(dig, 0, 0.16) * (1 - sink);
   const slew = s.turn * 0.05 * (go + turning);
-  const { chassis, body, aerials, brow } = p;
-  chassis.y = -DEPTH * sink - 0.045 * crouch + Math.cos(beat * 2 + 0.6) * 0.012 * (go + turning)
+  const { chassis, body, brow } = p;
+  chassis.y = -DEPTH * sink - 0.045 * crouch + Math.cos(beat * 2 + 0.6) * 0.017 * (go + turning)
     + Math.sin(time * 2.1) * 0.004 * calm - kickBack * 0.045 * (1 - 0.6 * dig) - 0.02 * s.combat * up;
   chassis.x = Math.sin(beat) * 0.012 * go;
   chassis.rz = 0;
-  body.sx = body.sy = body.sz = BODY_SCALE;
   // Runs a little sidelong, now over one shoulder, now over the other
-  body.ry = Math.sin(s.stride * 1.1 + s.seed * 6) * 0.3 * go + Math.sin(beat) * 0.07 * (go + turning) + slew + (look - 0.5) * 1.5 * calm
+  body.ry = Math.sin(s.stride * 1.1 + s.seed * 6) * 0.3 * go + Math.sin(beat) * 0.07 * (go + turning) + slew + (look - 0.5) * 0.9 * calm
     + Math.PI * 2 * sink * stage(dig, 0.1, 0.9) + Math.sin(dig * 70) * 0.06 * drill;
   body.rz = Math.sin(beat + 0.5) * 0.075 * go - s.turn * 0.02 * go + Math.sin(dig * 55) * 0.05 * drill;
-  body.rx = 0.085 * go + Math.cos(beat * 2) * 0.035 * go + (nod * 0.22 + shiver * 0.03) * calm - 0.05 * s.combat * up - kickBack * 0.1 * up;
+  body.rx = 0.085 * go + Math.cos(beat * 2) * 0.035 * go + (nod * 0.12 + shiver * 0.012) * calm - 0.05 * s.combat * up - kickBack * 0.1 * up;
   brow.y = -(0.004 + 0.012 * s.combat + 0.01 * go) * (0.6 + 0.4 * clamp01(s.combat + go)) - (dart > 0.55 && dart < 0.62 ? 0.02 : 0) * calm;
-  // Aerials lag behind everything and quiver after each jerk; underground they are drawn in
-  aerials.y = -0.29 * stage(dig, 0, 0.7);
-  aerials.rx = -0.14 * go + Math.cos(beat * 2 - 1.3) * 0.05 * go + shiver * 0.07 * calm + kickBack * 0.2 * Math.cos(gone * 34) * up;
-  aerials.rz = -Math.sin(beat - 0.7) * 0.07 * go - s.turn * 0.035 + shiver * 0.05 * calm;
 
   // ---- Legs
   // One foot drums on the ground now and then
-  const wait = time * 0.19;
+  const wait = time * 0.08;
   const drummer = Math.floor(noise(Math.floor(wait) + 7) * 4);
-  const drum = (wait - Math.floor(wait)) * 5.2;
+  const drum = (wait - Math.floor(wait)) * 12.4;
   const taps = drum < 0.75 ? Math.abs(Math.sin(drum * 4 * Math.PI)) * Math.sin((drum / 0.75) * Math.PI) * calm : 0;
   const sideways = s.turn < 0 ? -1 : 1;
   const brace = 0.03 * s.combat * up + 0.035 * crouch;
-  const fall = s.death > 0 ? clamp01(s.death * 2.4) : 0;
-  const drop = fall * fall;
-  const curl = s.death > 0 ? smooth((s.death - 0.22) / 0.4) : 0;
+  const give = s.death > 0 ? clamp01(s.death / 0.085) ** 2 : 0;
+  const curl = s.death > 0 ? smooth((s.death - 0.2) / 0.4) : 0;
   for (let i = 0; i < 4; i++) {
     const offset = (i & 1) * 0.5 + (i === 1 || i === 2 ? 0.05 : 0);
     const ahead = footAhead(stride, STRIDE, offset, STANCE);
-    const lift = footLift(stride, STRIDE, offset, STANCE) * (0.1 * go + 0.07 * turning) + (i === drummer ? taps * 0.035 : 0);
+    const lift = footLift(stride, STRIDE, offset, STANCE) * (0.12 * go + 0.07 * turning) + (i === drummer ? taps * 0.035 : 0);
     const round = YAW[i] + (sideways * ahead * turning * 0.75) / PIVOT;
-    let r = FOOT[0] + brace;
+    // No two stand quite alike
+    let r = FOOT[0] + brace + (noise(s.seed * 50 + i) - 0.55) * 0.07 * calm;
     let y = lift;
     // Folding up while it drills: the spikes hold the ground first, then follow the body down
     r += (0.2 - r) * stage(dig, 0.3, 0.95);
     y += (-DEPTH - 0.075 - y) * stage(dig, 0.28, 1);
     // A dead one draws its legs in like a spider
     const late = clamp01(curl * 1.3 - i * 0.09);
-    r += (0.25 + 0.03 * i - r) * late + 0.05 * Math.sin(fall * Math.PI);
-    y += (0.05 + 0.04 * (i & 1)) * late;
+    r += (0.33 + 0.03 * i - r) * late + 0.05 * give;
+    y += (0.03 + 0.03 * (i & 1)) * late;
     const x = Math.sin(round) * r;
     const z = Math.cos(round) * r + ahead * go;
     const far = Math.hypot(x - SIN[i] * HIP[0], z - COS[i] * HIP[0]);
-    const lean = -(far - (FOOT[0] - HIP[0])) * (1.4 - dig) - lift * 2.4 + 1.45 * late;
+    const lean = -(far - (FOOT[0] - HIP[0])) * (1.7 - dig) - lift * 2.4 + 1.45 * late;
     placeLeg(p, i, x - chassis.x, y - chassis.y, z, lean);
   }
 
@@ -229,124 +216,85 @@ function animate(p: Poses, s: AnimState): void {
   }
 
   if (s.death > 0) {
-    // Jumps, comes down on its side; the lid springs open over a dead tube
-    chassis.y = Math.sin(fall * Math.PI) * 0.12 - 0.105 * drop;
-    chassis.rz = 0.42 * drop;
-    chassis.rx = -0.12 * drop;
-    body.ry = 0.5 * drop;
-    p.lid.rx = -1.2 * smooth((fall - 0.4) * 2.5);
-    const dying = fall < 0.8 && Math.sin(s.death * 90) > -0.2 ? 1 - fall * 0.5 : 0.0001;
+    // The legs give way at once and it slams on its belly, bounces over on one side; the lid springs open over a dead tube
+    const roll = clamp01((s.death - 0.085) / 0.32);
+    chassis.y = -0.1 * give + 0.2 * roll * (1 - roll) - 0.06 * roll;
+    chassis.rz = 0.2 * smooth(roll);
+    chassis.rx = -0.12 * roll;
+    body.ry = 0.5 * roll;
+    body.y = -0.03 * smooth((s.death - 0.45) / 0.3);
+    p.lid.rx = -2.4 * smooth((s.death - 0.14) / 0.3) + 0.2 * Math.sin(clamp01((s.death - 0.46) / 0.2) * Math.PI);
+    const dying = s.death < 0.09 ? 1.2 : s.death < 0.3 && Math.sin(s.death * 130) > 0.3 ? 0.5 : 0.0001;
     p.lamp.sx = p.lamp.sy = p.lamp.sz = dying;
     p.eye.sx = p.eye.sy = p.eye.sz = dying;
-    aerials.rx = 0.5 * drop;
-    aerials.rz = -0.3 * drop;
   }
 }
 
-/** Centre of the eye ball socket. */
-const EYE_AT: Vec3 = [0, 0.22, 0.13];
+/** Middle of the watching eye on the front of the dome, and how far it is turned up. */
+const EYE_AT: Vec3 = [0, 0.325, 0.268];
+const EYE_TILT = -0.72;
+/** Foot of the big light in the lid. */
+const LAMP_Y = 0.448;
 
 function buildBody(b: ModelBuilder): void {
-  const around = (n: number, r: number, y: number, offset = 0): Vec3[] =>
-    Array.from({ length: n }, (_, i) => [Math.sin((i / n) * Math.PI * 2 + offset) * r, y, Math.cos((i / n) * Math.PI * 2 + offset) * r]);
+  // Under the dome: drill spike, hub and hip blocks
+  b.add('chassis', lathe([[0, 0.1], [0.08, 0.1], [0.14, 0.13], [0.165, 0.165], [0.165, 0.215], [0.14, 0.235], [0, 0.235]], 14, true), DARK);
+  b.add('chassis', lathe([[0, 0.045], [0.012, 0.05], [0.02, 0.07], [0.034, 0.072], [0.034, 0.082], [0.046, 0.086], [0.046, 0.105], [0, 0.105]], 10, true), PALE);
+  b.add('chassis', fuse(LEGS.map((i) => [block(0.085, 0.06, 0.06, { bevel: 0.01 }), { at: [SIN[i] * 0.16, 0.19, COS[i] * 0.16], rot: [0, YAW[i], 0] as Vec3 }])), MECH);
 
-  // Lower body: drill spike, cone, hip block
-  b.add('chassis', oct([[0, 0.1], [0.05, 0.1], [0.096, 0.13], [0.118, 0.165], [0.118, 0.215], [0.1, 0.232], [0, 0.232]]), MECH);
-  b.add('chassis', lathe([[0, 0.045], [0.012, 0.05], [0.02, 0.07], [0.034, 0.072], [0.034, 0.082], [0.046, 0.086], [0.046, 0.105], [0, 0.105]], 12, true), PALE);
-  b.add('chassis', fuse(LEGS.map((i) => [block(0.074, 0.06, 0.05, { bevel: 0.01 }), { at: [SIN[i] * 0.108, 0.19, COS[i] * 0.108], rot: [0, YAW[i], 0] as Vec3 }])), DARK);
-  b.add('chassis', ring(0.112, 0.007, 16, 6), S.rubber, { at: [0, 0.235, 0] });
+  // Dome: dark bowl, yellow band with black chevrons, team-coloured slope, dark well under the lid
+  b.add('body', lathe([[0.1, 0.222], [0.24, 0.222], [0.3, 0.238], [0.312, 0.25]], 26, true), DARK);
+  b.add('body', lathe([[0.3, 0.232], [0.335, 0.243], [0.343, 0.262], [0.338, 0.302], [0.316, 0.334], [0.3, 0.342]], 26, true), BAND);
+  const chevron = fuse([-1, 1].map((k) => [box(0.034, 0.064, 0.01), { at: [0.011 * k, 0, 0], rot: [0, 0, 0.55] as Vec3 }] as const));
+  b.add('body', fuse(Array.from({ length: 12 }, (_, i) => {
+    const a = ((i + 0.5) / 12) * Math.PI * 2;
+    return [chevron, { at: [Math.sin(a) * 0.335, 0.284, Math.cos(a) * 0.335], rot: [-0.14, a, 0] as Vec3 }] as const;
+  })), BLACK);
+  b.add('body', lathe([[0.31, 0.33], [0.297, 0.347], [0.273, 0.369], [0.24, 0.39], [0.215, 0.4]], 26), S.armor);
+  b.add('body', lathe([[0.222, 0.392], [0.222, 0.406], [0.2, 0.41], [0.19, 0.4], [0.186, 0.34], [0, 0.34]], 22, true), BLACK);
+  // Clamps over the seams of the slope
+  const clamp = hull([[0.2, 0.396], [0.25, 0.378], [0.29, 0.345], [0.304, 0.326], [0.316, 0.336], [0.3, 0.358], [0.254, 0.396], [0.206, 0.416]], 0.042, { bevel: 0.005 });
+  b.add('body', fuse(LEGS.map((i) => [clamp, { rot: [0, YAW[i], 0] as Vec3 }])), PALE);
+  b.add('body', bolts(LEGS.map((i): Vec3 => [SIN[i] * 0.258, 0.396, COS[i] * 0.258]), 0.011, 0.008), DARK);
 
-  // Core and the dark waist the shields hang around
-  b.add('body', oct([[0, 0.236], [0.1, 0.236], [0.112, 0.25], [0.112, 0.33], [0.1, 0.345], [0.07, 0.345]]), DARK);
-  // Collar with a deep launch well
-  b.add('body', oct([[0.1, 0.322], [0.132, 0.33], [0.148, 0.346], [0.148, 0.366], [0.13, 0.386], [0.104, 0.39], [0.092, 0.386], [0.09, 0.376]]), MECH);
-  b.add('body', cylinder(0.092, 0.092, 0.008, 16, 0), BLACK, { at: [0, 0.376, 0] });
-  // Eaves over the hips, and pale clamps between them
-  const eave = hull([[0.104, 0.374], [0.15, 0.352], [0.196, 0.312], [0.206, 0.322], [0.162, 0.374], [0.108, 0.392]], 0.1, { bevel: 0.007, front: 1.3 });
-  const inlay = hull([[0.122, 0.386], [0.156, 0.372], [0.187, 0.342], [0.192, 0.348], [0.16, 0.38], [0.124, 0.393]], 0.05, { bevel: 0.004, front: 1.3 });
-  const corners = (g: BufferGeometry): BufferGeometry => fuse(LEGS.map((i) => [g, { rot: [0, YAW[i], 0] as Vec3 }]));
-  b.add('body', corners(eave), S.armor);
-  b.add('body', corners(inlay), DARK);
-  const clamp = hull([[0.098, 0.376], [0.128, 0.379], [0.15, 0.356], [0.157, 0.362], [0.134, 0.391], [0.1, 0.392]], 0.036, { bevel: 0.004 });
-  b.add('body', fuse(LEGS.map((i) => [clamp, { rot: [0, i * HALF_PI, 0] as Vec3 }])), PALE);
-  b.add('body', bolts(around(8, 0.13, 0.386, 0.32), 0.006, 0.006), PALE);
-  // Struts between waist and collar
-  b.add('body', fuse(LEGS.map((i) => [beam([0, 0.255, 0.108], [0, 0.332, 0.134], 0.02, 0.016, { bevel: 0.003 }), { rot: [0, YAW[i], 0] as Vec3 }])), PALE);
+  // Back: exhaust louvres of the power pack
+  b.add('body', hull([[-0.335, 0.31], [-0.27, 0.345], [-0.225, 0.405], [-0.24, 0.415], [-0.3, 0.385], [-0.345, 0.33]], 0.15, { bevel: 0.008, top: 0.85 }), DARK);
+  b.add('body', fuse([[louvres(0.11, 0.07, 4, 0.016), { at: [0, 0.373, -0.297], rot: [-0.86, 0, 0] }]]), PALE);
 
-  // Front column: heat window, braced hatch, then the eye
-  b.add('body', hull([[0.09, 0.345], [0.132, 0.338], [0.16, 0.262], [0.146, 0.236], [0.09, 0.225]], 0.084, { bevel: 0.007, top: 0.86 }), MECH);
-  const face: Placement = { at: [0, 0.291, 0.1515], rot: [-0.345, 0, 0] };
-  const front = (g: BufferGeometry, s: Surface): void => { b.add('body', fuse([[g, face]]), s); };
-  front(fuse([[block(0.036, 0.034, 0.006, { bevel: 0.002 }), { at: [0, 0.026, 0.001] }]]), AMBER);
-  front(fuse([-0.022, 0.022].map((x) => [block(0.007, 0.044, 0.012, { bevel: 0.002 }), { at: [x, 0.026, 0.002] }] as const)), PALE);
-  front(fuse([[block(0.066, 0.042, 0.01, { bevel: 0.004 }), { at: [0, -0.018, 0] }]]), PALE);
-  front(fuse([[box(0.05, 0.028, 0.008), { at: [0, -0.018, 0.0025] }]]), BLACK);
-  front(fuse([-1, 1].map((s) => [box(0.052, 0.007, 0.008), { at: [0, -0.018, 0.005], rot: [0, 0, 0.5 * s] as Vec3 }] as const)), PALE);
-
-  // The eye bulges out of the chin and looks slightly up, so it shows from the game camera
-  const eye = (g: BufferGeometry, s: Surface): void => { b.add('body', fuse([[g, { at: EYE_AT, rot: [-0.46, 0, 0] }]]), s); };
-  const lit = (g: BufferGeometry, s: Surface): void => { b.add('eye', fuse([[g, { at: EYE_AT, rot: [-0.46, 0, 0] }]]), s); };
-  eye(turned([[0, -0.05], [0.044, -0.05], [0.06, -0.018], [0.06, 0.022], [0.052, 0.036], [0.052, 0.044], [0.043, 0.049], [0.038, 0.036], [0, 0.036]], 18), DARK);
-  eye(turned([[0.0605, -0.008], [0.066, -0.004], [0.066, 0.012], [0.0605, 0.017]], 18), PALE);
-  eye(fuse(Array.from({ length: 8 }, (_, k) => [box(0.016, 0.012, 0.018), { at: [Math.sin(k * 0.785) * 0.057, Math.cos(k * 0.785) * 0.057, 0.032], rot: [0, 0, -k * 0.785] as Vec3 }])), MECH);
-  eye(fuse([[sphere(0.0375, 12), { at: [0, 0, 0.031], scale: [1, 1, 0.5] }]]), DEAD_GLASS);
-  lit(fuse([[sphere(0.0385, 16), { at: [0, 0, 0.032], scale: [1, 1, 0.55] }]]), EYE);
-  eye(turned([[0.026, 0.044], [0.028, 0.0485], [0.024, 0.0505], [0.021, 0.0485]], 16), BLACK);
-  eye(turned([[0.013, 0.05], [0.0145, 0.0535], [0.011, 0.054], [0.009, 0.052]], 12), BLACK);
-  lit(fuse([[sphere(0.0085, 8), { at: [0, 0, 0.0515], scale: [1, 1, 0.5] }]]), PUPIL);
-  eye(fuse([0, 1, 2].map((k) => [box(0.006, 0.015, 0.006), { at: [Math.sin(k * 2.094) * 0.033, Math.cos(k * 2.094) * 0.033, 0.044], rot: [0, 0, -k * 2.094] as Vec3 }])), BLACK);
-
-  // Scowling brow that comes down over the eye
+  // The eye sits in the front of the dome and looks up a little, so it shows from the game camera
+  const eye = (g: BufferGeometry, s: Surface): void => { b.add('body', fuse([[g, { at: EYE_AT, rot: [EYE_TILT, 0, 0] }]]), s); };
+  const lit = (g: BufferGeometry, s: Surface): void => { b.add('eye', fuse([[g, { at: EYE_AT, rot: [EYE_TILT, 0, 0] }]]), s); };
+  eye(turned([[0, -0.03], [0.06, -0.03], [0.07, -0.01], [0.07, 0.022], [0.06, 0.036], [0.05, 0.036], [0.045, 0.026], [0, 0.026]], 16), DARK);
+  eye(turned([[0.0705, 0.0], [0.076, 0.004], [0.076, 0.016], [0.0705, 0.02]], 16), PALE);
+  eye(fuse([[sphere(0.044, 10), { at: [0, 0, 0.022], scale: [1, 1, 0.5] }]]), DEAD_GLASS);
+  lit(fuse([[sphere(0.045, 14), { at: [0, 0, 0.023], scale: [1, 1, 0.55] }]]), EYE);
+  lit(fuse([[sphere(0.012, 8), { at: [0, 0, 0.044], scale: [1, 1, 0.5] }]]), PUPIL);
+  eye(fuse([0, 1, 2].map((k) => [box(0.007, 0.02, 0.006), { at: [Math.sin(k * 2.094) * 0.038, Math.cos(k * 2.094) * 0.038, 0.04], rot: [0, 0, -k * 2.094] as Vec3 }])), BLACK);
+  // Scowling brow that comes down over it
   b.add('brow', fuse([[fuse([
-    [plate([[0, 0.022], [0.056, 0.042], [0.05, 0.062], [0.024, 0.078], [-0.024, 0.078], [-0.05, 0.062], [-0.056, 0.042]], 0.03, 0.005), { at: [0, 0, 0.05] }],
-  ]), { at: EYE_AT, rot: [-0.46, 0, 0] }]]), S.armor);
-  b.add('brow', fuse([[fuse([[box(0.05, 0.007, 0.004), { at: [0, 0.06, 0.066] }]]), { at: EYE_AT, rot: [-0.46, 0, 0] }]]), S.hazard);
-
-  // Side drums: stabiliser wheels with a warning ring
-  const drum = (g: BufferGeometry, s: Surface): void => { b.add('body', fuse([[g, { at: [0.1, 0.268, 0], rot: [0, HALF_PI, 0] }]]), s, {}, true); };
-  drum(turned([[0, 0], [0.048, 0], [0.052, 0.012], [0.052, 0.04], [0.044, 0.052], [0.03, 0.052], [0.026, 0.044], [0, 0.044]], 16), DARK);
-  drum(turned([[0.0525, 0.014], [0.057, 0.018], [0.057, 0.036], [0.0525, 0.04]], 16), S.hazard);
-  drum(turned([[0, 0.042], [0.021, 0.042], [0.021, 0.05], [0.015, 0.054], [0, 0.054]], 12), AMBER);
-  drum(fuse(Array.from({ length: 4 }, (_, k) => [box(0.01, 0.03, 0.008), { at: [Math.sin(k * HALF_PI) * 0.036, Math.cos(k * HALF_PI) * 0.036, 0.052], rot: [0, 0, -k * HALF_PI] as Vec3 }])), PALE);
-
-  // Back: power pack with louvres, filler and two hoses
-  b.add('body', hull([[-0.2, 0.225], [-0.09, 0.215], [-0.09, 0.345], [-0.15, 0.342], [-0.2, 0.3]], 0.094, { bevel: 0.009, top: 0.9 }), S.armorDark);
-  b.add('body', fuse([[louvres(0.066, 0.056, 4, 0.016), { at: [0, 0.262, -0.203], rot: [-HALF_PI, 0, 0] }]]), PALE);
-  b.add('body', fuse([[louvres(0.06, 0.04, 3, 0.012), { at: [0, 0.325, -0.176], rot: [-0.7, 0, 0] }]]), DARK);
-  b.add('body', fuse([-0.026, 0.026].map((x) => [cylinder(0.011, 0.014, 0.05, 10, 0.003), { at: [x, 0.212, -0.17] }] as const)), DARK);
-  b.add('body', horn([[0.045, 0.3, -0.17], [0.085, 0.312, -0.15], [0.108, 0.29, -0.09], [0.1, 0.27, -0.04]], 0.0085, 0.0085, 7, 12), S.rubber, {}, true);
-  b.add('body', horn([[0.03, 0.235, 0.14], [0.075, 0.232, 0.135], [0.1, 0.25, 0.09], [0.098, 0.262, 0.04]], 0.007, 0.007, 7, 12), S.rubber, {}, true);
-
-  // Aerials: two tall tapering fins behind the collar
-  b.add('body', block(0.036, 0.075, 0.062, { bevel: 0.008, taper: [0.85, 0.9] }), DARK, { at: [0.122, 0.352, -0.088], rot: [-0.1, -0.5, 0.0] }, true);
-  const fin = hull([[-0.032, 0.0], [0.03, 0.0], [0.026, 0.07], [0.012, 0.2], [-0.008, 0.215], [-0.018, 0.2], [-0.036, 0.05]], 0.026, { bevel: 0.005, top: 0.55 });
-  const tilt: Placement = { at: [0.123, 0.372, -0.092], rot: [-0.12, -0.5, -0.1] };
-  const aerial = (g: BufferGeometry, s: Surface): void => { b.add('aerials', fuse([[g, tilt]]), s, {}, true); };
-  aerial(fin, S.armor);
-  aerial(hull([[-0.024, 0.02], [0.021, 0.02], [0.018, 0.07], [0.008, 0.165], [-0.012, 0.165], [-0.027, 0.05]], 0.034, { bevel: 0.003, top: 0.6 }), S.armorDark);
-  aerial(fuse([[block(0.017, 0.034, 0.024, { bevel: 0.004, taper: [0.7, 0.7] }), { at: [0, 0.222, -0.004] }]]), PALE);
-  aerial(fuse([[cylinder(0.0035, 0.0045, 0.05, 6, 0), { at: [0, 0.255, -0.004] }]]), DARK);
-  aerial(fuse([[block(0.038, 0.022, 0.012, { bevel: 0.003 }), { at: [0, 0.045, 0.004] }]]), AMBER);
+    [plate([[0, 0.02], [0.064, 0.044], [0.06, 0.066], [0.03, 0.082], [-0.03, 0.082], [-0.06, 0.066], [-0.064, 0.044]], 0.03, 0.005), { at: [0, 0, 0.034] }],
+  ]), { at: EYE_AT, rot: [EYE_TILT, 0, 0] }]]), PALE);
 }
 
 function buildLid(b: ModelBuilder): void {
-  b.add('lid', oct([[0, 0.386], [0.1, 0.386], [0.113, 0.391], [0.113, 0.4], [0.098, 0.413], [0.06, 0.422], [0, 0.424]]), MECH);
-  // Four painted leaves with dark gaps between them
-  const leaf = hull([[0.046, 0.418], [0.098, 0.408], [0.112, 0.396], [0.12, 0.401], [0.104, 0.42], [0.048, 0.431]], 0.052, { bevel: 0.004, front: 1.75 });
-  b.add('lid', fuse(LEGS.map((i) => [leaf, { rot: [0, i * HALF_PI, 0] as Vec3 }])), S.armor);
-  b.add('lid', fuse(LEGS.map((i) => [box(0.014, 0.012, 0.046), { at: [SIN[i] * 0.088, 0.416, COS[i] * 0.088], rot: [0.2, YAW[i], 0] as Vec3 }])), S.hazard);
-  // Lens in its bezel; the glass stays when the light is out
-  b.add('lid', lathe([[0.041, 0.42], [0.054, 0.422], [0.056, 0.43], [0.052, 0.439], [0.042, 0.441], [0.04, 0.432]], 16, true), DARK);
-  b.add('lid', sphere(0.04, 12), DEAD_GLASS, { at: [0, 0.427, 0], scale: [1, 0.5, 1] });
-  b.add('lamp', sphere(0.041, 16), EYE, { at: [0, 0.428, 0], scale: [1, 0.58, 1] });
-  b.add('lamp', sphere(0.013, 8), PUPIL, { at: [0, 0.447, 0], scale: [1, 0.6, 1] });
-  // Hinge at the back and the pins that catch the lid at the front
-  b.add('lid', fuse([-0.03, 0.03].map((x) => [beam([x, 0.396, -0.118], [x, 0.41, -0.085], 0.018, 0.014, { bevel: 0.003 })] as const)), PALE);
-  b.add('body', cylinder(0.009, 0.009, 0.1, 8, 0), DARK, { at: [0, 0.394, -0.12], rot: [0, 0, HALF_PI] });
+  // Pale round lid, the brightest thing in a Terran army, with the red light in a dark bezel
+  b.add('lid', lathe([[0, 0.398], [0.188, 0.398], [0.196, 0.406], [0.196, 0.416], [0.184, 0.424]], 24, true), DARK);
+  b.add('lid', lathe([[0.19, 0.416], [0.17, 0.434], [0.135, 0.447], [0.1, 0.453], [0, 0.453]], 24), LID);
+  b.add('lid', fuse(LEGS.map((i) => [box(0.012, 0.012, 0.06), { at: [Math.sin(i * HALF_PI) * 0.153, 0.439, Math.cos(i * HALF_PI) * 0.153], rot: [0.36, i * HALF_PI, 0] as Vec3 }])), BLACK);
+  b.add('lid', lathe([[0.112, 0.446], [0.116, 0.458], [0.11, 0.467], [0.098, 0.469], [0.093, 0.456]], 20, true), BLACK);
+  // The glass stays when the light is out
+  b.add('lid', sphere(0.094, 16), DEAD_GLASS, { at: [0, LAMP_Y, 0], scale: [1, 0.42, 1] });
+  b.add('lamp', lathe([[0.103, 0], [0.097, 0.018], [0.08, 0.033], [0.055, 0.044], [0.028, 0.05], [0, 0.0515]], 18), EYE, { at: [0, LAMP_Y, 0] });
+  b.add('lamp', sphere(0.02, 8), PUPIL, { at: [0, LAMP_Y + 0.043, 0], scale: [1, 0.4, 1] });
+  // Hinge at the back
+  b.add('lid', fuse([-0.045, 0.045].map((x) => [beam([x, 0.41, -0.2], [x, 0.43, -0.15], 0.026, 0.016, { bevel: 0.003 })] as const)), MECH);
+  b.add('body', cylinder(0.012, 0.012, 0.15, 8, 0), DARK, { at: [0, 0.41, -0.2], rot: [0, 0, HALF_PI] });
   // Underside, seen while it stands open
-  b.add('lid', cylinder(0.082, 0.082, 0.008, 8, 0), MECH, { at: [0, 0.383, 0] });
-  b.add('lid', cylinder(0.05, 0.05, 0.004, 12, 0), WARHEAD, { at: [0, 0.378, 0] });
-  b.add('lid', fuse([0, 1].map((k) => [box(0.14, 0.006, 0.014), { at: [0, 0.379, 0], rot: [0, HALF_PI * k + 0.78, 0] as Vec3 }])), PALE);
+  b.add('lid', cylinder(0.17, 0.17, 0.008, 16, 0), MECH, { at: [0, 0.396, 0] });
+  b.add('lid', cylinder(0.1, 0.1, 0.004, 14, 0), WARHEAD, { at: [0, 0.391, 0] });
+  b.add('lid', fuse([0, 1].map((k) => [box(0.27, 0.006, 0.022), { at: [0, 0.392, 0], rot: [0, HALF_PI * k + 0.78, 0] as Vec3 }])), PALE);
+  // Launch tube in the middle of the well
+  b.add('body', lathe([[0.07, 0.335], [0.07, 0.37], [0.056, 0.374], [0.052, 0.34]], 14, true), MECH);
 
   // Missile, hidden in the drum until the lid opens
   const round = (g: BufferGeometry, s: Surface, y = 0): void => { b.add('missile', g, s, { at: [0, y + STORE[0], STORE[1]] }); };
@@ -374,9 +322,8 @@ function buildLegs(b: ModelBuilder): void {
   add(THIGHS, cylinder(0.034, 0.04, 0.07, 12, 0.006).translate(0, HIP[1], HIP[0]), DARK);
   add(THIGHS, beam(at(HIP), at(KNEE), 0.05, 0.05, { bevel: 0.01 }), MECH);
   const thigh = along(at(HIP), at(KNEE));
-  add(THIGHS, fuse([[hull([[0.012, 0.02], [0.17, 0.018], [0.198, 0.026], [0.178, 0.05], [0.09, 0.064], [0.03, 0.05]], 0.084, { bevel: 0.008, top: 0.5 }), thigh]]), S.armor);
-  add(THIGHS, fuse([[hull([[0.05, 0.05], [0.11, 0.056], [0.105, 0.069], [0.06, 0.066]], 0.03, { bevel: 0.003 }), thigh]]), S.hazard);
-  add(THIGHS, fuse([-1, 1].map((s) => [box(0.006, 0.02, 0.075), { ...along(at([HIP[0] + 0.05, HIP[1] + 0.05], s * 0.027), at([KNEE[0], KNEE[1]], s * 0.027)) }] as const)), DARK);
+  add(THIGHS, fuse([[hull([[0.1, 0.02], [0.23, 0.018], [0.266, 0.026], [0.244, 0.048], [0.17, 0.058], [0.11, 0.044]], 0.078, { bevel: 0.008, top: 0.5 }), thigh]]), S.armor);
+  add(THIGHS, fuse([-1, 1].map((s) => [box(0.006, 0.02, 0.09), { ...along(at([HIP[0] + 0.1, HIP[1] + 0.055], s * 0.027), at([KNEE[0], KNEE[1]], s * 0.027)) }] as const)), DARK);
   add(THIGHS, rod([0, HIP[1] - 0.022, HIP[0] + 0.03], [0, KNEE[1] - 0.075, KNEE[0] - 0.02], 0.013, 8), DARK);
   add(THIGHS, rod([0, KNEE[1] - 0.095, KNEE[0] - 0.045], [0, KNEE[1] - 0.036, KNEE[0] + 0.012], 0.007, 6), PALE);
 
@@ -386,7 +333,7 @@ function buildLegs(b: ModelBuilder): void {
   add(SHINS, fuse([[block(0.042, 0.044, L2, { bevel: 0.009, taper: [0.9, 1] }), { ...shin, at: [0, (KNEE[1] + ANKLE[1]) / 2, (KNEE[0] + ANKLE[0]) / 2] }]]), MECH);
   add(SHINS, fuse([[hull([[-0.045, 0.026], [-0.02, 0.042], [0.03, 0.045], [0.12, 0.034], [0.158, 0.02], [0.15, 0.012], [0.03, 0.02], [-0.03, 0.016]], 0.07, { bevel: 0.007, top: 0.62, front: 0.72 }), shin]]), PALE);
   add(SHINS, fuse([[hull([[0.03, 0.043], [0.105, 0.034], [0.1, 0.042], [0.035, 0.051]], 0.034, { bevel: 0.003, front: 0.8 }), shin]]), S.armor);
-  add(SHINS, horn([[0.02, KNEE[1] - 0.03, KNEE[0] - 0.008], [0.024, 0.262, 0.286], [0.018, 0.21, 0.35]], 0.007, 0.007, 6, 6), S.rubber);
+  add(SHINS, horn([[0.02, KNEE[1] - 0.03, KNEE[0] - 0.014], [0.026, 0.255, 0.418], [0.018, 0.19, 0.452]], 0.007, 0.007, 6, 6), S.rubber);
 
   // Spike: ankle, socket, then a four-edged lance down to the point
   joint(SPIKES, ANKLE, 0.025, 0.052);
@@ -406,13 +353,13 @@ function buildLegs(b: ModelBuilder): void {
 
 /** Thrown clods rest under the ground like the heap, so that they never shade the live pose. */
 function buildEarth(b: ModelBuilder): void {
-  mound(b, 0.265, 0.05);
+  mound(b, 0.37, 0.05);
   for (const [part, from] of [['sprayA', 0], ['sprayB', 20]] as const) {
     b.part(part, [0, -0.2, 0]);
     b.add(part, fuse(Array.from({ length: 11 }, (_, k) => {
       const n = from + k;
       const a = (k / 11) * Math.PI * 2 + noise(n) * 0.5;
-      const r = 0.2 + noise(n + 3) * 0.14;
+      const r = 0.26 + noise(n + 3) * 0.16;
       return [gem(0.011 + noise(n + 5) * 0.02), {
         at: [Math.sin(a) * r, -0.2 + noise(n + 9) * 0.1, Math.cos(a) * r], rot: [n, n * 2, 0] as Vec3, scale: [1, 0.7, 1.3] as Vec3,
       }] as const;

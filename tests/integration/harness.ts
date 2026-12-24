@@ -10,4 +10,5 @@ export const integrationTestFiles = [
   'tests/integration/orders.test.ts',
   'tests/integration/order-lifecycle.test.ts',
   'tests/integration/economy-calibration.test.ts',
+  'tests/integration/cast-reach.test.ts',
 ] as const;

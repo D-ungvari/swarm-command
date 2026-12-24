@@ -2,7 +2,7 @@ import { rooted } from '../systems/SpecialistSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto } from '../ecs/components';
-import { AddonType, BuildState, BuildingType, Faction, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
+import { AddonType, BuildState, BuildingType, Faction, isHatchType, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
@@ -235,10 +235,26 @@ export class CommandGateway {
         return target > 0 && hasComponents(this.world, target, BUILDING) ? target : undefined;
       }
       case CommandType.Transfuse:
-        return findFriendlyAt(this.world, wx, wy, playerFaction) || undefined;
+        return findFriendlyAt(this.world, wx, wy, playerFaction) || findFriendlyBuildingAt(this.world, wx, wy, playerFaction) || undefined;
+      case CommandType.ViperConsume:
+        return findFriendlyBuildingAt(this.world, wx, wy, playerFaction) || undefined;
+      case CommandType.InjectLarva:
+        return this.nearestHatchery(wx, wy, playerFaction) || undefined;
       default:
         return undefined;
     }
+  }
+
+  /** The hatchery clicked on. A click beside one still means that one. */
+  private nearestHatchery(wx: number, wy: number, owner: Faction): number {
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (!hasComponents(this.world, eid, BUILDING) || faction[eid] !== owner || hpCurrent[eid] <= 0 || buildState[eid] !== BuildState.Complete || !isHatchType(buildingType[eid])) continue;
+      const distance = (posX[eid] - wx) ** 2 + (posY[eid] - wy) ** 2;
+      if (distance < bestDistance) { bestDistance = distance; best = eid; }
+    }
+    return best;
   }
 
   /** Validate once at the authoritative tick, preserving accepted sequence order. */

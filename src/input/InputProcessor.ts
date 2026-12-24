@@ -2,6 +2,7 @@ import { getHotkeyLayout } from './hotkeyLayout';
 import { rooted } from '../systems/SpecialistSystem';
 import { ANTI_ARMOR, AUTO_TURRET, INTERFERENCE, LOCUST } from '../constants';
 import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
+import { hasCastOrder } from '../systems/CastOrders';
 import { isTumor, tumorReady } from '../systems/CreepTumorSystem';
 import { canBoard } from '../systems/CargoSystem';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
@@ -413,7 +414,9 @@ export class InputProcessor {
       if (now !== undefined && cooldown !== undefined && atkLastTime[eid] > 0 && atkLastTime[eid] + cooldown > now) { refusal ??= 'on-cooldown'; continue; }
       // Calls from orbit reach everywhere, so spend from the fullest
       const distance = cast.structure !== undefined ? -energy[eid] : (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
-      if (distance < bestDistance) { bestDistance = distance; best = eid; }
+      // Two quick clicks send two casters, not the same one twice
+      const cost = hasCastOrder(this.world, eid) ? distance + 1e12 : distance;
+      if (cost < bestDistance) { bestDistance = cost; best = eid; }
     }
     if (best === 0 && refusal) this.onRefused?.(refusal);
     return best;

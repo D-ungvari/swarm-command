@@ -6,34 +6,15 @@ import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralN
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
 import { resolveCastRange } from './CastOrders';
 import {
-  ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE,
-  posX, posY, selected, moveTargetX, moveTargetY, hpMax,
-  setPath, pathLengths, faction, movePathIndex, unitType, velX, velY,
-  targetEntity, commandMode,
-  stimEndTime, hpCurrent, moveSpeed, atkCooldown,
-  siegeMode, siegeTransitionEnd,
-  workerState, resourceType, resourceRemaining,
-  rallyX, rallyY, buildState, buildingType, prodUnitType, prodProgress, prodTimeTotal,
-  addonPending, addonType, plannedBuilding, plannedCol, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal,
-  cloaked, burrowed,
-  energy, injectQueue, injectTimer, larvaCount,
-  isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg, bonusVsTag,
-  atkLastTime,
-  bileLandTime, bileLandX, bileLandY,
-  fungalLandTime, fungalLandX, fungalLandY,
-  kd8LandTime, kd8LandX, kd8LandY,
-  depotLowered,
-  
-  lockOnTarget, lockOnEndTime,
-  thorMode,
-  hellbatMode,
-  renderWidth, renderHeight, atkSplash,
-  blindingCloudEndTime,
-  parasiticBombEndTime, parasiticBombCasterFaction,
-  neuralTarget, neuralEndTime, neuralStunEndTime,
-  morphTarget, morphProgress, morphTimeTotal,
-  cargoCount,
-  jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
+  ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX,
+  moveTargetY, hpMax, setPath, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
+  moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
+  buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
+  burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
+  bonusVsTag, atkLastTime, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
+  depotLowered, lockOnTarget, lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, blindingCloudEndTime,
+  parasiticBombEndTime, parasiticBombCasterFaction, neuralTarget, neuralEndTime, neuralStunEndTime, morphTarget, morphProgress,
+  morphTimeTotal, cargoCount, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { canPlace, inBuildRange, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -212,18 +193,7 @@ export function commandSystem(
           if (hpCurrent[qEid] <= 0) continue;
           if (energy[qEid] < INJECT_LARVA_COST) continue;
           // The hatchery clicked on, or else the nearest one
-          let best = 0, bestDist = Infinity;
-          const myFac = faction[qEid];
-          const refX = cmd.wx ?? posX[qEid];
-          const refY = cmd.wy ?? posY[qEid];
-          for (let eid = 1; eid < world.nextEid; eid++) {
-            if (!hasComponents(world, eid, BUILDING)) continue;
-            if (faction[eid] !== myFac) continue;
-            if (!isHatchType(buildingType[eid])) continue;
-            if (buildState[eid] !== BuildState.Complete) continue;
-            const d = (posX[eid] - refX) ** 2 + (posY[eid] - refY) ** 2;
-            if (d < bestDist) { bestDist = d; best = eid; }
-          }
+          const best = pickTarget(world, cmd, qEid, BUILDING, Infinity, (eid) => faction[eid] === faction[qEid] && isHatchType(buildingType[eid]) && buildState[eid] === BuildState.Complete);
           if (best === 0) continue;
           energy[qEid] -= INJECT_LARVA_COST;
           if (injectTimer[best] > 0) { injectQueue[best]++; continue; }
@@ -242,37 +212,9 @@ export function commandSystem(
           if (hpCurrent[eid] <= 0) continue;
           // Use atkLastTime for cooldown tracking (reuse existing field)
           if (atkLastTime[eid] + YAMATO_COOLDOWN > gameTime) continue;
-          // Find enemy nearest to click position (or nearest to caster if no click)
           const myFac = faction[eid];
-          const yamatoRefX = cmd.wx ?? posX[eid];
-          const yamatoRefY = cmd.wy ?? posY[eid];
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | UNIT_TYPE | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 &&
-                !(isAir[other] === 1 && !canTargetAir[eid]) && !(isAir[other] === 0 && !canTargetGround[eid]) &&
-                dx * dx + dy * dy <= YAMATO_RANGE * YAMATO_RANGE;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | UNIT_TYPE)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            if (isAir[other] === 1 && !canTargetAir[eid]) continue;
-            if (isAir[other] === 0 && !canTargetGround[eid]) continue;
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > YAMATO_RANGE * YAMATO_RANGE) continue;
-            const dx = posX[other] - yamatoRefX;
-            const dy = posY[other] - yamatoRefY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, YAMATO_RANGE, (other) =>
+            faction[other] !== myFac && faction[other] !== 0 && (isAir[other] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1);
           if (bestTgt === 0) continue;
           atkLastTime[eid] = gameTime;
           hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - YAMATO_DAMAGE);
@@ -361,44 +303,13 @@ export function commandSystem(
         if (!cmd.units) break;
         const ABDUCT_RANGE = 9 * TILE_SIZE;
         const ABDUCT_ENERGY_COST = 75;
-        const abductClickX = cmd.wx;
-        const abductClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Viper) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < ABDUCT_ENERGY_COST) continue;
-          // Find enemy nearest to click position within range
           const myFac = faction[eid];
-          let tgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 &&
-                dx * dx + dy * dy <= ABDUCT_RANGE * ABDUCT_RANGE;
-            })
-            : 0;
-          if (cmd.targetEid === undefined && abductClickX !== undefined && abductClickY !== undefined) {
-            let bestDist = Infinity;
-            for (let other = 1; other < world.nextEid; other++) {
-              if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-              if (faction[other] === myFac || faction[other] === 0) continue;
-              if (hpCurrent[other] <= 0) continue;
-              const dxR = posX[other] - posX[eid];
-              const dyR = posY[other] - posY[eid];
-              if (dxR * dxR + dyR * dyR > ABDUCT_RANGE * ABDUCT_RANGE) continue;
-              const dx = posX[other] - abductClickX;
-              const dy = posY[other] - abductClickY;
-              const distSq = dx * dx + dy * dy;
-              if (distSq < bestDist) { bestDist = distSq; tgt = other; }
-            }
-          } else if (cmd.targetEid === undefined) {
-            tgt = targetEntity[eid]; // fallback: use existing target
-          }
-          if (tgt < 1) continue;
-          if (hpCurrent[tgt] <= 0) continue;
-          const adx = posX[tgt] - posX[eid];
-          const ady = posY[tgt] - posY[eid];
-          if (adx * adx + ady * ady > ABDUCT_RANGE * ABDUCT_RANGE) continue;
+          const tgt = pickTarget(world, cmd, eid, POSITION | HEALTH, ABDUCT_RANGE, (other) => faction[other] !== myFac && faction[other] !== 0);
+          if (tgt === 0) continue;
           energy[eid] -= ABDUCT_ENERGY_COST;
           // Teleport target next to the Viper
           posX[tgt] = posX[eid] + 2 * TILE_SIZE;
@@ -478,43 +389,12 @@ export function commandSystem(
       case CommandType.ParasiticBomb: {
         if (!cmd.units) break;
         const PB_RANGE_PX = PARASITIC_BOMB_RANGE * TILE_SIZE;
-        const pbClickX = cmd.wx;
-        const pbClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Viper) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < PARASITIC_BOMB_COST) continue;
           const myFac = faction[eid];
-          // Find enemy AIR unit nearest to click position within cast range
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 && isAir[other] === 1 &&
-                dx * dx + dy * dy <= PB_RANGE_PX * PB_RANGE_PX;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            if (isAir[other] !== 1) continue; // air only
-            // Must be within cast range of the Viper
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > PB_RANGE_PX * PB_RANGE_PX) continue;
-            // Pick closest to click position
-            const refX = pbClickX ?? posX[eid];
-            const refY = pbClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, PB_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0 && isAir[other] === 1);
           if (bestTgt === 0) continue;
           energy[eid] -= PARASITIC_BOMB_COST;
           parasiticBombEndTime[bestTgt] = gameTime + PARASITIC_BOMB_DURATION;
@@ -528,31 +408,13 @@ export function commandSystem(
       case CommandType.ViperConsume: {
         if (!cmd.units) break;
         const CONSUME_RANGE_PX = VIPER_CONSUME_RANGE * TILE_SIZE;
-        const consumeClickX = cmd.wx;
-        const consumeClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Viper) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] >= 200) continue; // already full energy
           const myFac = faction[eid];
-          // Find friendly building nearest to click within range
-          let bestTgt = 0;
-          let bestDist = Infinity;
-          for (let other = 1; other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | HEALTH | BUILDING)) continue;
-            if (faction[other] !== myFac) continue;
-            if (hpCurrent[other] <= 0) continue;
-            if (hpCurrent[other] <= VIPER_CONSUME_HP_COST) continue; // building must survive
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > CONSUME_RANGE_PX * CONSUME_RANGE_PX) continue;
-            const refX = consumeClickX ?? posX[eid];
-            const refY = consumeClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) { bestDist = distSq; bestTgt = other; }
-          }
+          // The structure must survive the drain
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH | BUILDING, CONSUME_RANGE_PX, (other) => faction[other] === myFac && hpCurrent[other] > VIPER_CONSUME_HP_COST);
           if (bestTgt === 0) continue;
           // Drain HP from building, restore energy to Viper
           hpCurrent[bestTgt] -= VIPER_CONSUME_HP_COST;
@@ -566,43 +428,12 @@ export function commandSystem(
       case CommandType.Snipe: {
         if (!cmd.units) break;
         const SNIPE_RANGE_PX = SNIPE_RANGE * TILE_SIZE;
-        // If click position provided, find enemy nearest to click; else auto-target nearest to caster
-        const snipeClickX = cmd.wx;
-        const snipeClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Ghost) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < SNIPE_ENERGY_COST) continue;
           const myFac = faction[eid];
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | UNIT_TYPE | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 &&
-                dx * dx + dy * dy <= SNIPE_RANGE_PX * SNIPE_RANGE_PX;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | UNIT_TYPE)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            // SC2 LotV Steady Targeting hits all unit types (biological + mechanical)
-            // Must be in range of the Ghost
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > SNIPE_RANGE_PX * SNIPE_RANGE_PX) continue;
-            // Pick closest to click position (or closest to caster if no click)
-            const refX = snipeClickX ?? posX[eid];
-            const refY = snipeClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | UNIT_TYPE | HEALTH, SNIPE_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
           if (bestTgt === 0) continue;
           energy[eid] -= SNIPE_ENERGY_COST;
           hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - SNIPE_DAMAGE);
@@ -629,41 +460,12 @@ export function commandSystem(
       case CommandType.Transfuse: {
         if (!cmd.units) break;
         const TRANSFUSE_RANGE_PX = TRANSFUSE_RANGE * TILE_SIZE;
-        const transClickX = cmd.wx;
-        const transClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Queen) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (energy[eid] < TRANSFUSE_ENERGY_COST) continue;
           const myFac = faction[eid];
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return other !== eid && faction[other] === myFac && hpCurrent[other] < hpMax[other] &&
-                dx * dx + dy * dy <= TRANSFUSE_RANGE_PX * TRANSFUSE_RANGE_PX;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (other === eid) continue;
-            if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-            if (faction[other] !== myFac) continue;
-            if (hpCurrent[other] <= 0) continue;
-            if (hpCurrent[other] >= hpMax[other]) continue;
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > TRANSFUSE_RANGE_PX * TRANSFUSE_RANGE_PX) continue;
-            const refX = transClickX ?? posX[eid];
-            const refY = transClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, TRANSFUSE_RANGE_PX, (other) => other !== eid && faction[other] === myFac && hpCurrent[other] < hpMax[other]);
           if (bestTgt === 0) continue;
           energy[eid] -= TRANSFUSE_ENERGY_COST;
           hpCurrent[bestTgt] = Math.min(hpMax[bestTgt], hpCurrent[bestTgt] + TRANSFUSE_HEAL);
@@ -676,41 +478,11 @@ export function commandSystem(
       case CommandType.CausticSpray: {
         if (!cmd.units) break;
         const CAUSTIC_RANGE_PX = CAUSTIC_SPRAY_RANGE * TILE_SIZE;
-        const sprayClickX = cmd.wx;
-        const sprayClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Corruptor) continue;
           if (hpCurrent[eid] <= 0) continue;
-          // Find enemy building nearest to click position within range
           const myFac = faction[eid];
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | HEALTH | BUILDING, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 &&
-                dx * dx + dy * dy <= CAUSTIC_RANGE_PX * CAUSTIC_RANGE_PX;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | HEALTH | BUILDING)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            // Must be in range of the Corruptor
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > CAUSTIC_RANGE_PX * CAUSTIC_RANGE_PX) continue;
-            // Pick closest to click position
-            const refX = sprayClickX ?? posX[eid];
-            const refY = sprayClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH | BUILDING, CAUSTIC_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
           if (bestTgt === 0) continue;
           // Start channeling: set target, stop movement
           setOrderRelationship(world, 'caustic', eid, bestTgt);
@@ -727,8 +499,6 @@ export function commandSystem(
       case CommandType.LockOn: {
         if (!cmd.units) break;
         const LOCKON_RANGE_PX = LOCKON_RANGE * TILE_SIZE;
-        const lockOnClickX = cmd.wx;
-        const lockOnClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Cyclone) continue;
           if (hpCurrent[eid] <= 0) continue;
@@ -737,34 +507,7 @@ export function commandSystem(
           // Already locked on? Skip
           if (lockOnTarget[eid] >= 0) continue;
           const myFac = faction[eid];
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | UNIT_TYPE | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 &&
-                dx * dx + dy * dy <= LOCKON_RANGE_PX * LOCKON_RANGE_PX;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | UNIT_TYPE)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            // Must be in activation range of the Cyclone
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > LOCKON_RANGE_PX * LOCKON_RANGE_PX) continue;
-            // Pick closest to click position
-            const refX = lockOnClickX ?? posX[eid];
-            const refY = lockOnClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | UNIT_TYPE | HEALTH, LOCKON_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
           if (bestTgt === 0) continue;
           setOrderRelationship(world, 'lock-on', eid, bestTgt);
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
@@ -778,8 +521,6 @@ export function commandSystem(
       case CommandType.NeuralParasite: {
         if (!cmd.units) break;
         const NP_RANGE_PX = NEURAL_PARASITE_RANGE * TILE_SIZE;
-        const npClickX = cmd.wx;
-        const npClickY = cmd.wy;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Infestor) continue;
           if (hpCurrent[eid] <= 0) continue;
@@ -787,35 +528,7 @@ export function commandSystem(
           // Already channeling? Skip
           if (neuralTarget[eid] >= 0) continue;
           const myFac = faction[eid];
-          // Find enemy nearest to click position within cast range
-          let bestTgt = cmd.targetEid !== undefined
-            ? capturedTarget(world, cmd, POSITION | HEALTH, (other) => {
-              const dx = posX[other] - posX[eid];
-              const dy = posY[other] - posY[eid];
-              return faction[other] !== myFac && faction[other] !== 0 &&
-                dx * dx + dy * dy <= NP_RANGE_PX * NP_RANGE_PX;
-            })
-            : 0;
-          let bestDist = Infinity;
-          for (let other = 1; cmd.targetEid === undefined && other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            // Must be within cast range of the Infestor
-            const dxR = posX[other] - posX[eid];
-            const dyR = posY[other] - posY[eid];
-            if (dxR * dxR + dyR * dyR > NP_RANGE_PX * NP_RANGE_PX) continue;
-            // Pick closest to click position
-            const refX = npClickX ?? posX[eid];
-            const refY = npClickY ?? posY[eid];
-            const dx = posX[other] - refX;
-            const dy = posY[other] - refY;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < bestDist) {
-              bestDist = distSq;
-              bestTgt = other;
-            }
-          }
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, NP_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
           if (bestTgt === 0) continue;
           // Start channel: deduct energy, set neural state, stop Infestor movement
           energy[eid] -= NEURAL_PARASITE_COST;
@@ -1154,7 +867,7 @@ export function commandSystem(
             commandMode[eid] = CommandMode.Gather;
             targetEntity[eid] = -1;
             const bldTile = worldToTile(posX[friendlyBuilding], posY[friendlyBuilding]);
-            const walkable = findNearestWalkableTile(map, bldTile.col, bldTile.row);
+            const walkable = findNearestWalkableTile(map, bldTile.col, bldTile.row, worldToTile(posX[eid], posY[eid]));
             if (walkable) {
               const startTile = worldToTile(posX[eid], posY[eid]);
               const tilePath = findPath(map, startTile.col, startTile.row, walkable.col, walkable.row);
@@ -1261,6 +974,25 @@ function capturedTarget(
   if (eid === undefined || eid <= 0 || !hasComponents(world, eid, required) || !predicate(eid)) return 0;
   if (hasComponents(world, eid, HEALTH) && hpCurrent[eid] <= 0) return 0;
   return eid;
+}
+
+/**
+ * Target of a cast: the one captured when the order was given, or else the candidate closest to the click.
+ * Reach is edge to edge, the same rule the approach in CastOrders walks by.
+ */
+function pickTarget(world: World, command: GameCommand, caster: number, required: number, reach: number, suits: (eid: number) => boolean): number {
+  const fits = (eid: number): boolean => suits(eid) && bodyGap(caster, eid) <= reach;
+  if (command.targetEid !== undefined) return capturedTarget(world, command, required, fits);
+  const x = command.wx ?? posX[caster];
+  const y = command.wy ?? posY[caster];
+  let best = 0;
+  let bestDistance = Infinity;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, required) || hpCurrent[eid] <= 0 || !fits(eid)) continue;
+    const distance = (posX[eid] - x) ** 2 + (posY[eid] - y) ** 2;
+    if (distance < bestDistance) { bestDistance = distance; best = eid; }
+  }
+  return best;
 }
 
 function emitCommandPing(events: SimulationEventSink | undefined, x: number, y: number, color: number, time: number): void {
@@ -1496,7 +1228,7 @@ function executeBuildPlacement(
 
 /** Walk there first; the site is checked and paid for on arrival. */
 function walkToSite(world: World, builder: number, type: BuildingType, col: number, row: number, map: MapData): void {
-  const stand = findNearestWalkableTile(map, col, row) ?? { col, row };
+  const stand = findNearestWalkableTile(map, col, row, worldToTile(posX[builder], posY[builder])) ?? { col, row };
   const at = tileToWorld(stand.col, stand.row);
   issuePathCommand(world, [builder], at.x, at.y, map, CommandMode.Move);
   commandMode[builder] = CommandMode.Build;
@@ -1550,7 +1282,7 @@ function gatherFrom(world: World, worker: number, target: number, map: MapData):
   commandMode[worker] = CommandMode.Gather;
   targetEntity[worker] = -1;
   const goal = worldToTile(posX[target], posY[target]);
-  const walkable = findNearestWalkableTile(map, goal.col, goal.row);
+  const walkable = findNearestWalkableTile(map, goal.col, goal.row, worldToTile(posX[worker], posY[worker]));
   if (!walkable) return;
   const start = worldToTile(posX[worker], posY[worker]);
   const path = findPath(map, start.col, start.row, walkable.col, walkable.row);
@@ -1786,7 +1518,7 @@ export function issuePathCommand(
   let mainEndTile = worldToTile(tx, ty);
   if (mainEndTile.col >= 0 && mainEndTile.col < map.cols && mainEndTile.row >= 0 && mainEndTile.row < map.rows) {
     if (map.walkable[mainEndTile.row * map.cols + mainEndTile.col] !== 1) {
-      const walkable = findNearestWalkableTile(map, mainEndTile.col, mainEndTile.row);
+      const walkable = findNearestWalkableTile(map, mainEndTile.col, mainEndTile.row, worldToTile(centreX, centreY));
       if (walkable) {
         mainEndTile = walkable;
         const wp = tileToWorld(mainEndTile.col, mainEndTile.row);

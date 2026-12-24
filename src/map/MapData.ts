@@ -178,10 +178,11 @@ export function getResourceTiles(map: MapData): Array<{ col: number; row: number
 }
 
 /** Find nearest walkable tile to a given (possibly unwalkable) tile */
-export function findNearestWalkableTile(map: MapData, col: number, row: number): { col: number; row: number } | null {
+export function findNearestWalkableTile(map: MapData, col: number, row: number, from?: { col: number; row: number }): { col: number; row: number } | null {
   if (col >= 0 && col < map.cols && row >= 0 && row < map.rows && map.walkable[row * map.cols + col] === 1) {
     return { col, row };
   }
+  if (from) return nearSideTile(map, col, row, from);
   // BFS in expanding rings — check orthogonal (closer) before diagonal at each radius
   for (let radius = 1; radius <= 5; radius++) {
     // Orthogonal neighbors first (distance = radius tiles)
@@ -208,6 +209,24 @@ export function findNearestWalkableTile(map: MapData, col: number, row: number):
     }
   }
   return null;
+}
+
+/** Open tile closest to the edge of whatever blocks a spot, on the walker's own side. */
+function nearSideTile(map: MapData, col: number, row: number, from: { col: number; row: number }): { col: number; row: number } | null {
+  let best: { col: number; row: number } | null = null;
+  let bestCost = Infinity;
+  for (let radius = 1; radius <= 10 && radius <= bestCost + 1; radius++) {
+    for (let r = Math.max(0, row - radius); r <= Math.min(map.rows - 1, row + radius); r++) {
+      const edge = r === row - radius || r === row + radius;
+      for (let c = col - radius; c <= col + radius; c += edge ? 1 : radius * 2) {
+        if (c < 0 || c >= map.cols || map.walkable[r * map.cols + c] !== 1) continue;
+        // Structures are square, so rings count in steps of the larger axis; then the shorter walk wins
+        const cost = radius + Math.hypot(c - from.col, r - from.row) * 1e-3;
+        if (cost < bestCost) { bestCost = cost; best = { col: c, row: r }; }
+      }
+    }
+  }
+  return best;
 }
 
 /** Check if a building footprint contains a gas geyser tile (for Refinery placement) */

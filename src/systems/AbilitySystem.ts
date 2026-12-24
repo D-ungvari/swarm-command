@@ -520,8 +520,8 @@ function processFungalGrowth(world: World, gameTime: number, events?: Simulation
 
 /** Caustic Spray: Corruptor channels DPS against a single enemy building */
 function processCausticSpray(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
-  const rangePx = CAUSTIC_SPRAY_RANGE * TILE_SIZE;
-  const rangeSq = rangePx * rangePx;
+  // Half a tile of grace, so standing exactly at the edge does not cut the stream
+  const reach = (CAUSTIC_SPRAY_RANGE + 0.5) * TILE_SIZE;
   const dmg = CAUSTIC_SPRAY_DPS * dt;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -538,9 +538,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
     }
 
     // Range check
-    const dx = posX[tgt] - posX[eid];
-    const dy = posY[tgt] - posY[eid];
-    if (dx * dx + dy * dy > rangeSq) {
+    if (bodyGap(eid, tgt) > reach) {
       setOrderRelationship(world, 'caustic', eid, -1);
       continue;
     }
@@ -571,7 +569,6 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
 /** Cyclone Lock-On: channeled damage over time while allowing movement. Breaks on range or death. */
 function processLockOn(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   const BREAK_RANGE_PX = LOCKON_BREAK_RANGE * TILE_SIZE;
-  const BREAK_RANGE_SQ = BREAK_RANGE_PX * BREAK_RANGE_PX;
   const DPS = LOCKON_TOTAL_DAMAGE / LOCKON_DURATION;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -601,9 +598,7 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
     }
 
     // Range check — break if target is more than 15 tiles away
-    const dx = posX[tgt] - posX[eid];
-    const dy = posY[tgt] - posY[eid];
-    if (dx * dx + dy * dy > BREAK_RANGE_SQ) {
+    if (bodyGap(eid, tgt) > BREAK_RANGE_PX) {
       setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
       continue;
@@ -693,7 +688,6 @@ function processParasiticBomb(world: World, dt: number, gameTime: number, events
 /** Neural Parasite: Infestor channels on an enemy, stunning it. Channel breaks on death, movement, range, or expiry. */
 function processNeuralParasite(world: World, gameTime: number): void {
   const BREAK_RANGE_PX = (NEURAL_PARASITE_RANGE + 2) * TILE_SIZE; // 11 tiles break range
-  const BREAK_RANGE_SQ = BREAK_RANGE_PX * BREAK_RANGE_PX;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Infestor) continue;
@@ -715,11 +709,7 @@ function processNeuralParasite(world: World, gameTime: number): void {
     if (!shouldBreak && gameTime >= neuralEndTime[eid]) shouldBreak = true;
 
     // Range check — break if target is more than 11 tiles away
-    if (!shouldBreak) {
-      const dx = posX[tgt] - posX[eid];
-      const dy = posY[tgt] - posY[eid];
-      if (dx * dx + dy * dy > BREAK_RANGE_SQ) shouldBreak = true;
-    }
+    if (!shouldBreak && bodyGap(eid, tgt) > BREAK_RANGE_PX) shouldBreak = true;
 
     if (shouldBreak) {
       // End the stun immediately on the victim (if victim exists and is alive)

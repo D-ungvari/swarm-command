@@ -3,7 +3,8 @@ import {
   BLINDING_CLOUD_RANGE, CAUSTIC_SPRAY_RANGE, CommandMode, EMP_RANGE, KD8_RANGE, LOCKON_RANGE, NEURAL_PARASITE_RANGE, PARASITIC_BOMB_RANGE,
   ANTI_ARMOR, AUTO_TURRET, DEFENDER_ZONE, INTERFERENCE, SNIPE_RANGE, TILE_SIZE, TRANSFUSE_RANGE, VIPER_CONSUME_RANGE,
 } from '../constants';
-import { BUILDING, commandMode, hpCurrent, movePathIndex, posX, posY, renderWidth, velX, velY } from '../ecs/components';
+import { BUILDING, commandMode, hpCurrent, movePathIndex, posX, posY, velX, velY } from '../ecs/components';
+import { bodyGap } from '../ecs/bodies';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { unitOrders } from '../simulation/Orders';
@@ -51,16 +52,29 @@ const queuedByWorld = new WeakMap<World, Map<number, { command: GameCommand; tar
 /** The unit that has to close the distance: passengers walk to their transport, casters to their target. */
 const moverOf = (command: GameCommand): number => (command.type === CommandType.LoadTransport ? command.data ?? command.targetEid ?? 0 : command.units?.[0] ?? 0);
 
-function destination(world: World, command: GameCommand, target: EntityRef | null): { x: number; y: number; reach: number } | null {
-  const range = CAST_RANGE[command.type]! * TILE_SIZE;
+/** Where the cast has to happen, or null once its target is gone. */
+function destination(world: World, command: GameCommand, target: EntityRef | null): { x: number; y: number; eid: number } | null {
   if (target) {
     const eid = resolveEntityRef(world, target);
-    if (eid === null || hpCurrent[eid] <= 0) return null;
-    // Melee-range casts on a structure happen at its edge
-    const body = hasComponents(world, eid, BUILDING) && range <= 2 * TILE_SIZE ? renderWidth[eid] / 2 : 0;
-    return { x: posX[eid], y: posY[eid], reach: range + body };
+    return eid === null || hpCurrent[eid] <= 0 ? null : { x: posX[eid], y: posY[eid], eid };
   }
-  return command.wx === undefined || command.wy === undefined ? null : { x: command.wx, y: command.wy, reach: range };
+  return command.wx === undefined || command.wy === undefined ? null : { x: command.wx, y: command.wy, eid: 0 };
+}
+
+/** Reach runs edge to edge against a target, as weapons do; a spot on the ground counts from the middle. */
+function inReach(type: CommandType, mover: number, at: { x: number; y: number; eid: number }, slack = 0): boolean {
+  const gap = at.eid > 0 ? bodyGap(mover, at.eid) : Math.hypot(at.x - posX[mover], at.y - posY[mover]);
+  return gap <= CAST_RANGE[type]! * TILE_SIZE + slack;
+}
+
+/** Whether a unit has a cast on its way, walking up to it or queued behind other orders. */
+export function hasCastOrder(world: World, eid: number): boolean {
+  return pendingByWorld.get(world)?.has(eid) === true || queuedByWorld.get(world)?.has(eid) === true;
+}
+
+/** Casts still waiting for their caster to get there, for tools that look for stuck units. */
+export function pendingCast(world: World, eid: number): CommandType | undefined {
+  return pendingByWorld.get(world)?.get(eid)?.command.type;
 }
 
 function approach(world: World, eid: number, at: { x: number; y: number }, walk: Walk): string | null {
@@ -102,7 +116,7 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
     }
     waiting.delete(mover);
     const at = destination(world, command, target);
-    if (!at || Math.hypot(at.x - posX[mover], at.y - posY[mover]) <= at.reach) { pending.delete(mover); return command; }
+    if (!at || inReach(command.type, mover, at)) { pending.delete(mover); return command; }
     const orderToken = approach(world, mover, at, walk);
     if (orderToken === null) return command;
     pending.set(mover, { command, target, orderToken, repathAt: gameTime + REPATH_SECONDS });
@@ -114,12 +128,12 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
       // Arriving ends the walking order too; from there a last range check decides
       const at = hpCurrent[mover] > 0 && unitOrders(world).count(mover) === 0 && commandMode[mover] === CommandMode.Idle ? destination(world, cast.command, cast.target) : null;
       pending.delete(mover);
-      if (at && Math.hypot(at.x - posX[mover], at.y - posY[mover]) <= at.reach + TILE_SIZE / 2) out.push(cast.command);
+      if (at && inReach(cast.command.type, mover, at, TILE_SIZE / 2)) out.push(cast.command);
       continue;
     }
     const at = destination(world, cast.command, cast.target);
     if (!at) { pending.delete(mover); unitOrders(world).clear(mover); movePathIndex[mover] = -1; commandMode[mover] = CommandMode.Idle; continue; }
-    if (Math.hypot(at.x - posX[mover], at.y - posY[mover]) <= at.reach) {
+    if (inReach(cast.command.type, mover, at)) {
       pending.delete(mover);
       unitOrders(world).clear(mover);
       movePathIndex[mover] = -1;
@@ -138,7 +152,7 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
     if (list.length === 0) waiting.delete(mover);
     const at = destination(world, next.command, next.target);
     if (!at) continue;
-    if (Math.hypot(at.x - posX[mover], at.y - posY[mover]) <= at.reach) { out.push(next.command); continue; }
+    if (inReach(next.command.type, mover, at)) { out.push(next.command); continue; }
     const orderToken = approach(world, mover, at, walk);
     if (orderToken !== null) casts.set(mover, { ...next, orderToken, repathAt: gameTime + REPATH_SECONDS });
   }

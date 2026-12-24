@@ -110,7 +110,7 @@ export function activateOrderRoute(world: World, eid: number, map: MapData, x?: 
   const from = worldToTile(posX[eid], posY[eid]);
   let to = worldToTile(goalX, goalY);
   if (to.col >= 0 && to.col < map.cols && to.row >= 0 && to.row < map.rows && map.walkable[to.row * map.cols + to.col] !== 1) {
-    const nearest = findNearestWalkableTile(map, to.col, to.row);
+    const nearest = findNearestWalkableTile(map, to.col, to.row, from);
     if (nearest) to = nearest;
   }
   const tilePath = from.col === to.col && from.row === to.row ? [[to.col, to.row] as [number, number]] : findPath(map, from.col, from.row, to.col, to.row);
@@ -124,7 +124,7 @@ export function activateOrderRoute(world: World, eid: number, map: MapData, x?: 
     const last = path[path.length - 1];
     const tile = worldToTile(last[0], last[1]);
     if (tile.col >= 0 && tile.col < map.cols && tile.row >= 0 && tile.row < map.rows && map.walkable[tile.row * map.cols + tile.col] !== 1) {
-      const nearest = findNearestWalkableTile(map, tile.col, tile.row);
+      const nearest = findNearestWalkableTile(map, tile.col, tile.row, from);
       if (nearest) {
         const point = tileToWorld(nearest.col, nearest.row);
         path[path.length - 1] = [point.x, point.y];

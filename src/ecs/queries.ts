@@ -53,7 +53,7 @@ export function findEnemyAt(world: World, wx: number, wy: number, myFaction: Fac
   let closestDist = Infinity;
 
   spatialHash.ensureBuilt(world);
-  const candidates = spatialHash.queryRadius(wx, wy, 32);
+  const candidates = spatialHash.queryRadius(wx, wy, MAX_BODY_REACH);
   for (const eid of candidates) {
     if (!hasComponents(world, eid, bits)) continue;
     if (faction[eid] === myFaction || faction[eid] === 0) continue;
@@ -262,7 +262,8 @@ export function findBuildingAt(world: World, wx: number, wy: number, bType: Buil
   let closestDist = Infinity;
 
   spatialHash.ensureBuilt(world);
-  const candidates = spatialHash.queryRadius(wx, wy, 32);
+  // Entries are filed by their centre, which lies up to half a structure away from the click
+  const candidates = spatialHash.queryRadius(wx, wy, MAX_BODY_REACH);
   for (const eid of candidates) {
     if (!hasComponents(world, eid, bits)) continue;
     if (buildingType[eid] !== bType) continue;

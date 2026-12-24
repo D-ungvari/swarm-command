@@ -1067,6 +1067,8 @@ class Brain {
   /** The Overlord over the enemy base, and whether it is on its way out. */
   flyingScout = 0;
   scoutLeft = false;
+  /** Overlord -> the place in overlordPosts it watches. */
+  readonly overlordPost = new Map<number, number>();
   /** Enemy Barracks and Factories that were seen. */
   readonly knownBarracks = new Set<number>();
   /** Bases whose workers were sent away, with the time until which they stay away. */
@@ -1924,6 +1926,7 @@ registerEntityLifecycleCleanup((_world, eid) => {
     mind.knownBarracks.delete(eid);
     if (mind.flyingScout === eid) mind.flyingScout = -1;
     mind.unsafe.delete(eid);
+    mind.overlordPost.delete(eid);
   }
 });
 
@@ -2132,6 +2135,7 @@ function think(
   // Scouting (APM-gated)
   if (gameTime - brain.lastScoutSendTime > SCOUT_INTERVAL && brain.scoutEids.size < 2 && spendAPM(APM_COST_SCOUT)) sendScout(world, gameTime);
   flyScout(world, gameTime);
+  if (brain.currentAIFaction === Faction.Zerg) postOverlords(world, map);
   keepScouting(world);
 
   holdTowers(world, map, brain.armyEids);
@@ -2730,6 +2734,50 @@ function flyScout(world: World, gameTime: number): void {
   brain.scoutLeft = leave;
   const share = (leave ? 26 : 5) * TILE_SIZE / way;
   moveTo(world, [eid], enemy.x + (home.x - enemy.x) * share, enemy.y + (home.y - enemy.y) * share);
+}
+
+/** Rings of six round the first bases, after a look-out at each way in. */
+const OVERLORDS_ROUND_A_BASE = 6;
+const BASES_WITH_OVERLORDS = 4;
+
+/** Where the nth Overlord hangs: first over the next bases, on the side of the enemy, then spread round the bases. In world pixels. */
+function overlordPost(n: number, map: MapData): { x: number; y: number } {
+  const sites = [brain.aiBaseTile, ...brain.expansionLocations].slice(0, BASES_WITH_OVERLORDS);
+  const ahead = sites.length - 1;
+  const lookOut = n < ahead;
+  const site = lookOut ? sites[n + 1] : sites[Math.floor((n - ahead) / OVERLORDS_ROUND_A_BASE) % sites.length];
+  const towards = Math.atan2(brain.playerBaseTile.row - site.row, brain.playerBaseTile.col - site.col);
+  const angle = lookOut ? towards : towards + Math.PI + ((n - ahead) % OVERLORDS_ROUND_A_BASE) * (Math.PI * 2 / OVERLORDS_ROUND_A_BASE);
+  const away = lookOut ? 9 : 10;
+  const inside = (tile: number, size: number): number => Math.max(3, Math.min(size - 4, tile));
+  return tileToWorld(Math.round(inside(site.col + Math.cos(angle) * away, map.cols)), Math.round(inside(site.row + Math.sin(angle) * away, map.rows)));
+}
+
+/** Enemy soldiers were seen near this place. */
+function seenThere(x: number, y: number): boolean {
+  for (const foe of brain.sightings.keys()) if (Math.hypot(posX[foe] - x, posY[foe] - y) < 11 * TILE_SIZE) return true;
+  return false;
+}
+
+/** Overlords do not pile up over the Hatchery: each one has a place of its own, where it sees something and hides nothing. */
+function postOverlords(world: World, map: MapData): void {
+  if (brain.currentDifficulty === Difficulty.Easy) return;
+  for (const eid of brain.overlordPost.keys()) if (hpCurrent[eid] <= 0 || unitType[eid] !== UnitType.Overlord) brain.overlordPost.delete(eid);
+  const taken = new Set(brain.overlordPost.values());
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== brain.currentAIFaction || unitType[eid] !== UnitType.Overlord || hpCurrent[eid] <= 0 || eid === brain.flyingScout) continue;
+    if (!hasComponents(world, eid, UNIT_TYPE) || !idle(world, eid)) continue;
+    let post = brain.overlordPost.get(eid);
+    if (post === undefined) {
+      post = 0;
+      while (taken.has(post)) post++;
+      taken.add(post);
+      brain.overlordPost.set(eid, post);
+    }
+    const { x, y } = overlordPost(post, map);
+    if (Math.hypot(posX[eid] - x, posY[eid] - y) < 1.5 * TILE_SIZE || seenThere(x, y)) continue;
+    moveTo(world, [eid], x, y);
+  }
 }
 
 /** A scout that has seen one place goes on to the next. */

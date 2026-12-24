@@ -450,4 +450,14 @@ describe('AISystem', () => {
       expect(fighters(UnitType.Hellion)).toHaveLength(0);
     });
   });
+
+  it('gives every Overlord a place of its own', () => {
+    initCachedResources();
+    const at = 117 * 32 + 16;
+    const overlords = Array.from({ length: 6 }, () => track(spawnUnit(world, { factionId: Faction.Zerg, unitTypeId: UnitType.Overlord, hp: 200, x: at, y: at })));
+    runOneDecision(400);
+    const sent = takeOrders(world).filter((order) => order.type === CommandType.Move && overlords.includes(order.units?.[0] ?? 0));
+    expect(sent.length).toBeGreaterThanOrEqual(5); // one may stay where it is, or scout
+    expect(new Set(sent.map((order) => `${order.wx},${order.wy}`)).size).toBe(sent.length);
+  });
 });

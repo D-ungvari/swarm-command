@@ -129,3 +129,6 @@ An attack now hits a moment after it starts, with Blizzard's own delays (`data/d
 
 ## Zerg defence against early pushes
 The computer Zerg counts Queens for at most half of the army it owes, does not start a Lair under attack, calls Drones to arms when a push outweighs the guard (not on Easy), and keeps its scout longer and looks as far as each unit really sees. In match 0:21 the main now survives both early tank pushes (49 instead of 23 Drones at 7:00). Ten matches of 14 minutes with separate bundles: no lean either way in wins or late supply; about five fewer Drones at 5:00.
+
+## Overlords at their posts
+The computer Zerg no longer piles its Overlords over the Hatchery: each has a post, first a look-out over every next base on the enemy's side, then rings round the bases (not on Easy). Ten matches of 14 minutes: mean Zerg share of supply after 5:00 0.53 before and 0.58 after, which is within the noise; wins 0:1 before, 1:0 after.

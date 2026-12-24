@@ -14,16 +14,18 @@ import { unitOrders } from '../simulation/Orders';
 import { pendingCast } from '../systems/CastOrders';
 import { rooted } from '../systems/SpecialistSystem';
 import { weaponRange } from '../systems/weapons';
+import { routeTo } from '../map/Routes';
 import { closedByTank } from '../systems/SiegedGround';
 
 /** What a unit can get wrong. */
 export type Trouble =
-  | 'stuck' | 'jitter' | 'gave-up' | 'cast' | 'wall' | 'passive' | 'no-attack' | 'idle-worker' | 'slow-worker' | 'forgotten' | 'construction' | 'production';
+  | 'stuck' | 'jitter' | 'gave-up' | 'torn' | 'cast' | 'wall' | 'passive' | 'no-attack' | 'idle-worker' | 'slow-worker' | 'forgotten' | 'construction' | 'production';
 
 export const TROUBLE_TEXT: Record<Trouble, string> = {
   stuck: 'has an order but does not get anywhere',
   jitter: 'runs back and forth on the spot',
   'gave-up': 'stopped far from where it was sent',
+  torn: 'is sent back and forth between two places',
   cast: 'cannot get close enough to use its ability',
   wall: 'stands inside something solid',
   passive: 'stands next to an enemy without fighting',
@@ -50,11 +52,18 @@ export interface Report {
 /** Game seconds between looks, and how long each thing may last. */
 const LOOK = 0.5;
 const PATIENCE: Record<Trouble, number> = {
-  stuck: 5, jitter: 6, 'gave-up': 0.5, cast: 12, wall: 3, passive: 4, 'no-attack': 6, 'idle-worker': 8, 'slow-worker': 40, forgotten: 60, construction: 25, production: 60,
+  stuck: 5, jitter: 6, 'gave-up': 0.5, torn: 0, cast: 12, wall: 3, passive: 4, 'no-attack': 6, 'idle-worker': 8, 'slow-worker': 40, forgotten: 60, construction: 25, production: 60,
 };
 const KINDS = Object.keys(PATIENCE) as Trouble[];
+const SOLDIER_RADIUS = 16 * TILE_SIZE;
+const DANGER_RADIUS = 8 * TILE_SIZE;
 const HOME_RADIUS = 25 * TILE_SIZE;
 const JITTER_LOOKS = 12;
+/** Two orders this close together mean the same place. */
+const SAME_PLACE = 4 * TILE_SIZE;
+/** This many changes of mind and back again, each within so many seconds of the last, are too many. */
+const TURNS = 4;
+const TURN_SECONDS = 3;
 
 /** Looks over the units a few times a second and reports the ones that seem confused. It changes nothing in the match. */
 export class Watchdog {
@@ -74,12 +83,70 @@ export class Watchdog {
   private readonly windowX = new Float32Array(MAX_ENTITIES);
   private readonly windowY = new Float32Array(MAX_ENTITIES);
   private readonly looks = new Uint8Array(MAX_ENTITIES);
+  /** Where the last order sent it; -1 when that was no place, or when it got there. */
   private readonly goalX = new Float32Array(MAX_ENTITIES).fill(-1);
   private readonly goalY = new Float32Array(MAX_ENTITIES);
+  private readonly stopBefore = new Float32Array(MAX_ENTITIES);
+  /** Where it is meant to go, where it was meant to go before that, and how often those two took turns. */
+  private readonly ideaX = new Float32Array(MAX_ENTITIES).fill(-1);
+  private readonly ideaY = new Float32Array(MAX_ENTITIES);
+  private readonly formerX = new Float32Array(MAX_ENTITIES).fill(-1);
+  private readonly formerY = new Float32Array(MAX_ENTITIES);
+  private readonly turns = new Uint8Array(MAX_ENTITIES);
+  private readonly turnedAt = new Float32Array(MAX_ENTITIES);
+  /** Units with new orders since the last tick, and where the last of them leads. */
+  private readonly sent: number[] = [];
+  private readonly sentX = new Float32Array(MAX_ENTITIES);
+  private readonly sentY = new Float32Array(MAX_ENTITIES);
+  private readonly heardStop = new Float32Array(MAX_ENTITIES);
+  private readonly lastJob = new Int32Array(MAX_ENTITIES);
+  private readonly hiding = new Uint8Array(MAX_ENTITIES);
+  private readonly hidingUntil = new Float32Array(MAX_ENTITIES);
   /** Progress of construction, production or a worker's round trip at the last change. */
   private readonly progress = new Float32Array(MAX_ENTITIES);
 
-  constructor(private readonly world: World, private readonly map: MapData) {}
+  constructor(private readonly world: World, private readonly map: MapData) {
+    // Looking twice a second would miss an order that is carried out within half a second
+    unitOrders(world).onIssue = (eid, order) => {
+      if (world.generation[eid] !== this.generation[eid]) this.forget(eid);
+      const place = (order.kind === 'Move' || order.kind === 'AttackMove') && !order.target;
+      this.goalX[eid] = place ? order.x : -1;
+      this.goalY[eid] = order.y;
+      this.stopBefore[eid] = stoppedAt[eid];
+      this.sent.push(eid);
+      this.sentX[eid] = order.x;
+      this.sentY[eid] = order.y;
+    };
+  }
+
+  /** Take note of a new idea of where a unit should be. */
+  private meant(eid: number, x: number, y: number, time: number): void {
+    if (this.ideaX[eid] < 0 || Math.hypot(x - this.ideaX[eid], y - this.ideaY[eid]) > SAME_PLACE) {
+      const back = this.formerX[eid] >= 0 && time - this.turnedAt[eid] < TURN_SECONDS && Math.hypot(x - this.formerX[eid], y - this.formerY[eid]) <= SAME_PLACE;
+      this.turns[eid] = back ? Math.min(TURNS, this.turns[eid] + 1) : 0;
+      this.turnedAt[eid] = time;
+      this.formerX[eid] = this.ideaX[eid];
+      this.formerY[eid] = this.ideaY[eid];
+    }
+    this.ideaX[eid] = x;
+    this.ideaY[eid] = y;
+  }
+
+  /** Every tick: where units are sent, whether by order, to a halt or to work. */
+  private listen(time: number): void {
+    const { world } = this;
+    for (const eid of this.sent) this.meant(eid, this.sentX[eid], this.sentY[eid], time);
+    this.sent.length = 0;
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      if (world.generation[eid] !== this.generation[eid]) this.forget(eid);
+      if (stoppedAt[eid] !== this.heardStop[eid]) {
+        this.heardStop[eid] = stoppedAt[eid];
+        if (stoppedAt[eid] > 0 && !unitOrders(world).active(eid)) this.meant(eid, posX[eid], posY[eid], time);
+      }
+      const job = workerState[eid] === WorkerState.MovingToResource ? workerTargetEid[eid] : 0;
+      if (job > 0 && job !== this.lastJob[eid]) { this.lastJob[eid] = job; this.meant(eid, posX[job], posY[job], time); }
+    }
+  }
 
   /** Count of reports by kind. */
   tally(): Map<Trouble, number> {
@@ -89,6 +156,7 @@ export class Watchdog {
   }
 
   update(time: number): void {
+    this.listen(time);
     if (time < this.nextLook) return;
     this.nextLook = time + LOOK;
     const { world } = this;
@@ -110,7 +178,9 @@ export class Watchdog {
     this.anchorY[eid] = this.lastY[eid] = this.windowY[eid] = posY[eid];
     this.travelled[eid] = this.looks[eid] = this.strayed[eid] = 0;
     this.progress[eid] = 0;
-    this.goalX[eid] = -1;
+    this.goalX[eid] = this.ideaX[eid] = this.formerX[eid] = -1;
+    this.turns[eid] = this.lastJob[eid] = this.hidingUntil[eid] = 0;
+    this.heardStop[eid] = stoppedAt[eid];
   }
 
   private note(kind: Trouble, eid: number, bad: boolean, time: number, detail: () => string): void {
@@ -184,11 +254,9 @@ export class Watchdog {
 
     // An order that ended early
     const order = unitOrders(world).active(eid);
-    if (order && (order.kind === 'Move' || order.kind === 'AttackMove') && !order.target) {
-      this.goalX[eid] = order.x;
-      this.goalY[eid] = order.y;
+    if (order) {
       this.note('gave-up', eid, false, time, facts);
-    } else if (this.goalX[eid] >= 0 && stoppedAt[eid] > 0 && time - stoppedAt[eid] < 2 * LOOK) {
+    } else if (this.goalX[eid] >= 0 && stoppedAt[eid] !== this.stopBefore[eid]) {
       this.goalX[eid] = -1; // told to stop there
     } else if (this.goalX[eid] >= 0) {
       const short = Math.hypot(posX[eid] - this.goalX[eid], posY[eid] - this.goalY[eid]);
@@ -196,6 +264,9 @@ export class Watchdog {
       this.note('gave-up', eid, abandoned, time, () => `${(short / TILE_SIZE).toFixed(0)} tiles short of its goal; ${facts()}`);
       if (!abandoned) this.goalX[eid] = -1;
     }
+
+    this.note('torn', eid, this.turns[eid] >= TURNS && time - this.turnedAt[eid] < TURN_SECONDS, time,
+      () => `between ${Math.floor(this.formerX[eid] / TILE_SIZE)},${Math.floor(this.formerY[eid] / TILE_SIZE)} and ${Math.floor(this.ideaX[eid] / TILE_SIZE)},${Math.floor(this.ideaY[eid] / TILE_SIZE)}; ${facts()}`);
 
     this.note('cast', eid, pendingCast(world, eid) !== undefined && still, time, () => `ability ${pendingCast(world, eid)}; ${facts()}`);
 
@@ -206,7 +277,7 @@ export class Watchdog {
     if (mobility[eid] !== Mobility.Fixed) this.note('forgotten', eid, mode === CommandMode.Idle && !order && still, time, facts);
 
     if (worker) {
-      this.note('idle-worker', eid, !working && mode === CommandMode.Idle && !attacking && !this.waitsForHall(eid), time, facts);
+      this.note('idle-worker', eid, !working && mode === CommandMode.Idle && !attacking && !this.waitsForHall(eid) && !this.hides(eid, time), time, facts);
       const load = workerCarrying[eid] > 0 ? 1 : 2;
       const trip = workerState[eid] === WorkerState.Idle || workerState[eid] === WorkerState.Repairing ? 0 : load;
       const same = trip !== 0 && trip === this.progress[eid];
@@ -240,6 +311,45 @@ export class Watchdog {
       if (hasComponents(this.world, other, UNIT_TYPE) && bodyGap(eid, other) <= weaponRange(eid, air) + TILE_SIZE * 0.5) return other;
     }
     return 0;
+  }
+
+  /** Enemy soldiers are about: near the worker, or at every town hall it could work for or on the way there. Staying out of sight is no mistake. */
+  private hides(eid: number, time: number): boolean {
+    if (this.soldierNear(eid, posX[eid], posY[eid], SOLDIER_RADIUS)) return true;
+    // Ways are costly to look for
+    if (time >= this.hidingUntil[eid]) { this.hiding[eid] = this.cutOff(eid) ? 1 : 0; this.hidingUntil[eid] = time + 4; }
+    return this.hiding[eid] === 1;
+  }
+
+  private cutOff(eid: number): boolean {
+    let overrun = false;
+    for (let other = 1; other < this.world.nextEid; other++) {
+      if (hpCurrent[other] <= 0 || faction[other] !== faction[eid] || !isTownHall(buildingType[other]) || buildState[other] !== BuildState.Complete || !hasComponents(this.world, other, BUILDING)) continue;
+      if (!this.soldierNear(eid, posX[other], posY[other], SOLDIER_RADIUS) && !this.wayIsWatched(eid, other)) return false;
+      overrun = true;
+    }
+    return overrun;
+  }
+
+  private wayIsWatched(eid: number, hall: number): boolean {
+    let x = posX[eid], y = posY[eid];
+    for (const [nextX, nextY] of routeTo(eid, posX[hall], posY[hall], this.map)) {
+      const steps = Math.ceil(Math.hypot(nextX - x, nextY - y) / (4 * TILE_SIZE));
+      for (let i = 1; i <= steps; i++) if (this.soldierNear(eid, x + (nextX - x) * i / steps, y + (nextY - y) * i / steps, DANGER_RADIUS)) return true;
+      x = nextX;
+      y = nextY;
+    }
+    return false;
+  }
+
+  /** Whether an enemy of this unit that can fight is this close to a point. */
+  private soldierNear(eid: number, x: number, y: number, radius: number): boolean {
+    for (let other = 1; other < this.world.nextEid; other++) {
+      if (hpCurrent[other] <= 0 || faction[other] === faction[eid] || (faction[other] !== Faction.Terran && faction[other] !== Faction.Zerg)) continue;
+      if (atkDamage[other] <= 0 || !hasComponents(this.world, other, UNIT_TYPE | ATTACK) || hasComponents(this.world, other, BUILDING) || hasComponents(this.world, other, WORKER)) continue;
+      if (Math.hypot(posX[other] - x, posY[other] - y) < radius) return true;
+    }
+    return false;
   }
 
   /** Its owner's only town halls are in the air, so there is nowhere to bring anything. */

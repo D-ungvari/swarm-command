@@ -29,6 +29,8 @@ interface EntityQueue {
 export class UnitOrderStore {
   private readonly queues = new Map<number, EntityQueue>();
   private nextToken = 1;
+  /** Hears every order as it is given; for onlookers such as the Watchdog. */
+  onIssue?: (eid: number, order: UnitOrder) => void;
 
   constructor(readonly world: World, readonly capacity: number) {
     if (!Number.isInteger(capacity) || capacity < 1) throw new RangeError('Unit order capacity must be a positive integer');
@@ -46,7 +48,9 @@ export class UnitOrderStore {
     if (append && queue.items.length >= this.capacity) return { accepted: false, activated: false };
     const activated = queue.items.length === 0;
     const token = `order-${this.nextToken++}`;
-    queue.items.push(Object.freeze({ ...order, token }));
+    const item = Object.freeze({ ...order, token });
+    queue.items.push(item);
+    this.onIssue?.(eid, item);
     return { accepted: true, activated, token };
   }
 

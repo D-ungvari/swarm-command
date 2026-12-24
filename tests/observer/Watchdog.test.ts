@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CommandMode, Faction, MAX_ENTITIES, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
-import { commandMode, movePathIndex, posX, posY, resetComponents, setPath, stoppedAt } from '../../src/ecs/components';
+import { BuildingType, CommandMode, Faction, MAX_ENTITIES, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { commandMode, hpCurrent, movePathIndex, posX, posY, resetComponents, setPath, stoppedAt } from '../../src/ecs/components';
 import { createWorld } from '../../src/ecs/world';
 import { generateMap } from '../../src/map/MapData';
 import { Watchdog } from '../../src/observer/Watchdog';
@@ -61,6 +61,51 @@ describe('Watchdog', () => {
     commandMode[marine] = CommandMode.AttackMove;
     watch(1, 30, (t) => { posX[marine] = at(40) + (Math.round(t * 2) % 2) * TILE_SIZE; });
     expect(dog.tally().get('jitter')).toBe(1);
+  });
+
+  it('hears an order that is carried out between two looks', () => {
+    const roach = spawner.spawnUnitAt(UnitType.Roach, Faction.Zerg, at(20), at(40));
+    const orders = unitOrders(spawner.world);
+    orders.issue(roach, { kind: 'AttackMove', x: at(110), y: at(40), target: null }, false);
+    commandMode[roach] = CommandMode.AttackMove;
+    watch(1, 12, (t) => {
+      if (t < 6) posX[roach] += 1.6 * TILE_SIZE;
+      if (t !== 6) return;
+      // Called to where it already is: done at once
+      orders.issue(roach, { kind: 'AttackMove', x: posX[roach], y: posY[roach], target: null }, false);
+      orders.clear(roach);
+      commandMode[roach] = CommandMode.Idle;
+    });
+    expect(dog.reports).toEqual([]);
+  });
+
+  it('notices a unit that is sent back and forth, and not one that is sent on', () => {
+    const torn = spawner.spawnUnitAt(UnitType.Roach, Faction.Zerg, at(40), at(40));
+    const busy = spawner.spawnUnitAt(UnitType.Roach, Faction.Zerg, at(40), at(80));
+    let turn = 0;
+    watch(1, 8, () => {
+      turn++;
+      unitOrders(spawner.world).issue(torn, { kind: 'Move', x: at(turn % 2 ? 60 : 20), y: at(40), target: null }, false);
+      unitOrders(spawner.world).issue(busy, { kind: 'Move', x: at(20 + turn * 5), y: at(80), target: null }, false);
+    });
+    expect(dog.reports.filter(({ kind }) => kind === 'torn').map(({ eid }) => eid)).toEqual([torn]);
+  });
+
+  it('lets workers hide while soldiers stand at their only town hall', () => {
+    const hall = spawner.spawnCompletedBuilding(BuildingType.Hatchery, Faction.Zerg, 40, 40);
+    const drone = spawner.spawnUnitAt(UnitType.Drone, Faction.Zerg, at(100), at(100));
+    const marine = spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, posX[hall] + 6 * TILE_SIZE, posY[hall]);
+    watch(1, 15);
+    expect(dog.reports.filter(({ eid }) => eid === drone)).toEqual([]);
+    // Still so when they only bar the way: far from the Drone and from the town hall
+    posX[marine] = (posX[hall] + posX[drone]) / 2;
+    posY[marine] = (posY[hall] + posY[drone]) / 2;
+    watch(15, 30);
+    expect(dog.reports.filter(({ eid }) => eid === drone)).toEqual([]);
+    // The danger is over and it still does nothing
+    hpCurrent[marine] = 0;
+    watch(30, 50);
+    expect(dog.reports.filter(({ eid }) => eid === drone).map(({ kind }) => kind)).toEqual(['idle-worker']);
   });
 
   it('notices units inside walls, bystanders and idle workers', () => {

@@ -2,24 +2,18 @@ import { MOVEMENT, POSITION, bodyRadius, getPathWaypoint, hpCurrent, isAir, move
 import { hasComponents, type World } from '../ecs/world';
 import { SiegeMode, TILE_SIZE, WorkerState } from '../constants';
 import { type MapData, worldToTile } from '../map/MapData';
-import { clearWalk, sendTo } from '../map/Routes';
+import { clearWalkFor, sendTo } from '../map/Routes';
+import { tankGround } from '../map/TankGround';
 
-/** Tiles each dug-in tank closes, so that ways lead around it instead of into it. */
-interface Ground { byTank: Map<number, number[]>; count: Map<number, number> }
-const grounds = new WeakMap<MapData, Ground>();
+export { closedByTank } from '../map/TankGround';
 
 const dugIn = (world: World, eid: number): boolean =>
   hasComponents(world, eid, POSITION | MOVEMENT) && hpCurrent[eid] > 0 && siegeMode[eid] !== SiegeMode.Mobile;
 
-/** Whether this tile is only closed because a tank stands there. */
-export function closedByTank(map: MapData, tile: number): boolean {
-  return (grounds.get(map)?.count.get(tile) ?? 0) > 0;
-}
-
 /** Close the ground under tanks that dig in, open it when they leave or die, and send whoever was coming that way around. */
 export function siegedGroundSystem(world: World, map: MapData): void {
-  let ground = grounds.get(map);
-  if (!ground) { ground = { byTank: new Map(), count: new Map() }; grounds.set(map, ground); }
+  const ground = tankGround(map);
+  let changed = false;
   for (const [eid, tiles] of ground.byTank) {
     if (dugIn(world, eid)) continue;
     for (const tile of tiles) {
@@ -29,6 +23,7 @@ export function siegedGroundSystem(world: World, map: MapData): void {
       map.walkable[tile] = 1;
     }
     ground.byTank.delete(eid);
+    changed = true;
   }
   let closed = false;
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -48,8 +43,10 @@ export function siegedGroundSystem(world: World, map: MapData): void {
       }
     }
     ground.byTank.set(eid, tiles);
+    changed = true;
     closed ||= tiles.length > 0;
   }
+  if (changed) ground.tanks = [...ground.byTank.keys()];
   if (closed) sendAround(world, map);
 }
 
@@ -62,7 +59,7 @@ function sendAround(world: World, map: MapData): void {
     let y = posY[eid];
     for (let i = movePathIndex[eid]; i < pathLengths[eid]; i++) {
       const [nextX, nextY] = getPathWaypoint(eid, i)!;
-      if (!clearWalk(map, x, y, nextX, nextY, 2)) {
+      if (!clearWalkFor(eid, map, x, y, nextX, nextY, 2)) {
         const [goalX, goalY] = getPathWaypoint(eid, pathLengths[eid] - 1)!;
         sendTo(eid, goalX, goalY, map);
         break;

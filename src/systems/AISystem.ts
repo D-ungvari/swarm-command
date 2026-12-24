@@ -14,7 +14,7 @@ import { hasCastOrder } from './CastOrders';
 import { unitOrders } from '../simulation/Orders';
 import { ADDON_OFFSET, isAddon, MOBILE_FORMS } from '../data/mobileStructures';
 import { adrift, takesMoves, whyItStays } from './MobileStructures';
-import { lastCombatTime } from '../ecs/components';
+import { cloaked, lastCombatTime, revealed } from '../ecs/components';
 import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
@@ -154,7 +154,7 @@ function gatherTroops(world: World, map: MapData, army: Set<number>): void {
   if (brain.cachedGameTime < brain.nextGather) return;
   brain.nextGather = brain.cachedGameTime + 3;
   const at = rallyPoint(world, map);
-  const stray = living(world, army).filter((eid) => (!brain.isAttacking || !brain.goals.has(eid)) && idle(world, eid) && Math.hypot(posX[eid] - at.x, posY[eid] - at.y) > 7 * TILE_SIZE);
+  const stray = living(world, army).filter((eid) => (!brain.isAttacking || !brain.goals.has(eid)) && !brain.held.has(eid) && idle(world, eid) && Math.hypot(posX[eid] - at.x, posY[eid] - at.y) > 7 * TILE_SIZE);
   order(world, CommandType.AttackMove, stray, { wx: at.x, wy: at.y });
 }
 
@@ -162,7 +162,7 @@ function gatherTroops(world: World, map: MapData, army: Set<number>): void {
 function pressOn(world: World, army: Set<number>): void {
   if (!brain.isAttacking || brain.cachedGameTime < brain.nextPress) return;
   brain.nextPress = brain.cachedGameTime + 2;
-  const waiting = living(world, army).filter((eid) => brain.goals.has(eid) && idle(world, eid));
+  const waiting = living(world, army).filter((eid) => brain.goals.has(eid) && idle(world, eid) && !resting(eid) && !inFight(eid));
   if (waiting.length === 0) return;
   const lead = waiting[0];
   let target = 0;
@@ -373,6 +373,26 @@ function findMiningBases(world: World): Array<{ eid: number; patches: number; lo
   return bases;
 }
 
+/** Whether a finished town hall of ours stands that the workers have not been sent away from. */
+function hasQuietHall(world: World): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (isTownHall(buildingType[eid]) && hasComponents(world, eid, BUILDING) && faction[eid] === brain.currentAIFaction && hpCurrent[eid] > 0 && buildState[eid] === BuildState.Complete && !adrift(eid) && !brain.unsafe.has(eid)) return true;
+  }
+  return false;
+}
+
+/** Our finished town hall that a gas structure belongs to, or 0. */
+function hallBeside(world: World, well: number): number {
+  let best = 0;
+  let distance = BASE_MINERAL_RANGE;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!isTownHall(buildingType[eid]) || !hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || buildState[eid] !== BuildState.Complete || adrift(eid)) continue;
+    const away = Math.hypot(posX[eid] - posX[well], posY[eid] - posY[well]);
+    if (away < distance) { distance = away; best = eid; }
+  }
+  return best;
+}
+
 function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): void {
   // Pre-scan: count workers currently targeting each Refinery
   const gasWorkerCounts = new Map<number, number>();
@@ -400,9 +420,13 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
     if (buildState[b] !== BuildState.Complete) continue;
     if (hpCurrent[b] <= 0) continue;
     if (resourceRemaining[b] <= 0) continue;
+    // Nobody is sent to a base that is being overrun, nor to a well whose base is gone
+    const hall = hallBeside(world, b);
+    if (hall === 0 || brain.unsafe.has(hall)) continue;
     const count = gasWorkerCounts.get(b) || 0;
     if (count < brain.gasCrew) unsaturatedRefineries.push(b);
   }
+  const mayGoTo = (w: number, refinery: number): boolean => wayIsSafe(world, map, posX[w], posY[w], hallBeside(world, refinery));
 
   /** Workers taken off their job, to be given a new one below. */
   const freed = new Set<number>();
@@ -441,12 +465,13 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
       if (!hasComponents(world, w, WORKER | POSITION) || isMule(w) || faction[w] !== brain.currentAIFaction || hpCurrent[w] <= 0) continue;
       if (workerState[w] !== WorkerState.MovingToResource || hasComponents(world, workerTargetEid[w], BUILDING)) continue;
       const distance = Math.hypot(posX[w] - posX[refinery], posY[w] - posY[refinery]);
-      if (distance < nearestDist) { nearest = w; nearestDist = distance; }
+      if (distance < nearestDist && mayGoTo(w, refinery)) { nearest = w; nearestDist = distance; }
     }
     if (nearest > 0) freed.add(nearest);
   }
 
   const landing = bases.length === 0 ? landingSite(world) : null;
+  const shelter = bases.length > 0 || hasQuietHall(world);
   const crews = new Map<number, number[]>();
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, WORKER | POSITION)) continue;
@@ -455,7 +480,7 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
     if (brain.ordered.has(eid) || brain.militia.has(eid) || (!freed.has(eid) && (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build))) continue;
 
     // Gas first if a Refinery needs workers
-    const refinery = isMule(eid) ? 0 : unsaturatedRefineries.find((b) => (gasWorkerCounts.get(b) || 0) < brain.gasCrew) ?? 0;
+    const refinery = isMule(eid) ? 0 : unsaturatedRefineries.find((b) => (gasWorkerCounts.get(b) || 0) < brain.gasCrew && mayGoTo(eid, b)) ?? 0;
     if (refinery > 0) {
       gasWorkerCounts.set(refinery, (gasWorkerCounts.get(refinery) || 0) + 1);
       order(world, CommandType.Move, [eid], { wx: posX[refinery], wy: posY[refinery], targetEid: refinery });
@@ -473,8 +498,8 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
     for (const other of bases) {
       if ((!base || other.load / other.patches < base.load / base.patches) && wayIsSafe(world, map, posX[eid], posY[eid], other.eid)) base = other;
     }
-    if (!base && bases.length > 0) {
-      // Every way is watched: keep out of sight
+    if (!base && (bases.length > 0 || !shelter)) {
+      // Every way is watched, or no town hall is left that is not being overrun: keep out of sight
       if (dangerAt(world, posX[eid], posY[eid]) > 0 && movePathIndex[eid] < 0) { const spot = hidingPlace(world, map, posX[eid], posY[eid]); order(world, CommandType.Move, [eid], { wx: spot.x, wy: spot.y }); }
       continue;
     }
@@ -1053,6 +1078,16 @@ class Brain {
   /** Where the army is fighting, and until when it sticks to that. */
   focus = { x: 0, y: 0 };
   focusUntil = 0;
+  /** The fight the pack was told to join in this decision, and whether anybody there can be hit on the ground or in the air. */
+  fight: Fight | null = null;
+  /** Strong enough to meet whoever came; it takes more than a few losses to change that. */
+  standing = false;
+  /** Told to wait until the slower ones have caught up. */
+  readonly held = new Set<number>();
+  /** Once let go, a unit is not told to wait again before then. */
+  readonly holdAfter = new Float32Array(MAX_ENTITIES);
+  /** Badly hurt units keep out of the fight until then. */
+  readonly restUntil = new Float32Array(MAX_ENTITIES);
   enemyKnown = 0;
   enemyGuess = 0;
   readonly sightedWorth = new Float32Array(MAX_ENTITIES);
@@ -1364,11 +1399,14 @@ function executeBuildOrder(
 // Base Defense (B.1)
 // ─────────────────────────────────────────
 /** An enemy that can fight within `tiles` of a structure worth defending, or 0. Enemy structures and our outlying tumors do not count. */
+/** Cloaked or burrowed, and no detector of ours sees it: nobody can shoot at it, so nobody is sent after it. */
+const hidden = (eid: number): boolean => (cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] === 0;
+
 function threatNearBase(world: World, tiles: number): number {
   const reach = (tiles * TILE_SIZE) ** 2;
   threats.length = 0;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || atkDamage[eid] <= 0) continue;
+    if (faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || atkDamage[eid] <= 0 || hidden(eid)) continue;
     if (hasComponents(world, eid, UNIT_TYPE | POSITION) && !hasComponents(world, eid, BUILDING)) threats.push(eid);
   }
   if (threats.length === 0) return 0;
@@ -1636,7 +1674,7 @@ function manageQueens(world: World, map: MapData): void {
       // Injects first; spare energy goes into creep
       const spot = tumorSpot(map, posX[eid], posY[eid], ...towardsEnemy(), 3);
       if (spot) order(world, CommandType.PlantTumor, [eid], { wx: spot.x, wy: spot.y, targetEid: undefined });
-    } else if (distance > QUEEN_LEASH && idle(world, eid)) {
+    } else if (distance > QUEEN_LEASH && idle(world, eid) && !inFight(eid) && !brain.held.has(eid)) {
       moveTo(world, [eid], posX[home], posY[home]);
     }
   }
@@ -1920,7 +1958,8 @@ registerEntityLifecycleCleanup((_world, eid) => {
     mind.regroup.delete(eid);
     for (const [tower, guard] of mind.towerGuards) if (guard === eid) mind.towerGuards.delete(tower);
     mind.goals.delete(eid);
-    mind.microAt[eid] = 0;
+    mind.microAt[eid] = mind.restUntil[eid] = mind.holdAfter[eid] = 0;
+    mind.held.delete(eid);
     if (mind.sightings.delete(eid)) mind.enemyGuess -= mind.sightedWorth[eid];
     mind.knownHalls.delete(eid);
     mind.knownBarracks.delete(eid);
@@ -2207,19 +2246,51 @@ function closestFighter(world: World, x: number, y: number, tiles: number): numb
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0) continue;
     const d = (posX[eid] - x) ** 2 + (posY[eid] - y) ** 2;
-    if (d < distance && fightingWorth(world, eid) > 0) { distance = d; best = eid; }
+    if (d < distance && !hidden(eid) && fightingWorth(world, eid) > 0) { distance = d; best = eid; }
   }
   return best;
 }
 
+interface Fight { x: number; y: number; ground: boolean; air: boolean }
+
+/** What a unit can shoot at around a point. Whoever is cloaked and not detected does not count. */
+function fightAt(world: World, x: number, y: number): Fight {
+  const fight: Fight = { x, y, ground: false, air: false };
+  for (let eid = 1; eid < world.nextEid && !(fight.ground && fight.air); eid++) {
+    if (faction[eid] !== brain.enemyFaction || hpCurrent[eid] <= 0 || (posX[eid] - x) ** 2 + (posY[eid] - y) ** 2 > (13 * TILE_SIZE) ** 2) continue;
+    if (hidden(eid) || fightingWorth(world, eid) <= 0) continue;
+    if (isAir[eid] === 1) fight.air = true; else fight.ground = true;
+  }
+  return fight;
+}
+
+/** Zerglings under a flock of Banshees have nothing to do there. Those without a weapon stay with the pack. */
+const canJoin = (eid: number, { ground, air }: Fight): boolean =>
+  atkDamage[eid] <= 0 || (ground && canTargetGround[eid] === 1) || (air && canTargetAir[eid] === 1);
+
+/** Sent to the fight that is going on, and of use there. */
+function inFight(eid: number): boolean {
+  const goal = brain.goals.get(eid);
+  return brain.fight !== null && goal !== undefined && canJoin(eid, brain.fight) && Math.hypot(goal.x - brain.fight.x, goal.y - brain.fight.y) <= 4 * TILE_SIZE;
+}
+
+const resting = (eid: number): boolean => brain.cachedGameTime < brain.restUntil[eid];
+
 /** Where to fight now. It stays the same for a few seconds, or the pack would run to and fro after whoever moves. */
 function focusOf(world: World, x: number, y: number): { x: number; y: number } | null {
-  const now = brain.cachedGameTime;
-  if (now < brain.focusUntil && forceNear(world, brain.enemyFaction, brain.focus.x, brain.focus.y, 6) > 0) return brain.focus;
+  if (focusHolds(world)) return brain.focus;
   const eid = closestFighter(world, x, y, 14);
-  if (eid === 0) return null;
+  return eid === 0 ? null : stickTo(world, eid);
+}
+
+const focusHolds = (world: World): boolean =>
+  brain.cachedGameTime < brain.focusUntil && forceNear(world, brain.enemyFaction, brain.focus.x, brain.focus.y, 6) > 0;
+
+/** Fight where this enemy is, unless the pack has only just been sent somewhere else that still has enemies. */
+function stickTo(world: World, eid: number): { x: number; y: number } {
+  if (focusHolds(world)) return brain.focus;
   brain.focus = { x: posX[eid], y: posY[eid] };
-  brain.focusUntil = now + 4;
+  brain.focusUntil = brain.cachedGameTime + 4;
   return brain.focus;
 }
 
@@ -2228,6 +2299,7 @@ const STANDOFF = 11;
 /** A pack counts as together when this share of it arrives within this many seconds. */
 const TOGETHER_SHARE = 0.7;
 const TOGETHER_SECONDS = 1.5;
+const HOLD_PAUSE = 8;
 
 /**
  * Hold back whoever would arrive alone: Zerglings outrun the rest, and a pack that comes in drips dies in drips.
@@ -2254,17 +2326,20 @@ function arriveTogether(world: World, units: number[], x: number, y: number): nu
   const go: number[] = [];
   for (const { eid, distance, late: own } of timed) {
     const early = apart ? own < late - TOGETHER_SECONDS : blasts >= 4 && unitType[eid] !== UnitType.Baneling && lead > distance - 0.5;
-    if (!early || distance < STANDOFF - 3 || distance > STANDOFF + 6 || targetEntity[eid] > 0) go.push(eid);
-    else if (movePathIndex[eid] >= 0 || brain.goals.has(eid)) wait.push(eid);
+    if (!early || brain.cachedGameTime < brain.holdAfter[eid] || distance < STANDOFF - 3 || distance > STANDOFF + 6 || targetEntity[eid] > 0) go.push(eid);
+    else if (!brain.held.has(eid)) wait.push(eid);
   }
-  for (const eid of wait) brain.goals.delete(eid);
+  for (const eid of wait) { brain.goals.delete(eid); brain.held.add(eid); }
   order(world, CommandType.Stop, wait);
   return go;
 }
 
-/** Send everybody who is not fighting yet, and is not already on the way there. */
+/** Send everybody who can do something there, is not fighting yet, and is not already on the way. */
 function closeIn(world: World, units: number[], x: number, y: number): void {
-  march(world, arriveTogether(world, units, x, y).filter((eid) => {
+  const fight = brain.fight = fightAt(world, x, y);
+  const going = arriveTogether(world, units.filter((eid) => !resting(eid) && canJoin(eid, fight)), x, y);
+  for (const eid of going) if (brain.held.delete(eid)) brain.holdAfter[eid] = brain.cachedGameTime + HOLD_PAUSE;
+  march(world, going.filter((eid) => {
     if (targetEntity[eid] > 0 || brain.ordered.has(eid)) return false;
     const goal = brain.goals.get(eid);
     return !goal || Math.hypot(goal.x - x, goal.y - y) > 4 * TILE_SIZE || (idle(world, eid) && Math.hypot(posX[eid] - x, posY[eid] - y) > 4 * TILE_SIZE);
@@ -2292,28 +2367,33 @@ const HOP_SECONDS = 16;
 
 function commandSwarm(world: World, map: MapData, gameTime: number, pause: number): void {
   const army = living(world, brain.armyEids);
+  brain.fight = null;
   if (army.length === 0) { brain.isStaging = brain.isAttacking = brain.retreating = brain.defending = false; return; }
   const worth = worthOf(world, army);
   const at = centreOf(army);
   const away = brain.isAttacking || brain.isStaging;
+  for (const eid of brain.held) if (!brain.armyEids.has(eid) && !brain.queenEids.has(eid)) brain.held.delete(eid);
 
   // Home first, unless the army is out and what came is a small raid
   const { eid: intruder, force } = brain.threat;
   brain.defending = intruder > 0 && (!away || force > Math.max(400, worth * 0.3));
   if (brain.defending) {
-    if (away) { brain.isAttacking = brain.isStaging = false; brain.attackEndTime = gameTime; }
+    if (away) { brain.isAttacking = brain.isStaging = false; brain.attackEndTime = gameTime; brain.focusUntil = 0; }
     brain.retreating = false;
-    const x = posX[intruder], y = posY[intruder];
+    const { x, y } = stickTo(world, intruder);
     army.sort((a, b) => Math.hypot(posX[a] - x, posY[a] - y) - Math.hypot(posX[b] - x, posY[b] - y));
     // As many as it takes with room to spare; the rest keeps its place
     let sent = 0;
     const squad = army.filter((eid) => { if (sent > force * 2.5 + 200) return false; sent += fightingWorth(world, eid); return true; });
     const queens = living(world, brain.queenEids).filter((eid) => Math.hypot(posX[eid] - x, posY[eid] - y) < 16 * TILE_SIZE);
-    if (sent + worthOf(world, queens) >= force * 0.6 || Math.hypot(at.x - x, at.y - y) < 9 * TILE_SIZE) closeIn(world, squad.concat(queens), x, y);
+    brain.standing = sent + worthOf(world, queens) >= force * (brain.standing ? 0.4 : 0.6);
+    if (brain.standing || Math.hypot(at.x - x, at.y - y) < 9 * TILE_SIZE) closeIn(world, squad.concat(queens), x, y);
     else gatherBehind(world, squad, x, y);
     return;
   }
 
+  brain.standing = false;
+  if (!away) brain.held.clear();
   if (brain.retreating) {
     const back = army.filter((eid) => Math.hypot(posX[eid] - brain.regroupX, posY[eid] - brain.regroupY) < 10 * TILE_SIZE).length;
     if (gameTime > brain.lastRetreatTime + 4 && (back >= army.length * 0.7 || gameTime > brain.lastRetreatTime + RETREAT_SECONDS)) {
@@ -2326,7 +2406,7 @@ function commandSwarm(world: World, map: MapData, gameTime: number, pause: numbe
   const target = findAttackTarget(world);
   if (away) {
     // Only those who set out: troops hatched meanwhile are still at home
-    const party = army.filter((eid) => brain.goals.has(eid));
+    const party = army.filter((eid) => brain.goals.has(eid) || brain.held.has(eid));
     if (party.length === 0) { brain.isAttacking = brain.isStaging = false; brain.attackEndTime = gameTime; return; }
     const lead = centreOf(party);
     const seen = focusOf(world, lead.x, lead.y);
@@ -2341,8 +2421,14 @@ function commandSwarm(world: World, map: MapData, gameTime: number, pause: numbe
       const there = party.filter((eid) => Math.hypot(posX[eid] - brain.stagingX, posY[eid] - brain.stagingY) < 6 * TILE_SIZE).length;
       if (there >= party.length * 0.75 || gameTime - brain.stagingStartTime > HOP_SECONDS) hop(world, map, party, target, gameTime);
     }
+    // Nobody left to wait for a fight with
+    if (brain.fight === null && brain.held.size > 0) {
+      const goal = brain.isStaging ? { x: brain.stagingX, y: brain.stagingY } : target;
+      march(world, army.filter((eid) => brain.held.has(eid) && !brain.ordered.has(eid)), goal.x, goal.y);
+      brain.held.clear();
+    }
     // Reinforcements leave together, and only for a fight that is going on
-    const fresh = army.filter((eid) => !brain.goals.has(eid));
+    const fresh = army.filter((eid) => !party.includes(eid) && !resting(eid));
     if (brain.isAttacking && worthOf(world, fresh) > Math.max(500, worthOf(world, party) * 0.4)) march(world, fresh, target.x, target.y);
     return;
   }
@@ -2383,6 +2469,7 @@ function hop(world: World, map: MapData, party: number[], target: { x: number; y
 function pullOut(world: World, map: MapData, party: number[], gameTime: number): void {
   brain.isAttacking = brain.isStaging = false;
   brain.retreating = true;
+  brain.held.clear();
   brain.lastRetreatTime = gameTime;
   const home = rallyPoint(world, map);
   brain.regroupX = home.x;
@@ -3069,8 +3156,12 @@ function trySurroundTarget(world: World, eid: number): boolean {
   return true;
 }
 
+/** Seconds a wounded unit stays out of the fight, and fights on after that. */
+const REST = 6;
+
 /** Pull a wounded unit back toward the nearest hatchery for regen */
 function tryPullBack(world: World, eid: number): boolean {
+  if (brain.cachedGameTime < brain.restUntil[eid] + REST || closestFighter(world, posX[eid], posY[eid], 12) === 0) return false;
 
   // Find safe point (hatchery or army center)
   const hatch = findZergHatchery(world);
@@ -3094,6 +3185,7 @@ function tryPullBack(world: World, eid: number): boolean {
 
   if (!mayMicro(eid, 2) || !spendAPM(APM_COST_MICRO)) return false;
   moveTo(world, [eid], posX[eid] + nx * pullDist, posY[eid] + ny * pullDist);
+  brain.restUntil[eid] = brain.cachedGameTime + REST;
   return true;
 }
 

@@ -138,4 +138,12 @@ Workers (`render3d/modelPool.ts`, `modelWorker.ts`) build the models, first ever
 
 ## Infantry, third round
 The Marauder is a new shape: no stacks, launchers as its longest lines, a lit visor between two shoulder slabs, a pale back with a painted chevron, and a stride of its own (1.6 cycles a second against 2.4 of the Marine). `models/terran/footwork.ts` places boots exactly on the ground under any pelvis, on foot and while turning; the Marauder and the Marine use it. Foot slide: Marine 9 % before, 1 % after; Marauder 4 % before, 2 % after. Both have three stances by seed, and the knees give way within 100 ms of death (`tests/render3d/Infantry.test.ts`). Evidence: typecheck PASS; `vitest run tests/render3d` 90 passed.
-Open: `STACKS` in `EntityRenderer.ts` still puffs smoke where the Marauder's stacks were.
+
+## Units that obey
+Faults in the rules: a unit that found its spot taken by friends could lose its next order, wherever that led (this hit human players too); wide units were sent through gaps between dug-in tanks; a spot under a dug-in tank was never reached; units pushed back behind a corner leaned on the wall; idle friends with their back to a wall did not give way; a rounding error put units into walls. Faults of the computer player: it defended for ever against mines it cannot see (and Queens swung between those and their Hatchery), called troops back to flyers they cannot hit, stopped and sent waiting troops again and again, pulled the same wounded unit out every other second, and sent Drones to the gas of a base it was evacuating.
+The Watchdog now hears every order instead of looking twice a second, reports units that are sent back and forth (`torn`), and does not call a worker idle that hides from soldiers. Tests: `ArmyOrders`, `SiegedGround`, `Watchdog`; each new one fails on the old code.
+Six matches of 14 minutes with the same new Watchdog, before and after: 213 reports to 21 (torn 172 to 6, stuck 17 to 0, jitter 12 to 3, gave-up 8 to 1, slow-worker 1 to 6). Evidence: typecheck PASS; `vitest` 809 passed.
+Known: Drones called to arms are called and stood down in turn (`callToArms`, match 3:44 upper left at 10:49).
+
+## Zerg models, round three
+The Zergling is one light red wedge over dark legs and runs with planted feet (slide 3 % on average, 8 % before); the Overlord is 15 % smaller; the Overseer has a narrow hull and a crown of eyes on stalks; the Lurker carries dark chevrons on red plates and a fan of pale horns.

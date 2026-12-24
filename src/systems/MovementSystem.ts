@@ -18,7 +18,7 @@ import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
 import { MOBILE_FORMS } from '../data/mobileStructures';
-import { clearWalk, sendTo } from '../map/Routes';
+import { clearWalkFor, sendTo } from '../map/Routes';
 import { standsStill } from './MobileStructures';
 import { closedByTank } from './SiegedGround';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
@@ -33,7 +33,10 @@ const CORNER_REACH = 1.5 * TILE_SIZE;
 /** Where each unit last came to rest on an order, and whether it ran into friends already resting there. */
 const restX = new Float32Array(MAX_ENTITIES).fill(-1e6);
 const restY = new Float32Array(MAX_ENTITIES).fill(-1e6);
-const crowded = new Uint8Array(MAX_ENTITIES);
+/** The tick in which friends were found on the spot an order leads to, and that spot: it says nothing about any later order. */
+const crowdedAt = new Int32Array(MAX_ENTITIES).fill(-1);
+const crowdedX = new Float32Array(MAX_ENTITIES);
+const crowdedY = new Float32Array(MAX_ENTITIES);
 const crowdTime = new Float32Array(MAX_ENTITIES);
 
 function isGathering(world: World, eid: number): boolean {
@@ -196,7 +199,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       const beyond = getPathWaypoint(eid, pathIdx + 1)!;
       const away = Math.hypot(corner[0] - posX[eid], corner[1] - posY[eid]);
       const width = away < CORNER_REACH ? 2 : bodyRadius[eid];
-      if (clearWalk(map, posX[eid], posY[eid], beyond[0], beyond[1], width)) movePathIndex[eid] = ++pathIdx;
+      if (clearWalkFor(eid, map, posX[eid], posY[eid], beyond[0], beyond[1], width)) movePathIndex[eid] = ++pathIdx;
     }
 
     // Get current waypoint
@@ -221,10 +224,9 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     }
 
     // The spot is taken by friends sent to the same place: settle beside them instead of shoving
-    if (crowded[eid] === 1) {
-      crowded[eid] = 0;
+    if (crowdedAt[eid] === tick - 1) {
       const order = unitOrders(world).active(eid);
-      if (order && targetEntity[eid] < 1 && (order.kind === 'Move' || order.kind === 'AttackMove')) {
+      if (order && Math.fround(order.x) === crowdedX[eid] && Math.fround(order.y) === crowdedY[eid] && targetEntity[eid] < 1 && (order.kind === 'Move' || order.kind === 'AttackMove')) {
         restX[eid] = order.x;
         restY[eid] = order.y;
         movePathIndex[eid] = -1;
@@ -336,6 +338,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     if (map && isAir[eid] === 0 && commandMode[eid] !== CommandMode.Build && !isGathering(world, eid) && !enterable(map, posX[eid] + stepX, posY[eid] + stepY) && enterable(map, posX[eid], posY[eid])) {
       if (enterable(map, posX[eid], posY[eid] + stepY) && Math.abs(stepY) > 0.05) stepX = 0;
       else if (enterable(map, posX[eid] + stepX, posY[eid]) && Math.abs(stepX) > 0.05) stepY = 0;
+      if ((tick + eid) % 8 === 0) aroundTheCorner(eid, map);
     }
     posX[eid] += stepX;
     posY[eid] += stepY;
@@ -347,9 +350,26 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
   separationPass(world, dt, map, gameTime);
 }
 
+/** Friends may push a unit back behind the corner it has just turned. It walks to that corner again instead of leaning on the wall. */
+function aroundTheCorner(eid: number, map: MapData): void {
+  const at = movePathIndex[eid];
+  const next = getPathWaypoint(eid, at);
+  if (!next || clearWalkFor(eid, map, posX[eid], posY[eid], next[0], next[1], 1)) return;
+  const corner = at > 0 ? getPathWaypoint(eid, at - 1) : null;
+  if (corner && clearWalkFor(eid, map, posX[eid], posY[eid], corner[0], corner[1], 1)) {
+    if (Math.hypot(corner[0] - posX[eid], corner[1] - posY[eid]) > ARRIVAL_THRESHOLD) movePathIndex[eid] = at - 1;
+  } else if ((tick + eid) % 32 === 0) {
+    const goal = getPathWaypoint(eid, pathLengths[eid] - 1)!;
+    sendTo(eid, goal[0], goal[1], map);
+  }
+}
+
+/** The tile a position is in once it is stored: rounded to a Float32, a spot a hair before a wall lies inside it. */
+const tileAt = (map: MapData, x: number, y: number): number => Math.floor(Math.fround(y) / TILE_SIZE) * map.cols + Math.floor(Math.fround(x) / TILE_SIZE);
+
 /** Open ground, or ground that only a dug-in tank closes. */
 function enterable(map: MapData, x: number, y: number): boolean {
-  const tile = Math.floor(y / TILE_SIZE) * map.cols + Math.floor(x / TILE_SIZE);
+  const tile = tileAt(map, x, y);
   return map.walkable[tile] === 1 || closedByTank(map, tile);
 }
 
@@ -391,7 +411,7 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
         if (!together || distSq > reach * reach * 0.2) continue;
       }
       // Two on the way to the same spot both have it once they are this close; pushing each other off it would never end
-      if (movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && faction[eid] === faction[other] && nearlyThere(world, eid) && nearlyThere(world, other)) crowded[eid] = crowded[other] = 1;
+      if (movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && faction[eid] === faction[other] && nearlyThere(world, eid) && nearlyThere(world, other)) { crowd(world, eid); crowd(world, other); }
       let dist = Math.sqrt(distSq);
       if (dist < 0.1) { const angle = eid * 2.4; dx = Math.cos(angle); dy = Math.sin(angle); dist = 1; }
 
@@ -435,11 +455,22 @@ function leaveSolidGround(eid: number, map: MapData, dt: number): void {
   posY[eid] += dy * step;
 }
 
+/** Friends have taken the spot this unit's order leads to. */
+function crowd(world: World, eid: number): void {
+  const order = unitOrders(world).active(eid);
+  if (!order) return;
+  crowdedAt[eid] = tick;
+  crowdedX[eid] = order.x;
+  crowdedY[eid] = order.y;
+}
+
 /** Flag a mover that has bumped into a friend resting at its own destination. */
 function checkCrowded(world: World, mover: number, resting: number, dt: number): void {
   if (movePathIndex[mover] < 0 || movePathIndex[resting] >= 0) return;
   const order = unitOrders(world).active(mover);
   if (!order || (order.kind !== 'Move' && order.kind !== 'AttackMove')) return;
+  // Somebody who will not budge has dug in on the very spot: beside it is there
+  if (yields(resting) === 0 && Math.hypot(order.x - posX[resting], order.y - posY[resting]) < bodyRadius[resting] + bodyRadius[mover]) { crowd(world, mover); return; }
   if (Math.hypot(order.x - restX[resting], order.y - restY[resting]) > 1.5 * TILE_SIZE) return;
   const away = Math.hypot(order.x - posX[mover], order.y - posY[mover]);
   if (away > 8 * TILE_SIZE) return;
@@ -449,15 +480,19 @@ function checkCrowded(world: World, mover: number, resting: number, dt: number):
     if (movePathIndex[eid] < 0 && faction[eid] === faction[mover] && Math.hypot(order.x - restX[eid], order.y - restY[eid]) <= 1.5 * TILE_SIZE) resters++;
   }
   crowdTime[mover] += dt;
-  if (away <= bodyRadius[mover] * 1.25 * Math.sqrt(resters + 1) || crowdTime[mover] > 1.2) { crowded[mover] = 1; crowdTime[mover] = 0; }
+  if (away <= bodyRadius[mover] * 1.25 * Math.sqrt(resters + 1) || crowdTime[mover] > 1.2) { crowd(world, mover); crowdTime[mover] = 0; }
 }
+
+const standable = (map: MapData, x: number, y: number): boolean => map.walkable[tileAt(map, x, y)] === 1;
 
 /** Move a unit a little unless that would put it on blocked ground. */
 function nudge(eid: number, dx: number, dy: number, map: MapData | undefined, gameTime: number): void {
   const x = Math.max(TILE_SIZE / 2, Math.min(MAP_WIDTH - TILE_SIZE / 2, posX[eid] + dx));
   const y = Math.max(TILE_SIZE / 2, Math.min(MAP_HEIGHT - TILE_SIZE / 2, posY[eid] + dy));
-  if (map && isAir[eid] === 0 && map.walkable[Math.floor(y / TILE_SIZE) * map.cols + Math.floor(x / TILE_SIZE)] !== 1) return;
-  posX[eid] = x;
-  posY[eid] = y;
+  if (!map || isAir[eid] === 1 || standable(map, x, y)) { posX[eid] = x; posY[eid] = y; }
+  // With its back to a wall it gives way along it
+  else if (standable(map, x, posY[eid])) posX[eid] = x;
+  else if (standable(map, posX[eid], y)) posY[eid] = y;
+  else return;
   if (gameTime > 0 && movePathIndex[eid] < 0) lastMovedTime[eid] = gameTime;
 }

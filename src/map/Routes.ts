@@ -2,6 +2,7 @@ import { TILE_SIZE } from '../constants';
 import { isAir, posX, posY, setPath } from '../ecs/components';
 import { findNearestWalkableTile, type MapData, tileToWorld, worldToTile } from './MapData';
 import { findPath } from './Pathfinder';
+import { closeAlong, closeForBody, reopen } from './TankGround';
 
 const open = (map: MapData, col: number, row: number): boolean =>
   col >= 0 && row >= 0 && col < map.cols && row < map.rows && map.walkable[row * map.cols + col] === 1;
@@ -38,12 +39,29 @@ export function clearWalk(map: MapData, x0: number, y0: number, x1: number, y1: 
   return clearLine(map, x0 + ox, y0 + oy, x1 + ox, y1 + oy) && clearLine(map, x0 - ox, y0 - oy, x1 - ox, y1 - oy);
 }
 
+/** The same for one particular unit, which may be too wide to get between two dug-in tanks. */
+export function clearWalkFor(eid: number, map: MapData, x0: number, y0: number, x1: number, y1: number, radius: number): boolean {
+  if (!clearWalk(map, x0, y0, x1, y1, radius)) return false;
+  if (!closeAlong(eid, map, x0, y0, x1, y1)) return true;
+  const clear = clearWalk(map, x0, y0, x1, y1, radius);
+  reopen(map);
+  return clear;
+}
+
 /**
  * Way for a unit from where it is to a point. Flyers go straight. Walkers end on the exact point,
  * or on the nearest open tile if something solid is there. Empty when no way leads any closer.
  */
 export function routeTo(eid: number, x: number, y: number, map: MapData): Array<[number, number]> {
   if (isAir[eid] === 1) return [[x, y]];
+  if (!closeForBody(eid, map)) return walkTo(eid, x, y, map);
+  const path = walkTo(eid, x, y, map);
+  reopen(map);
+  // Hemmed in by tanks: squeeze out as well as it goes
+  return path.length > 0 || Math.hypot(x - posX[eid], y - posY[eid]) < 2 * TILE_SIZE ? path : walkTo(eid, x, y, map);
+}
+
+function walkTo(eid: number, x: number, y: number, map: MapData): Array<[number, number]> {
   const from = worldToTile(posX[eid], posY[eid]);
   const wanted = worldToTile(x, y);
   const to = open(map, wanted.col, wanted.row) ? wanted : findNearestWalkableTile(map, wanted.col, wanted.row, from) ?? wanted;

@@ -59,6 +59,17 @@ describe('Lock On', () => {
     expect(C.hpCurrent[near]).toBe(1000);
   });
 
+  it('still goes after whoever it is sent at', () => {
+    const cyclone = bench.unit(UnitType.Cyclone, 20, 30);
+    dummy(UnitType.Roach, 25, 30, Faction.Zerg, 2000);
+    bench.run(1);
+    const far = dummy(UnitType.Roach, 34, 30, Faction.Zerg);
+    bench.unit(UnitType.Medivac, 32, 34);
+    bench.run(1.5, { type: CommandType.AttackMove, units: [cyclone], wx: C.posX[far], wy: C.posY[far], targetEid: far, forced: true });
+    expect(col(cyclone)).toBeGreaterThan(21);
+    expect(C.hpCurrent[far]).toBe(1000);
+  });
+
   it('breaks when the target goes into the ground unseen', () => {
     const cyclone = bench.unit(UnitType.Cyclone, 20, 30);
     const roach = dummy(UnitType.Roach, 25, 30, Faction.Zerg, 2000);
@@ -86,6 +97,9 @@ describe('Loading', () => {
     expect(col(medivac)).toBeLessThan(44.5);
     bench.run(9);
     expect(C.loadedInto[marine]).toBe(medivac);
+    const met = col(medivac);
+    bench.run(8);
+    expect(col(medivac)).toBeCloseTo(met, 0);
   });
 });
 

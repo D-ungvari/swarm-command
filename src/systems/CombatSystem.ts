@@ -129,9 +129,7 @@ function cannotFire(eid: number, gameTime: number): boolean {
     || transforming(eid)
     // A Lurker only attacks from the ground, and nobody else does
     || (unitType[eid] === UnitType.Lurker) !== (burrowed[eid] === 1)
-    || jammed(eid, gameTime) || casting(eid) || jumping(eid)
-    // The launchers that hold a Lock On fire nothing else (LockOnDisableAttack)
-    || lockOnTarget[eid] > 0;
+    || jammed(eid, gameTime) || casting(eid) || jumping(eid);
 }
 
 /** What each side sees, asked once a tick for every enemy that somebody could shoot at: 1 yes, 2 no. */
@@ -211,6 +209,12 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // A Widow Mine attacks with an ability (AbilitySystem)
     if (unitType[eid] === UnitType.WidowMine) continue;
     if (cannotFire(eid, gameTime)) { callOff(eid); continue; }
+    // The launchers that hold a Lock On fire nothing else (LockOnDisableAttack); sent after somebody, it still goes
+    const busyLocked = lockOnTarget[eid] > 0;
+    if (busyLocked) {
+      callOff(eid);
+      if (commandMode[eid] !== CommandMode.AttackTarget) continue;
+    }
 
     if (zoneState[eid] !== Zone.None) {
       if (zoneState[eid] === Zone.Active) fireIntoZone(world, eid, dt, map, gameTime, resources, events);
@@ -372,6 +376,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // Stand still and swing
     movePathIndex[eid] = -1;
+    if (busyLocked) continue;
     windUp(eid, tgt, gameTime);
     if (due(eid, versusAir, gameTime, dt)) { blowTarget[eid] = 0; land(world, eid, tgt, range, map, gameTime, resources, events); }
   }

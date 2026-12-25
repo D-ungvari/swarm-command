@@ -267,3 +267,6 @@ One set of rules for all that carries, in `systems/CargoSystem.ts`: passengers g
 Repair (R) is a command of its own with the words of the game for a wrong target; every selected SCV and MULE goes, as BestUnit 0 says. The card belongs to the focused subgroup alone; only abilities of one AbilSetId (Stimpack, cloaking, burrowing) go to the others too, so E for Siege Mode no longer turns the Vikings.
 A right click on the body of an own unit follows it, or loads it if a transport is selected (AllowSmartCmd is off only for the Command Center); on one of the units selected it means the ground. `canAimAt` in `FogSystem.ts` decides which enemies a click can mean: those in sight, and structures on explored ground.
 Tests: `Unload`, `Repair`, `Subgroups`, `Follow`, `CommandCard`; the panel was looked at in Chromium at 1280x720 with seven unit types.
+
+## Terran crowds
+Thirty Marines were one blue carpet. Each has a pale comb on the helmet and pale rims on the shoulders, suit and joints are a middle grey, and at ease he stands in one of three ways by his own seed: rifle low, muzzle up, or across the belly while he watches one side. `EntityRenderer` gives each unit's paint its own brightness (0.84 to 1.18 of the side's colour). The Medivac's deck is paler than anything it hovers over; nose, tail and wing tips keep the side's colour. No shape was added.

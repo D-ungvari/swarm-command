@@ -7,6 +7,8 @@ import { chip, on, panel, repeat, shellOf, tube, wingOf } from './panelling';
 
 /** Bare hull plating, a cool worn grey between the team colour and the dark frame. */
 const GREY = tint(S.hull, 0x78828c, { metal: 0.5, rough: 0.46 });
+/** The deck is paler than the shoulders of the troops it hovers over; nose and wing tips keep the colour of the side. */
+const DECK = tint(S.hull, 0xc6cccf, { metal: 0.12, rough: 0.55, wear: 0.45 });
 const LIGHT = tint(S.hull, 0xc9ced2, { metal: 0.35, rough: 0.48 });
 /** The sign is painted in mint on a dark field. */
 const MINT = tint(S.hull, 0x86dcae, { metal: 0.08, rough: 0.5, wear: 0.3 });
@@ -116,7 +118,7 @@ export function medivac(): Model {
   b.add('body', panel(back, 0.52, 0.8, -0.085, 0.085, { lift: 0.018, nv: 6 }), S.armor);
   b.add('body', panel(back, 0.05, 0.5, -0.05, 0.05, { lift: 0.016 }), S.frame);
   b.add('body', panel(back, 0.05, 0.27, 0.06, [0.15, 0.17], { lift: 0.014 }), S.armor, {}, true);
-  b.add('body', panel(back, 0.29, 0.5, 0.06, 0.17, { lift: 0.014 }), GREY, {}, true);
+  b.add('body', panel(back, 0.29, 0.5, 0.06, 0.17, { lift: 0.014 }), DECK, {}, true);
 
   // Cargo hold: square box under the wings with a loading ramp in the bow
   b.add('body', hull([
@@ -187,10 +189,10 @@ export function medivac(): Model {
     { z: 0.34, x: 0.17, y: 0.065, w: 0.05, up: 0.054, down: 0.07 },
   ], 2.3);
   b.add('body', shellOf(shoulder, 6, 12), DARK, {}, true);
-  b.add('body', panel(shoulder, 0.04, 0.3, -0.2, 0.24, { nv: 8 }), GREY, {}, true);
-  b.add('body', panel(shoulder, 0.32, 0.72, 0.075, 0.24, { nv: 4 }), GREY, {}, true);
-  b.add('body', panel(shoulder, 0.32, 0.72, -0.24, -0.06, { nv: 4 }), GREY, {}, true);
-  b.add('body', panel(shoulder, 0.74, 0.98, -0.26, 0.26, { nv: 10 }), GREY, {}, true);
+  b.add('body', panel(shoulder, 0.04, 0.3, -0.2, 0.24, { nv: 8 }), DECK, {}, true);
+  b.add('body', panel(shoulder, 0.32, 0.72, 0.075, 0.24, { nv: 4 }), DECK, {}, true);
+  b.add('body', panel(shoulder, 0.32, 0.72, -0.24, -0.06, { nv: 4 }), DECK, {}, true);
+  b.add('body', panel(shoulder, 0.74, 0.98, -0.26, 0.26, { nv: 10 }), DECK, {}, true);
   for (let i = 0; i < 7; i++) {
     b.add('body', chip(0.074, 0.014, 0.02), S.steel, on(shoulder, 0.355 + i * 0.055, 0.008, 'u', 0.0), true);
   }
@@ -207,12 +209,12 @@ export function medivac(): Model {
     { x: 0.615, y: -0.24, front: 0.24, back: 0.08, t: 0.036, lean: 1.2 },
   ]);
   b.add('body', shellOf(span, 9, 14), DARK, {}, true);
-  b.add('body', panel(span, 0.12, 0.29, 0.09, 0.27, { lift: 0.022 }), S.armor, {}, true);
-  b.add('body', panel(span, 0.12, 0.29, 0.285, 0.46, { lift: 0.016 }), GREY, {}, true);
-  b.add('body', panel(span, 0.31, 0.605, 0.085, 0.3, { lift: 0.018, nu: 6, nv: 5 }), GREY, {}, true);
-  b.add('body', panel(span, 0.31, 0.45, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), GREY, {}, true);
-  b.add('body', panel(span, 0.465, 0.605, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), S.armorDark, {}, true);
-  b.add('body', panel(span, 0.625, 0.8, 0.09, 0.46, { lift: 0.02, nu: 4, nv: 5 }), S.armor, {}, true);
+  b.add('body', panel(span, 0.12, 0.29, 0.09, 0.27, { lift: 0.022 }), DECK, {}, true);
+  b.add('body', panel(span, 0.12, 0.29, 0.285, 0.46, { lift: 0.016 }), DECK, {}, true);
+  b.add('body', panel(span, 0.31, 0.605, 0.085, 0.3, { lift: 0.018, nu: 6, nv: 5 }), DECK, {}, true);
+  b.add('body', panel(span, 0.31, 0.45, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), DECK, {}, true);
+  b.add('body', panel(span, 0.465, 0.605, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), DECK, {}, true);
+  b.add('body', panel(span, 0.625, 0.8, 0.09, 0.46, { lift: 0.02, nu: 4, nv: 5 }), DECK, {}, true);
   b.add('body', panel(span, 0.815, 0.98, 0.09, 0.46, { lift: 0.016, nu: 3, nv: 5 }), S.armor, {}, true);
   b.add('body', panel(span, 0.31, 0.605, -0.07, 0.07, { lift: 0.014, nu: 6, nv: 4 }), LIGHT, {}, true);
   b.add('body', panel(span, 0.625, 0.985, -0.07, 0.075, { lift: 0.014, nu: 6, nv: 4 }), LIGHT, {}, true);

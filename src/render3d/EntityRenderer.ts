@@ -316,6 +316,8 @@ export class EntityRenderer implements Casters {
     death: 0, build: 1, busy: 0, open: 0, sinceOpen: 99, progress: 0, research: 0, sinceScan: 99, health: 1,
   };
   private readonly look: { -readonly [K in keyof InstanceLook]: InstanceLook[K] } = { team: teamColor(0) };
+  /** Paint of the unit being drawn: a little lighter or darker than that of its neighbours, so that a crowd is not one surface. */
+  private readonly paint: [number, number, number] = [0, 0, 0];
   private readonly point = new Vector3();
   private readonly spot = { x: 0, z: 0 };
 
@@ -1143,6 +1145,9 @@ export class EntityRenderer implements Casters {
       s.alt = Math.max(0, Math.min(1, (ctx.time - kd8LandTime[eid] + KD8_DELAY) / THROW_TIME));
     }
     const look = this.resetLook(faction[eid]);
+    const shade = 0.84 + 0.34 * fraction(s.seed * 13);
+    for (let i = 0; i < 3; i++) this.paint[i] = look.team[i] * shade;
+    look.team = this.paint;
     this.applyFlash(eid, look);
     // A burrowed unit is a disturbed patch of ground, not a ghost
     look.veil = this.veilOf(eid, dt);

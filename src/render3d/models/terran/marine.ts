@@ -3,16 +3,20 @@ import {
 } from '../../kit';
 import { Leg, tread, turnEdge, type Gait, type Stance } from './footwork';
 import {
-  along, armSolver, box, cap, DARK, fuse, globe, HALF_PI, hose, hull, MECH, onSurface, rivets, rod, shell, solid, spin,
+  along, armSolver, box, cap, fuse, globe, HALF_PI, hose, hull, MECH, onSurface, rivets, rod, shell, solid, spin,
   turned, wrap,
 } from './parts';
 
-const UNDERSUIT = tint(S.rubber, 0x1d2025, { rough: 0.7 });
+/** Suit and joints: a middle grey. Any darker, and in a crowd one soldier's joints run into the shadow of the next. */
+const UNDERSUIT = tint(S.rubber, 0x4a5059, { rough: 0.7 });
+const DARK = tint(S.gunmetal, 0x5c646d, { metal: 0.35, rough: 0.52 });
 const GUN = tint(S.gunmetal, 0x31353c, { metal: 0.75, rough: 0.42 });
 const STEEL = tint(S.steel, 0x868d94, { metal: 0.8, rough: 0.38 });
 /** Unpainted plate, a step darker than the shared one so that the team colour stays the brightest. */
 const BARE = tint(S.hull, 0x737a81, { metal: 0.45, wear: 0.8 });
 const MARK = tint(S.hull, 0xb8b3a4, { metal: 0.05, rough: 0.72, wear: 1 });
+/** Rim of the shoulders and comb of the helmet: what tells one soldier from the next in a crowd. */
+const RIM = tint(S.hull, 0xcdd0d0, { metal: 0.08, rough: 0.6, wear: 0.4 });
 const VISOR = tint(S.visor, 0xff9420, { glow: 0.95, rough: 0.1 });
 
 /** Right grip of the rifle: the rifle part turns about it. */
@@ -45,6 +49,9 @@ const RADIUS = 0.36;
 const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
 /** Between the three shots of a burst; the effects use the same. */
 const SHOT_GAP = 0.055;
+
+/** Rifle at ease in the three stances: turn, pitch (up is negative), and how far it is shifted aside and up. */
+const REST: ReadonlyArray<readonly [number, number, number, number]> = [[0.5, 0.62, -0.02, -0.035], [0.3, -0.98, 0.01, 0.02], [1.12, 0.08, 0, -0.02]];
 
 /** 0 -> 1 in `rise` seconds, then back to 0 in `fall`. */
 function pulse(t: number, rise: number, fall: number): number {
@@ -107,6 +114,9 @@ export function marine(): Model {
     const odd = (s.seed * 17) % 1 - 0.5;
     const low = kind === 1 ? 1 : 0;
     const tall = kind === 2 ? 1 : 0;
+    // At ease: rifle hanging low, muzzle up, or across the belly while he watches one side
+    const rest = REST[kind];
+    const watch = tall * (odd < 0 ? -1 : 1) * (0.8 + 0.35 * Math.sin(s.time * 0.37 + s.seed * 40));
     const cycle = s.stride / GAIT.length + s.seed;
     const step = cycle * 2;
     const wave = step * Math.PI;
@@ -168,12 +178,12 @@ export function marine(): Model {
 
     // The body turns side-on behind the gun
     const blade = (0.42 + 0.2 * low - 0.26 * tall + 0.08 * odd) * ready;
-    p.torso.ry = Math.max(-1.1, Math.min(1.1, s.aim)) * s.combat - blade - p.hips.ry + Math.cos(wave) * 0.1 * run + look * 0.22 - shot * 0.05 + odd * 0.24 * relaxed;
+    p.torso.ry = Math.max(-1.1, Math.min(1.1, s.aim)) * s.combat - blade - p.hips.ry + Math.cos(wave) * 0.1 * run + look * 0.22 - shot * 0.05 + (odd * 0.6 * (1 - tall) + watch * 0.42) * relaxed;
     p.torso.rx = 0.09 + 0.17 * run + down * 0.05 * run + (0.13 + 0.09 * low - 0.09 * tall) * ready + stim * 0.07 + breath * 0.012 + brace * 0.03 - shot * 0.07 - climb * 0.02 + check * 0.05;
     p.torso.rz = -p.hips.rz - sway * 0.05 * run - s.turn * 0.02 + lean * 0.05 + shiver;
     p.torso.y = -shrug * 0.004;
     p.head.rx = -0.05 - 0.17 * run - down * 0.04 * run - (0.1 + 0.08 * low - 0.08 * tall) * ready + breath * 0.015 + check * 0.28 - shot * 0.02 - shiver;
-    p.head.ry = blade * 0.95 - Math.cos(wave) * 0.05 * run + look * 0.75 - odd * 0.2 * relaxed - check * 0.35 + s.turn * 0.05 + shiver * 1.5;
+    p.head.ry = blade * 0.95 - Math.cos(wave) * 0.05 * run + look * 0.75 + (watch * 0.6 - odd * 0.4 * (1 - tall)) * relaxed - check * 0.35 + s.turn * 0.05 + shiver * 1.5;
     p.head.rz = -lean * 0.06 + check * 0.08;
     // Carried a little out of the collar, so that the shoulders do not hide it from the side
     p.head.y = NECK;
@@ -195,11 +205,11 @@ export function marine(): Model {
 
     // Rifle: low across the body when relaxed, braced against the chest on the run, levelled in combat
     const g = p.rifle;
-    g.ry = lerp(lerp(0.62 + 0.2 * low - 0.1 * tall, 0.74, run) - check * 0.12, blade, ready);
-    g.rx = lerp(0.3 + (0.22 * tall - 0.42 * low) * still + breath * 0.015 - 0.24 * run - jolt * 0.07 - check * 0.62, -0.2 - 0.07 * low + 0.07 * tall, ready) - climb * 0.07 - shot * 0.03 + brace * 0.035;
+    g.ry = lerp(lerp(rest[0], 0.74, run) - check * 0.12, blade, ready);
+    g.rx = lerp(lerp(rest[1], 0.06, run) + breath * 0.015 - jolt * 0.07 - check * (low ? -0.5 : 0.62), -0.2 - 0.07 * low + 0.07 * tall, ready) - climb * 0.07 - shot * 0.03 + brace * 0.035;
     g.rz = lerp(-0.12 + check * 0.55, 0, ready) - shot * 0.025;
-    g.x = lerp(-0.012 + check * 0.02, -0.045, ready);
-    g.y = lerp(-0.025 + breath * 0.004 + run * 0.03 - jolt * 0.026 + check * 0.055, 0.045, ready) + climb * 0.004;
+    g.x = lerp(-0.012 + rest[2] * still + check * 0.02, -0.045, ready);
+    g.y = lerp(-0.025 + rest[3] * still + breath * 0.004 + run * 0.03 - jolt * 0.026 + check * 0.055, 0.045, ready) + climb * 0.004;
     g.z = lerp(0.005 + check * 0.02, 0.035, ready) - shot * 0.05 + brace * 0.01;
     p.bolt.z = -bolt * 0.042 - 0.03 * smooth(check * 3 - 2) * (Math.sin(s.time * 5) > 0.3 ? 1 : 0);
 
@@ -405,8 +415,7 @@ function buildHelmet(b: ModelBuilder): void {
   b.add('head', fuse([-1, 0, 1].map((i) => [box(0.034, 0.005, 0.006), { at: [0, 0.818 + i * 0.01, 0.157 - Math.abs(i) * 0.003] }])), MECH);
   b.add('head', cylinder(0.014, 0.016, 0.02, 8, 0).rotateX(HALF_PI), GUN, { at: [0.044, 0.809, 0.119], rot: [0.25, 0.6, 0] }, true);
   // Crest and ear pods
-  b.add('head', shell(skull, { u: [-0.2, 0.2], v: [-0.8, 0.8], grid: [2, 6], t: 0.016, raise: 0.013, bevel: 0.006, warp: (s, t) => [s * (0.75 + 0.25 * t), t] }), S.armorDark, { at });
-  b.add('head', shell(skull, { u: [-0.07, 0.07], v: [-0.1, 0.62], grid: [1, 4], t: 0.006, raise: 0.0165, bevel: 0 }), MARK, { at });
+  b.add('head', shell(skull, { u: [-0.36, 0.36], v: [-0.9, 0.9], grid: [2, 6], t: 0.018, raise: 0.015, bevel: 0.006, warp: (s, t) => [s * (0.8 + 0.2 * t), t] }), RIM, { at });
   b.add('head', turned([[0.026, 0], [0.028, 0.006], [0.026, 0.016], [0.015, 0.018], [0.013, 0.024], [0, 0.024]], 10), MECH, { at: [0.068, 0.844, 0.034], rot: [0, HALF_PI, 0] }, true);
   b.add('head', rod([0.085, 0.851, 0.016], [0.089, 0.925, -0.03], 0.0035, 4), DARK);
 }
@@ -414,23 +423,23 @@ function buildHelmet(b: ModelBuilder): void {
 function buildPauldrons(b: ModelBuilder): void {
   // The rim hangs low outside and rides up at the neck
   const form = cap(0.145, 0.146, 0.172, (phi) => 1.62 + 0.3 * Math.sin(phi) + 0.05 * Math.cos(2 * phi), 2.6);
-  // Main shell, stepped crown and a flared outer band, with dark gaps between them
+  // Pale shell that shows as a rim all round, the painted crown in two steps on it, and a flared outer band
   const layers: ReadonlyArray<readonly [ReturnType<typeof shell>, Parameters<ModelBuilder['add']>[2]]> = [
     [shell(form, { u: [-0.97, 1], v: [-0.98, 0.98], grid: [6, 6], t: 0.01, raise: -0.015, front: false, back: true }), UNDERSUIT],
-    [shell(form, { u: [-0.96, 0.55], v: [-0.93, 0.93], grid: [6, 7], t: 0.026, raise: 0.002, bevel: 0.008, round: 0.12 }), S.armor],
-    [shell(form, { u: [-0.66, -0.12], v: [-0.6, 0.6], grid: [3, 6], t: 0.022, raise: 0.015, bevel: 0.007, round: 0.2 }), S.armorDark],
-    [shell(form, { u: [-0.06, 0.5], v: [-0.68, 0.68], grid: [4, 6], t: 0.034, raise: 0.026, bevel: 0.01, round: 0.2 }), S.armor],
-    [shell(form, { u: [0.6, 1], v: [-0.99, 0.99], grid: [3, 8], t: 0.036, raise: 0.022, bevel: 0.01, round: 0.1 }), BARE],
+    [shell(form, { u: [-0.96, 0.55], v: [-0.93, 0.93], grid: [6, 7], t: 0.026, raise: 0.002, bevel: 0.008, round: 0.12 }), RIM],
+    [shell(form, { u: [-0.74, -0.12], v: [-0.66, 0.66], grid: [3, 6], t: 0.024, raise: 0.017, bevel: 0.007, round: 0.2 }), S.armorDark],
+    [shell(form, { u: [-0.08, 0.5], v: [-0.68, 0.68], grid: [4, 6], t: 0.034, raise: 0.026, bevel: 0.01, round: 0.2 }), S.armor],
+    [shell(form, { u: [0.57, 1], v: [-0.99, 0.99], grid: [3, 8], t: 0.036, raise: 0.022, bevel: 0.01, round: 0.1 }), RIM],
     [shell(form, { u: [0.68, 0.92], v: [-0.62, 0.62], grid: [2, 5], t: 0.012, raise: 0.03, bevel: 0.005 }), BARE],
     [rivets(form, [[0.8, -0.8], [0.8, 0.8], [-0.8, 0.76], [-0.8, -0.76], [0.2, 0.8], [0.2, -0.8]], 0.0105, 0.003), STEEL],
     [rivets(form, [[0.8, -0.8], [0.8, 0.8]], 0.012, 0.024), DARK],
   ];
   for (const side of [1, -1] as const) {
-    const placed = { at: [0.272 * side, 0.716, -0.01] as Vec3, rot: [0, 0, -0.24 * side] as Vec3, scale: [side, 1, 1] as Vec3 };
+    const placed = { at: [0.26 * side, 0.716, -0.01] as Vec3, rot: [0, 0, -0.24 * side] as Vec3, scale: [side * 0.88, 1, 0.94] as Vec3 };
     const part = side > 0 ? 'plateL' : 'plateR';
     for (const [geometry, surface] of layers) b.add(part, geometry, surface, placed);
     if (side > 0) {
-      for (const v of [0.05, 0.27]) b.add(part, shell(form, { u: [0.02, 0.44], v: [v, v + 0.11], grid: [4, 1], t: 0.01, raise: 0.0305, bevel: 0 }), MARK, placed);
+      for (const v of [0.05, 0.27]) b.add(part, shell(form, { u: [0.02, 0.44], v: [v, v + 0.11], grid: [4, 1], t: 0.01, raise: 0.0305, bevel: 0 }), RIM, placed);
     } else {
       b.add(part, shell(form, { u: [0.17, 0.26], v: [-0.6, 0.2], grid: [1, 4], t: 0.01, raise: 0.0305, bevel: 0 }), MARK, placed);
     }

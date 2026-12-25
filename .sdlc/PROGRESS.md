@@ -408,3 +408,7 @@ The unfinished patches in `.sdlc/model-wip/` were superseded by the later model 
 - Holding the key of a targeted order fires it again and again at the cursor; queued shots need the mouse to move.
 - Several producing structures show what is in production, summed and per structure.
 - A selected unit shows its weapon and armour levels and its research.
+
+## Harvester counts
+
+- Own town halls show workers on their mineral line against two per field with minerals left; gas buildings against three (`systems/Saturation.ts`, drawn by `BattlefieldOverlay`). Red when over. MULEs, idle and building workers are not counted; a spectator sees every side.

@@ -8,6 +8,7 @@ import type { InputState } from '../input/InputManager';
 import type { WorldView } from '../render3d/WorldView';
 import { DAMAGE_EVENT_LIFETIME, damageEvents } from '../systems/CombatSystem';
 import { memories } from '../systems/Memory';
+import { crews } from '../systems/Saturation';
 
 const CASTERS = new Set<number>([
   UnitType.Ghost, UnitType.Medivac, UnitType.Raven, UnitType.Queen, UnitType.Infestor, UnitType.Viper, UnitType.Battlecruiser, UnitType.Banshee,
@@ -20,6 +21,8 @@ export type HealthBarMode = 'always' | 'damaged' | 'selected';
 export class BattlefieldOverlay {
   readonly canvas = document.createElement('canvas');
   healthBars: HealthBarMode = 'damaged';
+  /** A spectator reads the harvester counts of every side. */
+  allCrews = false;
   private readonly ctx: CanvasRenderingContext2D;
   private width = 0;
   private height = 0;
@@ -59,8 +62,29 @@ export class BattlefieldOverlay {
       if (this.at.x < -80 || this.at.x > this.width + 80 || this.at.y < -40 || this.at.y > this.height + 40) continue;
       this.bars(eid, structure, health, owner === playerFaction);
     }
+    this.harvesters(world, view, this.allCrews ? null : playerFaction);
     this.damageNumbers(view, time);
     this.selectionBox(input);
+  }
+
+  private harvesters(world: World, view: WorldView, owner: Faction | null): void {
+    const { ctx, at } = this;
+    const { entities, camera } = view;
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    for (const { eid, workers, ideal } of crews(world, owner)) {
+      if (entities.drawn[eid] !== 1 || !camera.project(entities.x[eid], entities.y[eid] + entities.height[eid] + 0.18, entities.z[eid], at)) continue;
+      // Above the health and progress bars
+      const x = Math.round(at.x);
+      const y = Math.round(at.y) - 12;
+      const text = `${workers}/${ideal}`;
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = workers > ideal ? '#ff5340' : '#ffffff';
+      ctx.fillText(text, x, y);
+    }
   }
 
   private bars(eid: number, structure: boolean, health: number, own: boolean): void {

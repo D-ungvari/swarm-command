@@ -1238,6 +1238,7 @@ export class Game {
         range: this.abilityRange(), area: this.abilityArea(), placement: this.placementPreview(),
       }),
     );
+    this.overlay.allCrews = this.observer !== null && this.observer !== undefined;
     this.overlay.render(this.world, this.view, this.input.state, this.gameTime, hovered, this.playerFaction);
   }
 

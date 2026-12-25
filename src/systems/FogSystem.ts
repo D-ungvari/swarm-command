@@ -71,7 +71,8 @@ export function sideSees(world: World, side: number, eid: number, map?: MapData)
   // The nearest part of it is enough
   const size = bodyRadius[eid] / TILE_SIZE;
   const cols = map?.cols ?? MAP_COLS;
-  const raised = map !== undefined && map.elevation[row * cols + col] === 1;
+  // A cliff hides what stands on it, not what flies over it
+  const raised = map !== undefined && isAir[eid] !== 1 && map.elevation[row * cols + col] === 1;
   for (let eye = 1; eye < world.nextEid; eye++) {
     if (faction[eye] !== side || hpCurrent[eye] <= 0 || loadedInto[eye] === eye || !hasComponents(world, eye, POSITION)) continue;
     const eyeCol = Math.floor(posX[eye] / TILE_SIZE);
@@ -165,9 +166,10 @@ export function fogSystem(world: World, map?: MapData, viewer: number = activePl
     }
   }
 
-  // Whoever has just attacked is in view
+  // Whoever has just attacked is in view, and so is what flies over a cliff within sight
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (shownByAttack[eid] === 0 || faction[eid] === viewer || hpCurrent[eid] <= 0) continue;
+    if (faction[eid] === viewer || faction[eid] === 0 || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION)) continue;
+    if (shownByAttack[eid] === 0 && !(isAir[eid] === 1 && map !== undefined && sideSees(world, viewer, eid, map))) continue;
     const idx = Math.floor(posY[eid] / TILE_SIZE) * MAP_COLS + Math.floor(posX[eid] / TILE_SIZE);
     if (fogGrid[idx] === FOG_VISIBLE) continue;
     fogGrid[idx] = FOG_VISIBLE;

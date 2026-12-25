@@ -276,3 +276,15 @@ describe('KD8 Charge', () => {
     expect(col(ultra)).toBeCloseTo(24, 0);
   });
 });
+
+describe('Flyers over high ground', () => {
+  it('are seen from below', () => {
+    bench.dispose();
+    bench = new Bench(Faction.Terran, 128);
+    for (let row = 0; row < 128; row++) for (let c = 23; c < 128; c++) bench.map.elevation[row * 128 + c] = 1;
+    bench.unit(UnitType.Marine, 21, 30);
+    const overlord = dummy(UnitType.Overlord, 25, 30, Faction.Zerg);
+    bench.run(2);
+    expect(C.hpCurrent[overlord]).toBeLessThan(1000);
+  });
+});

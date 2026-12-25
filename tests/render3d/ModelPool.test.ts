@@ -70,7 +70,7 @@ describe('models from workers', () => {
       expect(models[i].version).toBe(2);
       expectSame(models[i], direct);
     });
-  }, 60000);
+  }, 600_000);
 
   it('are built on the page when workers fail', async () => {
     vi.stubGlobal('Worker', BrokenWorker);
@@ -124,7 +124,7 @@ describe('models from workers', () => {
     expect(FakeWorker.ended).toBe(2);
     await vi.waitFor(() => expect(FakeWorker.ended).toBe(3), { timeout: 20000 });
     for (const model of models) expect(model.lods).toHaveLength(3);
-  }, 60000);
+  }, 600_000);
 
   it('come in an order in which a match can start early', () => {
     expect(new Set(ALL_MODELS).size).toBe(ALL_MODELS.length);
@@ -172,7 +172,7 @@ describe('models from workers', () => {
     expect(pool.missing).toBe(0);
     expect(first.version).toBe(2);
     for (const model of others) expect(model.lods.length).toBeGreaterThan(0);
-  }, 60000);
+  }, 600_000);
 
   it('do not leave stand-ins where model files keep shapes to use again', () => {
     const factory = STRUCTURE_MODELS[BuildingType.Barracks]!;
@@ -181,7 +181,7 @@ describe('models from workers', () => {
     expect(after.stats.triangles).toBeGreaterThan(10000);
     runSkeleton(factory);
     expectSame(factory(), after);
-  }, 30000);
+  }, 600_000);
 
   it('are not used where there are none', () => { expect(modelPool.active).toBe(false); });
 

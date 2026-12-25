@@ -187,3 +187,10 @@ The Thor is a walking fortress: a lit bridge as its head, twin cannons as its lo
 
 ## Loading, second round
 The first frame was slow because drivers compile a program when something is drawn with it. `Stage.warmUp` therefore draws one tiny picture with every program while the workers build models (`render3d/warmUp.ts`), and the match starts when a fence says it is done. The console's portrait and icons no longer have a WebGL context of their own: `PortraitStudio` draws with the renderer of the match, and `render3d/Snapshots.ts` hands the pictures to the page without waiting. Models a match does not start with wait until it runs and are then built by one worker. Of the scenery only the props of the chosen map are built (`modelPlan` in `modelList.ts`, read from the `doodads` of `world/themes.ts`).
+
+## The world, second half: ground, cliffs, ramps, minerals
+The black pits were cliff faces turned away from the sun: `control.a` darkened both the colour and the sky light. It now counts once, and walls get light from the ground in front of them (`uBounce`).
+Each theme has a `rockStyle` (granite, sandstone, basalt, lava, station hull, slate), painted for the side view only, and a `brink` colour for the edge above a drop. Ramps have treads along lines of equal height. The control map holds cover, ramp or worn ground (above or below a half), upper edges and occlusion.
+Ground layers are cut into pieces from different places of the texture; the two layers never have a seam at the same spot. Creep is decided first, from its height only, and then either creep or ground is read: at most 14 texture reads where both show, 9 on open ground, 4 more on cliffs. The lava lake uses the cover layer (cracked crust), not the rock layer.
+`minerals` is one model; `seed` moves, leans and stretches its crystals so that every patch differs, `alt` is a patch of 1800, `health` breaks them off one by one. The rules have no gold minerals, so there is no gold patch.
+Tumors that stand close together hang on one trunk each, which makes a tree (`CreepVeins.join`).

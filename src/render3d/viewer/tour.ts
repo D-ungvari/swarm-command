@@ -1,4 +1,5 @@
 import { BuildingType, Faction, TILE_SIZE } from '../../constants';
+import { hpMax, resourceRemaining } from '../../ecs/components';
 import type { MapType } from '../../map/MapData';
 import { AiMatch } from '../../observer/AiMatch';
 import { simplifierReady } from '../kit/lodCore';
@@ -13,6 +14,7 @@ import { WorldView } from '../WorldView';
  *   tour     map number        quality  low | medium | high (default) | ultra
  *   creep    col,row,radius;...: round patches of creep round a tumor, or a hatchery if larger than 9
  *   zerg     1 = the Zerg start at the upper left
+ *   mined    1 = the patches of a mineral line are emptier from one to the next
  */
 const params = new URLSearchParams(location.search);
 modelPool.active = false;
@@ -26,6 +28,7 @@ for (const patch of params.get('creep')?.split(';') ?? []) {
   spawner.spawnCompletedBuilding(radius > 9 ? BuildingType.Hatchery : BuildingType.CreepTumor, Faction.Zerg, col, row);
   for (let r = -radius; r <= radius; r++) for (let c = -radius; c <= radius; c++) if (r * r + c * c <= radius * radius) map.creepMap[(row + r) * map.cols + col + c] = 1;
 }
+if (params.has('mined')) for (let eid = 1; eid < match.world.nextEid; eid++) if (hpMax[eid] > 0 && resourceRemaining[eid] > 0) resourceRemaining[eid] *= 1 - (eid % 8) / 7.5;
 const started = performance.now();
 const view = new WorldView(map, (params.get('quality') ?? 'high') as QualitySetting);
 view.terrain.settleCreep();

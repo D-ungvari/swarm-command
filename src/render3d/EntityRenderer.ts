@@ -5,7 +5,7 @@ import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
-  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MULE_LIFETIME, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
+  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MINERAL_PER_PATCH, MULE_LIFETIME, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { bodyGap } from '../ecs/bodies';
@@ -502,11 +502,13 @@ export class EntityRenderer implements Casters {
   private drawResource(ctx: FrameContext, eid: number): void {
     const gas = resourceType[eid] === ResourceType.Gas;
     if (gas && this.tapped.has(Math.floor(posY[eid] / TILE_SIZE) * this.map.cols + Math.floor(posX[eid] / TILE_SIZE))) return;
-    const model = propModel(gas ? 'geyser' : (['mineralA', 'mineralB', 'mineralC'] as const)[eid % 3]);
+    const model = propModel(gas ? 'geyser' : 'minerals');
     if (!model) return;
     const s = this.resetState(ctx.time, eid);
     s.health = hpMax[eid] > 0 ? Math.max(0.05, resourceRemaining[eid] / hpMax[eid]) : 1;
+    if (!gas && hpMax[eid] > MINERAL_PER_PATCH) s.alt = 1;
     const y = this.field.heightAt(this.x[eid], this.z[eid]);
+    if (gas) this.effects.chimney(this.x[eid] - 0.08, y + 0.68, this.z[eid] - 0.06, 0, ctx.dt, 0x9fe8a8);
     this.models.add(model, s, this.x[eid], y, this.z[eid], gas ? 0 : ((eid * 29) % 7) * 0.12 - 0.36, this.resetLook(0));
     this.remember(eid, model, y);
   }

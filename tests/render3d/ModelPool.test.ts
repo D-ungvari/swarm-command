@@ -147,7 +147,7 @@ describe('models from workers', () => {
       const { scenery, all } = plans[i];
       expect(new Set(all).size).toBe(all.length);
       expect(all).not.toContain(-1);
-      for (const name of ['mineralA', 'geyser', 'rocks', ...THEMES[theme].doodads.map(({ model }) => model)]) expect(scenery).toContain(idOf(PROP_MODELS[name]));
+      for (const name of ['minerals', 'geyser', 'rocks', ...THEMES[theme].doodads.map(({ model }) => model)]) expect(scenery).toContain(idOf(PROP_MODELS[name]));
       // What is left out grows on other maps only
       const used = new Set(THEMES[theme].doodads.map(({ model }) => model));
       const elsewhere = new Set(themes.flatMap((other) => THEMES[other].doodads.map(({ model }) => model)).filter((name) => !used.has(name)));

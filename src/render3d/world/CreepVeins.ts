@@ -14,7 +14,11 @@ const TUMOR_REACH = 10.8;
 const STEP = 0.5;
 /** Seconds between two looks at who feeds the creep. */
 const CHECK = 0.5;
+/** Tumors closer than this share their veins. */
+const CROWD = 9;
 const CLEAR = new Color();
+
+interface Source { x: number; z: number; tumor: boolean }
 
 /** Repeatable random numbers for one plant. */
 function stream(seed: number): () => number {
@@ -111,26 +115,69 @@ export class CreepVeins {
     if (sum === this.known) return;
     this.known = sum;
     this.count = 0;
-    for (let eid = 1; eid < world.nextEid; eid++) {
-      if (!feeds(world, eid)) continue;
-      const tumor = buildingType[eid] === BuildingType.CreepTumor;
-      // Where many stand together each feeds less, or their veins would close to a net
-      let near = 0;
-      if (tumor) for (let other = 1; other < world.nextEid; other++) if (other !== eid && feeds(world, other) && Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]) < 9 * TILE_SIZE) near++;
-      this.grow(posX[eid] / TILE_SIZE, posY[eid] / TILE_SIZE, tumor, near);
-    }
+    const sources: Source[] = [];
+    for (let eid = 1; eid < world.nextEid; eid++) if (feeds(world, eid)) sources.push({ x: posX[eid] / TILE_SIZE, z: posY[eid] / TILE_SIZE, tumor: buildingType[eid] === BuildingType.CreepTumor });
+    sources.forEach((source, n) => {
+      const near = source.tumor ? sources.filter((other) => other !== source && Math.hypot(other.x - source.x, other.z - source.z) < CROWD) : [];
+      if (near.length < 2) this.grow(source.x, source.z, source.tumor); else this.join(source, near, sources, n);
+    });
     this.draw();
   }
 
-  private grow(x: number, z: number, tumor: boolean, near: number): void {
+  /** Veins all round, for a hatchery or a tumor that stands alone. */
+  private grow(x: number, z: number, tumor: boolean): void {
     const random = stream(Math.round(x * 131 + z * 17));
     const reach = tumor ? TUMOR_REACH : HATCHERY_REACH;
-    const n = tumor ? Math.max(3, 7 - near) : 11;
+    const n = tumor ? 7 : 11;
     const start = tumor ? 0.25 : 1.2;
     const turn = random() * 6.28;
     for (let i = 0; i < n; i++) {
       const angle = turn + ((i + (random() - 0.5) * 0.55) / n) * Math.PI * 2;
-      this.vein(x, z, x + Math.cos(angle) * start, z + Math.sin(angle) * start, angle, (tumor ? 0.13 : 0.19) * (0.8 + random() * 0.4), reach * (0.88 + random() * 0.14), 0, near > 2 ? 1 : 0, random);
+      this.vein(x, z, x + Math.cos(angle) * start, z + Math.sin(angle) * start, angle, (tumor ? 0.13 : 0.19) * (0.8 + random() * 0.4), reach * (0.88 + random() * 0.14), 0, 0, random);
+    }
+  }
+
+  /**
+   * A tumor among others. Veins all round each of them would close to a net, so it hangs on one thick trunk that comes from the nearest
+   * source older than itself, which makes a tree of them all, and sends a few veins of its own to the side where no other tumor stands.
+   */
+  private join(at: Source, near: readonly Source[], all: readonly Source[], order: number): void {
+    const random = stream(Math.round(at.x * 131 + at.z * 17));
+    let from: Source | null = null;
+    let least = 16;
+    for (let k = 0; k < order; k++) {
+      const far = Math.hypot(all[k].x - at.x, all[k].z - at.z);
+      if (far < least) { least = far; from = all[k]; }
+    }
+    if (from) this.trunk(from, at, least, random);
+    let ax = 0; let az = 0;
+    for (const other of near) {
+      const far = Math.max(1, Math.hypot(other.x - at.x, other.z - at.z));
+      ax -= (other.x - at.x) / far ** 2; az -= (other.z - at.z) / far ** 2;
+    }
+    const lonely = Math.min(1, Math.hypot(ax, az) * 4);
+    const free = Math.atan2(az, ax);
+    const n = lonely > 0.45 ? 3 : 1;
+    for (let i = 0; i < n; i++) {
+      const angle = free + (i - (n - 1) / 2) * 0.85 + (random() - 0.5) * 0.4;
+      this.vein(at.x, at.z, at.x + Math.cos(angle) * 0.25, at.z + Math.sin(angle) * 0.25, angle, 0.155 * (0.85 + random() * 0.3), TUMOR_REACH * (0.35 + lonely * 0.55), 0, 1, random);
+    }
+  }
+
+  /** From one source to the next, in a lazy curve. */
+  private trunk(from: Source, to: Source, far: number, random: () => number): void {
+    const sway = (random() < 0.5 ? -1 : 1) * far * (0.1 + random() * 0.08);
+    const nx = -(to.z - from.z) / far; const nz = (to.x - from.x) / far;
+    const steps = Math.max(2, Math.ceil(far / STEP));
+    const phase = random() * 6;
+    let px = from.x; let pz = from.z; let w = 0.24;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const off = Math.sin(t * Math.PI) * sway + Math.sin(t * far * 0.9 + phase) * 0.18 * Math.sin(t * Math.PI);
+      const x = from.x + (to.x - from.x) * t + nx * off; const z = from.z + (to.z - from.z) * t + nz * off;
+      const next = 0.24 - t * 0.06;
+      this.segment(px, pz, w * (0.92 + random() * 0.16), ((t - 1 / steps) * far) / VEIN_LENGTH, x, z, next, (t * far) / VEIN_LENGTH);
+      px = x; pz = z; w = next;
     }
   }
 

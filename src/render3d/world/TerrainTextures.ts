@@ -48,7 +48,7 @@ vec3 cells(vec2 uv, float f) {
 
 const LAYERS = /* glsl */`
 ${NOISE}
-uniform int uLayer; uniform int uCoverStyle; uniform vec3 uDark; uniform vec3 uLight;
+uniform int uLayer; uniform int uCoverStyle; uniform int uRockStyle; uniform vec3 uDark; uniform vec3 uLight;
 in vec2 vUv; out vec4 outColor;
 // rgb = albedo, a = height
 vec4 soil(vec2 uv) {
@@ -94,15 +94,20 @@ vec4 cover(vec2 uv) {
     float warp = fbm(uv, 3.0, 3);
     float ripple = sin((uv.y * 18.0 + warp * 4.0) * 6.28318) * 0.5 + 0.5;
     float grit = fbm(uv, 64.0, 2);
-    float h = ripple * 0.2 * smoothstep(0.35, 0.65, fbm(uv + 0.4, 4.0, 3)) + broad * 0.35 + grit * 0.14;
+    float h = ripple * 0.17 * smoothstep(0.45, 0.68, fbm(uv + 0.4, 4.0, 3)) + broad * 0.38 + grit * 0.15;
     return vec4(mix(uDark, uLight, clamp(h * 1.15 + grit * 0.2, 0.0, 1.0)), h);
   }
   if (uCoverStyle == 2) {
-    vec3 k = cells(uv + (vec2(vnoise(uv * 12.0, 12.0), vnoise(uv * 12.0 + 4.0, 12.0)) - 0.5) * 0.045, 9.0);
-    float crack = smoothstep(0.0, 0.07, k.y);
+    // A crust that broke twice: few wide cracks, and between them fine ones that die out in smooth ash
+    vec2 w = uv + (vec2(vnoise(uv * 12.0, 12.0), vnoise(uv * 12.0 + 4.0, 12.0)) - 0.5) * 0.05;
+    vec3 k = cells(w, 5.0);
+    vec3 m = cells(w + 0.37, 13.0);
+    float ash = smoothstep(0.42, 0.62, fbm(uv + 0.2, 4.0, 4));
+    float wide = smoothstep(0.0, 0.05 + 0.03 * k.z, k.y);
+    float fine = mix(smoothstep(0.0, 0.07, m.y), 1.0, 0.45 + 0.55 * ash);
     float grit = fbm(uv, 40.0, 3);
-    float h = crack * (0.45 + k.z * 0.2) + grit * 0.22 + broad * 0.1;
-    return vec4(mix(uDark, uLight, clamp(0.15 + k.z * 0.4 + grit * 0.6, 0.0, 1.0)) * (0.35 + crack * 0.75), h);
+    float h = wide * (0.34 + k.z * 0.16) + fine * 0.2 + grit * 0.18 + broad * 0.12;
+    return vec4(mix(uDark, uLight, clamp(0.1 + k.z * 0.3 + m.z * 0.12 + grit * 0.5 + ash * 0.18, 0.0, 1.0)) * (0.4 + wide * 0.42 + fine * 0.24), h);
   }
   if (uCoverStyle == 3) {
     // Deck plating: large staggered panels with seams, bolts and wear
@@ -128,16 +133,90 @@ vec4 cover(vec2 uv) {
   float h = drift * 0.6 + broad * 0.2;
   return vec4(mix(uDark, uLight, clamp(0.25 + drift * 1.0, 0.0, 1.0)) + sparkle * 0.2, h);
 }
+// Cells of another width than height, for blocks, columns and plates
+vec3 blocks(vec2 uv, vec2 f, float loose) {
+  vec2 x = uv * f, n = floor(x), g = fract(x), mr = vec2(0.0), mg = vec2(0.0);
+  float md = 8.0, id = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 c = vec2(i, j); vec2 o = 0.5 + (hash2(mod(n + c, f) + 17.0) - 0.5) * loose; vec2 r = c + o - g; float d = dot(r, r);
+    if (d < md) { md = d; mr = r; mg = c; id = hash1(mod(n + c, f) + 23.0); }
+  }
+  float border = 8.0;
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    vec2 c = mg + vec2(i, j); vec2 r = c + 0.5 + (hash2(mod(n + c, f) + 17.0) - 0.5) * loose - g;
+    if (dot(mr - r, mr - r) > 1e-5) border = min(border, dot(0.5 * (mr + r), normalize(r - mr)));
+  }
+  return vec3(sqrt(md), border, id);
+}
+// The face of a cliff: x runs along it, y up
 vec4 rock(vec2 uv) {
-  float warp = fbm(uv, 4.0, 4);
-  float strata = fbm(vec2(uv.x * 0.5 + warp * 0.12, uv.y * 2.0 + warp * 0.4), 8.0, 4);
-  vec3 big = cells(uv + (warp - 0.5) * 0.12, 6.0);
-  vec3 small = cells(uv + (vnoise(uv * 20.0, 20.0) - 0.5) * 0.03, 18.0);
-  float cracks = smoothstep(0.0, 0.09, big.y) * (0.6 + 0.4 * smoothstep(0.0, 0.1, small.y));
   float grit = fbm(uv, 56.0, 3);
-  float h = cracks * (0.35 + big.z * 0.3) + strata * 0.3 + grit * 0.12;
-  vec3 c = mix(uDark, uLight, clamp(strata * 0.7 + big.z * 0.35 + grit * 0.25 - 0.18, 0.0, 1.0));
-  return vec4(c * (0.4 + cracks * 0.7), h);
+  float broad = fbm(uv, 4.0, 4);
+  float tone, h, dark = 1.0; vec3 tint = vec3(1.0);
+  if (uRockStyle == 0) {
+    // Old granite: big rounded blocks in uneven courses, split by smaller joints
+    vec2 w = uv + (vec2(vnoise(uv * 9.0, 9.0), vnoise(uv * 9.0 + 3.0, 9.0)) - 0.5) * 0.05;
+    vec3 k = blocks(w, vec2(4.0, 6.0), 0.75);
+    vec3 s = blocks(w + 0.21, vec2(13.0, 17.0), 0.8);
+    float joint = smoothstep(0.0, 0.13, k.y); float split = smoothstep(0.0, 0.1, s.y);
+    h = joint * (0.36 + k.z * 0.26) + sqrt(min(1.0, k.y * 2.2)) * 0.2 - (1.0 - split) * 0.07 * step(0.45, k.z) + grit * 0.1;
+    tone = 0.2 + k.z * 0.4 + broad * 0.35 + grit * 0.25; dark = 0.42 + joint * 0.58;
+    // Moss in the joints and on the shoulders
+    tint = mix(vec3(1.0), vec3(0.62, 0.82, 0.4), smoothstep(0.5, 0.7, broad + (1.0 - joint) * 0.25) * 0.75);
+  } else if (uRockStyle == 1) {
+    // Sandstone: beds that lie level, hard ones jutting out over soft ones
+    float y = uv.y * 11.0 + (fbm(uv, 3.0, 3) - 0.5) * 1.1;
+    float bed = floor(y), f = fract(y);
+    float hard = hash1(vec2(mod(bed, 11.0), 5.0)); float hue = hash1(vec2(mod(bed, 11.0), 9.0));
+    float jut = smoothstep(0.0, 0.1, f) * (1.0 - smoothstep(0.84, 1.0, f));
+    vec3 k = blocks(vec2(uv.x + hard * 0.37, uv.y), vec2(5.0, 11.0), 0.6);
+    float joint = mix(1.0, smoothstep(0.0, 0.06, abs(k.y)), step(0.55, hard));
+    float thin = fbm(vec2(uv.x, uv.y * 8.0), 8.0, 3);
+    h = jut * (0.25 + hard * 0.42) * (0.75 + 0.25 * joint) + thin * 0.16 + grit * 0.08;
+    tone = 0.12 + hue * 0.62 + thin * 0.3 + grit * 0.18; dark = (0.42 + jut * 0.58) * (0.6 + joint * 0.4);
+    tint = mix(vec3(1.12, 0.92, 0.8), vec3(0.98, 1.04, 1.06), hue);
+  } else if (uRockStyle == 2) {
+    // Basalt: standing columns broken off at different heights
+    float x = uv.x * 15.0 + (vnoise(uv * 5.0, 5.0) - 0.5) * 0.35;
+    float col = floor(x), f = fract(x);
+    float id = hash1(vec2(mod(col, 15.0), 3.0));
+    float round = 1.0 - pow(abs(f * 2.0 - 1.0), 3.0);
+    float y = uv.y * 3.0 + id * 3.0; float piece = hash1(vec2(mod(col, 15.0), mod(floor(y), 3.0) + 11.0));
+    float cut = smoothstep(0.0, 0.05, fract(y)) * smoothstep(1.0, 0.95, fract(y));
+    h = round * 0.42 + piece * 0.3 + id * 0.1 + cut * 0.08 + grit * 0.07;
+    tone = 0.12 + piece * 0.5 + round * 0.25 + broad * 0.25; dark = (0.28 + 0.72 * smoothstep(0.0, 0.45, round)) * (0.55 + cut * 0.45);
+  } else if (uRockStyle == 3) {
+    // Lava that ran over the edge and froze: long hanging tongues, wrinkled across
+    vec2 w = uv + vec2((fbm(uv, 4.0, 3) - 0.5) * 0.16, 0.0);
+    vec3 k = blocks(w, vec2(8.0, 2.0), 0.85);
+    float tongue = sqrt(min(1.0, k.y * 3.0));
+    float wrinkle = sin((uv.y * 22.0 + (1.0 - tongue) * 1.6 + k.z * 7.0) * 6.28318) * 0.5 + 0.5;
+    h = tongue * (0.42 + k.z * 0.2) + wrinkle * 0.12 * tongue + grit * 0.12;
+    tone = 0.15 + k.z * 0.35 + wrinkle * 0.15 + grit * 0.4; dark = 0.4 + tongue * 0.6;
+  } else if (uRockStyle == 4) {
+    // The hull of the station: ribs, plates between them, a band of vents low down
+    float x = uv.x * 6.0; float f = fract(x); float rib = smoothstep(0.1, 0.13, f) * smoothstep(0.9, 0.87, f);
+    float y = uv.y * 4.0 + 0.0; float row = floor(y); float g = fract(y);
+    float id = hash1(vec2(mod(floor(x), 6.0), mod(row, 4.0) + 7.0));
+    float seam = smoothstep(0.0, 0.05, g) * smoothstep(1.0, 0.95, g);
+    float vent = step(0.62, id) * smoothstep(0.2, 0.24, f) * smoothstep(0.8, 0.76, f) * smoothstep(0.14, 0.2, g) * smoothstep(0.86, 0.8, g);
+    float slat = vent * smoothstep(-0.2, 0.3, sin(g * 44.0));
+    float wear = fbm(uv, 12.0, 5);
+    h = mix(0.8, 0.4 + seam * 0.12, rib) - vent * 0.24 + slat * 0.2 + wear * 0.05;
+    tone = mix(0.85, 0.3 + id * 0.3, rib) + (wear - 0.5) * 0.9 - vent * 0.3 + slat * 0.25; dark = mix(1.0, 0.5 + seam * 0.5, rib) * (1.0 - vent * 0.4);
+    tint = mix(vec3(1.0), vec3(1.3, 0.85, 0.55), smoothstep(0.6, 0.85, wear) * 0.6);
+  } else {
+    // Slate: thin leaves standing aslant, ice in the gaps
+    vec2 w = vec2(uv.x * 2.0 + uv.y * 1.0, uv.y);
+    vec3 k = blocks(vec2(w.x, w.y) + (broad - 0.5) * 0.04, vec2(7.0, 2.0), 0.9);
+    float leaf = fract(w.x * 14.0 + k.z * 3.0);
+    float edge = smoothstep(0.0, 0.09, k.y);
+    h = edge * (0.3 + k.z * 0.36) + leaf * 0.16 + grit * 0.08;
+    tone = 0.1 + k.z * 0.5 + leaf * 0.22 + broad * 0.3; dark = 0.4 + edge * 0.6;
+    tint = mix(vec3(1.0), vec3(1.25, 1.6, 1.85), (1.0 - edge) * 0.6 + smoothstep(0.62, 0.8, broad) * 0.5);
+  }
+  vec3 c = mix(uDark, uLight, clamp(tone, 0.0, 1.15)) * tint;
+  return vec4(c * dark, clamp(h, 0.0, 1.0));
 }
 // Puffy swellings with creases between them
 float billow(vec2 uv, float f, int octaves) {
@@ -215,7 +294,7 @@ export function bakeTerrainTextures(renderer: WebGLRenderer, theme: ThemeLook, s
   const palettes = [theme.soil, theme.cover, theme.rock, theme.rock];
   const paint = new RawShaderMaterial({
     glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader: LAYERS, depthTest: false, depthWrite: false,
-    uniforms: { uLayer: { value: 0 }, uCoverStyle: { value: theme.coverStyle }, uDark: { value: new Vector3() }, uLight: { value: new Vector3() } },
+    uniforms: { uLayer: { value: 0 }, uCoverStyle: { value: theme.coverStyle }, uRockStyle: { value: theme.rockStyle }, uDark: { value: new Vector3() }, uLight: { value: new Vector3() } },
   });
   const slopes = new RawShaderMaterial({
     glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader: NORMALS, depthTest: false, depthWrite: false,

@@ -13,10 +13,14 @@ const KNEE = [0.76, 0.84] as const;
 const HINGE = [0.31, 0.815] as const;
 const CROWN = 2.44;
 
-/** The academy keeps to darker paint than its neighbours. */
-const SHADE = tint(S.hull, 0x6c727b, { metal: 0.4, rough: 0.5 });
+/** Three greys: the blades stay the darkest shapes of the base, but no longer black, and the ring round their feet is the palest. */
+const CASE = tint(S.hull, 0x5b636d, { metal: 0.35, rough: 0.55 });
+const SHADE = tint(S.hull, 0x959da6, { metal: 0.35, rough: 0.5 });
+const BONE = tint(S.hull, 0xd4d8da, { metal: 0.12, rough: 0.6, wear: 0.3 });
+/** Lit windows, seen from the game camera. */
+const PANE = tint(S.lightBlue, 0x6fd2ff, { glow: 1 });
 /** Light slices of the trainee in the shaft, and the scan beams. */
-const HOLO = tint(S.lightBlue, 0x48c0ff, { glow: 1.25 });
+const HOLO = tint(S.lightBlue, 0x48c0ff, { glow: 1.7 });
 
 /** Three dark pylons lean together over a training shaft and carry a sensor blade that never stops turning. */
 export function ghostAcademy(): Model {
@@ -44,13 +48,13 @@ export function ghostAcademy(): Model {
     h.add(lathe([[0.268 * k, y + 0.04], [0.262 * k, y + 0.03], [0.262 * k, y - 0.03], [0.268 * k, y - 0.04]], 24, true), L.cold);
     radial(6, 0.2, (a, i) => {
       const f = h.frame([0, 0, 0], a);
-      f.add(box(i % 2 ? 0.1 : 0.15, 0.115, 0.07, { bevel: 0.015 }), i % 2 ? L.casingDark : S.armorDark, [0, y, 0.335 * k]);
+      f.add(box(i % 2 ? 0.1 : 0.15, 0.115, 0.07, { bevel: 0.015 }), i % 2 ? CASE : S.armorDark, [0, y, 0.335 * k]);
     });
   }
 
   // Data bunker behind the ring, with a rack of whip aerials
   const m = r.frame([1.08, 0, -0.52], 2.05);
-  m.add(box(0.44, 0.34, 0.3, { bevel: 0.045, taper: [0.8, 0.62] }), L.casingDark, [0, 0.17, 0]);
+  m.add(box(0.44, 0.34, 0.3, { bevel: 0.045, taper: [0.8, 0.62] }), CASE, [0, 0.17, 0]);
   m.add(box(0.2, 0.03, 0.12, { bevel: 0.01 }), S.armorDark, [0, 0.345, 0]);
   lightBar(m, [0, 0.17, 0.125], 0.24, 0.018, L.cold, [-0.33, 0, 0]);
   for (const [x, h] of [[-0.12, 0.5], [0, 0.72], [0.12, 0.4]] as const) m.add(rod(0.012, h, 5, 0.005), S.steel, [x, 0.34 + h / 2, -0.03]);
@@ -58,7 +62,7 @@ export function ghostAcademy(): Model {
   // Gas flasks on the front left, aerials on the galleries
   for (const [x, z, h] of [[-1.22, 0.55, 0.52], [-1.07, 0.77, 0.38]] as const) {
     const f = r.frame([x, 0, z]);
-    f.add(cylinder(0.11, 0.12, h, 14), L.casingDark, [0, h / 2, 0]);
+    f.add(cylinder(0.11, 0.12, h, 14), CASE, [0, h / 2, 0]);
     f.add(lathe([[0.112, h * 0.5], [0.12, h * 0.52], [0.12, h * 0.68], [0.112, h * 0.7]], 14, true), SHADE);
     slotCap(f, h - 0.01, 0.105, 0.1, L.cold);
     f.add(chip(0.05, h * 0.3, 0.012), S.armorDark, [0, h * 0.26, 0.118]);
@@ -151,7 +155,7 @@ function petal(p: Poses, i: number, angle: number): void {
 function crown(r: Rig): void {
   const y = CROWN;
   radial(6, FIRST, (a, i) => {
-    r.add(arcBlock(0.4, i % 2 ? 0.5 : 0.53, y - 0.035, y + (i % 2 ? 0.035 : 0.05), a - 0.5, a + 0.5, 3, 0.016), i % 2 ? SHADE : L.casingDark);
+    r.add(arcBlock(0.4, i % 2 ? 0.5 : 0.53, y - 0.035, y + (i % 2 ? 0.035 : 0.05), a - 0.5, a + 0.5, 3, 0.016), i % 2 ? SHADE : CASE);
   });
   radial(3, FIRST, (a) => {
     const f = r.frame([0, 0, 0], a);
@@ -169,7 +173,7 @@ function crown(r: Rig): void {
   b.add(plate([[0.17, -0.1], [0.48, -0.075], [0.84, 0.02], [0.6, 0.045], [0.5, 0.085], [0.17, 0.115]], 0.024, 0.008), S.armor, [0, y + 0.165, 0], top);
   b.add(plate([[0.14, -0.168], [0.5, -0.138], [1.1, 0.025], [1.09, 0.045], [0.5, -0.112], [0.14, -0.142]], 0.03, 0.004), L.cold, [0, y + 0.13, 0], top);
   b.add(box(0.2, 0.1, 0.24, { bevel: 0.025, taper: [0.8, 0.8] }), S.gunmetal, [-0.25, y + 0.15, 0]);
-  b.add(cylinder(0.075, 0.09, 0.05, 12, 0.012), L.casingDark, [0, y + 0.175, 0]);
+  b.add(cylinder(0.075, 0.09, 0.05, 12, 0.012), CASE, [0, y + 0.175, 0]);
   b.add(rod(0.032, 0.02, 8), L.cold, [0, y + 0.2, 0]);
   for (let i = 0; i < 4; i++) b.add(chip(0.016, 0.008, 0.1 - i * 0.014), S.gunmetal, [0.26 + i * 0.08, y + 0.18, -0.008 - i * 0.003]);
 }
@@ -207,11 +211,11 @@ function base(r: Rig): void {
     const wide = i % 3 === 0;
     const half = pitch * (wide ? 0.28 : 0.44);
     const o = wide ? 0.03 : 0;
-    r.add(arcSweep([[1.1 + o, 0.15 - o], [1.16 + o, 0.22], [1.16 + o, 0.38], [1.08 + o * 0.6, 0.49 + o], [0.94 - o * 0.6, 0.49 + o], [0.87 - o, 0.4], [0.87 - o, 0.2], [0.92, 0.15 - o]], a - half, a + half, wide ? 2 : 3), wide ? SHADE : i % 3 === 1 ? S.armorDark : L.casingDark);
+    r.add(arcSweep([[1.1 + o, 0.15 - o], [1.16 + o, 0.22], [1.16 + o, 0.38], [1.08 + o * 0.6, 0.49 + o], [0.94 - o * 0.6, 0.49 + o], [0.87 - o, 0.4], [0.87 - o, 0.2], [0.92, 0.15 - o]], a - half, a + half, wide ? 2 : 3), wide ? S.armor : BONE);
     if (!wide) {
       const f = r.frame([0, 0, 0], a);
-      f.add(chip(0.2, 0.018, 0.055), i % 3 === 1 ? S.gunmetal : SHADE, [0, 0.492, 1.01]);
-      f.add(chip(0.24, 0.05, 0.012), i % 3 === 1 ? SHADE : T.black, [0, 0.3, 1.158]);
+      f.add(chip(0.2, 0.018, 0.055), S.gunmetal, [0, 0.492, 1.01]);
+      f.add(chip(0.24, 0.085, 0.012), PANE, [0, 0.31, 1.158]);
     }
   });
   // Slits in the outer wall that light seeps out of
@@ -227,9 +231,9 @@ function base(r: Rig): void {
 
 /** Training shaft in the middle: thick collar, lit walls and an iris of three petals. */
 function shaft(r: Rig): void {
-  r.add(lathe([[0.52, 0], [0.52, 0.12], [0.46, 0.18], [0.44, 0.18], [0.44, 0.5]], 24, true), L.casingDark);
+  r.add(lathe([[0.52, 0], [0.52, 0.12], [0.46, 0.18], [0.44, 0.18], [0.44, 0.5]], 24, true), CASE);
   r.add(lathe([[0.46, 0.48], [0.5, 0.52], [0.5, 0.66], [0.47, 0.7]], 24, true), SHADE);
-  r.add(lathe([[0.47, 0.7], [0.47, 0.76], [0.44, 0.8], [0.36, 0.82], [0.32, 0.8], [0.3, 0.7], [0.3, 0.4]], 24, true), L.casingDark);
+  r.add(lathe([[0.47, 0.7], [0.47, 0.76], [0.44, 0.8], [0.36, 0.82], [0.32, 0.8], [0.3, 0.7], [0.3, 0.4]], 24, true), CASE);
   r.add(lathe([[0.298, 0.56], [0.294, 0.57], [0.294, 0.72], [0.298, 0.73]].reverse() as [number, number][], 24, true), L.coldSoft);
   r.add(rod(0.3, 0.02, 20), S.gunmetal, [0, 0.62, 0]);
   for (const [a, b] of [[0.27, 0.24], [0.17, 0.155]] as const) r.add(lathe([[a, 0.634], [b, 0.634]], 24), L.cold);
@@ -259,7 +263,7 @@ function pylon(foot: Rig, part: string): void {
   const side = (outline: ReadonlyArray<readonly [number, number]>, w: number, bevel = 0.02): ReturnType<typeof plate> => plate(outline, w, bevel);
   // Boot and shank
   r.add(side([[0.98, 0], [1.34, 0], [1.37, 0.05], [1.36, 0.26], [1.29, 0.4], [0.9, 0.92], [0.72, 0.98], [0.62, 0.92], [0.62, 0.7], [0.88, 0.42]], 0.27, 0.028), SHADE, [0, 0, 0], FLAT);
-  r.add(side([[1.1, 0], [1.375, 0], [1.38, 0.13], [1.3, 0.17], [1.1, 0.17]], 0.35, 0.025), L.casingDark, [0, 0, 0], FLAT);
+  r.add(side([[1.1, 0], [1.375, 0], [1.38, 0.13], [1.3, 0.17], [1.1, 0.17]], 0.35, 0.025), CASE, [0, 0, 0], FLAT);
   // Team plate down the front of the shank, framed by a dark lip
   const shank: Vec3 = [Math.atan2(0.52, 0.39), 0, 0];
   r.add(slab(0.21, 0.05, 0.56, 0.04, 0.018), S.armor, [0, 0.672, 1.112], shank);
@@ -276,11 +280,11 @@ function pylon(foot: Rig, part: string): void {
 
   r = foot.on(part);
   // Blade: black skin over a dark emitter rail that runs on up past it to a thin hooked tip
-  r.add(side([[0.6, 0.84], [0.94, 0.84], [0.95, 0.93], [0.672, 2.02], [0.6, 2.1], [0.5, 2.1], [0.47, 2.04], [0.47, 1.04]], 0.24, 0.03), L.casingDark, [0, 0, 0], FLAT);
+  r.add(side([[0.6, 0.84], [0.94, 0.84], [0.95, 0.93], [0.672, 2.02], [0.6, 2.1], [0.5, 2.1], [0.47, 2.04], [0.47, 1.04]], 0.24, 0.03), CASE, [0, 0, 0], FLAT);
   r.add(side([[0.52, 0.96], [0.52, 2.2], [0.41, 2.2], [0.4, 1.1]], 0.15, 0.015), S.gunmetal, [0, 0, 0], FLAT);
   r.add(side([[0.375, 2.04], [0.46, 2.0], [0.655, 1.98], [0.68, 2.03], [0.625, 2.26], [0.55, 2.4], [0.44, 2.46], [0.385, 2.42]], 0.17, 0.028), SHADE, [0, 0, 0], FLAT);
   r.add(side([[0.45, 2.1], [0.61, 2.08], [0.575, 2.24], [0.5, 2.34], [0.45, 2.34]], 0.2, 0.012), S.armor, [0, 0, 0], FLAT);
-  r.add(side([[0.46, 1.99], [0.69, 1.96], [0.672, 2.04], [0.46, 2.07]], 0.27, 0.018), L.casingDark, [0, 0, 0], FLAT);
+  r.add(side([[0.46, 1.99], [0.69, 1.96], [0.672, 2.04], [0.46, 2.07]], 0.27, 0.018), CASE, [0, 0, 0], FLAT);
   r.add(box(0.08, 0.62, 0.02, { bevel: 0.008 }), S.gunmetal, [0, 1.76, 0.405]);
   r.add(chip(0.03, 0.54, 0.016), L.cold, [0, 1.76, 0.396]);
   for (const y of [1.52, 1.64, 1.88, 2.0]) r.add(chip(0.1, 0.014, 0.03), S.steel, [0, y, 0.398]);
@@ -298,7 +302,7 @@ function pylon(foot: Rig, part: string): void {
   r.add(box(0.09, 0.42, 0.03, { bevel: 0.01 }), S.gunmetal, spine(1.27, 0.002), [lean, 0, 0]);
   for (let i = 0; i < 6; i++) r.add(chip(0.075, 0.014, 0.02), S.steel, spine(1.12 + i * 0.06, 0.02), [lean, 0, 0]);
   r.add(box(0.15, 0.3, 0.02, { bevel: 0.008 }), S.armor, spine(1.7, 0), [lean, 0, 0]);
-  r.add(chip(0.05, 0.18, 0.014), T.black, spine(1.7, 0.012), [lean, 0, 0]);
+  r.add(chip(0.07, 0.24, 0.014), PANE, spine(1.7, 0.012), [lean, 0, 0]);
   r.add(cylinder(0.045, 0.045, 0.03, 10, 0.008), S.gunmetal, spine(1.96, -0.01), [Math.PI / 2 + lean, 0, 0]);
   r.add(rod(0.026, 0.02, 8), L.cold, spine(1.96, 0.008), [Math.PI / 2 + lean, 0, 0]);
   r = foot;
@@ -312,7 +316,7 @@ function pylon(foot: Rig, part: string): void {
 function ramp(r: Rig): void {
   const tilt = 0.52;
   const on = (d: number, up: number): Vec3 => [0, 0.61 - d * Math.sin(tilt) + up * Math.cos(tilt), 0.74 + d * Math.cos(tilt) + up * Math.sin(tilt)];
-  r.add(plate([[-0.25, -0.27], [0.25, -0.27], [0.18, 0.3], [-0.18, 0.3]], 0.16, 0.02), L.casingDark, on(0, -0.07), [-Math.PI / 2 + tilt, 0, 0]);
+  r.add(plate([[-0.25, -0.27], [0.25, -0.27], [0.18, 0.3], [-0.18, 0.3]], 0.16, 0.02), CASE, on(0, -0.07), [-Math.PI / 2 + tilt, 0, 0]);
   r.add(plate([[-0.235, -0.24], [0.235, -0.24], [0.235, -0.16], [0.155, 0.27], [-0.155, 0.27], [-0.235, -0.16]], 0.06, 0.018), S.armor, on(0, 0.03), [-Math.PI / 2 + tilt, 0, 0]);
   for (const s of [1, -1]) {
     r.add(box(0.055, 0.1, 0.52, { bevel: 0.016 }), SHADE, [0.232 * s, on(0, 0.0)[1], on(0, 0.0)[2]], [tilt, -0.13 * s, 0]);
@@ -327,18 +331,18 @@ function ramp(r: Rig): void {
   r.add(box(0.4, 0.05, 0.1, { bevel: 0.015 }), SHADE, on(-0.27, 0.05), [tilt, 0, 0]);
 
   // Door block over the ring
-  r.add(box(0.46, 0.5, 0.36, { bevel: 0.05, taper: [0.84, 0.7], shear: [0, -0.04] }), L.casingDark, [0, 0.35, 1.12]);
-  r.add(box(0.3, 0.05, 0.18, { bevel: 0.015 }), L.casingDark, [0, 0.605, 1.08]);
+  r.add(box(0.46, 0.5, 0.36, { bevel: 0.05, taper: [0.84, 0.7], shear: [0, -0.04] }), CASE, [0, 0.35, 1.12]);
+  r.add(box(0.3, 0.05, 0.18, { bevel: 0.015 }), CASE, [0, 0.605, 1.08]);
   r.add(chip(0.24, 0.016, 0.02), L.cold, on(0.27, 0.08), [tilt, 0, 0]);
   r.add(box(0.26, 0.3, 0.05, { bevel: 0.016 }), S.gunmetal, [0, 0.27, 1.3], [-0.12, 0, 0]);
   r.add(box(0.2, 0.22, 0.03, { bevel: 0.01 }), T.mid, [0, 0.25, 1.325], [-0.12, 0, 0]);
   r.add(chip(0.012, 0.2, 0.01), T.black, [0, 0.25, 1.342], [-0.12, 0, 0]);
-  r.add(chip(0.12, 0.022, 0.02), L.cold, [0, 0.445, 1.298], [-0.12, 0, 0]);
+  r.add(chip(0.2, 0.05, 0.02), PANE, [0, 0.445, 1.298], [-0.12, 0, 0]);
   hazard(r, [0, 0.115, 1.33], 0.26, 0.06);
   for (const s of [1, -1]) vent(r, [0.13 * s, 0.632, 1.08], 0.08, 0.12, 3, [0, 0, 0], S.gunmetal);
   // Side buttresses with a status light
   for (const s of [1, -1]) {
-    r.add(box(0.05, 0.36, 0.12, { bevel: 0.016, taper: [0.8, 0.7] }), L.casingDark, [0.225 * s, 0.3, 1.17]);
+    r.add(box(0.05, 0.36, 0.12, { bevel: 0.016, taper: [0.8, 0.7] }), CASE, [0.225 * s, 0.3, 1.17]);
     r.add(chip(0.012, 0.09, 0.016), L.cold, [0.245 * s, 0.4, 1.17]);
   }
 }

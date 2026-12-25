@@ -1,10 +1,11 @@
-import { clamp01, cylinder, gem, kick, lathe, ModelBuilder, ring, S, smooth, TAU, tint, type AnimState, type Model, type ModelMeta, type PartPose, type Poses } from '../../../kit';
+import { clamp01, cylinder, gem, kick, lathe, ModelBuilder, ring, S, smooth, TAU, tint, type AnimState, type Model, type ModelMeta, type PartPose, type Poses, type Vec3 } from '../../../kit';
 import { fortressTurret } from './fortressTurret';
 import { BEAM, BEAM_TILT, orbitalUplink } from './orbitalUplink';
 import {
-  antenna, arc, blink, bolts, boltRow, box, chamfered, chip, clutter, digits, dish, fanBlades, fanWell, floodlight, hazard, ladder, loft, nozzle, radial,
+  antenna, arc, blink, bolts, boltRow, box, chamfered, chip, clutter, dish, fanBlades, fanWell, floodlight, hazard, ladder, loft, nozzle, radial,
   railing, Rig, rod, roofUnit, runningLight, slab, T, tipToward, vent,
 } from './parts';
+import { declareNumber, paintNumber, showNumber } from './houseNumber';
 
 /** Round headquarters on four landing legs: split armour dome, bridge over the hangar, control tower, radar and crane. */
 export function commandCenter(): Model { return headquarters('plain'); }
@@ -18,6 +19,8 @@ export function planetaryFortress(): Model { return headquarters('fortress'); }
 type Kind = 'plain' | 'orbital' | 'fortress';
 
 const QUARTER = Math.PI / 2;
+/** Middle of the painted number on the canopy of the hangar. */
+const NUMBER: Vec3 = [0, 1.35, 1.55];
 const LAMP_OFF = tint(S.lightRed, 0x4a1512, { glow: 0.25 });
 const LANE_OFF = tint(S.lightBlue, 0x1c4a70, { glow: 0.4 });
 /** Light that falls out of the open hangar onto the ramp. */
@@ -50,6 +53,7 @@ function headquarters(kind: Kind): Model {
     .part('crane', [-1.72, 1.1, 0.34], 'body')
     .part('cable', [-1.72, 1.65, -0.36], 'crane')
     .part('hook', [-1.72, 1.65, -0.36], 'crane');
+  declareNumber(b, NUMBER, 'body');
   if (kind === 'fortress') {
     b.part('heat', [0, 2.0, 0], 'body').part('signA', [0, 1.12, 0], 'body').part('signB', [0, 1.12, 0], 'body');
     b.part('mount', [0, 2.0, 0], 'body').part('turret', [0, 2.1, 0], 'mount')
@@ -125,6 +129,7 @@ const LEGS = [1, 3, 5, 7].map((k) => [Math.sin((k * Math.PI) / 4), Math.cos((k *
 
 /** What every version of the hall does: hangar, lights, crane, radar. */
 function animateHall(p: Poses, s: AnimState, busy: number): void {
+  showNumber(p, s.seed);
   const time = s.time;
   const site = s.build < 1;
   // Below 40 % health the electrics stutter and the radar hangs
@@ -491,7 +496,7 @@ function hangar(r: Rig): void {
     r.add(chip(0.05, 0.05, 0.05), S.gunmetal, [0.66 * s, 1.28, 1.74]);
     antenna(r, [0.58 * s, 1.32, 1.46], 0.24);
   }
-  digits(r, [0, 1.35, 1.55], '01', 0.19);
+  paintNumber(r, NUMBER, 0.22);
 }
 
 /** Control tower, rear right. */

@@ -1,8 +1,11 @@
 import type { BufferGeometry } from 'three';
 import { block, cylinder, horn, lathe, ModelBuilder, Pattern, S, smooth, tint, TAU, lerp, type AnimState, type Model, type Poses, type Surface, type Vec3 } from '../../../kit';
-import { blink, digits, fanBlades, fanWell, Rig, T } from './parts';
+import { declareNumber, paintNumber, showNumber } from './houseNumber';
+import { blink, fanBlades, fanWell, Rig, T } from './parts';
 import { beam, chip, courses, Face, hose, inset, prism, rod, skin, strut, type P2 } from './plating';
 
+/** Middle of the painted number on the right wing. */
+const NUMBER: Vec3 = [0.98, 1.232, 0.62];
 const OCHRE = tint(S.hazard, 0xb97e1e);
 const SLATE = tint(S.gunmetal, 0x4a515a, { metal: 0.6 });
 const DECK = tint(S.hull, 0xa4a9ab);
@@ -43,6 +46,7 @@ export function barracks(): Model {
   piece('flagA', [0.5, 1.98, -1.24]); piece('flagB', [0.69, 1.98, -1.24], 'flagA');
   piece('legFR', [0.9, 0.36, 0.8]); piece('legFL', [-0.9, 0.36, 0.8]); piece('legBR', [1.0, 0.42, -0.98]); piece('legBL', [-1.0, 0.42, -0.98]);
   piece('jets', [0, 0.35, 0]);
+  declareNumber(b, NUMBER, 'body');
   const r = new Rig(b, 'body');
   const one = (g: BufferGeometry, s: Surface, part = 'body'): void => { b.add(part, g, s); };
   const both = (g: BufferGeometry, s: Surface, part = 'body', other: string | true = true): void => { b.add(part, g, s, {}, other); };
@@ -148,7 +152,7 @@ export function barracks(): Model {
     for (const x of [0.68, 0.76]) both(at(cylinder(0.026, 0.03, 0.05, 8), x, 1.4, -0.28), S.brass);
     both(horn([[0.68, 1.4, -0.28], [0.67, 1.47, -0.38], [0.68, 1.42, -0.52]], 0.019, 0.019, 6, 6), S.rubber);
     both(horn([[0.76, 1.4, -0.28], [0.77, 1.47, -0.38], [0.78, 1.42, -0.52]], 0.019, 0.019, 6, 6), S.rubber);
-    digits(r, [0.98, 1.232, 0.62], '03', 0.17);
+    paintNumber(r, NUMBER, 0.2);
     for (const x of [-0.94, -1.03]) one(at(chip(0.045, 0.01, 0.2), x, 1.232, 0.62), T.mark);
     // Flush service hatch and lifting eyes near the nose
     both(top.plate(0.1, 0.08, 0.46, 0.15, { h: 0.058, sink: -0.03, margin: 0 }), S.armorDark);
@@ -440,6 +444,7 @@ function animate(p: Poses, s: AnimState): void {
   const t = s.time;
   const busy = s.busy;
   const live = smooth((s.build - 0.93) / 0.07);
+  showNumber(p, s.seed);
 
   // Flight: sink into the springs, climb, fold the legs, sway heavily under the stacks
   const spring = s.alt < 0.16 ? Math.sin((s.alt / 0.16) * Math.PI) * 0.075 : 0;

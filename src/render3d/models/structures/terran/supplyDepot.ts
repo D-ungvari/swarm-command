@@ -1,6 +1,7 @@
 import { block, clamp01, cylinder, horn, lathe, ModelBuilder, plate, S, smooth, TAU, tint, type Model, type Surface, type Vec3 } from '../../../kit';
 import { around, CORNERS, cut, mirrored, SIDES, skin, Slope, tile, warp } from './depotShapes';
-import { blink, bolts, chip, digits, fanBlades, hazard, radial, Rig, rod, slab, T, vent } from './parts';
+import { blink, bolts, chip, fanBlades, hazard, radial, Rig, rod, slab, T, vent } from './parts';
+import { declareNumber, paintNumber, showNumber } from './houseNumber';
 
 /** How far the housing sinks when lowered: its roof then lies level with the ground frame. */
 const DROP = 0.72;
@@ -10,6 +11,9 @@ const LEAN = 0.26;
 const LEAF = 0.145;
 /** The leaves are modelled up in the open, level with the roof, so that the baked shade does not take them for part of the pit. */
 const LIFTED = 0.99;
+
+/** Middle of the painted number on the dark deck plate. */
+const NUMBER: Vec3 = [-0.18, 0.794, 0.28];
 
 const ORANGE = tint(S.hazard, 0xc8741c, { metal: 0.3, rough: 0.5, wear: 0.28 });
 const AMBER = tint(S.lightWarm, 0xffae3a, { glow: 0.75 });
@@ -29,7 +33,9 @@ const hump = (g = 0): [number, number][] => [[0.6 + g, 0.01], [0.6 + g, 0.42 + g
 export function supplyDepot(): Model {
   const b = new ModelBuilder();
   b.part('collar').part('latches').part('beacons');
-  b.part('box').part('gear', [0, 0, 0], 'box').part('fan', [0.235, 0.8, 0.06], 'gear').part('stack', [-0.23, 0.76, -0.27], 'box');
+  b.part('box').part('roof', [0, 0, 0], 'box').part('gear', [0, 0, 0], 'roof').part('fan', [0.235, 0.8, 0.06], 'gear').part('stack', [-0.23, 0.76, -0.27], 'roof');
+  b.part('sign', NUMBER, 'roof');
+  declareNumber(b, NUMBER, 'sign');
   b.part('valve', [-0.23, 0.915, -0.27], 'stack').part('jaw', [0, 0.56, 0.6], 'box').part('crate', [0, 0.1, 0.44], 'box').part('status', [0, 0, 0], 'box');
   for (let i = 0; i < 4; i++) b.part(`outer${i}`).part(`inner${i}`, [0, 0, 0], `outer${i}`);
   groundFrame(b);
@@ -40,6 +46,11 @@ export function supplyDepot(): Model {
 
   return b.build({ height: 1.02, radius: 1.05 }, (p, s) => {
     const { alt, seed, time } = s;
+    // Three ways to fit the same roof: hatch, fan and stack a quarter or half a turn round. The number always stands upright
+    const turn = Math.floor(seed * 2.999) * (TAU / 4);
+    p.roof.ry = turn;
+    p.sign.ry = -turn;
+    showNumber(p, seed);
     // Latches, free fall with a bounce on the stops, leaves, latches
     const loose = smooth(alt / 0.12) * (1 - smooth((alt - 0.92) / 0.08));
     const fall = clamp01((alt - 0.1) / 0.5);
@@ -275,11 +286,12 @@ function sides(b: ModelBuilder): void {
 }
 
 function roof(b: ModelBuilder): void {
-  const box = new Rig(b, 'box');
+  const box = new Rig(b, 'roof');
   // Front: dark deck plate with stencil, perforated corner and lifting eyes
   box.add(tile([[-0.38, 0.1], [-0.33, 0.05], [-0.02, 0.05], [0.02, 0.1], [0.02, 0.42], [-0.05, 0.49], [-0.31, 0.49], [-0.38, 0.42]], 0.05, 0.014), S.gunmetal, [0, 0.765, 0]);
-  digits(box, [-0.18, 0.794, 0.3], '02', 0.2);
-  box.add(chip(0.24, 0.008, 0.018), T.mark, [-0.18, 0.792, 0.445]);
+  paintNumber(box, NUMBER, 0.25);
+  // Underline: turns with the number, or it would stand beside it like one more stroke
+  box.on('sign').add(chip(0.24, 0.008, 0.018), T.mark, [-0.18, 0.792, 0.445]);
   for (let i = 0; i < 8; i++) box.add(rod(0.014, 0.008, 6), T.black, [-0.3 + (i % 4) * 0.045, 0.792, 0.105 + (i > 3 ? 0.042 : 0)]);
   for (const [x, z] of [[-0.345, 0.12], [-0.345, 0.4], [-0.015, 0.4], [-0.015, 0.12]] as const) box.add(rod(0.014, 0.014, 6), T.pale, [x, 0.794, z]);
   // Louvres between deck and portal lip on the right

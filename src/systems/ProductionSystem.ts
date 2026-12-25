@@ -1,3 +1,4 @@
+import { exitFrom } from './Exit';
 import { type World, hasComponents } from '../ecs/world';
 import { armStructure } from './BuildSystem';
 import { upgradeStructure } from './UnitTraits';
@@ -99,16 +100,11 @@ export function productionSystem(
   // Helper: spawn a completed unit, rally, and auto-gather
   function spawnCompleted(eid: number, uType: number, egg = 0): void {
     const fac = faction[eid];
-    const bDef = BUILDING_DEFS[buildingType[eid]];
-    const bTile = worldToTile(posX[eid], posY[eid]);
-    const spawnTileRow = bTile.row + (bDef ? Math.ceil(bDef.tileHeight / 2) + 1 : 2);
-    const walkable = findNearestWalkableTile(map, bTile.col, spawnTileRow);
-
+    const out = exitFrom(world, map, eid, uType);
     let sx: number, sy: number;
-    if (walkable) {
-      const wp = tileToWorld(walkable.col, walkable.row);
-      sx = wp.x;
-      sy = wp.y;
+    if (out) {
+      sx = out.x;
+      sy = out.y;
     } else {
       sx = posX[eid];
       sy = posY[eid] + 64;

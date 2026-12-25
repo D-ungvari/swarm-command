@@ -3,7 +3,7 @@ import { DEFENDER_ZONE } from '../constants';
 import { zoneState, zoneX, zoneY } from '../ecs/components';
 import { RADAR_RANGE, SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
-import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
+import { BuildingType, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_OFFSET, takesAddon } from '../data/mobileStructures';
 import { WEAPON_RADII } from '../data/bodies';
@@ -15,7 +15,7 @@ import { blips, heard, radars } from '../systems/Radar';
 import { takesMoves } from '../systems/MobileStructures';
 import { forEachRallyLeg } from '../systems/Rally';
 import {
-  atkRange, blowStart, blowTarget, buildingType, buildState, commandMode, detectionRange, faction,
+  atkRange, blowStart, blowTarget, buildingType, commandMode, detectionRange, faction,
   fungalEnd, hpCurrent, isAir, isDetector, lockOnEndTime, lockOnTarget, movePathIndex,
   MOVEMENT, pathLengths, paths, POSITION, posX, posY, selected,
   slowEndTime, targetEntity, unitType,
@@ -130,7 +130,7 @@ export class WorldMarkers {
     const x = entities.x[eid];
     const z = entities.z[eid];
     if (buildingType[eid] > 0) {
-      if (rallies(buildingType[eid]) && buildState[eid] === BuildState.Complete) {
+      if (rallies(buildingType[eid])) {
         this.rally(world, eid, false, MOVE, input);
         this.rally(world, eid, true, WORKER_RALLY, input);
       }

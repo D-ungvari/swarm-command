@@ -1,3 +1,4 @@
+import { rallies } from '../systems/Rally';
 import { inTransit } from '../ecs/casting';
 import { isGasBuilding } from '../systems/Construction';
 import { inBunker } from '../systems/CargoSystem';
@@ -458,8 +459,9 @@ export class CommandGateway {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.SupplyDepot &&
         buildState[eid] === BuildState.Complete;
     }
+    // A rally point may be set while the structure is still going up
     if (commandType === CommandType.SetRally) {
-      return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete;
+      return hasComponents(this.world, eid, BUILDING) && (buildState[eid] === BuildState.Complete || rallies(buildingType[eid]));
     }
     if (commandType === CommandType.Research) {
       return hasComponents(this.world, eid, BUILDING) && buildState[eid] === BuildState.Complete;
@@ -487,7 +489,7 @@ export class CommandGateway {
     if (inCocoon(eid)) return cocoonAnswers(eid, commandType);
     if (rooted(eid) && ROOTED_REFUSES.has(commandType) && (planted(eid) || !changingForm(eid)) && !(shoots && unitType[eid] === UnitType.Lurker)) return false;
     if (commandType === CommandType.Move) {
-      if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;
+      if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete || rallies(buildingType[eid]);
       return hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT);
     }
     if (structure && (commandType === CommandType.AttackMove || commandType === CommandType.Stop)) {

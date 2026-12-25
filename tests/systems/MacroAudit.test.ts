@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { BuildState, BuildingType, CommandMode, Faction, UnitType, WorkerState } from '../../src/constants';
+import { AddonType, BuildState, BuildingType, CommandMode, Faction, UnitType, WorkerState } from '../../src/constants';
 import {
-  buildingType, buildProgress, buildState, commandMode, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
+  addonType, builderEid, buildingType, buildProgress, buildState, burrowed, commandMode, faction, rallyX, unitType, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { CommandType, GameCommandQueue, type GameCommand } from '../../src/input/CommandQueue';
 import type { CameraView } from '../../src/input/CameraView';
@@ -159,5 +159,71 @@ describe('workers', () => {
     bench.run(15);
     expect(workerState[scv]).toBe(WorkerState.Idle);
     expect(workerTargetEid[scv]).not.toBe(far);
+  });
+});
+
+describe('structures', () => {
+  it('take a rally point while they are going up, and keep it', () => {
+    bench = new Bench();
+    bench.structure(BuildingType.SupplyDepot, 10, 10);
+    const scv = bench.unit(UnitType.SCV, 20, 24);
+    bench.run(2, { type: CommandType.BuildPlace, units: [scv], data: BuildingType.Barracks, wx: at(20), wy: at(20) });
+    let barracks = 0;
+    for (let eid = 1; eid < bench.world.nextEid; eid++) if (buildingType[eid] === BuildingType.Barracks) barracks = eid;
+    bench.run(0.02, { type: CommandType.Move, units: [barracks], wx: at(30), wy: at(20) });
+    expect(rallyX[barracks]).toBe(at(30));
+    bench.run(60);
+    expect(buildState[barracks]).toBe(BuildState.Complete);
+    bench.run(0.02, { type: CommandType.Produce, units: [barracks], data: 0 });
+    bench.run(25);
+    const marine = bench.world.nextEid - 1;
+    expect(bench.away(marine, 30, 20)).toBeLessThan(1.5);
+  });
+
+  it('let their units out on the side of the rally point', () => {
+    for (const [col, row, side] of [[40, 20, 'right'], [4, 20, 'left'], [20, 4, 'above'], [0, 0, 'below']] as const) {
+      bench = new Bench();
+      const barracks = bench.structure(BuildingType.Barracks, 20, 20);
+      const commands: GameCommand[] = side === 'below' ? [] : [{ type: CommandType.Move, units: [barracks], wx: at(col), wy: at(row) }];
+      bench.run(0.02, ...commands);
+      bench.run(0.02, { type: CommandType.Produce, units: [barracks], data: 0 });
+      let marine = 0;
+      for (let i = 0; i < 2000 && !marine; i++) {
+        bench.run(0.02);
+        for (let eid = 1; eid < bench.world.nextEid; eid++) if (unitType[eid] === UnitType.Marine && buildingType[eid] === 0 && hpCurrent[eid] > 0 && faction[eid]) marine = eid;
+      }
+      const dx = posX[marine] - posX[barracks], dy = posY[marine] - posY[barracks];
+      const out = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'below' : 'above';
+      expect(out).toBe(side);
+      if (side !== 'below') bench.dispose();
+    }
+  });
+
+  it('cannot go up on enemy units, and a refused order leaves the SCV at its work', () => {
+    bench = new Bench();
+    const scv = bench.unit(UnitType.SCV, 22, 24);
+    const near = bench.unit(UnitType.Zergling, 30, 30, Faction.Zerg);
+    bench.run(0.02, { type: CommandType.BuildPlace, units: [scv], data: BuildingType.SupplyDepot, wx: at(30), wy: at(30) });
+    expect(bench.refusal()).toBe('invalid-location');
+    hpCurrent[near] = 0;
+    bench.run(4, { type: CommandType.BuildPlace, units: [scv], data: BuildingType.SupplyDepot, wx: at(22), wy: at(26) });
+    let depot = 0;
+    for (let eid = 1; eid < bench.world.nextEid; eid++) if (buildingType[eid] === BuildingType.SupplyDepot) depot = eid;
+    const hidden = bench.unit(UnitType.Zergling, 24, 24, Faction.Zerg);
+    burrowed[hidden] = 1;
+    bench.run(0.02, { type: CommandType.BuildPlace, units: [scv], data: BuildingType.SupplyDepot, wx: at(24), wy: at(24) });
+    expect(bench.refusal()).toBe('invalid-location');
+    expect(builderEid[depot]).toBe(scv);
+    expect(bench.resources[Faction.Terran].minerals).toBe(4900);
+  });
+
+  it('put no add-on on an enemy unit', () => {
+    bench = new Bench();
+    const barracks = bench.structure(BuildingType.Barracks, 20, 20);
+    bench.unit(UnitType.Zergling, 23, 21, Faction.Zerg);
+    bench.run(0.02, { type: CommandType.Addon, units: [barracks], data: AddonType.TechLab });
+    expect(bench.refusal()).toBe('invalid-location');
+    expect(addonType[barracks]).toBe(AddonType.None);
+    expect(bench.resources[Faction.Terran].minerals).toBe(5000);
   });
 });

@@ -22,7 +22,7 @@ import {
 } from '../ecs/components';
 import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { untieAddon } from '../ecs/addons';
-import { siteProblem, clearFootprint, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { siteProblem, clearFootprint, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, siteOccupant, workerTasks, type CreateBuilding } from './Construction';
 import { releaseWorkerJobs, takeTurn } from './WorkerQueue';
 import { cancelEgg, cancelLastProduction, countOf, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
@@ -523,7 +523,8 @@ export function commandSystem(
         const wy = cmd.wy!;
 
         // Set rally point for selected buildings
-        const selectedBuildings = getSelectedBuildings(world, cmd.units);
+        // A rally point may be set while the structure is still going up
+        const selectedBuildings = getSelectedBuildings(world, cmd.units, false);
         const rallyResource = cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | RENDERABLE, (eid) => resourceRemaining[eid] > 0
             && (hasComponents(world, eid, BUILDING) ? isGasBuilding(buildingType[eid]) && faction[eid] === playerFaction : resourceType[eid] === ResourceType.Mineral))
@@ -836,14 +837,14 @@ function holdUnits(world: World, units: number[]): void {
   }
 }
 
-function getSelectedBuildings(world: World, capturedActors?: readonly number[]): number[] {
+function getSelectedBuildings(world: World, capturedActors?: readonly number[], finishedOnly = true): number[] {
   const buildings: number[] = [];
   const bits = SELECTABLE | POSITION | BUILDING;
   const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
   for (const eid of candidates) {
     if (!hasComponents(world, eid, bits)) continue;
     if (capturedActors === undefined && selected[eid] !== 1) continue;
-    if (buildState[eid] !== BuildState.Complete) continue;
+    if (finishedOnly && buildState[eid] !== BuildState.Complete) continue;
     buildings.push(eid);
   }
   return buildings;
@@ -883,6 +884,7 @@ function executeBuildPlacement(
   if (type === BuildingType.Refinery || type === BuildingType.Extractor) tile = snapToGeyser(map, tile.col, tile.row, 3) ?? tile;
   const problem = siteProblem(map, playerFaction, type, tile.col, tile.row);
   if (problem) return effectRejected(problem);
+  if (siteOccupant(world, builder, playerFaction, type, tile.col, tile.row, true) > 0) return effectRejected('invalid-location');
   if (cmd.shiftHeld && overlapsPlannedSite(world, playerFaction, type, tile.col, tile.row)) return effectRejected('invalid-location');
   // A Drone becomes what it builds, so nothing can wait behind that
   if (cmd.shiftHeld && playerFaction === Faction.Zerg && commandMode[builder] === CommandMode.Build) return effectRejected('invalid-state');

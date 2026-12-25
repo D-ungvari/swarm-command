@@ -4,12 +4,13 @@ import { ADDON_BUILDING, ADDON_OFFSET } from '../data/mobileStructures';
 import { ADDON_DEFS } from '../data/techTree';
 import { tieAddon } from '../ecs/addons';
 import {
-  BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerCarrying, workerState,
+  BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, burrowed, loadedInto, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerCarrying, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
 import { occupyGround, siteCentre, vacateGround } from '../map/Footprint';
 import { findNearestWalkableTile, isBuildable, isKeptForMining, isOpenGeyser, tileToWorld, worldToTile, type MapData } from '../map/MapData';
+import { canAimAt } from './FogSystem';
 import type { GameCommand } from '../input/CommandQueue';
 import type { CommandEffectResult } from '../simulation/Commands';
 import { unitOrders } from '../simulation/Orders';
@@ -79,6 +80,7 @@ export function startConstruction(
   if (def.requires !== null && !hasCompletedBuilding(world, owner, def.requires)) return { status: 'rejected', reason: 'missing-prerequisite' };
   const problem = siteProblem(map, owner, type, col, row);
   if (problem) return { status: 'rejected', reason: problem };
+  if (siteOccupant(world, worker, owner, type, col, row) > 0) return { status: 'rejected', reason: 'invalid-location' };
   if (res.minerals < def.costMinerals) return { status: 'rejected', reason: 'insufficient-minerals' };
   if (res.gas < def.costGas) return { status: 'rejected', reason: 'insufficient-gas' };
   const building = createBuilding(type, owner, col, row);
@@ -155,6 +157,8 @@ export function startAddon(
   if (mobility[eid] !== Mobility.Fixed) return { status: 'rejected', reason: 'invalid-state' };
   const problem = addonProblem(map, col, row);
   if (problem) return { status: 'rejected', reason: problem };
+  const beside = addonSite(eid);
+  if (siteOccupant(world, eid, faction[eid] as Faction, ADDON_BUILDING[addon], beside.col, beside.row) > 0) return { status: 'rejected', reason: 'invalid-location' };
   if (res.minerals < def.minerals) return { status: 'rejected', reason: 'insufficient-minerals' };
   if (res.gas < def.gas) return { status: 'rejected', reason: 'insufficient-gas' };
   res.minerals -= def.minerals;
@@ -262,6 +266,24 @@ export function leadsThrough(eid: number, x: number, y: number, halfWidth: numbe
 }
 
 /** Walk ground units off a site where a structure has just gone up, come down or taken root, and send those around it whose way led through. */
+/**
+ * A unit that keeps a structure off this site, or 0: an enemy standing on it, or one dug in there, which cannot make way.
+ * With `known` only those that the owner can see count, so that an order tells nothing about what is hidden.
+ */
+export function siteOccupant(world: World, worker: number, owner: Faction, type: number, col: number, row: number, known = false): number {
+  const def = BUILDING_DEFS[type]!;
+  const at = siteCentre(type, col, row);
+  const halfWidth = (def.tileWidth * TILE_SIZE) / 2;
+  const halfHeight = (def.tileHeight * TILE_SIZE) / 2;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (eid === worker || isAir[eid] === 1 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, MOVEMENT) || hasComponents(world, eid, BUILDING)) continue;
+    if (faction[eid] === Faction.None || (faction[eid] === owner && burrowed[eid] === 0)) continue;
+    if (Math.abs(posX[eid] - at.x) > halfWidth || Math.abs(posY[eid] - at.y) > halfHeight) continue;
+    if (!known || faction[eid] === owner || canAimAt(world, owner, eid)) return eid;
+  }
+  return 0;
+}
+
 export function clearFootprint(world: World, worker: number, type: number, col: number, row: number, map: MapData): void {
   const def = BUILDING_DEFS[type]!;
   const at = siteCentre(type, col, row);
@@ -275,6 +297,8 @@ export function clearFootprint(world: World, worker: number, type: number, col: 
       if (!sendTo(eid, x, y, map)) movePathIndex[eid] = -1;
       continue;
     }
+    // The enemy is not shoved aside
+    if (faction[eid] !== faction[worker] && faction[eid] !== Faction.None) continue;
     const tile = worldToTile(posX[eid], posY[eid]);
     const exit = findNearestWalkableTile(map, tile.col, tile.row);
     if (!exit) continue;

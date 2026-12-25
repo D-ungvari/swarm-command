@@ -351,11 +351,19 @@ function roamingCard(ctx: CardContext, group: Subgroup): CardButton[] {
   return card;
 }
 
+function rallyButtons(group: Subgroup): CardButton[] {
+  const out: CardButton[] = [];
+  if (isHatchType(group.type)) out.push({ slot: 8, key: key('G'), label: 'Set Worker Rally Point', icon: glyph('rallyworkers'), action: { kind: 'target', target: 'rallyWorkers' } });
+  if (rallies(group.type)) out.push({ slot: 9, ...(group.type === BuildingType.Bunker ? { ids: BUNKER_RALLY } : {}), key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
+  return out;
+}
+
 function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   const card: CardButton[] = [];
   const cancel: CardButton = { slot: 14, key: 'Escape', label: 'Cancel', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Cancel, actors: group.ids } };
   const finished = group.ids.filter((eid) => buildState[eid] === BuildState.Complete);
-  if (finished.length === 0) return [cancel];
+  // Where the units will go can be said before there is anyone to send
+  if (finished.length === 0) return [...rallyButtons(group), cancel];
   const def = BUILDING_DEFS[group.type]!;
   const ready: Subgroup = { ...group, ids: finished };
   const busy = finished.some((eid) => prodUnitType[eid] > 0 || labResearch[eid] > 0 || addonPending[eid] > 0 || upgradingTo[eid] > 0);
@@ -455,8 +463,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       locked: finished.some((eid) => whyItStays(eid) === null) ? undefined : whyItStays(finished[0])!, action: { kind: 'command', command: CommandType.LeaveGround, actors: finished },
     });
   }
-  if (isHatchType(group.type)) card.push({ slot: 8, key: key('G'), label: 'Set Worker Rally Point', icon: glyph('rallyworkers'), action: { kind: 'target', target: 'rallyWorkers' } });
-  if (rallies(group.type)) card.push({ slot: 9, ...(group.type === BuildingType.Bunker ? { ids: BUNKER_RALLY } : {}), key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
+  card.push(...rallyButtons(group));
   if (busy) card.push(cancel);
   return card;
 }

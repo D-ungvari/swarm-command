@@ -1,5 +1,6 @@
 import type { AnimState, Model } from '../kit';
 import type { InstanceLook, ModelField } from '../ModelField';
+import { formOf, sizeOf } from '../growth';
 import type { CombatEffects } from './CombatEffects';
 
 /** Seconds until a wreck lies: small ones fall at once, the largest within this time. */
@@ -25,6 +26,8 @@ export const enum Stuff { Steel, Growth, Rock }
 
 interface Ruin {
   model: Model | null;
+  /** What a Zerg structure was still growing in. */
+  egg: Model | null;
   x: number; y: number; z: number; yaw: number;
   /** Height of the ground below; differs from y for something shot out of the sky. */
   floor: number;
@@ -82,15 +85,16 @@ export function fallenHeight(model: Model, state: AnimState): { top: number; pos
  */
 export class Ruins {
   private readonly pool: Ruin[] = Array.from({ length: 20 }, () => ({
-    model: null, x: 0, y: 0, z: 0, yaw: 0, floor: 0, start: 0, fall: 1, seed: 0, faction: 0, stuff: Stuff.Steel, size: 1, alt: 0, build: 1, clip: 0, flying: false, blasts: 0, hit: false,
+    model: null, egg: null, x: 0, y: 0, z: 0, yaw: 0, floor: 0, start: 0, fall: 1, seed: 0, faction: 0, stuff: Stuff.Steel, size: 1, alt: 0, build: 1, clip: 0, flying: false, blasts: 0, hit: false,
   }));
   private next = 0;
   private readonly at = { x: 0, y: 0, z: 0 };
 
-  add(model: Model, x: number, y: number, z: number, floor: number, yaw: number, faction: number, stuff: Stuff, size: number, time: number, seed: number, alt: number, build: number, flying: boolean): void {
+  add(model: Model, x: number, y: number, z: number, floor: number, yaw: number, faction: number, stuff: Stuff, size: number, time: number, seed: number, alt: number, build: number, flying: boolean, egg: Model | null = null): void {
     const r = this.pool[this.next];
     this.next = (this.next + 1) % this.pool.length;
     r.model = model;
+    r.egg = egg;
     r.x = x; r.y = y; r.z = z; r.yaw = yaw; r.floor = floor;
     r.faction = faction; r.stuff = stuff; r.size = size;
     r.start = time;
@@ -118,7 +122,8 @@ export class Ruins {
       const u = Math.max(0, age) / r.fall;
       s.death = Math.min(1, u);
       s.health = 0.05;
-      s.build = r.build;
+      const young = r.stuff === Stuff.Growth && r.build < 1;
+      s.build = young ? formOf(r.build) : r.build;
       const crash = Math.min(1, u / IMPACT);
       s.alt = r.flying ? r.alt * (1 - crash * crash) : r.alt;
       const look = dress(r.faction);
@@ -136,7 +141,12 @@ export class Ruins {
       const side = r.seed < 0.5 ? -1 : 1;
       const rattle = Math.sin(age * 60) * 0.012 * (1 - Math.min(1, u));
       const y = r.flying ? r.y + (r.floor - r.y) * crash * crash : r.y;
-      models.add(model, s, r.x, y - drop, r.z, r.yaw, look, 1, tilt * 0.12, side * tilt * (0.12 + 0.08 * r.seed) + rattle);
+      models.add(model, s, r.x, y - drop, r.z, r.yaw, look, young ? sizeOf(r.build) : 1, tilt * 0.12, side * tilt * (0.12 + 0.08 * r.seed) + rattle);
+      if (!r.egg) continue;
+      const shell = reset(r.seed);
+      shell.build = r.build;
+      shell.death = Math.min(1, u * 1.4);
+      models.add(r.egg, shell, r.x, y - gone * 0.3, r.z, 0, look, (r.size * 2) / 3);
     }
   }
 

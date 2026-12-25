@@ -1,45 +1,76 @@
-import { clamp01, Detail, ModelBuilder, noise3, S, sphere, TAU, tint, type Model, type Surface, type Vec3 } from '../../kit';
-import { cord, drum, mix, polar, sac, sheathed, spikePaint, step, tusk, Z, glowPair } from '../structures/zerg/shared';
+import { clamp01, Detail, ModelBuilder, noise3, S, sphere, TAU, tint, type Model, type Sculpt, type Surface, type Vec3 } from '../../kit';
+import { eggOpen, eggWithered } from '../../growth';
+import { along, cord, drum, glowPair, loft, mix, polar, sac, scale, sheathed, spikePaint, step, turnAbout, tusk, Z } from '../structures/zerg/shared';
 import { FlyerBuilder, mixSurface } from './flyerKit';
 import { heart } from './hatchlings';
 
 const HIDE = tint(Z.hide, 0x6a3040);
 const HIDE_DARK = tint(Z.hideDark, 0x250c16);
 /** Skin stretched so thin that the heat inside shows through. */
-const THIN: Surface = { color: 0xd8683a, metal: 0, rough: 0.26, glow: 0.42, detail: Detail.Flesh };
+const THIN: Surface = { color: 0x8c4638, metal: 0, rough: 0.34, glow: 0.05, detail: Detail.Flesh };
+/** Inside of the shell. */
+const LINING = tint(Z.hideWet, 0x5c343c, { rough: 0.4 });
 const EMBER = glowPair(0x7a2010, 0xffa040, 1);
 
-/** Birth sac that a structure grows in: swollen lobes wound toward a puckered crown, clasped by banded ribs. 3 x 3 tiles. */
+const LOBES = 7;
+const LOBE_NAMES = Array.from({ length: LOBES }, (_, i) => `lobe${i}`);
+/** Bearing of a lobe. None points at the camera, so that the open egg shows what is in it. */
+const lobeAt = (i: number): number => ((i + 0.5) / LOBES) * TAU;
+const LIP = 1.02;
+const LIP_HEIGHT = 0.46;
+
+const ACROSS = 6;
+/** Half widths of a lobe from the lip to the crown, and how far it vaults out over its middle line. */
+const LOBE_WIDTH = [0.36, 0.45, 0.36, 0.19, 0.015];
+const VAULT = 0.3;
+
+/** Fleshy lobe on the bearing `a` that closes the egg from the lip to the crown: hide outside, wet and warm within. */
+function lobe(a: number): Sculpt {
+  const seamAt = (j: number): number => (j <= ACROSS ? (j / ACROSS) * 2 - 1 : 1 - ((j - ACROSS - 1) / ACROSS) * 2);
+  return loft([polar(a, LIP - 0.02, LIP_HEIGHT - 0.06), polar(a, 0.95, 0.74), polar(a, 0.7, 1.02), polar(a, 0.34, 1.18), polar(a, 0.05, 1.22)], {
+    segments: (ACROSS + 1) * 2, steps: 9, up: polar(a, 1, 0.6),
+    section: (u, j) => {
+      const v = seamAt(j);
+      const w = along(LOBE_WIDTH, u);
+      const crease = 0.02 * Math.sin(u * 19) * (1 - v * v);
+      return [(1 - v * v) * w * VAULT + crease - (j > ACROSS ? 0.045 + 0.05 * (1 - v * v) * step(1, 0.5, u) : 0), v * w * (j > ACROSS ? 0.93 : 1)];
+    },
+    paint: (u, j, x, y, z) => {
+      const v = Math.abs(seamAt(j));
+      const n = noise3(x * 5, y * 5, z * 5);
+      if (j > ACROSS) return mix(mix(LINING, THIN, step(0.75, 0.1, v + n * 0.3) * step(1, 0.6, u)), Z.sinew, step(0.75, 1, v));
+      const band = step(0.25, 0.75, Math.sin(u * 19) * 0.5 + 0.5);
+      return mix(mix(HIDE_DARK, mix(HIDE, S.chitinTeam, 0.62), band * step(0.95, 0.6, v + n * 0.25)), Z.scuteRim, step(0.88, 1, v) * 0.8 + step(0.8, 1, u) * 0.6);
+    },
+  });
+}
+
+/** Egg that a structure grows in: a swollen cup clasped by banded ribs, closed by seven lobes that part and wither. 3 x 3 tiles; `build` drives it. */
 export function buildCocoon(): Model {
   const b = new ModelBuilder();
-  b.part('base').part('mound', [0, 0, 0], 'base').part('ribs', [0, 0, 0], 'base').part('maw', [0, 0.74, 0], 'mound').part('blisters', [0, 0.1, 0], 'base');
-  const LOBES = 7;
+  b.part('base').part('cup', [0, 0, 0], 'base').part('ribs', [0, 0, 0], 'base');
+  for (let i = 0; i < LOBES; i++) b.part(LOBE_NAMES[i], polar(lobeAt(i), LIP, LIP_HEIGHT), 'cup');
   let vein = 0;
-  let lobe = 0;
-  b.addSculpt('mound', drum([[0.02, 0.7], [0.1, 0.78], [0.19, 0.83], [0.32, 0.79], [0.62, 0.7], [0.9, 0.5], [1.06, 0.27], [1.17, 0.1], [1.28, 0.02], [1.3, -0.06]], {
-    around: 84, rows: 25, hollows: 1.8,
+  let fold = 0;
+  // From the bottom of the bowl over the lip and down the outside
+  b.addSculpt('cup', drum([[0.02, 0.2], [0.5, 0.2], [0.82, 0.27], [0.94, 0.42], [LIP, 0.5], [1.12, 0.42], [1.2, 0.24], [1.26, 0.06], [1.27, -0.06]], {
+    around: 70, rows: 17, hollows: 1.8,
     warp: (a, y) => 1 + step(0.14, 0, y) * (Math.cos(a * 11) * 0.035 + noise3(Math.cos(a) * 4, Math.sin(a) * 4, 3) * 0.07 - 0.03),
-    relief: (a, _t, r) => {
-      const wound = a + r * 0.7;
-      lobe = Math.sqrt(Math.abs(Math.sin((wound * LOBES) / 2)));
-      vein = Math.max(cord(Math.cos(wound) * 3.6, Math.sin(wound) * 3.6, r * 1.4, 4.5), 0.7 * cord(Math.cos(wound) * 7 + 3, Math.sin(wound) * 7, r * 3, 4.5));
-      return step(0.12, 0.45, r) * step(1.3, 1.1, r) * ((lobe - 0.7) * 0.2 + vein * 0.03) + noise3(Math.cos(a) * r * 4, 1, Math.sin(a) * r * 4) * 0.025;
+    relief: (a, t, r) => {
+      fold = Math.sqrt(Math.abs(Math.sin((a * LOBES) / 2)));
+      vein = Math.max(cord(Math.cos(a) * 3.6, Math.sin(a) * 3.6, r * 1.4, 4.5), 0.7 * cord(Math.cos(a) * 7 + 3, Math.sin(a) * 7, r * 3, 4.5));
+      return step(0.45, 0.62, t) * ((fold - 0.7) * 0.2 + vein * 0.03) + noise3(Math.cos(a) * r * 4, 1, Math.sin(a) * r * 4) * 0.025;
     },
-    paint: (a, _t, r) => {
+    paint: (a, t, r) => {
       const n = noise3(Math.cos(a) * r * 3 + 5, 2, Math.sin(a) * r * 3);
-      const lit = step(0.55, 1, lobe + n * 0.25) * step(0.2, 0.5, r) * step(1.12, 0.85, r) * (0.75 + n * 0.5);
-      const skin = mix(HIDE_DARK, HIDE, step(0.25, 0.75, lobe));
-      return mix(mix(mix(skin, THIN, lit * (1 - vein * 0.9)), HIDE_DARK, vein * lit * 0.8), S.fleshDark, step(1.12, 1.28, r));
+      if (t < 0.5) return mix(mix(HIDE_DARK, S.fleshDark, 0.5 + n * 0.5), HIDE, vein * 0.6 + step(0.4, 0.5, t) * 0.5);
+      const lit = step(0.55, 1, fold + n * 0.25) * step(1.26, 1.1, r) * (0.75 + n * 0.5);
+      return mix(mix(mix(HIDE_DARK, HIDE, step(0.25, 0.75, fold)), THIN, lit * (1 - vein * 0.9)), HIDE_DARK, vein * lit * 0.8);
     },
   }));
-  // Lips of the crown fold over an ember
-  for (let i = 0; i < 7; i++) {
-    b.addSculpt('maw', tusk([[0, 0.76, 0.24], [0, 0.88, 0.17], [0, 0.85, 0.07], [0, 0.74, 0.05]], [0.075, 0.07, 0.05, 0.02], { segments: 6, steps: 6, paint: (u) => mix(HIDE, Z.gut, step(0.3, 1, u)) }), { rot: [0.0, (i / 7) * TAU, 0] });
-  }
-  b.addSculpt('maw', sac([0, 0.79, 0], 0.085, EMBER, 2, 0.8, 9));
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * TAU + noise3(i * 3.3, 1, 4) * 0.25;
-    b.addSculpt('blisters', sac(polar(a, 1.14 + (i % 3) * 0.03, 0.1), 0.085 - (i % 3) * 0.018, EMBER, i, 0.9, 9));
+    b.addSculpt('base', sac(polar(a, 1.2 + (i % 3) * 0.03, 0.1), 0.085 - (i % 3) * 0.018, EMBER, i, 0.9, 8));
   }
   // Skirt of roots gripping the ground
   for (let i = 0; i < 15; i++) {
@@ -47,44 +78,47 @@ export function buildCocoon(): Model {
     const reach = 1.36 + 0.09 * noise3(i * 2.3, 4, 1);
     b.addSculpt('base', tusk([polar(a, 1.08, 0.12), polar(a + 0.05, 1.22, 0.075), polar(a + 0.14, reach, 0.004)], [0.085, 0.058, 0.006], { segments: 6, steps: 5, paint: (u) => mix(HIDE, HIDE_DARK, u) }));
   }
-  const RIBS = 7;
-  for (let i = 0; i < RIBS; i++) {
-    const a = (i / RIBS) * TAU + 0.22;
-    const tall = 0.98 + 0.12 * noise3(i * 5.1, 2, 7);
-    const lean = (r: number, y: number, twist: number): Vec3 => polar(a + twist, r, y);
-    const path = [lean(1.3, -0.04, -0.06), lean(1.24, 0.34, -0.02), lean(0.98, 0.72, 0.05), lean(0.6, tall, 0.15), lean(0.3, tall + 0.04, 0.3)];
-    b.addSculpt('ribs', sheathed(path, [0.125, 0.115, 0.1, 0.08, 0.055, 0.003], {
-      bands: 8, segments: 9, up: polar(a, 1, 0), flat: 0.95, lip: 0.16, flute: (angle) => 1 + 0.12 * Math.exp(-((angle / 0.3) ** 2)),
+  for (let i = 0; i < LOBES; i++) {
+    const a = lobeAt(i);
+    b.addSculpt(LOBE_NAMES[i], lobe(a));
+    // A banded rib runs from the ground over the lip and ends in a thorn
+    const between = a + Math.PI / LOBES;
+    const lean = (r: number, y: number, twist: number): Vec3 => polar(between + twist, r, y);
+    b.addSculpt('ribs', sheathed([lean(1.33, -0.04, -0.06), lean(1.3, 0.28, -0.03), lean(1.16, 0.55, 0), lean(1.02, 0.78, 0.05)], [0.125, 0.115, 0.085, 0.004], {
+      bands: 5, segments: 9, up: polar(between, 1, 0), flat: 0.95, lip: 0.16, flute: (angle) => 1 + 0.12 * Math.exp(-((angle / 0.3) ** 2)),
       paint: (band, f, angle, x, y, z) => {
         const n = noise3(x * 8, y * 8, z * 8);
-        if (band > 5) return mix(Z.ivoryDark, Z.ivory, step(0, 0.8, (band - 6 + f) / 2 + n * 0.3));
+        if (band > 2) return mix(Z.ivoryDark, Z.ivory, step(0, 0.8, (band - 3 + f) / 2 + n * 0.3));
         const team = step(1.8, 1.2, Math.abs(angle)) * step(0.95, 0.5, Math.abs(f - 0.5) * 2 + n * 0.3);
         return mix(mix(Z.scute, S.chitinTeam, team), Z.scuteRim, step(0.8, 1, f) * 0.7);
       },
     }));
-    for (const [r, y, l] of [[1.33, 0.3, 0.2], [1.06, 0.7, 0.2]] as const) {
-      b.addSculpt('ribs', tusk([lean(r - 0.04, y, 0), lean(r + 0.06, y + l * 0.5, 0), lean(r + 0.05, y + l * 1.1, -0.02)], [0.045, 0.032, 0.003], { segments: 5, steps: 4, paint: spikePaint(Z.ivoryDark, Z.ivory, 0.15) }));
-    }
   }
   return b.build({ height: 1.1, radius: 1.4 }, (p, s) => {
     const t = s.time + s.seed * 10;
     const thump = heart(t * 0.6);
-    p.mound.sy = 1 + thump * 0.05 + Math.sin(t * 1.3) * 0.02;
-    p.mound.sx = p.mound.sz = 1 + thump * 0.014;
-    // Something turns over inside
-    p.mound.rx = Math.sin(t * 2.3) * 0.012;
-    p.mound.rz = Math.cos(t * 1.9) * 0.012;
-    p.ribs.sx = p.ribs.sz = 1 - thump * 0.014;
-    p.ribs.sy = 1 + thump * 0.025;
-    p.blisters.sy = 1 + heart(t * 0.6 - 0.35) * 0.18;
-    p.maw.sx = p.maw.sz = 1 + thump * 0.22;
-    p.maw.sy = 1 - thump * 0.1;
-    if (s.death > 0) {
-      const flat = clamp01(s.death);
-      p.mound.sy = 1 - flat * 0.85;
-      p.ribs.sy = 1 - flat * 0.75;
-      p.ribs.sx = p.ribs.sz = 1 + flat * 0.12;
-      p.blisters.sy = 1 - flat * 0.9;
+    const open = eggOpen(s.build);
+    const withered = eggWithered(s.build);
+    const flat = clamp01(s.death);
+    // Swells up out of the Drone, throbs, and at last lies as an empty skin round the foot of what grew in it
+    const swell = 0.45 + 0.55 * clamp01(s.build / 0.05) ** 0.5;
+    p.base.sx = p.base.sz = swell * (1 - 0.08 * withered);
+    p.base.sy = swell;
+    p.cup.sy = (1 + thump * 0.05 + Math.sin(t * 1.3) * 0.02) * (1 - 0.75 * withered) * (1 - flat * 0.85);
+    p.cup.sx = p.cup.sz = 1 + thump * 0.014;
+    p.ribs.sx = p.ribs.sz = 1 - thump * 0.014 + flat * 0.12 + withered * 0.03;
+    p.ribs.sy = (1 + thump * 0.025) * (1 - 0.72 * withered) * (1 - flat * 0.75);
+    for (let i = 0; i < LOBES; i++) {
+      const part = p[LOBE_NAMES[i]];
+      const a = lobeAt(i);
+      // One after the other, pushed from inside; they never hang quite still
+      const parted = clamp01(open * 1.5 - ((i * 3) % LOBES) * 0.07);
+      const bend = parted * (1.95 + 0.12 * Math.sin(t * 1.1 + i * 1.7) + thump * 0.1) + withered * 0.5 + thump * 0.035 * (1 - open);
+      turnAbout(part, Math.cos(a), 0, -Math.sin(a), bend);
+      scale(part, (1 - 0.45 * parted) * (1 - 0.3 * withered));
+      // They roll outward over the lip
+      part.x = Math.sin(a) * 0.05 * parted;
+      part.z = Math.cos(a) * 0.05 * parted;
     }
   });
 }

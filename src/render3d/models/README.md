@@ -28,6 +28,8 @@ match their density of detail and finish.
 - `block` uses taper/shear for the top face. `mirror` copies a shape across X to the named part (`true` = same part).
 - `AnimState` in `kit/model.ts` documents every input. Drive legs by `stride`, never by time, so feet do not
   slide. Use `sinceAttack` with `kick` (recoil) or `strike` (melee). `alt` blends between two forms (siege, burrow).
+- `growth.ts` rules over Zerg structures under construction: after a fifth of the time the whole young structure sits in the open egg
+  (`buildCocoon`), so `s.build` passes 0.93 early and the rest is size. The sign of a structure must be there by then.
 - Animators run for every visible unit every frame: no allocation-heavy work, no closures or arrays per bone beyond
   small constant tuples.
 - `meta.muzzles` marks where shots leave, `meta.exhausts` where engines glow.

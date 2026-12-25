@@ -39,6 +39,7 @@ import type { Particles } from './fx/Particles';
 import { Ruins, Stuff } from './fx/Ruins';
 import { type Casters, Spells } from './fx/Spells';
 import { isMelee, weaponLook } from './fx/weapons';
+import { beddedAt, formOf, sizeOf } from './growth';
 import { type AnimState, blow, coil, type Model, smooth, transformPoint } from './kit';
 import { type InstanceLook, type ModelField, RIPPLE } from './ModelField';
 import { teamColor } from './TeamColors';
@@ -104,6 +105,8 @@ const QUEEN_POUCH: readonly [number, number, number] = [0, 0.86, 0.74];
 /** Doors of a structure: seconds they stay open after a unit is done. Production that ends with less than this left was not called off. */
 const OPEN_FOR = 1.1;
 const ALMOST_DONE = 0.12;
+/** What grows in an egg is at work already, so that its lights are on. */
+const EGG_LIGHT = 0.75;
 /** Seconds in which the maws of a hatchery close after injected larvae have come. */
 const BURST_FADE = 0.8;
 /** Seconds between the eggs of an injection as they burst, and that a larva is in the air; tiles from the middle of the maw to an egg. */
@@ -589,8 +592,9 @@ export class EntityRenderer implements Casters {
 
     if (type === BuildingType.SupplyDepot && altBefore !== this.alt[eid]) this.depotDust(x, y, z, altBefore, this.alt[eid]);
     const own = ctx.playerFaction === Faction.None || ctx.playerFaction === faction[eid];
+    const hatching = building && zerg;
     const working = !building && (tumor ? own && tumorReady(eid, ctx.time) : bunker || gas ? this.manned[eid] === 1 : prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0);
-    this.busy[eid] = approach(this.busy[eid], working ? 1 : 0, ctx.dt * 2);
+    this.busy[eid] = approach(this.busy[eid], working ? 1 : hatching ? EGG_LIGHT : 0, ctx.dt * 2);
     this.open[eid] = approach(this.open[eid], this.openUntil[eid] > ctx.time ? 1 : 0, ctx.dt * (this.openUntil[eid] > ctx.time ? 6 : 1.8));
     this.research[eid] = approach(this.research[eid], labResearch[eid] > 0 || prodUnitType[eid] >= UPGRADE_RESEARCH_OFFSET ? 1 : 0, ctx.dt * 2);
     this.larvaBurst[eid] = approach(this.larvaBurst[eid], 0, ctx.dt / BURST_FADE);
@@ -608,7 +612,7 @@ export class EntityRenderer implements Casters {
       s.work = injectTimer[eid] > 0 ? Math.max(0, Math.min(1, 1 - (injectTimer[eid] - ctx.time) / INJECT_LARVA_TIME)) : 0;
       s.cargo = this.larvaBurst[eid];
     }
-    s.build = progress;
+    s.build = hatching ? formOf(progress) : progress;
     s.health = health;
     this.applyAttack(ctx, eid, s, 0);
     if (bunker) this.crewFire(ctx, eid, s);
@@ -616,20 +620,20 @@ export class EntityRenderer implements Casters {
     this.applyFlash(eid, look);
     if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
     const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : form && !form.air ? this.crawl(eid, s, up, ctx.dt, model.meta.fit ?? 1) : 0;
-    const offset = this.models.add(model, s, x, y, z, yaw, look);
+    const size = Math.max(def?.tileWidth ?? 1, def?.tileHeight ?? 1);
+    const offset = this.models.add(model, s, x, y + (hatching ? beddedAt(progress, size) : 0), z, yaw, look, hatching ? sizeOf(progress) : 1);
     if (type === BuildingType.SpineCrawler) this.reachOut(eid, model, offset);
     this.release(s, eid, model, offset, x, z);
     if (!building) this.smokeOf(eid, model, offset, ctx.dt);
 
-    const size = Math.max(def?.tileWidth ?? 1, def?.tileHeight ?? 1);
     if (building) {
-      const name = zerg ? 'buildCocoon' : 'bunkerScaffold';
-      const helper = propModel(name);
-      const shrink = zerg ? 1 - Math.max(0, (progress - 0.55) / 0.45) : 1;
-      if (helper && shrink > 0.02 && type !== BuildingType.Rock) {
+      const helper = propModel(zerg ? 'buildCocoon' : 'bunkerScaffold');
+      if (helper && type !== BuildingType.Rock) {
         const h = this.resetState(ctx.time, eid);
         h.busy = 1;
-        this.models.add(helper, h, x, y, z, 0, this.resetLook(faction[eid]), (size / 3) * (zerg ? 0.55 + 0.45 * shrink : 1) * Math.max(0.02, Math.min(1, shrink * 3)));
+        h.build = progress;
+        // What is left of the shell slips under the finished structure
+        this.models.add(helper, h, x, y, z, 0, this.resetLook(faction[eid]), (size / 3) * (zerg ? Math.min(1, (1 - progress) * 8 + 0.02) : 1));
       }
       if (!zerg && Math.random() < ctx.dt * 7) {
         const a = Math.random() * 4 | 0;
@@ -1557,7 +1561,7 @@ export class EntityRenderer implements Casters {
     const seed = ((eid * 73) % 97) / 97;
     const build = buildState[eid] === BuildState.UnderConstruction ? Math.max(0.03, Math.min(1, buildProgress[eid])) : 1;
     const owner = rock ? Faction.None : faction[eid];
-    this.ruins.add(model, x, y - this.flightOf(eid), z, this.field.heightAt(x, z), rock ? ((eid * 13) % 4) * (Math.PI / 2) : MOBILE_FORMS[type]?.air === false ? this.yaw[eid] : 0, owner, stuff, width / 2, ctx.time, seed, this.alt[eid], build, isAir[eid] === 1);
+    this.ruins.add(model, x, y - this.flightOf(eid), z, this.field.heightAt(x, z), rock ? ((eid * 13) % 4) * (Math.PI / 2) : MOBILE_FORMS[type]?.air === false ? this.yaw[eid] : 0, owner, stuff, width / 2, ctx.time, seed, this.alt[eid], build, isAir[eid] === 1, build < 1 && stuff === Stuff.Growth ? propModel('buildCocoon') : null);
     const kind = addonType[eid] || addonPending[eid];
     const addon = kind > 0 ? propModel(kind === 1 ? 'techLab' : 'reactor') : null;
     if (!addon) return;

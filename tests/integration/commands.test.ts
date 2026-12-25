@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resetComponents, armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
-import { ArmorClass, Faction, UnitType, BuildingType, BuildState, TILE_SIZE } from '../../src/constants';
+import { resetComponents, armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid, commandMode } from '../../src/ecs/components';
+import { ArmorClass, Faction, UnitType, BuildingType, BuildState, CommandMode, TILE_SIZE } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { addEntity, createWorld, entityIsAlive } from '../../src/ecs/world';
 import { disposeEntity } from '../../src/ecs/EntityLifecycle';
@@ -468,7 +468,7 @@ describe('E04 canonical command envelopes', () => {
     simulation.dispose();
   });
 
-  it('rejects a second same-tick building placement while its SCV is committed elsewhere', () => {
+  it('leaves the first of two same-tick building placements waiting when the second takes the SCV away', () => {
     const world = createWorld();
     const worker = spawnWorker(world, { x: 48, y: 48, factionId: Faction.Terran });
     const gameMap = {
@@ -511,11 +511,11 @@ describe('E04 canonical command envelopes', () => {
     });
 
     expect(buildings).toHaveLength(1);
-    expect(builderEid[buildings[0]]).toBe(worker);
-    expect(workerTargetEid[worker]).toBe(buildings[0]);
+    expect(builderEid[buildings[0]]).toBe(-1);
+    expect(commandMode[worker]).toBe(CommandMode.Build);
     expect(economy[Faction.Terran].minerals).toBe(resources[Faction.Terran].minerals - 100);
     expect(simulation.lastCommandResults.map((result) => result.effect)).toEqual([
-      { status: 'applied' }, { status: 'rejected', reason: 'invalid-state' },
+      { status: 'applied' }, { status: 'applied' },
     ]);
     simulation.dispose();
   });

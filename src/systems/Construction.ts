@@ -4,12 +4,13 @@ import { ADDON_BUILDING, ADDON_OFFSET } from '../data/mobileStructures';
 import { ADDON_DEFS } from '../data/techTree';
 import { tieAddon } from '../ecs/addons';
 import {
-  BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerCarrying, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
 import { occupyGround, siteCentre, vacateGround } from '../map/Footprint';
 import { findNearestWalkableTile, isBuildable, isKeptForMining, isOpenGeyser, tileToWorld, worldToTile, type MapData } from '../map/MapData';
+import type { GameCommand } from '../input/CommandQueue';
 import type { CommandEffectResult } from '../simulation/Commands';
 import { unitOrders } from '../simulation/Orders';
 import { sendTo } from '../map/Routes';
@@ -97,6 +98,7 @@ export function startConstruction(
     hpCurrent[worker] = 0;
     return { status: 'applied' };
   }
+  releaseBuilderAssignment(world, worker);
   setOrderRelationship(world, 'builder', building, worker);
   setOrderRelationship(world, 'worker', worker, building);
   workerState[worker] = WorkerState.Idle;
@@ -164,10 +166,13 @@ export function startAddon(
   return { status: 'applied' };
 }
 
-/** Work a player lined up with Shift for one worker: more structures, or mining afterwards. */
+/** Work a player lined up with Shift for one worker: more structures, orders, or first of all the load in its arms. */
 export type WorkerTask =
   | { kind: 'build'; type: BuildingType; col: number; row: number }
-  | { kind: 'gather'; target: EntityRef };
+  /** An order for this worker alone, given as if new once it is free. `target` says whether what was clicked is still the same. */
+  | { kind: 'order'; command: GameCommand; target: EntityRef | null }
+  /** Take home what it carries, then go on with the next. */
+  | { kind: 'return' };
 
 const tasksByWorld = new WeakMap<World, Map<number, WorkerTask[]>>();
 
@@ -177,12 +182,24 @@ export function workerTasks(world: World): Map<number, WorkerTask[]> {
   return tasks;
 }
 
-/** Add to the end of a worker's list. Only a worker that is already building can queue. */
-export function queueWorkerTask(world: World, worker: number, task: WorkerTask): boolean {
-  if (commandMode[worker] !== CommandMode.Build) return false;
+export const carryingHome = (worker: number): boolean => workerState[worker] === WorkerState.ReturningToBase && workerCarrying[worker] > 0;
+
+/** Whether an order given with Shift has to go on the list: the worker is building, has a list already or is taking a load home. */
+export const mustWait = (world: World, worker: number): boolean =>
+  commandMode[worker] === CommandMode.Build || carryingHome(worker) || workerTasks(world).has(worker);
+
+/** Add to the end of a worker's list. */
+export function addWorkerTask(world: World, worker: number, task: WorkerTask): void {
   const tasks = workerTasks(world);
-  const list = tasks.get(worker);
-  if (list) list.push(task); else tasks.set(worker, [task]);
+  let list = tasks.get(worker);
+  if (!list) tasks.set(worker, list = carryingHome(worker) ? [{ kind: 'return' }] : []);
+  list.push(task);
+}
+
+/** Line a structure up behind what the worker is doing. False where there is nothing to wait for, mining included. */
+export function queueWorkerTask(world: World, worker: number, task: WorkerTask): boolean {
+  if (!mustWait(world, worker) && unitOrders(world).count(worker) === 0) return false;
+  addWorkerTask(world, worker, task);
   return true;
 }
 
@@ -197,8 +214,8 @@ export function waitingBuilds(world: World, worker: number): number {
 export function forEachPlannedSite(world: World, owner: number, visit: (worker: number, type: number, col: number, row: number) => void): void {
   const tasks = workerTasks(world);
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (faction[eid] !== owner || commandMode[eid] !== CommandMode.Build || hpCurrent[eid] <= 0) continue;
-    if (plannedBuilding[eid] > 0) visit(eid, plannedBuilding[eid], plannedCol[eid], plannedRow[eid]);
+    if (faction[eid] !== owner || (commandMode[eid] !== CommandMode.Build && !tasks.has(eid)) || hpCurrent[eid] <= 0) continue;
+    if (commandMode[eid] === CommandMode.Build && plannedBuilding[eid] > 0) visit(eid, plannedBuilding[eid], plannedCol[eid], plannedRow[eid]);
     const list = tasks.get(eid);
     if (list) for (const task of list) if (task.kind === 'build') visit(eid, task.type, task.col, task.row);
   }

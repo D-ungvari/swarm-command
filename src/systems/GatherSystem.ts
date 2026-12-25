@@ -4,7 +4,7 @@ import {
   POSITION, MOVEMENT, RESOURCE, WORKER, BUILDING,
   posX, posY, faction,
   workerState, workerCarrying, workerTargetEid, workerMineTimer,
-  workerBaseX, workerBaseY,
+  workerBaseX, workerBaseY, workerSpotX, workerSpotY,
   movePathIndex, setPath,
   resourceRemaining, resourceType, hpCurrent, hpMax,
   buildingType, buildState,
@@ -14,7 +14,7 @@ import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } f
 import {
   WorkerState, BuildState, TILE_SIZE,
   WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, MINERAL_RETURN_DELAY, WORKER_ACCELERATION, GATHER_REACH, ARRIVAL_THRESHOLD, WORKER_MINE_RANGE,
-  REPAIR_RATE, REPAIR_COST_RATIO, ResourceType, MULE_CARRY, MULE_MINE_MULT, UnitType,
+  REPAIR_RATE, REPAIR_COST_RATIO, HARVEST_SEARCH, ResourceType, MULE_CARRY, MULE_MINE_MULT, UnitType,
 } from '../constants';
 import { bodyGap } from '../ecs/bodies';
 import { isGasBuilding } from './Construction';
@@ -29,6 +29,12 @@ import {
 } from '../simulation/OrderTransitions';
 
 const MINERAL_LINE_RADIUS = 12 * TILE_SIZE;
+
+/** Another field for a worker whose own is gone: one close by, or close to where that was. 0 where it is all mined out. */
+function mineralAround(world: World, eid: number): number {
+  return findNearestMineral(world, posX[eid], posY[eid], HARVEST_SEARCH)
+    || (workerSpotX[eid] > 0 ? findNearestMineral(world, workerSpotX[eid], workerSpotY[eid], HARVEST_SEARCH) : 0);
+}
 
 /** If a worker is standing on an unwalkable tile, snap to the nearest walkable one. */
 function ensureWalkable(eid: number, map: MapData): void {
@@ -115,7 +121,7 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
   // Validate target still exists and has resources
   if (target < 1 || !entityExists(world, target)) {
     // Try to find a new mineral patch nearby
-    const alt = findNearestMineral(world, posX[eid], posY[eid]);
+    const alt = mineralAround(world, eid);
     if (alt > 0) {
       setOrderRelationship(world, 'worker', eid, alt);
       pathToResource(eid, alt, map);
@@ -140,7 +146,7 @@ function tickMovingToResource(world: World, eid: number, map: MapData, events?: 
     }
   } else if (resourceRemaining[target] <= 0) {
     // Mineral patch depleted
-    const alt = findNearestMineral(world, posX[eid], posY[eid]);
+    const alt = mineralAround(world, eid);
     if (alt > 0) {
       setOrderRelationship(world, 'worker', eid, alt);
       pathToResource(eid, alt, map);
@@ -301,10 +307,16 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
 
   // Validate target
   if (target < 1 || !entityExists(world, target) || resourceRemaining[target] <= 0) {
-    // Decrement saturation counter before going idle
     releaseMiningReservation(world, eid);
-    workerState[eid] = WorkerState.Idle;
-    setOrderRelationship(world, 'worker', eid, -1);
+    const other = mineralAround(world, eid);
+    if (other > 0) {
+      setOrderRelationship(world, 'worker', eid, other);
+      workerState[eid] = WorkerState.MovingToResource;
+      pathToResource(eid, other, map);
+    } else {
+      workerState[eid] = WorkerState.Idle;
+      setOrderRelationship(world, 'worker', eid, -1);
+    }
     return;
   }
 
@@ -391,7 +403,7 @@ function tickReturningToBase(
   } else {
     // Original target gone — find any nearby mineral
     const alt = findLeastSaturatedMineral(world, posX[eid], posY[eid], 12 * TILE_SIZE)
-      || findNearestMineral(world, posX[eid], posY[eid]);
+      || mineralAround(world, eid);
     if (alt > 0) {
       setOrderRelationship(world, 'worker', eid, alt);
       workerState[eid] = WorkerState.MovingToResource;
@@ -510,6 +522,8 @@ function pathToEntity(eid: number, target: number, map: MapData): void {
 }
 
 function pathToResource(eid: number, target: number, map: MapData): boolean {
+  workerSpotX[eid] = posX[target];
+  workerSpotY[eid] = posY[target];
   // Resource tiles are unwalkable — walk to the side facing the town hall
   const walkable = resourceApproachTile(eid, target, map);
   if (!walkable) return false;

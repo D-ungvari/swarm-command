@@ -22,7 +22,7 @@ import {
   addonHost, burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedPatience, plannedRow,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BuildState, BuildingType, CommandMode, WorkerState, Faction, TILE_SIZE, isHatchType } from '../constants';
+import { BuildState, BuildingType, CommandMode, WorkerState, Faction, TILE_SIZE, isHatchType, HARVEST_SEARCH } from '../constants';
 import type { PlayerResources } from '../types';
 import { worldToTile, tileToWorld, findNearestWalkableTile, type MapData } from '../map/MapData';
 import { findNearestMineral } from '../ecs/queries';
@@ -176,13 +176,13 @@ export function buildSystem(
         const by = posY[eid];
         const baseFac = faction[eid];
         const radiusSq = (15 * TILE_SIZE) * (15 * TILE_SIZE);
-        const mineral = findNearestMineral(world, bx, by);
+        const mineral = findNearestMineral(world, bx, by, HARVEST_SEARCH);
         if (mineral > 0) {
           for (let w = 1; w < world.nextEid; w++) {
             if (!hasComponents(world, w, WORKER | POSITION)) continue;
             if (faction[w] !== baseFac) continue;
             if (hpCurrent[w] <= 0) continue;
-            if (workerState[w] !== WorkerState.Idle || commandMode[w] !== CommandMode.Idle) continue;
+            if (workerState[w] !== WorkerState.Idle || commandMode[w] !== CommandMode.Idle || workerTasks(world).has(w)) continue;
             const dx = posX[w] - bx;
             const dy = posY[w] - by;
             if (dx * dx + dy * dy > radiusSq) continue;

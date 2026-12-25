@@ -1,4 +1,4 @@
-import { ArmorClass, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { ArmorClass, BuildState, CommandMode, Faction, HARVEST_SEARCH, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
   armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, mindHome, morphTarget, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
   unitType, velX, velY, WORKER, workerCarrying, workerState,
@@ -128,7 +128,7 @@ export function runQueuedOrder(world: World, eid: number, map: MapData, gameTime
     case 'Gather': {
       const wanted = resolveEntityRef(world, order.target);
       // Whoever finds the patch gone looks for another nearby
-      const target = wanted !== null && resourceRemaining[wanted] > 0 ? wanted : findNearestMineral(world, order.x, order.y);
+      const target = wanted !== null && resourceRemaining[wanted] > 0 ? wanted : findNearestMineral(world, order.x, order.y, HARVEST_SEARCH);
       if (target > 0) gatherFrom(world, eid, target, map); else next(world, eid, map, gameTime);
       return true;
     }

@@ -492,6 +492,8 @@ export const GATHER_REACH = 3.25;
 export const ARRIVAL_THRESHOLD = 8;
 export const STARTING_MINERALS = 50;
 export const STARTING_GAS = 0;
+/** A worker whose field is gone looks this far for another, and no further: `AcquireRadius` 10 of CAbilHarvest. */
+export const HARVEST_SEARCH = 10 * TILE_SIZE;
 export const WORKER_MINE_RANGE = 48; // px (~1.5 tiles)
 
 // ── Repair constants ──

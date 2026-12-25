@@ -155,10 +155,10 @@ export function findResourceAt(world: World, wx: number, wy: number): number {
 /**
  * Find the nearest mineral patch entity with resources remaining.
  */
-export function findNearestMineral(world: World, wx: number, wy: number): number {
+export function findNearestMineral(world: World, wx: number, wy: number, radius = Infinity): number {
   const bits = POSITION | RESOURCE;
   let closestEid = 0;
-  let closestDist = Infinity;
+  let closestDist = radius * radius;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, bits)) continue;

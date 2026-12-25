@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { BuildingType, Faction, UnitType } from '../../src/constants';
-import { larvaCount, prodUnitType, upgradingTo } from '../../src/ecs/components';
-import { CommandType, GameCommandQueue } from '../../src/input/CommandQueue';
+import { BuildState, BuildingType, CommandMode, Faction, UnitType, WorkerState } from '../../src/constants';
+import {
+  buildingType, buildProgress, buildState, commandMode, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
+} from '../../src/ecs/components';
+import { CommandType, GameCommandQueue, type GameCommand } from '../../src/input/CommandQueue';
 import type { CameraView } from '../../src/input/CameraView';
 import type { InputManager } from '../../src/input/InputManager';
 import { InputProcessor } from '../../src/input/InputProcessor';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { countOf } from '../../src/systems/ProductionQueue';
-import { Bench } from '../bench';
+import { at, Bench } from '../bench';
 
 let bench: Bench;
 afterEach(() => bench.dispose());
@@ -62,5 +64,100 @@ describe('town halls of the Zerg', () => {
     larvaCount[hatchery] = 1;
     bench.run(0.02, { type: CommandType.Produce, units: [hatchery], data: 0 });
     expect(prodUnitType[hatchery]).toBe(UnitType.Drone);
+  });
+});
+
+describe('workers', () => {
+  const scvAndField = (): { scv: number; fields: number[] } => {
+    bench = new Bench();
+    bench.structure(BuildingType.CommandCenter, 20, 20);
+    const fields = [bench.mineral(26, 18), bench.mineral(26, 20), bench.mineral(26, 22)];
+    return { scv: bench.unit(UnitType.SCV, 24, 24), fields };
+  };
+  const building = (type: BuildingType): number => {
+    for (let eid = 1; eid < bench.world.nextEid; eid++) if (buildingType[eid] === type && hpCurrent[eid] > 0) return eid;
+    return 0;
+  };
+  const build = (scv: number, type: BuildingType, col: number, row: number, shiftHeld = false): GameCommand =>
+    ({ type: CommandType.BuildPlace, units: [scv], data: type, wx: at(col), wy: at(row), shiftHeld });
+
+  it('move on after the structure when told to with Shift, and mend after it too', () => {
+    const { scv } = scvAndField();
+    const depot = bench.structure(BuildingType.SupplyDepot, 14, 30);
+    hpCurrent[depot] -= 100;
+    bench.run(3, build(scv, BuildingType.SupplyDepot, 24, 30));
+    const site = building(BuildingType.SupplyDepot) === depot ? depot + 1 : building(BuildingType.SupplyDepot);
+    bench.run(1,
+      { type: CommandType.Move, units: [scv], wx: at(40), wy: at(40), shiftHeld: true },
+      { type: CommandType.Repair, units: [scv], targetEid: depot, wx: posX[depot], wy: posY[depot], shiftHeld: true });
+    expect(commandMode[scv]).toBe(CommandMode.Build);
+    bench.run(30);
+    expect(buildState[site]).toBe(BuildState.Complete);
+    bench.run(30);
+    expect(hpCurrent[depot]).toBe(hpMax[depot]);
+    expect(bench.away(scv, 14, 30)).toBeLessThan(3);
+  });
+
+  it('put a Shift structure behind a move', () => {
+    const { scv } = scvAndField();
+    bench.run(0.1, { type: CommandType.Move, units: [scv], wx: at(40), wy: at(40) });
+    bench.run(0.1, build(scv, BuildingType.SupplyDepot, 30, 40, true));
+    expect(commandMode[scv]).toBe(CommandMode.Move);
+    bench.run(15);
+    expect(building(BuildingType.SupplyDepot)).toBeGreaterThan(0);
+  });
+
+  it('take their load home before a Shift structure', () => {
+    const { scv, fields } = scvAndField();
+    bench.run(0.02, { type: CommandType.Move, units: [scv], targetEid: fields[0], wx: posX[fields[0]], wy: posY[fields[0]] });
+    for (let i = 0; i < 600 && workerCarrying[scv] === 0; i++) bench.run(0.02);
+    const before = bench.resources[Faction.Terran].minerals;
+    bench.run(0.02, { type: CommandType.ReturnCargo, units: [scv] });
+    bench.run(0.02, build(scv, BuildingType.SupplyDepot, 30, 40, true));
+    bench.run(20);
+    expect(bench.resources[Faction.Terran].minerals).toBe(before + 5 - 100);
+    expect(workerCarrying[scv]).toBe(0);
+    expect(building(BuildingType.SupplyDepot)).toBeGreaterThan(0);
+  });
+
+  it('go on with the list after a queued Return Cargo', () => {
+    const { scv, fields } = scvAndField();
+    bench.run(0.02, { type: CommandType.Move, units: [scv], targetEid: fields[0], wx: posX[fields[0]], wy: posY[fields[0]] });
+    for (let i = 0; i < 600 && workerCarrying[scv] === 0; i++) bench.run(0.02);
+    bench.run(0.02, build(scv, BuildingType.SupplyDepot, 24, 30));
+    bench.run(0.02, { type: CommandType.ReturnCargo, units: [scv], shiftHeld: true });
+    bench.run(0.02, build(scv, BuildingType.EngineeringBay, 32, 30, true));
+    bench.run(90);
+    expect(workerCarrying[scv]).toBe(0);
+    expect(building(BuildingType.EngineeringBay)).toBeGreaterThan(0);
+  });
+
+  it('leave one structure for a new one without being stopped first', () => {
+    const { scv } = scvAndField();
+    bench.run(6, build(scv, BuildingType.SupplyDepot, 24, 30));
+    const first = building(BuildingType.SupplyDepot);
+    const progress = buildProgress[first];
+    bench.run(12, build(scv, BuildingType.EngineeringBay, 32, 30));
+    expect(building(BuildingType.EngineeringBay)).toBeGreaterThan(0);
+    expect(buildProgress[first]).toBeLessThan(progress + 0.05);
+    expect(buildState[first]).toBe(BuildState.UnderConstruction);
+  });
+
+  it('go alone to the field that was clicked, taken or not', () => {
+    const { scv, fields } = scvAndField();
+    const other = bench.unit(UnitType.SCV, 24, 22);
+    bench.run(1, { type: CommandType.Move, units: [other], targetEid: fields[1], wx: posX[fields[1]], wy: posY[fields[1]] });
+    bench.run(0.02, { type: CommandType.Move, units: [scv], targetEid: fields[1], wx: posX[fields[1]], wy: posY[fields[1]] });
+    expect(workerTargetEid[scv]).toBe(fields[1]);
+  });
+
+  it('stay idle rather than walk to a far field once theirs are gone', () => {
+    const { scv, fields } = scvAndField();
+    const far = bench.mineral(56, 56);
+    bench.run(1, { type: CommandType.Move, units: [scv], targetEid: fields[0], wx: posX[fields[0]], wy: posY[fields[0]] });
+    for (const field of fields) resourceRemaining[field] = hpCurrent[field] = 0;
+    bench.run(15);
+    expect(workerState[scv]).toBe(WorkerState.Idle);
+    expect(workerTargetEid[scv]).not.toBe(far);
   });
 });

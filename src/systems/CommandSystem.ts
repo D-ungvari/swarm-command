@@ -23,6 +23,7 @@ import {
 import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { untieAddon } from '../ecs/addons';
 import { siteProblem, clearFootprint, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { releaseWorkerJobs, takeTurn } from './WorkerQueue';
 import { cancelEgg, cancelLastProduction, countOf, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -111,12 +112,16 @@ export function commandSystem(
   spawnUnit?: (type: UnitType, factionId: Faction, x: number, y: number) => number,
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
-  runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  // Listed jobs that fall due go after this step's own orders, so that the results stay in line with those
+  const ordered = new Set(commands.flatMap((command) => (command.shiftHeld ? [] : command.units ?? [])));
+  const due = releaseWorkerJobs(world, ordered, (worker, task) => walkToSite(world, worker, task.type, task.col, task.row, map, true));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, [...commands, ...due].map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
-  for (const cmd of ready) {
+  for (const given of ready) {
+    const cmd = takeTurn(world, given);
+    if (!cmd) { effects.push(undefined); continue; }
     const playerFaction = cmd.computer && cmd.units?.length ? faction[cmd.units[0]] as Faction : activeFaction;
     const events = cmd.computer ? hushed : allEvents;
     let effect: CommandEffectResult | undefined;
@@ -561,8 +566,8 @@ export function commandSystem(
 
           for (let wi = 0; wi < workers.length; wi++) {
             const eid = workers[wi];
-            // Round-robin assignment: each worker gets the next least-saturated patch
-            const patch = patches[wi % patches.length];
+            // One worker goes to the field that was clicked; of several each gets the next least taken one
+            const patch = workers.length === 1 ? resource : patches[wi % patches.length];
             mineAt(world, eid, patch, map, cmd.shiftHeld ?? false);
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
@@ -882,11 +887,15 @@ function executeBuildPlacement(
   // A Drone becomes what it builds, so nothing can wait behind that
   if (cmd.shiftHeld && playerFaction === Faction.Zerg && commandMode[builder] === CommandMode.Build) return effectRejected('invalid-state');
   if (cmd.shiftHeld && queueWorkerTask(world, builder, { kind: 'build', type, col: tile.col, row: tile.row })) return { status: 'applied' };
-  if (playerFaction === Faction.Terran && hasUnfinishedConstruction(world, builder)) return effectRejected('invalid-state');
   if (inBuildRange(builder, type, tile.col, tile.row)) {
-    return startConstruction(world, builder, type, tile.col, tile.row, map, resources, createBuilding);
+    const result = startConstruction(world, builder, type, tile.col, tile.row, map, resources, createBuilding);
+    if (result.status === 'applied') workerTasks(world).delete(builder);
+    return result;
   }
 
+  // The new order takes an SCV off whatever it was building, which waits for another
+  workerTasks(world).delete(builder);
+  releaseBuilderAssignment(world, builder);
   walkToSite(world, builder, type, tile.col, tile.row, map, cmd.shiftHeld ?? false);
   const site = siteCentre(type, tile.col, tile.row);
   emitCommandPing(events, site.x, site.y, 0x44ff44, gameTime);
@@ -905,28 +914,8 @@ function walkToSite(world: World, builder: number, type: BuildingType, col: numb
   plannedPatience[builder] = patient ? 1 : 0;
 }
 
-/** Hand workers their next Shift-queued job once the current structure is done. */
-function runWorkerTasks(world: World, map: MapData): void {
-  const tasks = workerTasks(world);
-  for (const [worker, list] of tasks) {
-    const alive = hpCurrent[worker] > 0 && hasComponents(world, worker, UNIT_TYPE);
-    if (alive && commandMode[worker] === CommandMode.Build) continue;
-    // Any other order throws the list away
-    const next = alive && commandMode[worker] === CommandMode.Idle ? list.shift() : undefined;
-    if (!next || list.length === 0) tasks.delete(worker);
-    if (!next) continue;
-    if (next.kind === 'build') {
-      walkToSite(world, worker, next.type, next.col, next.row, map, true);
-    } else {
-      const target = resolveEntityRef(world, next.target);
-      if (target !== null && resourceRemaining[target] > 0) gatherFrom(world, worker, target, map);
-    }
-  }
-}
-
 /** Send a worker mining, with Shift after what it has to do already. */
 function mineAt(world: World, worker: number, target: number, map: MapData, append: boolean): void {
-  if (append && queueWorkerTask(world, worker, { kind: 'gather', target: entityRef(world, target)! })) return;
   if (append && unitOrders(world).count(worker) > 0) issueSemanticOrder(world, worker, 'Gather', posX[target], posY[target], true, target);
   else gatherFrom(world, worker, target, map);
 }
@@ -953,15 +942,6 @@ function followInTurn(world: World, units: readonly number[], target: number, ma
     activateUnitOrder(world, eid, map);
   }
   return true;
-}
-
-function hasUnfinishedConstruction(world: World, worker: number): boolean {
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, BUILDING)) continue;
-    if (resolveOrderRelationship(world, 'builder', eid) === worker &&
-      buildState[eid] === BuildState.UnderConstruction && hpCurrent[eid] > 0) return true;
-  }
-  return false;
 }
 
 function executeResearch(

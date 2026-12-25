@@ -208,6 +208,9 @@ export const workerTargetEid = new Int16Array(MAX_ENTITIES);
 export const workerMineTimer = new Float32Array(MAX_ENTITIES);
 export const workerBaseX = new Float32Array(MAX_ENTITIES);
 export const workerBaseY = new Float32Array(MAX_ENTITIES);
+/** Where the field or well was that a worker last set out for, so that one like it is looked for there once it is gone. */
+export const workerSpotX = new Float32Array(MAX_ENTITIES);
+export const workerSpotY = new Float32Array(MAX_ENTITIES);
 
 // ── Patrol ──
 /** World position where patrol command was issued (one end of patrol route) */
@@ -573,6 +576,7 @@ export function resetComponents(eid: number): void {
   workerMineTimer[eid] = 0;
   workerBaseX[eid] = 0;
   workerBaseY[eid] = 0;
+  workerSpotX[eid] = workerSpotY[eid] = 0;
   patrolOriginX[eid] = 0;
   patrolOriginY[eid] = 0;
   lastMovedTime[eid] = 0;

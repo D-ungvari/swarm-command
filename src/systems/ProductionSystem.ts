@@ -15,7 +15,7 @@ import {
   addonPending, addonType,
   upgradingTo, upgradeProgress, upgradeTimeTotal, energy, labResearch,
 } from '../ecs/components';
-import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType, ORBITAL_ENERGY_START, TECHLAB_UNITS } from '../constants';
+import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, HARVEST_SEARCH, isHatchType, ORBITAL_ENERGY_START, TECHLAB_UNITS } from '../constants';
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
@@ -119,7 +119,7 @@ export function productionSystem(
     events?.emit({ type: 'sound', cue: 'production-complete', unitType: uType, faction: fac });
 
     if (newEid <= 0 || sendToRally(world, eid, newEid, map) || !hasComponents(world, newEid, WORKER)) return;
-    const mineral = findNearestMineral(world, sx, sy);
+    const mineral = findNearestMineral(world, posX[eid], posY[eid], HARVEST_SEARCH);
     if (mineral > 0) {
       workerTargetEid[newEid] = mineral;
       workerState[newEid] = WorkerState.MovingToResource;

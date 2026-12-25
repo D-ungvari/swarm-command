@@ -534,7 +534,7 @@ export class InputProcessor {
       // A Drone becomes the structure it was sent to put up, so it takes no second job
       .filter((eid) => !shiftHeld || unitType[eid] !== UnitType.Drone || commandMode[eid] !== CommandMode.Build);
     // Prefer the worker with the least lined up, then the closest one
-    const jobs = (eid: number): number => (commandMode[eid] === CommandMode.Build ? Math.max(1, waitingBuilds(this.world, eid) + (plannedBuilding[eid] > 0 ? 0 : 1)) : 0);
+    const jobs = (eid: number): number => (commandMode[eid] === CommandMode.Build ? Math.max(1, waitingBuilds(this.world, eid) + (plannedBuilding[eid] > 0 ? 0 : 1)) : waitingBuilds(this.world, eid));
     const score = (eid: number): number => jobs(eid) * 1e12 + (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
     const worker = workers.reduce((best, eid) => (best === 0 || score(eid) < score(best) ? eid : best), 0);
     if (worker === 0) { this.onRefused?.('no-worker'); this.mode.reset(); return; }

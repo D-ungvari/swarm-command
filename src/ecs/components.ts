@@ -51,8 +51,9 @@ export const atkHitCount = new Uint8Array(MAX_ENTITIES);
 // ── Movement ──
 export const moveSpeed = new Float32Array(MAX_ENTITIES);
 export const groupSpeed = new Float32Array(MAX_ENTITIES); // 0 = use own speed, >0 = capped group speed
-export const moveTargetX = new Float32Array(MAX_ENTITIES);
-export const moveTargetY = new Float32Array(MAX_ENTITIES);
+/** -1: no goal. The corner of the map at 0 is a place like any other. */
+export const moveTargetX = new Float32Array(MAX_ENTITIES).fill(-1);
+export const moveTargetY = new Float32Array(MAX_ENTITIES).fill(-1);
 /** Index into path array, -1 = no path */
 export const movePathIndex = new Int16Array(MAX_ENTITIES);
 

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { bodyGap } from '../../src/ecs/bodies';
-import { atkLastTime, atkRange, hpCurrent, hpMax, posX, resetComponents, targetEntity } from '../../src/ecs/components';
+import {
+  atkLastTime, atkRange, commandMode, hpCurrent, hpMax, movePathIndex, moveTargetX, moveTargetY, patrolOriginX, patrolOriginY, posX, posY, resetComponents, targetEntity,
+} from '../../src/ecs/components';
 import { markEntityDead } from '../../src/ecs/EntityLifecycle';
 import { createWorld, type World } from '../../src/ecs/world';
 import { generateMap, type MapData, type MapType } from '../../src/map/MapData';
@@ -85,5 +87,22 @@ describe('Units stand at their range', () => {
     run(0.2);
     expect(targetEntity[shooter]).toBe(aimed === first ? second : first);
     expect(Math.abs(posX[shooter] - stood)).toBeLessThan(0.15 * TILE_SIZE);
+  });
+});
+
+describe('A march without an order in the list', () => {
+  it.each([['attack-moving', CommandMode.AttackMove], ['patrolling', CommandMode.Patrol]])('a unit %s takes its way up again after a halt, and the step runs to its end', (_, mode) => {
+    const units = Array.from({ length: 4 }, (__, i) => spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, X, Y + i * TILE_SIZE));
+    for (const eid of units) {
+      commandMode[eid] = mode;
+      moveTargetX[eid] = patrolOriginX[eid] = X + 8 * TILE_SIZE;
+      moveTargetY[eid] = patrolOriginY[eid] = posY[eid];
+      movePathIndex[eid] = -1; // As combat leaves it
+    }
+    run(1.5);
+    for (const eid of units) expect(posX[eid]).toBeGreaterThan(X + 3 * TILE_SIZE);
+  });
+  it('a fresh unit has no goal', () => {
+    expect(moveTargetX[spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, X, Y)]).toBe(-1);
   });
 });

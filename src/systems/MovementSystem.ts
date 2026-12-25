@@ -184,7 +184,6 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     if (pathIdx < 0) {
       // If patrolling and idle (path cleared by combat), re-issue path toward origin
       if (commandMode[eid] === CommandMode.Patrol && map && targetEntity[eid] < 1) {
-        // On success, fall through to the path-following logic below
         if (!sendTo(eid, patrolOriginX[eid], patrolOriginY[eid], map)) {
           commandMode[eid] = CommandMode.Idle;
           velX[eid] = 0;
@@ -205,6 +204,8 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
         velY[eid] = 0;
         continue;
       }
+      pathIdx = movePathIndex[eid];
+      if (pathIdx < 0) continue;
     }
 
     // Whoever sees the next corner already need not touch this one, least of all with a sieged tank on top of it.

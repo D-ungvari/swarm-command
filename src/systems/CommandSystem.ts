@@ -16,7 +16,7 @@ import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown, siegeMode,
   siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonEid, addonHost, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
-  plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt, castAbility,
+  plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, creepGen, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt, castAbility,
   draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, cargoCount, labResearch, bitesStructures,
   bodyRadius, calledOff, droneInside,
 } from '../ecs/components';
@@ -91,7 +91,7 @@ function withoutLocked(world: World, command: GameCommand, resources: Record<num
 export function unlocked(world: World, type: CommandType, eid: number, data: number | undefined, resources: Record<number, PlayerResources>): boolean {
   const upgrade = abilityUpgrade(type, unitType[eid], data);
   if (upgrade !== null && !resources[faction[eid]]?.upgrades[upgrade]) return false;
-  const structure = abilityStructure(type, unitType[eid]);
+  const structure = abilityStructure(type, unitType[eid], data);
   return structure === null || hasCompletedBuilding(world, faction[eid] as Faction, structure);
 }
 
@@ -192,6 +192,12 @@ export function commandSystem(
             cloaked[eid] = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
           }
           events?.emit({ type: 'sound', cue: 'cloak-toggle' });
+        }
+        break;
+
+      case CommandType.GenerateCreep:
+        for (const eid of cmd.units ?? []) {
+          if (unitType[eid] === UnitType.Overlord || unitType[eid] === UnitType.OverlordTransport) creepGen[eid] = cmd.data === 2 ? 0 : 1;
         }
         break;
 

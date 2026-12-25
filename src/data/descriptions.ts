@@ -155,6 +155,8 @@ export const ORDER_TEXT: Record<string, string> = {
   'Spawn Larva': 'Inject a Hatchery for 3 more larvae after 29 seconds.',
   Transfusion: 'Heal a unit or structure at once.',
   'Creep Tumor': 'Plant a tumor on creep to spread it further.',
+  'Generate Creep': 'Lay a patch of creep under the Overlord while it stands still.',
+  'Stop Generate Creep': 'Stop laying creep. What is down dies back.',
   Burrow: 'Dig in. Hidden from enemies without a detector.',
   Unburrow: 'Come back up.',
   Explode: 'Go off on the spot and hit every enemy unit and structure close by. Works underground as well.',

@@ -150,6 +150,8 @@ export const energy = new Float32Array(MAX_ENTITIES);
 export const cloaked = new Uint8Array(MAX_ENTITIES);
 /** 1 = burrowed, 0 = above ground. Separate from cloak. */
 export const burrowed = new Uint8Array(MAX_ENTITIES);
+/** 1 = an Overlord that spreads creep wherever it stands still. */
+export const creepGen = new Uint8Array(MAX_ENTITIES);
 
 // ── Detection ──
 /** 1 = this entity is a detector (MissileTurret, SporeCrawler, Overseer, Raven) */
@@ -550,6 +552,7 @@ export function resetComponents(eid: number): void {
   energy[eid] = 0;
   cloaked[eid] = 0;
   burrowed[eid] = 0;
+  creepGen[eid] = 0;
   isDetector[eid] = 0;
   detectionRange[eid] = 0;
   revealed[eid] = 0;

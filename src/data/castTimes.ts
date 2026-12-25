@@ -93,6 +93,6 @@ export function flightSeconds(ability: number, tiles: number): number {
 
 /** Abilities that need no hands: they go off at once, whatever else the unit is doing, and disturb nothing. */
 export const TRANSIENT: ReadonlySet<CommandType> = new Set([
-  CommandType.Stim, CommandType.MedivacBoost, CommandType.Cloak, CommandType.SetRally, CommandType.LockOn, CommandType.DepotLower, CommandType.ToggleAutocast,
+  CommandType.Stim, CommandType.MedivacBoost, CommandType.Cloak, CommandType.GenerateCreep, CommandType.SetRally, CommandType.LockOn, CommandType.DepotLower, CommandType.ToggleAutocast,
 ]);
 

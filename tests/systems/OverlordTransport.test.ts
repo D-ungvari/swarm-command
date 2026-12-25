@@ -122,8 +122,8 @@ describe('Overlord transport', () => {
   it('has both forms on the card of an Overlord, and loading on that of a transport', () => {
     const card = (type: UnitType): Array<readonly [number, string | undefined, string]> =>
       commandCard({ world, owner: Faction.Zerg, page: 'main', groups: subgroupsOf(world, [unit(type, Faction.Zerg, at(30), at(30))]), resources: bank }).filter(({ slot }) => slot >= 10).map(({ slot, locked, label }) => [slot, locked, label] as const);
-    expect(card(UnitType.Overlord)).toEqual([[10, 'Requires Lair', 'Morph to Overseer'], [12, 'Requires Lair', 'Morph to Overlord Transport']]);
-    expect(card(UnitType.OverlordTransport).map(([, , label]) => label)).toEqual(['Load', 'Unload All', 'Morph to Overseer']);
+    expect(card(UnitType.Overlord)).toEqual([[11, 'Requires Lair', 'Generate Creep'], [10, 'Requires Lair', 'Morph to Overseer'], [12, 'Requires Lair', 'Morph to Overlord Transport']]);
+    expect(card(UnitType.OverlordTransport).map(([, , label]) => label)).toEqual(['Generate Creep', 'Load', 'Unload All', 'Morph to Overseer']);
   });
 
   it('counts cargo as StarCraft II does', () => {

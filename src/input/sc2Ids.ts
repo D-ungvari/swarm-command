@@ -74,6 +74,7 @@ export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
   'Lift Off': ['lift'], Land: ['land'],
   Lower: ['lower/supplydepot'], Raise: ['raise/supplydepotlowered'],
   'Spawn Larva': ['morphmorphalisk/queen'], Transfusion: ['transfusion/queen'], 'Creep Tumor': ['buildcreeptumor/queen', 'buildcreeptumorpropagate/creeptumorburrowed'],
+  'Generate Creep': ['generatecreep/overlord', 'generatecreep'], 'Stop Generate Creep': ['stopgeneratecreep/overlord', 'stopgeneratecreep'],
   Burrow: ['burrowdown'], Unburrow: ['burrowup'], 'Spawn Locusts': ['voidswarmhostspawnlocust/swarmhostmp', 'swarmhost/swarmhostmp'], 'Corrosive Bile': ['ravagercorrosivebile/ravager'],
   Explode: ['explode/baneling', 'explode/banelingburrowed'], 'Enable Structure Attack': ['enablebuildingattack/baneling'], 'Disable Structure Attack': ['disablebuildingattack/baneling'],
   'Fungal Growth': ['fungalgrowth/infestor'], 'Neural Parasite': ['neuralparasite/infestor'], 'Caustic Spray': ['causticspray/corruptor'], Abduct: ['faceembrace/viper'],

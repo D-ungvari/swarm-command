@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { AddonType, BuildState, BuildingType, CommandMode, Faction, UnitType, WorkerState } from '../../src/constants';
 import {
-  addonType, builderEid, buildingType, buildProgress, buildState, burrowed, commandMode, faction, rallyX, unitType, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
+  addonType, builderEid, buildingType, buildProgress, buildState, burrowed, commandMode, creepGen, faction, rallyX, unitType, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { CommandType, GameCommandQueue, type GameCommand } from '../../src/input/CommandQueue';
 import type { CameraView } from '../../src/input/CameraView';
@@ -225,5 +225,56 @@ describe('structures', () => {
     expect(bench.refusal()).toBe('invalid-location');
     expect(addonType[barracks]).toBe(AddonType.None);
     expect(bench.resources[Faction.Terran].minerals).toBe(5000);
+  });
+});
+
+describe('Generate Creep', () => {
+  it('is locked without a Lair, spreads under a standing Overlord and dies back once it has left', () => {
+    bench = new Bench(Faction.Zerg);
+    bench.structure(BuildingType.Hatchery, 8, 8);
+    const overlord = bench.unit(UnitType.Overlord, 30, 30);
+    const on: GameCommand = { type: CommandType.GenerateCreep, units: [overlord], data: 1 };
+    const creep = (col: number, row: number): number => bench.map.creepMap[row * bench.map.cols + col];
+    bench.run(0.02, on);
+    expect(creepGen[overlord]).toBe(0);
+    bench.structure(BuildingType.Lair, 50, 8);
+    bench.run(0.02, on);
+    expect(creepGen[overlord]).toBe(1);
+    bench.run(1);
+    expect(creep(30, 30)).toBe(0);
+    bench.run(8);
+    expect(creep(30, 30)).toBe(1);
+    expect(creep(34, 30)).toBe(1);
+    expect(creep(37, 30)).toBe(0);
+    bench.run(3, { type: CommandType.Move, units: [overlord], wx: at(30), wy: at(52) });
+    expect(creep(30, 44)).toBe(0);
+    bench.run(60);
+    expect(creep(30, 30)).toBe(0);
+    expect(creep(30, 52)).toBe(1);
+    bench.run(15, { type: CommandType.GenerateCreep, units: [overlord], data: 2 });
+    expect(creep(30, 52)).toBe(0);
+  });
+
+  it('has one button on the Overlord, which turns into its own stop', () => {
+    bench = new Bench(Faction.Zerg);
+    const overlord = bench.unit(UnitType.Overlord, 30, 30);
+    const input = { state: { mouse: { x: 0, y: 0 } }, rawEvents: [], clearPendingEvents() {} } as unknown as InputManager;
+    const processor = new InputProcessor(input, new GameCommandQueue(), new GameCommandQueue(), {} as CameraView, bench.world, Faction.Zerg,
+      undefined, undefined, undefined, () => [overlord]);
+    const buttons = (): Array<[string, string | undefined]> => processor.card('main').filter((button) => button.label.includes('Creep')).map((button) => [button.label, button.locked]);
+    expect(buttons()).toEqual([['Generate Creep', 'Requires Lair']]);
+    bench.structure(BuildingType.Hive, 50, 8);
+    expect(buttons()).toEqual([['Generate Creep', undefined]]);
+    creepGen[overlord] = 1;
+    expect(buttons()).toEqual([['Stop Generate Creep', undefined]]);
+  });
+
+  it('lies on no ground that cannot be walked on', () => {
+    bench = new Bench(Faction.Zerg);
+    bench.structure(BuildingType.Lair, 8, 8);
+    const overlord = bench.unit(UnitType.Overlord, 30, 30);
+    bench.map.walkable[30 * bench.map.cols + 30] = 0;
+    bench.run(10, { type: CommandType.GenerateCreep, units: [overlord], data: 1 });
+    expect(bench.map.creepMap[30 * bench.map.cols + 32]).toBe(0);
   });
 });

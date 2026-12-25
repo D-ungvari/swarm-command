@@ -10,7 +10,7 @@ import { MOBILE_FORMS } from '../data/mobileStructures';
 import { abilityStructure, abilityUpgrade, isLevelled } from '../data/upgrades';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildingType, buildState, burrowed, cargoCount, castAbility, castStage, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { addonPending, addonType, buildingType, buildState, burrowed, cargoCount, castAbility, castStage, cloaked, creepGen, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { CastStage } from '../ecs/casting';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
@@ -203,7 +203,14 @@ interface AbilityDef {
 const BURROW: readonly AbilityDef[] = [
   { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2, auto: Autocast.Unburrow },
 ];
+/** Both halves sit on one button, as in StarCraft II: the card shows the one that has something to do. */
+const GENERATE_CREEP: readonly AbilityDef[] = [
+  { key: 'G', label: 'Generate Creep', glyph: 'tumor', slot: 11, command: CommandType.GenerateCreep, data: 1 },
+  { key: 'C', label: 'Stop Generate Creep', glyph: 'stop', slot: 11, command: CommandType.GenerateCreep, data: 2 },
+];
+
 const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
+  [UnitType.Overlord]: GENERATE_CREEP,
   [UnitType.Marine]: [{ key: 'T', label: 'Use Stimpack', glyph: 'stim', slot: 10, command: CommandType.Stim }],
   [UnitType.Marauder]: [{ key: 'T', label: 'Use Stimpack', glyph: 'stim', slot: 10, command: CommandType.Stim }],
   [UnitType.Reaper]: [{ key: 'D', label: 'KD8 Charge', glyph: 'grenade', slot: 10, target: 'kd8Charge' }],
@@ -232,6 +239,7 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, target: 'unload' },
   ],
   [UnitType.OverlordTransport]: [
+    ...GENERATE_CREEP,
     { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load', ids: SAC_LOAD }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, target: 'unload', ids: SAC_UNLOAD },
   ],
   [UnitType.Battlecruiser]: [
@@ -545,6 +553,7 @@ function unitCard(ctx: CardContext): CardButton[] {
   if (channeling.length > 0) add({ slot: 14, key: 'Escape', label: 'Cancel', text: 'Let go of the spell.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Stop, actors: channeling } });
   for (const ability of UNIT_ABILITIES[group.type] ?? []) {
     const actors = units.filter((other) => !other.cocoon && UNIT_ABILITIES[other.type]?.some((a) => a.label === ability.label && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
+    if (ability.command === CommandType.GenerateCreep && (ability.data === 1) === actors.every((eid) => creepGen[eid] === 1)) continue;
     add({
       slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
       ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
@@ -592,7 +601,7 @@ function abilityLock(ctx: CardContext, { type, ids }: Subgroup, ability: Ability
   if ((ability.target === 'load' || ability.target === 'unload') && ids.length > 0 && ids.every((eid) => mindHome[eid] !== 0)) return 'Not under Neural Parasite';
   if (ability.target === 'mineAttack' && ids.every((eid) => burrowed[eid] === 0)) return 'Activate the mine first';
   const command = ability.command ?? (ability.target && LOCKED_SPELLS[ability.target]);
-  const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type));
+  const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type, ability.data));
   if (missing || !ctx.resources) return missing ?? undefined;
   const upgrade = command === undefined ? null : abilityUpgrade(command, type, ability.data);
   return upgrade === null || ctx.resources.upgrades[upgrade] ? undefined : `Requires ${UPGRADE_NAMES[upgrade]} research`;
@@ -648,6 +657,7 @@ function hasEffect({ action }: CardButton): boolean {
       return inForm !== into;
     });
     case CommandType.Cloak: return action.actors.some((eid) => (cloaked[eid] === 1) !== into);
+    case CommandType.GenerateCreep: return action.actors.some((eid) => (creepGen[eid] === 1) !== into);
     case CommandType.Burrow: case CommandType.BanelingBurrow: case CommandType.RoachBurrow: return action.actors.some((eid) => (burrowed[eid] === 1) !== into);
     default: return true;
   }

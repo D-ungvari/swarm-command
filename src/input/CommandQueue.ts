@@ -78,6 +78,8 @@ export const enum CommandType {
   Heal = 69,
   /** Sentinel Missiles: the Widow Mine takes this target. */
   MineAttack = 70,
+  /** An Overlord starts (`data` 1) or stops (2) spreading creep. */
+  GenerateCreep = 71,
 }
 
 export interface GameCommand {

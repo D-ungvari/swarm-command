@@ -240,9 +240,14 @@ export function abilityUpgrade(command: CommandType, unit: number, data?: number
   }
 }
 
-/** The structure a unit's ability waits for, or null: Hellbats and back, both need an Armory (MorphToHellionTank, MorphToHellion). */
-export const abilityStructure = (command: CommandType, unit: number): BuildingType | null =>
-  command === CommandType.SiegeToggle && unit === UnitType.Hellion ? BuildingType.Armory : null;
+/**
+ * The structure a unit's ability waits for, or null. Hellbats and back both need an Armory (MorphToHellionTank, MorphToHellion),
+ * and Generate Creep needs a Lair or better to be switched on, not off (`HaveLair`).
+ */
+export function abilityStructure(command: CommandType, unit: number, data?: number): BuildingType | null {
+  if (command === CommandType.SiegeToggle && unit === UnitType.Hellion) return BuildingType.Armory;
+  return command === CommandType.GenerateCreep && data !== 2 ? BuildingType.Lair : null;
+}
 
 // ── Burrowing and changing shape ──
 

@@ -47,7 +47,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.Gather, CommandType.SetRally, CommandType.BuildPlace, CommandType.Produce,
   CommandType.Cancel, CommandType.Select, CommandType.BoxSelect, CommandType.AddSelect,
   CommandType.DoubleClickSelect, CommandType.ControlGroupAssign, CommandType.ControlGroupRecall,
-  CommandType.ControlGroupAdd, CommandType.CycleSubgroup, CommandType.Cloak, CommandType.InjectLarva,
+  CommandType.ControlGroupAdd, CommandType.CycleSubgroup, CommandType.Cloak, CommandType.GenerateCreep, CommandType.InjectLarva,
   CommandType.Yamato, CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct,
   CommandType.Snipe, CommandType.Transfuse, CommandType.DepotLower, CommandType.ControlGroupRecallCenter,
   CommandType.ControlGroupSteal, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
@@ -65,7 +65,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
 // Selection and control-group inputs remain owned by SelectionController.
 const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.Move, CommandType.AttackMove, CommandType.Stop, CommandType.HoldPosition, CommandType.Patrol,
-  CommandType.Stim, CommandType.SiegeToggle, CommandType.Cloak, CommandType.InjectLarva, CommandType.Yamato,
+  CommandType.Stim, CommandType.SiegeToggle, CommandType.Cloak, CommandType.GenerateCreep, CommandType.InjectLarva, CommandType.Yamato,
   CommandType.CorrosiveBile, CommandType.FungalGrowth, CommandType.Abduct, CommandType.Snipe,
   CommandType.Transfuse, CommandType.DepotLower, CommandType.Cancel, CommandType.CausticSpray,
   CommandType.LockOn, CommandType.BlindingCloud, CommandType.ParasiticBomb, CommandType.ViperConsume,
@@ -110,6 +110,7 @@ const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.Stim, [UnitType.Marine, UnitType.Marauder]],
   [CommandType.SiegeToggle, [UnitType.SiegeTank, UnitType.Viking, UnitType.Hellion, UnitType.Thor]],
   [CommandType.Cloak, [UnitType.Banshee, UnitType.Ghost]],
+  [CommandType.GenerateCreep, [UnitType.Overlord, UnitType.OverlordTransport]],
   [CommandType.InjectLarva, [UnitType.Queen]],
   [CommandType.Yamato, [UnitType.Battlecruiser]],
   [CommandType.CorrosiveBile, [UnitType.Ravager]],
@@ -499,7 +500,7 @@ export class CommandGateway {
     if (commandType === CommandType.Gather || commandType === CommandType.ReturnCargo) return hasComponents(this.world, eid, WORKER);
     const research = abilityUpgrade(commandType, unitType[eid], data);
     if (research !== null && !resources?.[playerFaction]?.upgrades[research]) return false;
-    const needed = abilityStructure(commandType, unitType[eid]);
+    const needed = abilityStructure(commandType, unitType[eid], data);
     if (needed !== null && !hasCompletedBuilding(this.world, playerFaction, needed)) return false;
     if (burrowed[eid] === 1 && !BURROWED_ANSWERS.has(commandType) && !(commandType === CommandType.SpawnLocusts && unitType[eid] === UnitType.SwarmHost)) return false;
     if (commandType === CommandType.Morph) {

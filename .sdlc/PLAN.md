@@ -283,3 +283,5 @@ src/
 | No hitches: same results for less work, `npm run profile` | Done |
 | No hitches: a group shares what its search finds | Done |
 | No hitches: spread re-routes, warm-up, computer player | Open |
+| Larva eggs selectable and groupable; production overview; rapid fire; unit upgrades in the panel; new command icons | Done |
+| Menu: still frame first, clip at quarter speed with a switch | Done |

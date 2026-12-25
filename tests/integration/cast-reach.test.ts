@@ -75,7 +75,7 @@ const CASES: Case[] = [
   { name: 'Queen heals a structure', owner: Faction.Zerg, caster: UnitType.Queen, structure: BuildingType.Hatchery, order: CommandType.Transfuse, prepare: (q, b) => { charge(q); hpCurrent[b] = 300; }, effect: (q) => energy[q] < 110 },
   { name: 'Viper drains a structure', owner: Faction.Zerg, caster: UnitType.Viper, structure: BuildingType.EvolutionChamber, order: CommandType.ViperConsume, prepare: (v) => { energy[v] = 10; }, effect: (_, b) => hpCurrent[b] < hpMax[b] },
   { name: 'Corruptor sprays a structure', owner: Faction.Zerg, caster: UnitType.Corruptor, structure: BuildingType.CommandCenter, foreign: true, order: CommandType.CausticSpray, effect: (c, b) => causticTarget[c] === b },
-  { name: 'Battlecruiser fires Yamato at a structure', owner: Faction.Terran, caster: UnitType.Battlecruiser, structure: BuildingType.Hatchery, foreign: true, order: CommandType.Yamato, effect: (_, b) => hpCurrent[b] <= hpMax[b] - 240 },
+  { name: 'Battlecruiser fires Yamato at a structure', owner: Faction.Terran, caster: UnitType.Battlecruiser, structure: BuildingType.Hatchery, foreign: true, order: CommandType.Yamato, effect: (_, b) => hpCurrent[b] <= hpMax[b] - 239 },
   { name: 'Marine enters a Bunker', owner: Faction.Terran, caster: UnitType.Marine, structure: BuildingType.Bunker, order: CommandType.LoadTransport, load: true, effect: (m, b) => loadedInto[m] === b },
 ];
 

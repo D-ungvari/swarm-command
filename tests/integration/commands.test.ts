@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resetComponents, armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
+import { resetComponents, armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid, atkDamage, canTargetGround } from '../../src/ecs/components';
 import { ArmorClass, Faction, UnitType, BuildingType, BuildState, TILE_SIZE } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { addEntity, createWorld, entityIsAlive } from '../../src/ecs/world';
@@ -144,6 +144,9 @@ describe('E04 canonical command envelopes', () => {
     const world = createWorld();
     const actor = spawnActor(world);
     const target = spawnActor(world, Faction.Zerg);
+    // Armed, or it would only follow what it was told to attack
+    atkDamage[actor] = 5;
+    canTargetGround[actor] = 1;
     posX[actor] = -100;
     posY[actor] = -100;
     posX[target] = 20;

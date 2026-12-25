@@ -12,11 +12,11 @@ import {
   patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
   loadedInto, mindHome, morphTarget,
-  boostEndTime, draggedUntil, jumpLength, gatherLegSpeed, workerState, unitType,
+  boostEndTime, draggedUntil, jumpLength, gatherLegSpeed, gatherSpeed, gatherLeft, workerState, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { spatialHash } from '../ecs/SpatialHash';
-import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MEDIVAC_HEAL_RANGE, ANABOLIC_ON_CREEP, MUSCULAR_AUGMENTS_ON_CREEP, ARRIVAL_THRESHOLD } from '../constants';
+import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, WORKER_ACCELERATION, Faction, MEDIVAC_BOOST_SPEED_MULT, MEDIVAC_HEAL_RANGE, ANABOLIC_ON_CREEP, MUSCULAR_AUGMENTS_ON_CREEP, ARRIVAL_THRESHOLD } from '../constants';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS, alliedPushPriority } from '../data/bodies';
@@ -390,7 +390,12 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     }
 
     if (gatherLegSpeed[eid] > 0 && (workerState[eid] === WorkerState.MovingToResource || workerState[eid] === WorkerState.ReturningToBase)) {
-      effectiveSpeed = Math.min(effectiveSpeed, gatherLegSpeed[eid]);
+      // Gathering speed and braking again, as a worker does
+      const gain = WORKER_ACCELERATION * TILE_SIZE;
+      const braking = Math.sqrt(2 * gain * Math.max(0, gatherLeft[eid]));
+      gatherSpeed[eid] = Math.min(gatherSpeed[eid] + gain * dt, gatherLegSpeed[eid], Math.max(GATHER_CREEP_UP, braking));
+      effectiveSpeed = Math.min(effectiveSpeed, gatherSpeed[eid]);
+      gatherLeft[eid] -= effectiveSpeed * dt;
     }
 
     const dist = Math.sqrt(distSq);
@@ -437,6 +442,8 @@ function flyToPatient(eid: number, patient: number, dt: number, gameTime: number
   posY[eid] += velY[eid] * dt;
 }
 const closing = new Uint8Array(MAX_ENTITIES);
+/** However little is left by the reckoning, a worker that was pushed off its line still gets there. */
+const GATHER_CREEP_UP = TILE_SIZE / 2;
 
 /** Friends may push a unit back behind the corner it has just turned. It walks to that corner again instead of leaning on the wall. */
 function aroundTheCorner(eid: number, map: MapData): void {

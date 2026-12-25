@@ -289,3 +289,4 @@ src/
 | Fidelity audit: controls and macro | Done |
 | Fidelity audit: abilities and combat | Done |
 | Attackable cocoons | Done |
+| Worker stride on mining trips | Done |

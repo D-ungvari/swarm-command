@@ -8,7 +8,7 @@ import {
   movePathIndex, setPath,
   resourceRemaining, resourceType, hpCurrent, hpMax,
   buildingType, buildState,
-  workerCountOnResource, gatherLegSpeed, moveSpeed, unitType,
+  workerCountOnResource, gatherLegSpeed, gatherLeft, moveSpeed, unitType,
 } from '../ecs/components';
 import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } from '../ecs/queries';
 import {
@@ -483,8 +483,8 @@ function tickRepairing(
 }
 
 /**
- * Follow a mining leg at the average speed of a worker that gathers way and brakes again, which it does all the way on a leg this short.
- * That, and not the distance, makes a trip in StarCraft II last as long as it does.
+ * A mining leg as a worker walks it in StarCraft II: it gathers way, holds its speed and brakes again. A trip lasts what
+ * it lasts there, so the speed it holds is the one that fills that time over the way it has from tile to tile.
  */
 function setGatherPath(eid: number, tilePath: Array<[number, number]>): void {
   let length = 0;
@@ -498,7 +498,12 @@ function setGatherPath(eid: number, tilePath: Array<[number, number]>): void {
     return [wp.x, wp.y];
   });
   setPath(eid, worldPath);
-  gatherLegSpeed[eid] = Math.max(TILE_SIZE / 4, (length - ARRIVAL_THRESHOLD) / legSeconds(Math.max(length, wayToHall(eid)), moveSpeed[eid]));
+  const way = Math.max(0, length - ARRIVAL_THRESHOLD);
+  const gain = WORKER_ACCELERATION * TILE_SIZE;
+  const seconds = legSeconds(Math.max(length, wayToHall(eid)), moveSpeed[eid]);
+  // way = speed * seconds - speed² / gain
+  gatherLegSpeed[eid] = Math.max(TILE_SIZE / 4, (gain * seconds - Math.sqrt(Math.max(0, (gain * seconds) ** 2 - 4 * gain * way))) / 2);
+  gatherLeft[eid] = way;
 }
 
 /** Pixels a worker walks in StarCraft II between the wall of what it mines and its town hall, which is round to it: from tile to tile it would be less. */

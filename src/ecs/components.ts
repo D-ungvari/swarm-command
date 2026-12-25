@@ -435,6 +435,9 @@ export const researchWaitingLen = new Uint8Array(MAX_ENTITIES);
 export const expiresAt = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
+/** On such a leg: how fast it goes right now, and the pixels it still has to walk. */
+export const gatherSpeed = new Float32Array(MAX_ENTITIES);
+export const gatherLeft = new Float32Array(MAX_ENTITIES);
 /** How much supply this entity costs (1 for units, 0 for buildings) */
 export const supplyCost = new Float32Array(MAX_ENTITIES);
 
@@ -463,7 +466,7 @@ export const paths: Float32Array[] = new Array(MAX_ENTITIES);
 export const pathLengths = new Uint8Array(MAX_ENTITIES);
 
 export function setPath(eid: number, waypoints: Array<[number, number]>): void {
-  gatherLegSpeed[eid] = 0; // a new path always starts uncapped
+  gatherLegSpeed[eid] = gatherSpeed[eid] = 0; // a new path always starts uncapped
   const len = Math.min(waypoints.length, MAX_PATH_LENGTH);
   if (!paths[eid]) {
     paths[eid] = new Float32Array(MAX_PATH_LENGTH * 2);
@@ -675,7 +678,7 @@ export function resetComponents(eid: number): void {
   jammedUntil[eid] = 0;
   armorShredEnd[eid] = 0;
   tumorReadyAt[eid] = 0;
-  gatherLegSpeed[eid] = 0;
+  gatherLegSpeed[eid] = gatherSpeed[eid] = gatherLeft[eid] = 0;
   supplyCost[eid] = 0;
   // Clear production queue
   prodQueueLen[eid] = 0;

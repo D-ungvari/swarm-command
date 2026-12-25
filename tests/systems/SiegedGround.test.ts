@@ -174,7 +174,7 @@ describe('ways past things that do not move', () => {
       posX[hellion] = posY[hellion] = 0;
     }
     expect(turns).toBe(2); // the new path and its end
-  });
+  }, 120_000); // Sixty units one after another: seconds alone, half a minute on a busy machine
 
   it('walks over burrowed units, friend or foe', () => {
     wall(20, 18, 18);

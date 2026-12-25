@@ -3,7 +3,7 @@ import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spaw
 import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
 import { board, salvage, unloadAll } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
-import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralNear, scannerSweep } from './OrbitalSystem';
+import { calldownMule, callExtraSupplies, canTakeExtraSupplies, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
 import { castsAhead, holdOrders, resolveCastRange } from './CastOrders';
 import { assignCasters } from './CasterChoice';
@@ -12,12 +12,11 @@ import { castRange } from './castRanges';
 import { castTimes, faster } from '../data/castTimes';
 import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX, moveTargetY, hpMax,
-  pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown,
-  siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding,
-  plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround,
-  canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg, bonusVsTag, abilityReadyAt, castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget,
-  lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, morphTarget, morphProgress, morphTimeTotal, cargoCount,
-  digState, labResearch,
+  faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown, siegeMode,
+  siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
+  plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt,
+  castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, morphTarget, morphProgress, morphTimeTotal, cargoCount, digState,
+  labResearch,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { canPlace, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -30,7 +29,6 @@ import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { riseFrom, sinkInto, siteCentre } from '../map/Footprint';
 import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from '../map/MapData';
-import { sendTo } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
   UpgradeType, MORPH_DEFS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,

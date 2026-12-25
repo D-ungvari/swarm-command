@@ -1,3 +1,5 @@
+import { MINE_AREA, PARASITIC_AREA } from '../data/areas';
+import { eachInArea } from './Areas';
 import { blowTarget, commandMode, hellbatMode, movePathIndex, targetEntity } from '../ecs/components';
 import { castAbility, castStart } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
@@ -15,7 +17,7 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, HEALTH, ABILITY, UNIT_TYPE, BUILDING, posX, posY, hpCurrent, hpMax, faction, unitType, moveSpeed, atkCooldown, atkDamage, atkRange, atkSplash,
   atkMinRange, atkLastTime, stimEndTime, slowEndTime, slowFactor, siegeMode, siegeTransitionEnd, lastCombatTime, energy, cloaked, burrowed, bonusDmg, bonusVsTag,
-  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, isAir, parasiticBombEndTime, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
+  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, parasiticBombEndTime, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
 } from '../ecs/components';
 import { entityExists } from '../ecs/world';
 import { UNIT_DEFS } from '../data/units';
@@ -23,8 +25,7 @@ import {
   UnitType, CommandMode, Faction, SiegeMode, TILE_SIZE, SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_SEEK_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
-  MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_RADIUS,
-  PARASITIC_BOMB_DPS,
+  MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_DPS,
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -270,7 +271,6 @@ const locked = new Set<number>();
 /** Widow Mine Sentinel Missile: while burrowed it locks on to the nearest enemy and fires after its damage point, 29s cooldown. The lock breaks if the target gets out of reach or the mine digs up. */
 function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
   const SENTINEL_DAMAGE = 125;
-  const SENTINEL_SPLASH = 1.5 * TILE_SIZE;
   const SENTINEL_SPLASH_DAMAGE = 40;
   const SENTINEL_PROJ_SPEED = 400;            // px/s for visual
 
@@ -320,29 +320,13 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
         color: dmgColor,
     });
 
-    // Splash: everyone near the target, friends included
-    const splashSq = SENTINEL_SPLASH * SENTINEL_SPLASH;
-    const splashCandidates = spatialHash.queryRadius(posX[nearestEid], posY[nearestEid], SENTINEL_SPLASH);
-    for (const other of splashCandidates) {
-      if (other === nearestEid) continue;
-      if (other === eid) continue; // don't damage self (the mine)
-      if (faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      const sdx = posX[other] - posX[nearestEid];
-      const sdy = posY[other] - posY[nearestEid];
-      if (sdx * sdx + sdy * sdy <= splashSq) {
-        hpCurrent[other] = Math.max(0, hpCurrent[other] - SENTINEL_SPLASH_DAMAGE);
-        const splashFac = faction[other] as Faction;
-        const splashColor = splashFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-        emitDamageIndicator(events, {
-            x: posX[other],
-            y: posY[other],
-            amount: SENTINEL_SPLASH_DAMAGE,
-            time: gameTime,
-            color: splashColor,
-        });
-      }
-    }
+    // Everyone near the target, friends included, except the owner's other mines
+    eachInArea(world, MINE_AREA, faction[eid], posX[nearestEid], posY[nearestEid], undefined, (other) => {
+      if (unitType[other] === UnitType.WidowMine && faction[other] === faction[eid]) return;
+      hpCurrent[other] = Math.max(0, hpCurrent[other] - SENTINEL_SPLASH_DAMAGE);
+      lastCombatTime[other] = gameTime;
+      emitDamageIndicator(events, { x: posX[other], y: posY[other], amount: SENTINEL_SPLASH_DAMAGE, time: gameTime, color: faction[other] === Faction.Terran ? 0xff4444 : 0xaaddff });
+    }, nearestEid);
 
     // Emit projectile visual
     events?.emit({ type: 'projectile',
@@ -488,8 +472,6 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
 
 /** Parasitic Bomb: ticking AoE damage centered on a tagged enemy air unit */
 function processParasiticBomb(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
-  const PB_RADIUS_PX = PARASITIC_BOMB_RADIUS * TILE_SIZE;
-  const PB_RADIUS_SQ = PB_RADIUS_PX * PB_RADIUS_PX;
   const dmgThisTick = PARASITIC_BOMB_DPS * dt;
 
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -516,17 +498,8 @@ function processParasiticBomb(world: World, dt: number, gameTime: number, events
     const bombX = posX[eid];
     const bombY = posY[eid];
 
-    // Damage all enemy air units within radius (including the tagged unit itself)
-    spatialHash.ensureBuilt(world);
-    const candidates = spatialHash.queryRadius(bombX, bombY, PB_RADIUS_PX);
-    for (const other of candidates) {
-      if (faction[other] === casterFac || faction[other] === 0) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      if (isAir[other] !== 1) continue; // air only
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      const dx = posX[other] - bombX;
-      const dy = posY[other] - bombY;
-      if (dx * dx + dy * dy > PB_RADIUS_SQ) continue;
+    // Every enemy that flies near it, the tagged unit itself included
+    eachInArea(world, PARASITIC_AREA, casterFac, bombX, bombY, undefined, (other) => {
       hpCurrent[other] = Math.max(0, hpCurrent[other] - dmgThisTick);
 
       // Push damage event (throttled for visual clarity)
@@ -541,6 +514,6 @@ function processParasiticBomb(world: World, dt: number, gameTime: number, events
           color: dmgColor,
         });
       }
-    }
+    });
   }
 }

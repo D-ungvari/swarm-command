@@ -10,7 +10,8 @@ import { canTargetAir, canTargetGround, cargoCapacity, cargoCount, loadedInto, m
 import { CREEP_TUMOR_COST, LOCUST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { isMule, nearestTownHall } from './OrbitalSystem';
 import { shutsPassage } from './TankRoom';
-import { bodyGap } from '../ecs/bodies';
+import { BILE_RADIUS } from '../data/castTimes';
+import { bodyGap, gapToPoint } from '../ecs/bodies';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { giveOrder } from '../simulation/AiOrders';
 import { hasCastOrder } from './CastOrders';
@@ -2013,6 +2014,14 @@ function nearestEnemy(world: World, eid: number, tiles: number, wants: (other: n
   return best;
 }
 
+/** Whether something of ours stands so close to a spot that a blast there would hurt it. */
+function friendsAt(world: World, x: number, y: number, tiles: number): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] === brain.currentAIFaction && hpCurrent[eid] > 0 && loadedInto[eid] === 0 && gapToPoint(eid, x, y) <= tiles * TILE_SIZE && hasComponents(world, eid, POSITION | HEALTH)) return true;
+  }
+  return false;
+}
+
 /** Whether at least `count` enemy units are close. */
 function enemiesWithin(world: World, eid: number, tiles: number, count: number): boolean {
   const reach = (tiles * TILE_SIZE) ** 2;
@@ -2083,7 +2092,7 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
       }
       case UnitType.Ravager: {
         if (abilityReadyAt[eid] > gameTime) break;
-        const target = nearestEnemy(world, eid, 9, grounded);
+        const target = nearestEnemy(world, eid, 9, (other) => grounded(other) && !friendsAt(world, posX[other], posY[other], BILE_RADIUS + 0.5));
         if (target > 0) order(world, CommandType.CorrosiveBile, [eid], { wx: posX[target], wy: posY[target] });
         break;
       }

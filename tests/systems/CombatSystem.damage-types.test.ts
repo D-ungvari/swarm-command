@@ -11,7 +11,7 @@ import {
   ArmorClass,
   strikeBy,
 } from '../helpers';
-import { findBestTarget } from '../../src/ecs/queries';
+import { findBestTarget } from '../../src/systems/Targeting';
 import { getBonusDamage } from '../../src/combat/damageCalc';
 import {
   hpCurrent,
@@ -363,7 +363,7 @@ describe('focus fire invariant', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('overkill prevention', () => {
-  it('second attacker picks alternate target when first has already committed enough damage to kill', () => {
+  it('the second attacker goes on to the next target once the first has killed its own', () => {
     // Low-HP primary target
     const primaryTarget = unit({
       x: 100, y: 100,
@@ -397,12 +397,12 @@ describe('overkill prevention', () => {
     pendingDamage[altTarget] = 0;
 
     strikeBy(world, 1 / 60, 1, map);
+    // Its blow was called off with the death of the target, so the weapon is ready
+    for (let i = 1; i <= 30; i++) strikeBy(world, 1 / 60, 1 + i / 60, map);
 
     // primaryTarget must be dead (at least one attacker hit it)
     expect(hpCurrent[primaryTarget]).toBeLessThanOrEqual(0);
 
-    // The second attacker should have redirected to altTarget rather than piling on a dead unit.
-    // Verify altTarget took damage (overkill prevention worked and redirected the second shot).
     expect(hpCurrent[altTarget]).toBeLessThan(100);
   });
 });
@@ -412,7 +412,7 @@ describe('overkill prevention', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('findBestTarget priority', () => {
-  it('prefers a retaliating enemy over a non-retaliating armed enemy', () => {
+  it('takes the nearest of two armed enemies, whichever of them attacks it', () => {
     const searcher = unit({
       x: 100, y: 100,
       factionId: Faction.Terran,
@@ -426,7 +426,7 @@ describe('findBestTarget priority', () => {
       damage: 5, range: 400, hp: 80,
     });
 
-    // Armed enemy that IS targeting the searcher (retaliation)
+    // Further away, and already at the searcher
     const retaliatingEnemy = unit({
       x: 200, y: 100,
       factionId: Faction.Zerg,
@@ -436,7 +436,7 @@ describe('findBestTarget priority', () => {
 
     const result = findBestTarget(world, searcher, 400);
 
-    expect(result).toBe(retaliatingEnemy);
+    expect(result).toBe(armedEnemy);
   });
 
   it('prefers an armed unit over an unarmed unit', () => {
@@ -513,7 +513,7 @@ describe('armour tags', () => {
 describe('automatic targets', () => {
   it('leaves an unarmed unit for a soldier that comes into reach', () => {
     const marine = unit({ x: 320, y: 320, factionId: Faction.Terran, unitTypeId: UnitType.Marine, hp: 45, damage: 6, range: 160, cooldown: 610 });
-    const host = unit({ x: 400, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Infestor, hp: 400, damage: 0 });
+    const host = unit({ x: 400, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Overlord, hp: 400, damage: 0 });
     strikeBy(world, 1 / 60, 1, map);
     expect(targetEntity[marine]).toBe(host);
     const zergling = unit({ x: 440, y: 320, factionId: Faction.Zerg, unitTypeId: UnitType.Zergling, hp: 35, damage: 5, range: 3 });

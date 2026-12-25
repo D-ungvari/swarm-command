@@ -9,7 +9,7 @@ import {
   morphTarget, movePathIndex, posX, posY, targetEntity, transformUntil, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
 } from '../ecs/components';
 import { flightSeconds } from '../data/castTimes';
-import { bodyGap } from '../ecs/bodies';
+import { bodyGap, gapToPoint } from '../ecs/bodies';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType } from '../input/CommandQueue';
 import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
@@ -161,20 +161,24 @@ export function shredArmor(world: World, raven: number, target: number, x: numbe
 
 export const armorLost = (eid: number, gameTime: number): number => (armorShredEnd[eid] > gameTime ? ANTI_ARMOR.armor : 0);
 
-/** Nearest visible ground enemy inside a deployed Liberator's zone. */
-export function zoneTarget(world: World, eid: number, visible: (other: number) => boolean): number {
-  const reach = (DEFENDER_ZONE.radius * TILE_SIZE) ** 2;
+/** Whom a deployed Liberator shoots at inside its zone: the highest rank (below 0: not at all), then the nearest. It stays with its target until something better comes. */
+export function zoneTarget(world: World, eid: number, rank: (other: number) => number): number {
+  const reach = DEFENDER_ZONE.radius * TILE_SIZE;
   let best = 0;
   let bestDistance = reach;
+  let bestRank = -1;
+  let held = -1;
   for (let other = 1; other < world.nextEid; other++) {
     // Defender Mode hits units on the ground, never structures
     if (faction[other] === faction[eid] || faction[other] === 0 || hpCurrent[other] <= 0 || isAir[other] === 1 || loadedInto[other] > 0) continue;
-    if (!hasComponents(world, other, UNIT_TYPE) || hasComponents(world, other, BUILDING) || !visible(other)) continue;
-    const distance = (posX[other] - zoneX[eid]) ** 2 + (posY[other] - zoneY[eid]) ** 2;
-    if (other === targetEntity[eid] && distance <= reach) return other;
-    if (distance <= bestDistance) { best = other; bestDistance = distance; }
+    if (!hasComponents(world, other, UNIT_TYPE) || hasComponents(world, other, BUILDING)) continue;
+    const worth = rank(other);
+    if (worth < 0) continue;
+    const distance = gapToPoint(other, zoneX[eid], zoneY[eid]);
+    if (other === targetEntity[eid] && distance <= reach) held = worth;
+    if (distance <= reach && (worth > bestRank || (worth === bestRank && distance < bestDistance))) { best = other; bestDistance = distance; bestRank = worth; }
   }
-  return best;
+  return held >= bestRank && held >= 0 ? targetEntity[eid] : best;
 }
 
 export type SendUnits = (units: number[], x: number, y: number, mode: CommandMode) => void;

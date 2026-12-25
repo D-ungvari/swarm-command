@@ -1,7 +1,10 @@
 import { ArmorClass, Faction, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { damagePointOf, reachSlack } from '../data/damagePoints';
 import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrades';
-import { atkCooldown, atkDamage, atkHitCount, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, siegeMode, thorMode, unitType, zoneState } from '../ecs/components';
+import {
+  aim, atkCooldown, atkDamage, atkHitCount, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, posX, posY,
+  siegeMode, thorMode, unitType, zoneState,
+} from '../ecs/components';
 import type { PlayerResources } from '../types';
 
 /** Units with a second weapon for flyers: what one volley does against ground (air = false) or air targets. */
@@ -98,6 +101,7 @@ export function windUp(eid: number, victim: number, gameTime: number): void {
   blowBefore[eid] = atkLastTime[eid];
   atkLastTime[eid] = blowStart[eid] = gameTime;
   blowTarget[eid] = victim;
+  aim[eid] = Math.atan2(posY[victim] - posY[eid], posX[victim] - posX[eid]);
 }
 
 /** Give up a blow that has not landed. The weapon is ready again at once. */

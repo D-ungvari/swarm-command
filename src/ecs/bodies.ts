@@ -12,3 +12,11 @@ export function bodyGap(a: number, b: number): number {
   if (buildingType[b] > 0) { dx = Math.max(0, dx - bodyRadius[b]); dy = Math.max(0, dy - bodyRadius[b]); } else round += bodyRadius[b];
   return Math.max(0, Math.sqrt(dx * dx + dy * dy) - round);
 }
+
+/** Gap between a body and a point in pixels, 0 when the point is inside. */
+export function gapToPoint(eid: number, x: number, y: number): number {
+  const dx = Math.abs(posX[eid] - x);
+  const dy = Math.abs(posY[eid] - y);
+  const r = bodyRadius[eid];
+  return buildingType[eid] > 0 ? Math.hypot(Math.max(0, dx - r), Math.max(0, dy - r)) : Math.max(0, Math.hypot(dx, dy) - r);
+}

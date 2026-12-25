@@ -83,6 +83,10 @@ describe('unit bodies', () => {
     atkRange[tank] = 13 * TILE_SIZE; atkDamage[tank] = 15;
     const [victim, friend, stranger] = [unit(UnitType.Roach, Faction.Zerg, 30, 19), unit(UnitType.Roach, Faction.Zerg, 32, 19), unit(UnitType.Roach, Faction.Zerg, 55, 5)];
     for (const eid of [victim, friend, stranger]) { atkDamage[eid] = 16; atkRange[eid] = 4 * TILE_SIZE; hpCurrent[eid] = 145; }
+    // Nobody goes for a tank that nobody sees
+    const eye = unit(UnitType.Overlord, Faction.Zerg, 38, 26);
+    isAir[eye] = 1;
+    atkDamage[eye] = 0;
     targetEntity[tank] = victim;
     run(0.2, [], true);
     expect(targetEntity[friend]).toBe(tank);

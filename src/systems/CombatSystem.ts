@@ -1,27 +1,32 @@
 import { casting, stunned } from '../ecs/casting';
 import { ArmorClass } from '../constants';
 import { armorLost, flingBroodlings, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
-import { HELLION_FLAME_WIDTH, DEFENDER_ZONE, LURKER_SPINE_WIDTH } from '../constants';
-import { cloaked, hellbatMode, moveSpeed, revealed, zoneState } from '../ecs/components';
+import {
+  type Area, BANELING_AREA, FORTRESS_AREA, GLAIVE_JUMP, HELLBAT_AREA, HELLION_LINE, LIBERATOR_AREA, LURKER_LINE, SIEGE_AREA, THOR_AREA, ULTRALISK_AREA,
+} from '../data/areas';
+import { eachInArea } from './Areas';
+import { BuildingType, DEFENDER_ZONE } from '../constants';
+import { hellbatMode, moveSpeed, zoneState } from '../ecs/components';
 import { standReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER, posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto, atkDamage, atkLastTime,
   atkSplash, atkMinRange, atkFlashTimer, blowStart, blowTarget, targetEntity, commandMode, movePathIndex, setPath, unitType, slowEndTime, slowFactor, siegeMode,
   lastCombatTime, bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime, burrowed, isAir, canTargetGround,
-  canTargetAir, thorMode, blindingCloudEndTime,
+  canTargetAir, thorMode, blindingCloudEndTime, nextHelpCall, workerState,
 } from '../ecs/components';
-import { findBestTarget } from '../ecs/queries';
+import { findBestTarget, hidden, rankOf, scanReach, TOP_RANK } from './Targeting';
+import { CALL_FOR_HELP_PERIOD, CALL_FOR_HELP_RADIUS, FLEE_RANGE, FLEES, LEASH } from '../data/targeting';
 import { altForm, armorBonus, blowSlack, callOff, due, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponLevel, weaponRange, weaponStep, windUp } from './weapons';
 import { BANELING_BUILDING_STEP } from '../data/upgrades';
 import { transforming } from './Transform';
-import { bodyGap } from '../ecs/bodies';
-import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
+import { bodyGap, gapToPoint } from '../ecs/bodies';
+import { CommandMode, UnitType, SiegeMode, WorkerState, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
 import { sendTo } from '../map/Routes';
 import { closedByTank } from './SiegedGround';
 import { worldToTile, type MapData } from '../map/MapData';
-import { isTileVisible } from './FogSystem';
+import { isTileVisible, sideSees } from './FogSystem';
 import { type PlayerResources } from '../types';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -51,8 +56,7 @@ const PROJECTILE_SPEEDS: Partial<Record<UnitType, number>> = {
 const CHASE_REPATH_THRESHOLD = TILE_SIZE;
 const CHASE_REPATH_SQ = CHASE_REPATH_THRESHOLD * CHASE_REPATH_THRESHOLD;
 
-/** Attack-move units stop chasing after this distance (SC2 ~12 tiles) */
-const CHASE_LEASH_RANGE = 12 * TILE_SIZE;
+const CHASE_LEASH_RANGE = LEASH * TILE_SIZE;
 
 /** Per-entity: last known target position we pathed toward */
 const chaseTargetX = new Float32Array(MAX_ENTITIES);
@@ -92,15 +96,31 @@ export const MAX_DAMAGE_EVENTS = 64;
 export const DAMAGE_EVENT_LIFETIME = 0.8; // seconds
 export const damageEvents: DamageEvent[] = [];
 
+const armorNow = (eid: number, gameTime: number, resources: Record<number, PlayerResources>): number =>
+  baseArmor[eid] + armorBonus(eid, resources) - armorLost(eid, gameTime);
+
+/** What the weapon that it uses now does around its target. */
+function areaOf(eid: number, versusAir: boolean): Area | null {
+  if (buildingType[eid] === BuildingType.PlanetaryFortress) return FORTRESS_AREA;
+  switch (unitType[eid]) {
+    case UnitType.SiegeTank: return siegeMode[eid] === SiegeMode.Sieged ? SIEGE_AREA : null;
+    case UnitType.Baneling: return BANELING_AREA;
+    case UnitType.Ultralisk: return ULTRALISK_AREA;
+    case UnitType.Hellion: return hellbatMode[eid] === 1 ? HELLBAT_AREA : null;
+    case UnitType.Thor: return versusAir && thorMode[eid] !== 0 ? THOR_AREA : null;
+    case UnitType.Liberator: return versusAir ? LIBERATOR_AREA : null;
+    default: return null;
+  }
+}
+
 /** A plain secondary hit: damage and bonus against armour, with upgrades, credit and the damage number. */
-function strike(world: World, eid: number, victim: number, damage: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
-  const armor = baseArmor[victim] + armorBonus(victim, resources) - armorLost(victim, gameTime);
-  const dealt = Math.max(0.5, damage - armor);
+function strike(world: World, eid: number, victim: number, damage: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const dealt = Math.max(0.5, damage - armorNow(victim, gameTime, resources));
   hpCurrent[victim] -= dealt;
   lastCombatTime[victim] = lastCombatTime[eid] = gameTime;
   events?.emit({ type: 'damage-indicator', damage: { x: posX[victim], y: posY[victim], amount: dealt, time: gameTime, color: faction[victim] === Faction.Terran ? 0xff4444 : 0xaaddff } });
   if (hpCurrent[victim] <= 0) { killCount[eid]++; updateVeterancy(eid); }
-  else if (gameTime >= nextHelpCall[victim]) { nextHelpCall[victim] = gameTime + 0.5; callForHelp(world, victim, eid); }
+  else answer(world, victim, eid, map, gameTime);
 }
 
 /** Carried, stunned, jammed, changing shape or busy: no weapon to use now. */
@@ -113,9 +133,8 @@ function cannotFire(eid: number, gameTime: number): boolean {
     || jammed(eid, gameTime) || casting(eid);
 }
 
-function fireIntoZone(world: World, eid: number, dt: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
-  const hidden = (other: number): boolean => (cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0;
-  const target = zoneTarget(world, eid, (other) => !hidden(other));
+function fireIntoZone(world: World, eid: number, dt: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const target = zoneTarget(world, eid, (other) => (hidden(other) ? -1 : rankOf(eid, other)));
   targetEntity[eid] = target || -1;
   if (blowTarget[eid] !== target) callOff(eid);
   if (target === 0) return;
@@ -126,11 +145,11 @@ function fireIntoZone(world: World, eid: number, dt: number, gameTime: number, r
   if (!due(eid, false, gameTime, dt)) return;
   blowTarget[eid] = 0;
   events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], form: true, toX: posX[target], toY: posY[target] });
-  strike(world, eid, target, DEFENDER_ZONE.damage + weaponStep(eid, false)[0] * weaponLevel(eid, resources), gameTime, resources, events);
+  strike(world, eid, target, DEFENDER_ZONE.damage + weaponStep(eid, false)[0] * weaponLevel(eid, resources), map, gameTime, resources, events);
 }
 
 /** Lurker spines and Hellion flames run the full length of their reach and hit everything on the way; the target itself has been hit already. */
-function impale(world: World, eid: number, target: number, range: number, width: number, weapon: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+function impale(world: World, eid: number, target: number, range: number, halfWidth: number, weapon: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
   const length = range + bodyRadius[eid];
   const angle = Math.atan2(posY[target] - posY[eid], posX[target] - posX[eid]);
   const ux = Math.cos(angle);
@@ -141,10 +160,10 @@ function impale(world: World, eid: number, target: number, range: number, width:
     const dx = posX[other] - posX[eid];
     const dy = posY[other] - posY[eid];
     const along = dx * ux + dy * uy;
-    if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > (width / 2) * TILE_SIZE + bodyRadius[other]) continue;
+    if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > halfWidth * TILE_SIZE + bodyRadius[other]) continue;
     const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
     const growth = bonus > 0 ? weaponLevel(eid, resources) * weaponStep(eid, false)[1] : 0;
-    strike(world, eid, other, atkDamage[eid] + bonus + growth + weapon, gameTime, resources, events);
+    strike(world, eid, other, atkDamage[eid] + bonus + growth + weapon, map, gameTime, resources, events);
   }
 }
 
@@ -176,7 +195,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     if (cannotFire(eid, gameTime)) { callOff(eid); continue; }
 
     if (zoneState[eid] !== Zone.None) {
-      if (zoneState[eid] === Zone.Active) fireIntoZone(world, eid, dt, gameTime, resources, events);
+      if (zoneState[eid] === Zone.Active) fireIntoZone(world, eid, dt, map, gameTime, resources, events);
       else callOff(eid);
       continue;
     }
@@ -202,7 +221,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // --- Target validation ---
     if (target >= 1) {
-      if (!entityExists(world, target) || hpCurrent[target] <= 0 || loadedInto[target] > 0) {
+      if (!entityExists(world, target) || hpCurrent[target] <= 0 || loadedInto[target] > 0 || (hidden(target) && faction[target] !== faction[eid])) {
         targetEntity[eid] = -1;
         if (commandMode[eid] === CommandMode.AttackTarget) {
           commandMode[eid] = CommandMode.Idle;
@@ -228,7 +247,7 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         callOff(eid);
         nextAutoAcquireTime[eid] = 0;
       } else {
-        if (due(eid, flying, gameTime, dt)) { blowTarget[eid] = 0; land(world, eid, victim, reach, gameTime, resources, events); }
+        if (due(eid, flying, gameTime, dt)) { blowTarget[eid] = 0; land(world, eid, victim, reach, map, gameTime, resources, events); }
         continue;
       }
     }
@@ -246,10 +265,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
       // Workers leave fighting to the army unless told to attack
       if (hasComponents(world, eid, WORKER) && commandMode[eid] !== CommandMode.AttackMove) continue;
 
-      // SC2 scans at least five tiles around a unit, further when the weapon reaches further.
-      // Units holding position, or sieged, only look as far as they can shoot.
+      // Units holding position, or sieged, only look as far as they can shoot
       const still = commandMode[eid] === CommandMode.HoldPosition || fixed;
-      const enemy = findBestTarget(world, eid, still ? groundRange : Math.max(groundRange + TILE_SIZE, MIN_SCAN_RANGE), still ? airRange : Math.max(airRange + TILE_SIZE, MIN_SCAN_RANGE));
+      const enemy = findBestTarget(world, eid, still ? groundRange : scanReach(eid, false, groundRange), still ? airRange : scanReach(eid, true, airRange));
       if (enemy > 0) {
         // The player's units can't auto-acquire targets hidden in deep fog
         // But allow targeting enemies within weapon range even if fog hasn't refreshed yet
@@ -275,6 +293,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         pendingDamage[better] += atkDamage[eid];
         targetEntity[eid] = better;
         movePathIndex[eid] = -1;
+      } else if (bodyGap(eid, targetEntity[eid]) > (isAir[targetEntity[eid]] === 1 ? airRange : groundRange) && !sideSees(world, faction[eid], targetEntity[eid], map)) {
+        // It got away into the fog
+        targetEntity[eid] = -1;
       }
     }
 
@@ -323,13 +344,13 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // Stand still and swing
     movePathIndex[eid] = -1;
     windUp(eid, tgt, gameTime);
-    if (due(eid, versusAir, gameTime, dt)) { blowTarget[eid] = 0; land(world, eid, tgt, range, gameTime, resources, events); }
+    if (due(eid, versusAir, gameTime, dt)) { blowTarget[eid] = 0; land(world, eid, tgt, range, map, gameTime, resources, events); }
   }
-  burstDyingBanelings(world, gameTime, resources, events);
+  burstDyingBanelings(world, map, gameTime, resources, events);
 }
 
 /** The damage point: shot, sound, damage, splash and credit all happen now. */
-function land(world: World, eid: number, tgt: number, range: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+function land(world: World, eid: number, tgt: number, range: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
   const versusAir = isAir[tgt] === 1;
   atkFlashTimer[eid] = FLASH_DURATION;
   events?.emit({
@@ -359,13 +380,13 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
   const hits = volleyShots(eid, versusAir);
   const acid = unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING);
   const baseDmg = acid ? BANELING_BUILDING_DAMAGE : volleyDamage(eid, versusAir);
-  const thorSplashActive = unitType[eid] === UnitType.Thor && versusAir && thorMode[eid] !== 0;
   const bonus = getBonusDamage(volleyBonus(eid, versusAir), volleyBonusTags(eid, versusAir), armorClass[tgt]);
   const level = weaponLevel(eid, resources);
   const [step, bonusStep] = weaponStep(eid, versusAir);
   const vetBonus = veterancyEnabled ? veterancyLevel[eid] : 0; // 0-3 extra damage
   const vetArmor = veterancyEnabled ? veterancyLevel[tgt] : 0; // 0-3 extra armor
-  const totalArmor = baseArmor[tgt] + armorBonus(tgt, resources) + vetArmor - armorLost(tgt, gameTime);
+  // The acid of a Baneling does not care about the armor of a structure
+  const totalArmor = acid ? 0 : armorNow(tgt, gameTime, resources) + vetArmor;
   // Multi-hit: split damage evenly, apply armor per hit
   const perHitDmg = baseDmg / hits;
   const perHitBonus = bonus / hits;
@@ -405,8 +426,7 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
 
   // Mutalisk glaive bounce: two more targets, each for a third of the hit before, upgrades included
   if (unitType[eid] === UnitType.Mutalisk) {
-    const bounceRange = 1.5 * TILE_SIZE; // 1.5 tiles
-    const bounceRangeSq = bounceRange * bounceRange;
+    const bounceRange = GLAIVE_JUMP * TILE_SIZE;
     let lastX = posX[tgt];
     let lastY = posY[tgt];
     let thrown = perHitDmg + perHitWeapon;
@@ -417,20 +437,22 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
 
     for (let bounce = 0; bounce < 2; bounce++) {
       thrown /= 3;
-      // Find nearest enemy NOT already bounced to
+      // Threats first, then by priority, then the nearest, and nobody twice (GlaiveWurm's TargetSorts)
       let nearestEid = 0;
       let nearestDist = Infinity;
-      const bounceCandidates = spatialHash.queryRadius(lastX, lastY, bounceRange);
+      let bestRank = -1;
+      const bounceCandidates = spatialHash.queryRadius(lastX, lastY, bounceRange + 3 * TILE_SIZE);
       for (const other of bounceCandidates) {
         if (bounced.has(other)) continue;
         if (!hasComponents(world, other, POSITION | HEALTH)) continue;
         if (faction[other] === myFac || faction[other] === 0) continue;
         if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-        const bdx = posX[other] - lastX;
-        const bdy = posY[other] - lastY;
-        const bDistSq = bdx * bdx + bdy * bdy;
-        if (bDistSq < bounceRangeSq && bDistSq < nearestDist) {
-          nearestDist = bDistSq;
+        if (hidden(other)) continue;
+        const gap = gapToPoint(other, lastX, lastY);
+        const rank = rankOf(eid, other);
+        if (gap <= bounceRange && (rank > bestRank || (rank === bestRank && gap < nearestDist))) {
+          bestRank = rank;
+          nearestDist = gap;
           nearestEid = other;
         }
       }
@@ -445,7 +467,7 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
         time: gameTime,
       });
 
-      const bounceDmg = Math.max(0.5, thrown - baseArmor[nearestEid] - armorBonus(nearestEid, resources) + armorLost(nearestEid, gameTime));
+      const bounceDmg = Math.max(0.5, thrown - armorNow(nearestEid, gameTime, resources));
       hpCurrent[nearestEid] -= bounceDmg;
       bounced.add(nearestEid);
       lastX = posX[nearestEid];
@@ -466,17 +488,7 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
     }
   }
 
-  // Retaliation: victim auto-targets attacker if idle, can fight, and can target their layer
-  if (targetEntity[tgt] < 1 && atkDamage[tgt] > 0 &&
-      commandMode[tgt] !== CommandMode.Move && !hasComponents(world, tgt, WORKER)) {
-    const canTarget = isAir[eid] === 1 ? canTargetAir[tgt] === 1 : canTargetGround[tgt] === 1;
-    if (canTarget) targetEntity[tgt] = eid;
-  }
-
-  if (gameTime >= nextHelpCall[tgt]) {
-    nextHelpCall[tgt] = gameTime + 0.5;
-    callForHelp(world, tgt, eid);
-  }
+  answer(world, tgt, eid, map, gameTime);
 
   // Track combat time for Roach regen
   lastCombatTime[eid] = gameTime;
@@ -491,97 +503,30 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
     }
   }
 
-  // Splash damage — SC2 uses 3 zones: inner 100%, middle 50%, outer 25%
   if (unitType[eid] === UnitType.BroodLord) flingBroodlings(world, eid, tgt, gameTime);
-  const line = unitType[eid] === UnitType.Lurker ? LURKER_SPINE_WIDTH : unitType[eid] === UnitType.Hellion && hellbatMode[eid] === 0 ? HELLION_FLAME_WIDTH : 0;
-  if (line > 0) impale(world, eid, tgt, range, line, perHitWeapon, gameTime, resources, events);
-  else if (atkSplash[eid] > 0) {
-    const splashRange = atkSplash[eid] * TILE_SIZE;
-    const splashRangeSq = splashRange * splashRange;
-    const innerSq = (splashRange * 0.4) * (splashRange * 0.4);   // 0-40% radius: 100%
-    const middleSq = (splashRange * 0.7) * (splashRange * 0.7);  // 40-70% radius: 50%
-    // 70-100% radius: 25%
-    const myFac = faction[eid];
-    const tx = posX[tgt];
-    const ty = posY[tgt];
-
-    for (let other = 1; other < world.nextEid; other++) {
-      if (other === tgt || other === eid) continue;
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      // Siege shells do not tell friend from foe
-      if (faction[other] === myFac && siegeMode[eid] !== SiegeMode.Sieged) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      // Splash respects air/ground targeting
-      if (isAir[other] === 1 && canTargetAir[eid] === 0) continue;
-      if (isAir[other] === 0 && canTargetGround[eid] === 0) continue;
-
-      // A blast counts from the edge of the body it washes over
-      const reached = Math.max(0, Math.hypot(posX[other] - tx, posY[other] - ty) - bodyRadius[other]);
-      const distSq = reached * reached;
-      if (distSq <= splashRangeSq) {
-        const sBonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
-        const corrodes = unitType[eid] === UnitType.Baneling && hasComponents(world, other, BUILDING);
-        const base = corrodes ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP : atkDamage[eid] + sBonus + level * (step + (sBonus > 0 ? bonusStep : 0));
-        const fullDmg = Math.max(0.5, base - (baseArmor[other] + armorBonus(other, resources)));
-        // SC2 splash zones: inner 100%, middle 50%, outer 25%
-        // Banelings hit evenly; an ultralisk's cleave is a third
-        const splashMult = unitType[eid] === UnitType.Baneling ? 1 : unitType[eid] === UnitType.Ultralisk ? 0.33 : distSq <= innerSq ? 1.0 : distSq <= middleSq ? 0.5 : 0.25;
-        const sDmg = Math.max(0.5, fullDmg * splashMult);
-        hpCurrent[other] -= sDmg;
-        lastCombatTime[other] = gameTime;
-
-        const splashVictimFac = faction[other] as Faction;
-        const splashColor = splashVictimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-        events?.emit({ type: 'damage-indicator', damage: {
-          x: posX[other], y: posY[other], amount: Math.round(sDmg), time: gameTime, color: splashColor,
-        } });
-
-        if (hpCurrent[other] <= 0) {
-          killCount[eid]++;
-          updateVeterancy(eid);
-        }
-      }
-    }
-  }
-
-  // Thor Explosive Payload splash (0.5 tile radius, air-only)
-  if (thorSplashActive) {
-    const thorSplashRange = 0.5 * TILE_SIZE;
-    const thorSplashRangeSq = thorSplashRange * thorSplashRange;
-    const myFac = faction[eid];
-    const tx = posX[tgt];
-    const ty = posY[tgt];
-
-    for (let other = 1; other < world.nextEid; other++) {
-      if (other === tgt || other === eid) continue;
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (faction[other] === myFac) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      // Explosive Payload only splashes air targets
-      if (isAir[other] !== 1) continue;
-
-      const sdx = posX[other] - tx;
-      const sdy = posY[other] - ty;
-      const dSq = sdx * sdx + sdy * sdy;
-      if (dSq <= thorSplashRangeSq) {
-        const sBonus = getBonusDamage(volleyBonus(eid, true), volleyBonusTags(eid, true), armorClass[other]);
-        const sArmor = baseArmor[other] + armorBonus(other, resources) - armorLost(other, gameTime);
-        const sDmg = hits * Math.max(0.5, perHitDmg + sBonus / hits + perHitWeapon + (sBonus > 0 ? level * bonusStep : 0) - sArmor);
-        hpCurrent[other] -= sDmg;
-        lastCombatTime[other] = gameTime;
-
-        const splashVictimFac = faction[other] as Faction;
-        const splashColor = splashVictimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-        events?.emit({ type: 'damage-indicator', damage: {
-          x: posX[other], y: posY[other], amount: Math.round(sDmg), time: gameTime, color: splashColor,
-        } });
-
-        if (hpCurrent[other] <= 0) {
-          killCount[eid]++;
-          updateVeterancy(eid);
-        }
-      }
-    }
+  const line = unitType[eid] === UnitType.Lurker ? LURKER_LINE : unitType[eid] === UnitType.Hellion && hellbatMode[eid] === 0 ? HELLION_LINE : 0;
+  if (line > 0) impale(world, eid, tgt, range, line, perHitWeapon, map, gameTime, resources, events);
+  const area = areaOf(eid, versusAir);
+  if (area) {
+    // Banelings burst where they are, and the flames of a Hellbat start at its own body; everything else spreads from the target
+    const self = area === BANELING_AREA || area === HELLBAT_AREA;
+    const [x, y] = self ? [posX[eid], posY[eid]] : [posX[tgt], posY[tgt]];
+    eachInArea(world, area, faction[eid], x, y, map, (other, share) => {
+      if (other === eid) return;
+      const wall = area === BANELING_AREA && hasComponents(world, other, BUILDING);
+      const extra = getBonusDamage(volleyBonus(eid, versusAir), volleyBonusTags(eid, versusAir), armorClass[other]);
+      const armor = wall ? 0 : armorNow(other, gameTime, resources);
+      const each = (wall ? BANELING_BUILDING_DAMAGE : perHitDmg + extra / hits + (extra > 0 ? level * bonusStep : 0)) + level * (wall ? BANELING_BUILDING_STEP : step);
+      const dealt = Math.max(0.5, hits * Math.max(0.5, each - armor) * share);
+      hpCurrent[other] -= dealt;
+      lastCombatTime[other] = gameTime;
+      events?.emit({ type: 'damage-indicator', damage: {
+        x: posX[other], y: posY[other], amount: Math.round(dealt), time: gameTime, color: faction[other] === Faction.Terran ? 0xff4444 : 0xaaddff,
+      } });
+      if (faction[other] === faction[eid]) return;
+      if (hpCurrent[other] <= 0) { killCount[eid]++; updateVeterancy(eid); }
+      else answer(world, other, eid, map, gameTime);
+    }, tgt, Math.atan2(posY[tgt] - posY[eid], posX[tgt] - posX[eid]), area === HELLBAT_AREA ? bodyRadius[eid] : 0);
   }
 
   // Baneling: suicide unit — dies after attacking
@@ -594,35 +539,50 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
 /** Pause between two looks around for something more worth shooting at. */
 const RETHINK_SECONDS = 0.25;
 
-const fightsBack = (world: World, eid: number): boolean => atkDamage[eid] > 0 && !hasComponents(world, eid, BUILDING | WORKER);
-
 /**
- * A target that was picked automatically is only kept while nothing better turns up, as in SC2:
- * soldiers come before unarmed units and structures, and one that can be hit now before one that has to be chased.
+ * A target that was picked automatically is only kept while nothing better turns up: a higher rank anywhere it looks, or the
+ * same rank within reach while this one has to be chased.
  */
 function betterTarget(world: World, eid: number, target: number, groundRange: number, airRange: number, still: boolean): number {
-  const soldier = fightsBack(world, target);
-  const reach = bodyGap(eid, target) <= (isAir[target] === 1 ? airRange : groundRange);
-  if (soldier && reach) return 0;
-  const scan = (range: number): number => (soldier || still ? range : Math.max(range + TILE_SIZE, MIN_SCAN_RANGE));
-  const other = findBestTarget(world, eid, scan(groundRange), scan(airRange));
-  return other > 0 && other !== target && (fightsBack(world, other) || (!soldier && !reach && bodyGap(eid, other) <= (isAir[other] === 1 ? airRange : groundRange))) ? other : 0;
+  const reach = (other: number): boolean => bodyGap(eid, other) <= (isAir[other] === 1 ? airRange : groundRange);
+  const rank = rankOf(eid, target);
+  if (rank === TOP_RANK && reach(target)) return 0;
+  const other = findBestTarget(world, eid, still ? groundRange : scanReach(eid, false, groundRange), still ? airRange : scanReach(eid, true, airRange));
+  if (other === 0 || other === target) return 0;
+  const gain = rankOf(eid, other) - rank;
+  return gain > 0 || (gain === 0 && !reach(target) && reach(other)) ? other : 0;
 }
 
-const MIN_SCAN_RANGE = 5 * TILE_SIZE;
-const HELP_RANGE = 5 * TILE_SIZE;
-const nextHelpCall = new Float64Array(MAX_ENTITIES);
+/** Free to answer an attack: only somebody without orders is. Everyone on the way keeps to the enemies within its scan. */
+const free = (world: World, eid: number): boolean => commandMode[eid] === CommandMode.Idle && targetEntity[eid] < 1 && hpCurrent[eid] > 0 && loadedInto[eid] === 0
+  && moveSpeed[eid] > 0 && siegeMode[eid] === SiegeMode.Mobile && burrowed[eid] === 0 && !rooted(eid) && !casting(eid) && hasComponents(world, eid, MOVEMENT);
 
-/** Idle fighters near a unit under fire turn on the attacker, even one beyond their own scan. */
-function callForHelp(world: World, victim: number, attacker: number): void {
-  for (const ally of spatialHash.queryRadius(posX[victim], posY[victim], HELP_RANGE)) {
-    if (faction[ally] !== faction[victim] || commandMode[ally] !== CommandMode.Idle || targetEntity[ally] >= 1 || atkDamage[ally] <= 0 || hpCurrent[ally] <= 0
-      || siegeMode[ally] === SiegeMode.Sieged || burrowed[ally] === 1 || !hasComponents(world, ally, ATTACK | MOVEMENT) || hasComponents(world, ally, WORKER)) continue;
-    // These have no weapon above the ground, and would never let go of the target
-    if (unitType[ally] === UnitType.Lurker || unitType[ally] === UnitType.WidowMine) continue;
-    if ((isAir[attacker] === 1 ? canTargetAir[ally] : canTargetGround[ally]) !== 1) continue;
-    if (Math.hypot(posX[ally] - posX[victim], posY[ally] - posY[victim]) > HELP_RANGE || bodyGap(ally, attacker) > CHASE_LEASH_RANGE) continue;
-    targetEntity[ally] = attacker;
+/** What an enemy hit sets off: the victim turns on the attacker or runs from it, and friends nearby come to help. */
+function answer(world: World, victim: number, attacker: number, map: MapData, gameTime: number): void {
+  if (free(world, victim) && workerState[victim] === WorkerState.Idle) {
+    if (!FLEES.has(unitType[victim])) turnOn(world, victim, attacker, map);
+    else flee(victim, attacker, map);
+  }
+  if (gameTime < nextHelpCall[victim]) return;
+  nextHelpCall[victim] = gameTime + CALL_FOR_HELP_PERIOD;
+  const radius = CALL_FOR_HELP_RADIUS * TILE_SIZE;
+  for (const ally of spatialHash.queryRadius(posX[victim], posY[victim], radius)) {
+    if (faction[ally] !== faction[victim] || FLEES.has(unitType[ally]) || !free(world, ally)) continue;
+    if (Math.hypot(posX[ally] - posX[victim], posY[ally] - posY[victim]) <= radius && bodyGap(ally, attacker) <= CHASE_LEASH_RANGE) turnOn(world, ally, attacker, map);
+  }
+}
+
+/** Return fire, even at one beyond its own scan, as long as somebody sees it. */
+function turnOn(world: World, eid: number, attacker: number, map: MapData): void {
+  if (atkDamage[eid] <= 0 || !hasComponents(world, eid, ATTACK) || !sideSees(world, faction[eid], attacker, map) || unitType[eid] === UnitType.WidowMine || unitType[eid] === UnitType.Lurker) return;
+  if ((isAir[attacker] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1) targetEntity[eid] = attacker;
+}
+
+function flee(eid: number, attacker: number, map: MapData): void {
+  const away = Math.atan2(posY[eid] - posY[attacker], posX[eid] - posX[attacker]);
+  const inside = (value: number, tiles: number): number => Math.max(TILE_SIZE, Math.min((tiles - 1) * TILE_SIZE, value));
+  if (sendTo(eid, inside(posX[eid] + Math.cos(away) * FLEE_RANGE * TILE_SIZE, map.cols), inside(posY[eid] + Math.sin(away) * FLEE_RANGE * TILE_SIZE, map.rows), map)) {
+    commandMode[eid] = CommandMode.Move;
   }
 }
 
@@ -631,24 +591,21 @@ const BANELING_BUILDING_DAMAGE = 80;
 const burst = new Set<number>();
 
 /** A baneling shot down still bursts over whatever stands next to it. */
-function burstDyingBanelings(world: World, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+function burstDyingBanelings(world: World, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Baneling || hpCurrent[eid] > 0 || hpMax[eid] <= 0 || burst.has(eid)
       || !hasComponents(world, eid, POSITION | HEALTH)) continue;
     burst.add(eid);
-    const reach = atkSplash[eid] * TILE_SIZE;
     const level = weaponLevel(eid, resources);
-    for (let other = 1; other < world.nextEid; other++) {
-      if (faction[other] === faction[eid] || faction[other] === Faction.None || hpCurrent[other] <= 0 || isAir[other] === 1
-        || !hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]) - bodyRadius[other] > reach) continue;
-      const base = hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP
+    eachInArea(world, BANELING_AREA, faction[eid], posX[eid], posY[eid], map, (other) => {
+      const wall = hasComponents(world, other, BUILDING);
+      const base = wall ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP
         : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + level * weaponStep(eid, false)[0];
-      hpCurrent[other] -= Math.max(0.5, base - baseArmor[other] - armorBonus(other, resources));
+      hpCurrent[other] -= Math.max(0.5, base - (wall ? 0 : armorNow(other, gameTime, resources)));
       lastCombatTime[other] = gameTime;
-      if (hpCurrent[other] <= 0) { killCount[eid]++; }
+      if (hpCurrent[other] <= 0) killCount[eid]++;
       events?.emit({ type: 'damage-indicator', damage: { x: posX[other], y: posY[other], amount: base, time: gameTime, color: 0xff4444 } });
-    }
+    });
   }
   burst.clear();
 }

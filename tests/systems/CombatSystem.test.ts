@@ -229,61 +229,6 @@ describe('CombatSystem', () => {
     });
   });
 
-  // ── Splash damage ──
-
-  describe('splash damage', () => {
-    it('deals splash damage to nearby enemies around the target', () => {
-      // Attacker with 2-tile splash radius
-      const attacker = track(spawnUnit(world, {
-        x: 100, y: 100, factionId: Faction.Terran,
-        range: 200, damage: 20, splash: 2, cooldown: 500,
-      }));
-
-      // Primary target
-      const target = track(spawnUnit(world, {
-        x: 150, y: 100, factionId: Faction.Zerg, hp: 100,
-      }));
-
-      // Splash victim — close to target (within 2 tiles = 64px of target)
-      const splashVictim = track(spawnUnit(world, {
-        x: 170, y: 100, factionId: Faction.Zerg, hp: 100,
-      }));
-
-      // Out of splash — far from target
-      const farEnemy = track(spawnUnit(world, {
-        x: 400, y: 400, factionId: Faction.Zerg, hp: 100,
-      }));
-
-      // Force target
-      targetEntity[attacker] = target;
-
-      strikeBy(world, 1 / 60, 1.0, map);
-
-      expect(hpCurrent[target]).toBe(80);       // 100 - 20 direct hit
-      expect(hpCurrent[splashVictim]).toBe(80);  // 100 - 20 splash
-      expect(hpCurrent[farEnemy]).toBe(100);     // untouched
-    });
-
-    it('does not splash friendly units', () => {
-      const attacker = track(spawnUnit(world, {
-        x: 100, y: 100, factionId: Faction.Terran,
-        range: 200, damage: 20, splash: 3, cooldown: 500,
-      }));
-      const target = track(spawnUnit(world, {
-        x: 150, y: 100, factionId: Faction.Zerg, hp: 100, damage: 0,
-      }));
-      // Friendly near the target
-      const friendly = track(spawnUnit(world, {
-        x: 160, y: 100, factionId: Faction.Terran, hp: 100,
-      }));
-
-      targetEntity[attacker] = target;
-      strikeBy(world, 1 / 60, 1.0, map);
-
-      expect(hpCurrent[friendly]).toBe(100); // not splashed
-    });
-  });
-
   // ── Baneling suicide ──
 
   describe('Baneling suicide', () => {

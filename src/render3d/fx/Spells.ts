@@ -466,7 +466,7 @@ export class Spells {
         this.flash(x, y, z, 0xffb070, 3.4, 5.2);
         bursts.sparks(at, 22, 0xffa050, 7);
         return;
-      case CommandType.EMP: this.empLands(x, ground, z, flight.owner); return;
+      case CommandType.EMP: this.empLands(x, ground, z); return;
       case CommandType.FungalGrowth: this.fungalLands(x, ground, z); return;
       case CommandType.CorrosiveBile:
         bursts.explosion(at, 0.8, true, 0xff8a2a);
@@ -514,7 +514,7 @@ export class Spells {
   }
 
   /** A ball of light swells to the size of the effect, crackles, and takes the light of whoever is inside with it. */
-  private empLands(x: number, ground: number, z: number, owner: number): void {
+  private empLands(x: number, ground: number, z: number): void {
     const { particles: p, bodies, bursts } = this;
     const wide = EMP_RADIUS * 2;
     const y = ground + 0.35;
@@ -532,7 +532,7 @@ export class Spells {
     }
     for (let i = bodies.near(x, z, EMP_RADIUS, 0, -1) - 1; i >= 0; i--) {
       const eid = bodies.found[i];
-      if (faction[eid] === owner || unitType[eid] === 0 || (posX[eid] * TILE - x) ** 2 + (posY[eid] * TILE - z) ** 2 > EMP_RADIUS ** 2) continue;
+      if (unitType[eid] === 0 || (posX[eid] * TILE - x) ** 2 + (posY[eid] * TILE - z) ** 2 > EMP_RADIUS ** 2) continue;
       this.blackout[eid] = this.time;
       // Its energy leaves it
       for (let k = Math.max(2, bursts.some(4)); k > 0; k--) {

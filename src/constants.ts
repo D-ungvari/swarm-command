@@ -419,8 +419,6 @@ export const MINE_COOLDOWN = 29;
 /** Seconds a Widow Mine or Lurker needs to dig in and to come up; the others are in `BURROW_TIMES` (data/upgrades.ts). */
 export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.23, [UnitType.Lurker]: 1.79 };
 export const UNBURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 0.8, [UnitType.Lurker]: 0.45 };
-export const LURKER_SPINE_WIDTH = 0.5;
-export const HELLION_FLAME_WIDTH = 0.3;
 export const CREEP_TUMOR_COST = 25;
 /** Tiles: how far a tumor can plant the next one. */
 export const CREEP_TUMOR_RANGE = 10;
@@ -461,7 +459,7 @@ export const REPAIR_COST_RATIO = 0.25; // minerals per HP restored (approximate)
 
 // Reaper KD8 Charge
 export const KD8_DAMAGE = 5;
-export const KD8_RADIUS = 1.5;      // tiles
+export const KD8_RADIUS = 2;      // tiles
 export const KD8_RANGE = 5;         // tiles
 export const KD8_DELAY = 1.43;      // seconds from the throw to the explosion
 

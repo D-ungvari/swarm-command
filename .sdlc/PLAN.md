@@ -171,6 +171,8 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - ~~Queen Transfuse~~ — 75 HP heal, 50 energy
 - ~~Damage points~~ — an attack hits a moment after it starts (`data/damagePoints.ts`); moving earlier calls it off
 - ~~Cast times~~ — abilities prepare, channel, fly and recover as in Blizzard's data (`data/castTimes.ts`, `systems/CastSystem.ts`); one caster per click (`systems/CasterChoice.ts`)
+- ~~Area effects~~ — zones, filters, cliffs and friendly fire from Blizzard's data (`data/areas.ts`, `systems/Areas.ts`); open: Lurker spines that travel, knockback of the KD8 Charge
+- ~~Target choice~~ — threats, attack priority, scan, leash, call for help and flight from Blizzard's data (`data/targeting.ts`, `systems/Targeting.ts`); open: autocast toggles, the random delay of sieging tanks
 - ~~Lift-off, landing and crawlers that walk~~ — Command Center, Orbital Command, Barracks, Factory and Starport fly and leave their add-on behind; Spine and Spore Crawlers uproot and root again (`systems/MobileStructures.ts`). Open: a Command Center that carries SCVs, building an add-on from the air
 - ~~Footprints as in StarCraft II~~ — every structure has Blizzard's size (`data/buildings.ts`, pinned in `tests/data/Sc2Stats.test.ts`); add-ons are solid, geysers 3x3, town halls keep off minerals and gas, a Barracks and two Depots wall the main ramp. Open: mineral fields are 1x1 instead of 2x1, Terrans may still build on creep, the computer builds no walls
 - ~~Overkill prevention~~ — pendingDamage tracking in combat

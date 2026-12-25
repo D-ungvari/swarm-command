@@ -1,15 +1,17 @@
+import { ANTI_ARMOR_AREA, BILE_AREA, CLOUD_AREA, EMP_AREA, FUNGAL_AREA, KD8_AREA } from '../data/areas';
+import { eachInArea } from './Areas';
 import {
-  ANTI_ARMOR, ArmorClass, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_RADIUS, BLINDING_CLOUD_TIME, CommandMode, EMP_ENERGY_DRAIN, EMP_RADIUS, FUNGAL_RADIUS,
-  INJECT_LARVA_TIME, INTERFERENCE, KD8_DAMAGE, KD8_DELAY, KD8_RADIUS, PARASITIC_BOMB_DURATION, SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_PSIONIC_BONUS, TILE_SIZE,
-  TRANSFUSE_HEAL, UnitType, VIPER_CONSUME_STEP, YAMATO_DAMAGE,
+  ANTI_ARMOR, ArmorClass, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_TIME, CommandMode, EMP_ENERGY_DRAIN, INJECT_LARVA_TIME, INTERFERENCE, KD8_DAMAGE, KD8_DELAY,
+  PARASITIC_BOMB_DURATION, SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_PSIONIC_BONUS, TILE_SIZE, TRANSFUSE_HEAL, UnitType, VIPER_CONSUME_STEP, YAMATO_DAMAGE,
 } from '../constants';
-import { ABDUCT_PULL, BILE_FLIGHT, BILE_RADIUS, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../data/castTimes';
+import { ABDUCT_PULL, BILE_FLIGHT, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../data/castTimes';
 import {
-  abilityReadyAt, armorClass, armorShredEnd, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, bodyRadius, BUILDING, burrowed, castAbility, castLength, castStage,
-  castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy, faction, fungalEnd,
-  fungalLandTime, fungalLandX, fungalLandY, HEALTH, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
-  kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime, neuralStunEndTime, neuralTarget, parasiticBombCasterFaction,
-  parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth, snipeTarget, targetEntity, UNIT_TYPE, unitType, velX, velY,
+  abilityReadyAt, armorClass, armorShredEnd, cargoCount, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, burrowed, castAbility, castLength,
+  castStage, castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy,
+  faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
+  jumpTargetX, jumpTargetY, kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime,
+  neuralStunEndTime, neuralTarget, parasiticBombCasterFaction, parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth,
+  snipeTarget, targetEntity, unitType, velX, velY,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { casting, CastStage, inTransit, stunned } from '../ecs/casting';
@@ -240,18 +242,11 @@ function processClouds(world: World, gameTime: number): void {
   for (let i = clouds.length - 1; i >= 0; i--) {
     const cloud = clouds[i];
     if (gameTime >= cloud.end) { clouds.splice(i, 1); continue; }
-    forEnemies(world, cloud.owner, cloud.x, cloud.y, BLINDING_CLOUD_RADIUS, (eid) => {
-      if (isAir[eid] === 0 && !hasComponents(world, eid, BUILDING)) blindingCloudEndTime[eid] = gameTime + BLINDING_CLOUD_DURATION;
+    eachInArea(world, CLOUD_AREA, cloud.owner, cloud.x, cloud.y, undefined, (eid) => {
+      blindingCloudEndTime[eid] = gameTime + BLINDING_CLOUD_DURATION;
+      // Whoever shoots out of a bunker cannot see either
+      if (cargoCount[eid] > 0) for (let crew = 1; crew < world.nextEid; crew++) if (loadedInto[crew] === eid) blindingCloudEndTime[crew] = gameTime + BLINDING_CLOUD_DURATION;
     });
-  }
-}
-
-/** `toBody`: as weapons do it, a unit is reached where its body begins and not only at its middle. */
-function forEnemies(world: World, owner: number, x: number, y: number, tiles: number, visit: (eid: number) => void, toBody = false): void {
-  const reach = tiles * TILE_SIZE;
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (faction[eid] === owner || faction[eid] === 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, POSITION | HEALTH)) continue;
-    if (Math.hypot(posX[eid] - x, posY[eid] - y) - (toBody ? bodyRadius[eid] : 0) <= reach) visit(eid);
   }
 }
 
@@ -272,11 +267,11 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       events?.emit({ type: 'sound', cue: 'yamato', x, y });
       return;
     case CommandType.EMP:
-      forEnemies(world, owner, x, y, EMP_RADIUS, (eid) => { energy[eid] = Math.max(0, energy[eid] - EMP_ENERGY_DRAIN); });
+      eachInArea(world, EMP_AREA, owner, x, y, undefined, (eid) => { energy[eid] = Math.max(0, energy[eid] - EMP_ENERGY_DRAIN); });
       events?.emit({ type: 'sound', cue: 'emp', x, y });
       return;
     case CommandType.FungalGrowth:
-      forEnemies(world, owner, x, y, FUNGAL_RADIUS, (eid) => {
+      eachInArea(world, FUNGAL_AREA, owner, x, y, undefined, (eid) => {
         // A second cloud starts the time again but does not bite twice as hard
         fungalEnd[eid] = gameTime + FUNGAL_TIME;
         // Ultralisks cannot be slowed (Frenzied)
@@ -287,13 +282,13 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       events?.emit({ type: 'camera-shake', amount: 3 }); // Fungal — light shake
       return;
     case CommandType.CorrosiveBile:
-      forEnemies(world, owner, x, y, BILE_RADIUS, (eid) => { hpCurrent[eid] = Math.max(0, hpCurrent[eid] - BILE_DAMAGE); }, true);
+      eachInArea(world, BILE_AREA, owner, x, y, undefined, (eid) => { hurt(eid, BILE_DAMAGE, gameTime); });
       if (caster > 0) bileLandTime[caster] = bileLandX[caster] = bileLandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'bile-impact', x, y });
       events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
       return;
     case CommandType.KD8Charge:
-      forEnemies(world, owner, x, y, KD8_RADIUS, (eid) => { hpCurrent[eid] = Math.max(0, hpCurrent[eid] - KD8_DAMAGE); });
+      eachInArea(world, KD8_AREA, owner, x, y, undefined, (eid) => { hurt(eid, KD8_DAMAGE, gameTime); });
       if (caster > 0) kd8LandTime[caster] = kd8LandX[caster] = kd8LandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'hit-small', x, y });
       events?.emit({ type: 'camera-shake', amount: 3 }); // KD8 Charge — light shake
@@ -310,17 +305,16 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       jammedUntil[target] = gameTime + INTERFERENCE.duration;
       targetEntity[target] = -1;
       return;
-    case CommandType.AntiArmorMissile: {
-      const reach = (ANTI_ARMOR.radius * TILE_SIZE) ** 2;
-      for (let eid = 1; eid < world.nextEid; eid++) {
-        if (!hasComponents(world, eid, UNIT_TYPE) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0) continue;
-        if ((posX[eid] - x) ** 2 + (posY[eid] - y) ** 2 <= reach) armorShredEnd[eid] = gameTime + ANTI_ARMOR.duration;
-      }
+    case CommandType.AntiArmorMissile:
+      eachInArea(world, ANTI_ARMOR_AREA, owner, x, y, undefined, (eid) => { armorShredEnd[eid] = gameTime + ANTI_ARMOR.duration; });
       return;
-    }
     default: return;
   }
 }
+const hurt = (eid: number, damage: number, gameTime: number): void => {
+  hpCurrent[eid] = Math.max(0, hpCurrent[eid] - damage);
+  lastCombatTime[eid] = gameTime;
+};
 const FUNGAL_TIME = 3;
 const FUNGAL_SLOW = 0.75;
 const BILE_DAMAGE = 60;

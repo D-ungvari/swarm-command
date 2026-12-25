@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArmorClass, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { isLevelled } from '../../src/data/upgrades';
 import {
-  abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, bodyRadius, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
+  atkDamage, abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, bodyRadius, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
   jumpCooldownEnd, loadedInto, neuralStunEndTime, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
 } from '../../src/ecs/components';
 import { castProgress, inTransit } from '../../src/ecs/casting';
@@ -261,6 +261,7 @@ describe('spells that fly', () => {
 
   it('Corrosive Bile hits half a tile around its spot, counted to the edge of a body', () => {
     const eid = unit(UnitType.Ravager, Faction.Terran, 20);
+    atkDamage[eid] = 0;
     const [hit, brushed, missed] = [dummy(27), dummy(27, 21), dummy(27, 22)];
     for (const other of [hit, brushed, missed]) bodyRadius[other] = 0.6 * TILE_SIZE;
     step([spot(CommandType.CorrosiveBile, eid, 27)]);

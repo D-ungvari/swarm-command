@@ -39,6 +39,10 @@ export const abilityReadyAt = new Float32Array(MAX_ENTITIES);
 export const blowTarget = new Int32Array(MAX_ENTITIES);
 /** When that attack started, and `atkLastTime` before it, given back if the blow is called off. */
 export const blowStart = new Float32Array(MAX_ENTITIES);
+/** When it may next call for help. */
+export const nextHelpCall = new Float64Array(MAX_ENTITIES);
+/** Where its last attack went, in radians. */
+export const aim = new Float32Array(MAX_ENTITIES);
 export const blowBefore = new Float32Array(MAX_ENTITIES);
 export const atkSplash = new Float32Array(MAX_ENTITIES);
 export const atkMinRange = new Float32Array(MAX_ENTITIES);
@@ -475,7 +479,7 @@ export function resetComponents(eid: number): void {
   velX[eid] = 0; velY[eid] = 0;
   hpCurrent[eid] = 0; hpMax[eid] = 0;
   atkDamage[eid] = 0; atkRange[eid] = 0; atkCooldown[eid] = 0;
-  blowTarget[eid] = 0; blowStart[eid] = 0; blowBefore[eid] = 0;
+  blowTarget[eid] = 0; blowStart[eid] = 0; blowBefore[eid] = 0; aim[eid] = 0; nextHelpCall[eid] = 0;
   atkLastTime[eid] = 0; abilityReadyAt[eid] = 0; atkSplash[eid] = 0; atkMinRange[eid] = 0; atkHitCount[eid] = 1;
   bonusDmg[eid] = 0; bonusVsTag[eid] = -1; armorClass[eid] = 0; baseArmor[eid] = 0;
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;

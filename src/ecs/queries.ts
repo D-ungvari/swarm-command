@@ -1,17 +1,10 @@
 import { type World, hasComponents } from './world';
 import {
-  POSITION, SELECTABLE, RENDERABLE, HEALTH, RESOURCE, BUILDING, UNIT_TYPE, WORKER,
-  workerState, workerTargetEid,
-  posX, posY, bodyRadius, renderWidth, renderHeight, faction, hpCurrent,
-  resourceRemaining, resourceType, workerCountOnResource,
-  buildingType, buildState,
-  atkDamage, atkMinRange, targetEntity, pendingDamage,
-  cloaked, burrowed, revealed, loadedInto,
-  isAir, canTargetGround, canTargetAir, unitType,
+  POSITION, SELECTABLE, RENDERABLE, HEALTH, RESOURCE, BUILDING, UNIT_TYPE, WORKER, workerState, workerTargetEid, posX, posY, renderWidth, renderHeight, faction,
+  hpCurrent, resourceRemaining, resourceType, workerCountOnResource, buildingType, buildState, isAir, canTargetGround, canTargetAir, unitType,
 } from './components';
 import { type Faction, ResourceType, BuildingType, isHatchType, BuildState, MAX_ENTITIES, WorkerState, isCommandCenter, UnitType } from '../constants';
 import { spatialHash } from './SpatialHash';
-import { bodyGap } from './bodies';
 import { MAX_BODY_REACH } from '../data/bodies';
 
 /**
@@ -390,74 +383,4 @@ export function findFriendlyAt(world: World, wx: number, wy: number, myFaction: 
   }
 
   return closestEid;
-}
-
-/** Priorities from first to last choice; 4 is a unit that enough friends already shoot at. */
-const TARGET_ORDER = [0, 1, 2, 4, 3] as const;
-
-/**
- * Find the best enemy target for auto-acquire, using SC2-style priority scoring.
- *
- * Priority (lower = higher priority):
- *   0 — enemy is targeting ME (retaliation)
- *   1 — armed non-building unit
- *   2 — unarmed non-building unit (worker, Medivac)
- *   3 — building
- *
- * Within each tier, prefer the closest entity.
- * Targets that enough friends already shoot at come after the other units, but before structures.
- * Flyers may be looked for further out, since some units have a longer weapon against them.
- */
-export function findBestTarget(world: World, eid: number, range: number, airRange = range): number {
-  const myFac = faction[eid];
-
-  // Closest candidate per priority
-  const bestEid = [0, 0, 0, 0, 0];
-  const bestDist = [Infinity, Infinity, Infinity, Infinity, Infinity];
-
-  spatialHash.ensureBuilt(world);
-  const candidates = spatialHash.queryRadius(posX[eid], posY[eid], Math.max(range, airRange) + bodyRadius[eid] + MAX_BODY_REACH);
-  for (const other of candidates) {
-    if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-    if (faction[other] === myFac || faction[other] === 0) continue;
-    if (hpCurrent[other] <= 0) continue;
-
-    // Skip loaded, cloaked/burrowed enemies unless revealed by a detector
-    if (loadedInto[other] > 0) continue;
-    if ((cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0) continue;
-
-    // Respect air/ground targeting restrictions
-    if (isAir[other] === 1 && !canTargetAir[eid]) continue;
-    if (isAir[other] === 0 && !canTargetGround[eid]) continue;
-
-    const gap = bodyGap(eid, other);
-    if (gap > (isAir[other] === 1 ? airRange : range)) continue;
-    // Skip targets inside minimum range (e.g., sieged tank can't fire at close targets)
-    if (atkMinRange[eid] > 0 && gap < atkMinRange[eid]) continue;
-
-    // Priority scoring
-    let score: number;
-    if (targetEntity[other] === eid) {
-      score = 0; // retaliating
-    } else if (!hasComponents(world, other, BUILDING) && atkDamage[other] > 0) {
-      score = 1; // armed unit
-    } else if (!hasComponents(world, other, BUILDING)) {
-      score = 2; // unarmed unit (worker/Medivac)
-    } else {
-      score = 3; // building
-    }
-    // Plenty of friends are already on it: shoot at something else, but never at nothing
-    if (score < 3 && pendingDamage[other] >= hpCurrent[other] * 1.5) score = 4;
-
-    if (gap < bestDist[score]) {
-      bestDist[score] = gap;
-      bestEid[score] = other;
-    }
-  }
-
-  // Return highest-priority candidate
-  for (const s of TARGET_ORDER) {
-    if (bestEid[s] > 0) return bestEid[s];
-  }
-  return 0;
 }

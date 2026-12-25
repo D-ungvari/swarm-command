@@ -460,4 +460,27 @@ describe('AISystem', () => {
     expect(sent.length).toBeGreaterThanOrEqual(5); // one may stay where it is, or scout
     expect(new Set(sent.map((order) => `${order.wx},${order.wy}`)).size).toBe(sent.length);
   });
+
+  it('drops no Corrosive Bile on its own units', () => {
+    const at = (tile: number): number => tile * 32 + 16;
+    const zergling = (x: number): number => { const eid = spawnUnit(world, { unitTypeId: UnitType.Zergling, factionId: Faction.Zerg, x: at(x), y: at(60) }); eids.push(eid); return eid; };
+    eids.push(spawnUnit(world, { unitTypeId: UnitType.Ravager, factionId: Faction.Zerg, x: at(60), y: at(60) }));
+    const enemies = [65, 67].map((x) => spawnUnit(world, { unitTypeId: UnitType.Marauder, factionId: Faction.Terran, x: at(x), y: at(60) }));
+    eids.push(...enemies);
+    const biter = zergling(65.5);
+    const spots = (from: number): number[] => {
+      const found: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        takeOrders(world);
+        aiSystem(world, dt, from + i * dt, map, resources);
+        for (const order of takeOrders(world)) if (order.type === CommandType.CorrosiveBile) found.push(order.wx!);
+      }
+      return found;
+    };
+    const first = spots(300);
+    expect(first.length).toBeGreaterThan(0);
+    expect(new Set(first)).toEqual(new Set([at(67)]));
+    hpCurrent[biter] = 0;
+    expect(new Set(spots(310))).toEqual(new Set([at(65)]));
+  });
 });

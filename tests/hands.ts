@@ -70,6 +70,12 @@ export class Hands {
     selectionSystem(this.bench.world, this.selecting.flush(), this.view, this.bench.player);
   }
 
+  releaseShift(): void {
+    this.sequence++;
+    this.events.push({ kind: 'key', code: 'ShiftLeft', time: this.sequence, sequence: this.sequence, source: 'keyboard', repeat: false, released: true, shift: false, ctrl: false, alt: false });
+    this.act();
+  }
+
   get armed(): string | null { const mode = this.processor.interactionMode.current; return mode.kind === 'command-targeting' ? mode.command : null; }
   button(label: string): CardButton | undefined { return this.processor.card('main').find((button) => button.label === label); }
 

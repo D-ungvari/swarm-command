@@ -161,7 +161,9 @@ export class InputProcessor {
     const active = this.mode.current;
     if (active.kind === 'modal' || active.kind === 'build-placement') return undefined;
     if (active.kind === 'command-targeting') {
+      this.fromMinimap = true;
       const answer = this.orderAt(active.command, { x: wx, y: wy }, active.command === 'load' ? this.passengerNear(wx, wy) : 0, shiftHeld);
+      this.fromMinimap = false;
       if (answer === 'missed') return undefined;
       if (!shiftHeld) this.cancelAllPending();
       return answer;
@@ -202,7 +204,10 @@ export class InputProcessor {
         altHeld: event.alt,
         keysJustPressed: event.kind === 'key' ? new Set([event.code]) : new Set(),
       };
-      if (event.kind === 'key') {
+      if (event.kind === 'key' && event.released) {
+        if (this.shiftPlaced === this.mode.current) this.mode.reset();
+        this.shiftPlaced = null;
+      } else if (event.kind === 'key') {
         const used = this.mode.current.kind !== 'modal' && this.processKey(event, event.time, event.repeat);
         if (!event.repeat && !used) this.handleOrderedKeyEvent(event);
       } else {
@@ -222,8 +227,25 @@ export class InputProcessor {
       }
       // Selection is state for later events, so apply it at its exact place in the stream.
       if (this.selectionQueue.length > 0) this.applySelectionCommands();
+      this.dropOrphanedOrder();
     }
+    // Deaths and clicks on the panel change the selection without an event of their own
+    this.dropOrphanedOrder();
     this.input.clearPendingEvents();
+  }
+
+  private fromMinimap = false;
+  /** The armed mode under which an order has been given with Shift: letting go of Shift drops it, as in StarCraft II. */
+  private shiftPlaced: unknown = null;
+  /** Who was selected when the order on the cursor was armed. With none of them left, nobody is there to carry it out. */
+  private armedFor: { mode: unknown; units: readonly number[] } = { mode: null, units: [] };
+
+  private dropOrphanedOrder(): void {
+    const mode = this.mode.current;
+    if (mode.kind !== 'command-targeting' && mode.kind !== 'build-placement') return;
+    const selection = this.snapshotSelection();
+    if (this.armedFor.mode !== mode) { this.armedFor = { mode, units: selection }; return; }
+    if (this.armedFor.units.length > 0 && !this.armedFor.units.some((eid) => selection.includes(eid))) this.mode.reset();
   }
 
   /** While the larva card is open: the hatcheries it was opened for, and the eggs laid from it. */
@@ -405,10 +427,11 @@ export class InputProcessor {
   private issueTargetedOrder(evt: PointerInputEvent, shiftHeld: boolean): void {
     const mode = this.mode.current;
     if (mode.kind !== 'command-targeting') return;
-    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'heal' || mode.command === 'repair' || mode.command === 'load' || mode.command === 'rally' || mode.command === 'move', mode.command === 'move' ? this.snapshotSelection() : []);
+    const at = this.orderPoint(evt.x, evt.y, mode.command === 'attackMove' || mode.command === 'transfuse' || mode.command === 'heal' || mode.command === 'repair' || mode.command === 'load' || mode.command === 'rally' || mode.command === 'move', mode.command === 'move' ? this.snapshotSelection() : []);
     const answer = this.orderAt(mode.command, at, at.eid, shiftHeld, () => this.orderPoint(evt.x, evt.y, true).eid);
     // Shift keeps the cursor armed so orders can be chained, and a wrong target leaves it for another try
     if (!shiftHeld && answer !== 'missed') this.cancelAllPending();
+    if (shiftHeld && answer !== 'missed') this.shiftPlaced = mode === this.mode.current ? mode : null;
     this.lastCompletedClickTarget = null;
   }
 
@@ -419,7 +442,7 @@ export class InputProcessor {
     if (target === 'load') {
       const transport = units.find((unit) => cargoCapacity[unit] > cargoCount[unit]);
       if (transport === undefined || eid <= 0 || faction[eid] !== this.playerFaction || buildingType[eid] > 0 || isAir[eid] === 1) { this.onRefused?.('invalid-target', eid > 0 ? "Can't load that unit" : 'Must target unit'); return 'missed'; }
-      return this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: eid });
+      return this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: eid, ...queued });
     }
     if (target === 'unload') {
       units = units.filter((unit) => !hasComponents(this.world, unit, BUILDING) && cargoCount[unit] > 0);
@@ -464,7 +487,11 @@ export class InputProcessor {
       units = this.casters(units, TARGET_COMMANDS[target], at, shiftHeld);
       if (units.length === 0) return undefined;
     }
-    return this.pushSimulation({ type: TARGET_COMMANDS[target], wx: at.x, wy: at.y, units, ...queued });
+    const attack: Pick<GameCommand, 'pointOnly' | 'forced' | 'targetEid'> = target !== 'attackMove' ? {}
+      : this.fromMinimap ? { pointOnly: true }
+        // Clicked right on one of the player's own, it is attacked, as in StarCraft II
+        : eid > 0 && faction[eid] === this.playerFaction ? { targetEid: eid, forced: true } : {};
+    return this.pushSimulation({ type: TARGET_COMMANDS[target], wx: at.x, wy: at.y, units: attack.forced ? units.filter((unit) => unit !== eid) : units, ...attack, ...queued });
   }
 
   /** Says so where nobody can go to the place clicked on, because all of them have dug in. An enemy they may still shoot at. */
@@ -514,7 +541,7 @@ export class InputProcessor {
     const problem = this.siteProblem(mode.buildingType, at.x, at.y, shiftHeld);
     if (problem) { this.onRefused?.(problem); return; }
     this.pushSimulation({ type: CommandType.BuildPlace, data: mode.buildingType, wx: at.x, wy: at.y, units: [worker], ...(shiftHeld ? { shiftHeld: true } : {}) });
-    if (!shiftHeld) this.mode.reset();
+    if (shiftHeld) this.shiftPlaced = mode; else this.mode.reset();
     this.lastCompletedClickTarget = null;
   }
 
@@ -623,13 +650,13 @@ export class InputProcessor {
         const passengers = cargoCapacity[worldPos.eid] > 0 && faction[worldPos.eid] === this.playerFaction
           ? units.filter((eid) => canBoard(this.world, worldPos.eid, eid)) : [];
         if (passengers.length > 0) {
-          for (const eid of passengers) this.pushSimulation({ type: CommandType.LoadTransport, units: [worldPos.eid], data: eid });
+          for (const eid of passengers) this.pushSimulation({ type: CommandType.LoadTransport, units: [worldPos.eid], data: eid, shiftHeld: state.shiftHeld });
           return;
         }
         // A transport takes in the one clicked on, as in StarCraft II; the others go along
-        const transport = worldPos.eid > 0 && !state.shiftHeld ? units.find((eid) => !hasComponents(this.world, eid, BUILDING) && canBoard(this.world, eid, worldPos.eid)) : undefined;
+        const transport = worldPos.eid > 0 ? units.find((eid) => !hasComponents(this.world, eid, BUILDING) && canBoard(this.world, eid, worldPos.eid)) : undefined;
         if (transport !== undefined) {
-          this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: worldPos.eid });
+          this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: worldPos.eid, shiftHeld: state.shiftHeld });
           units = units.filter((eid) => eid !== transport);
           if (units.length === 0) return;
         }

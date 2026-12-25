@@ -90,7 +90,8 @@ export class InteractionModeController {
 
   /** Drop any armed order, build page or larva card. Dialogs stay. */
   reset(): void {
-    if (this.mode.kind !== 'modal') this.mode = { kind: 'normal' };
+    // The same mode stays the same object: a press that began in it is still good
+    if (this.mode.kind !== 'modal' && this.mode.kind !== 'normal') this.mode = { kind: 'normal' };
   }
 
   enterBuildPlacement(buildingType: number, settle = false): void {

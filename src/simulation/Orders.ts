@@ -16,10 +16,12 @@ export type UnitOrderKind = 'Move' | 'AttackMove' | 'AttackTarget' | 'Patrol' | 
   // Carried out by systems/QueuedOrders.ts
   | 'Follow' | 'Gather' | 'Repair'
   /** Fly there and let everybody out. With a target, which is the transport itself, out where it is by then. */
-  | 'Unload' | 'Explode';
+  | 'Unload' | 'Explode' | 'Return';
 export interface UnitOrder {
   readonly token: string;
   readonly kind: UnitOrderKind;
+  /** The point a patrol of several started from, added so that the round includes it. */
+  readonly home?: boolean;
   readonly x: number;
   readonly y: number;
   readonly target: EntityRef | null;
@@ -60,6 +62,18 @@ export class UnitOrderStore {
 
   active(eid: number): UnitOrder | null {
     return this.getQueue(eid)?.items[0] ?? null;
+  }
+
+  /**
+   * A patrol leg is done and more points wait: go round to the next, with the place it set out from as one of them. False for a plain patrol
+   * between two points.
+   */
+  patrolOn(eid: number, homeX: number, homeY: number): boolean {
+    const items = this.getQueue(eid)?.items;
+    if (!items || items.length < 2 || items[0].kind !== 'Patrol' || items[1].kind !== 'Patrol') return false;
+    if (!items.some((item) => item.home)) items.push(Object.freeze({ kind: 'Patrol' as const, x: homeX, y: homeY, target: null, home: true, token: `order-${this.nextToken++}` }));
+    items.push(items.shift()!);
+    return true;
   }
 
   advance(eid: number): UnitOrder | null {
@@ -163,7 +177,7 @@ export function modeForOrder(order: UnitOrder): CommandMode {
     case 'Patrol': return CommandMode.Patrol;
     case 'HoldPosition': return CommandMode.HoldPosition;
     case 'Settle': case 'Follow': case 'Unload': case 'Explode': return CommandMode.Move;
-    case 'Gather': case 'Repair': return CommandMode.Gather;
+    case 'Gather': case 'Repair': case 'Return': return CommandMode.Gather;
     case 'LeaveGround': return CommandMode.Idle;
   }
 }

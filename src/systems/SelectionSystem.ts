@@ -163,6 +163,11 @@ function announce(world: World, eid: number, own: boolean, events?: SimulationEv
 
 function selectTypeOnScreen(world: World, view: CameraView, like: number, playerFaction: Faction, add: boolean): void {
   const kind = kindOf(world, like);
+  // With Shift on one that is selected, its kind leaves the selection
+  if (add && selected[like] === 1) {
+    for (let eid = 1; eid < world.nextEid; eid++) if (selected[eid] === 1 && faction[eid] === playerFaction && kindOf(world, eid) === kind) selected[eid] = 0;
+    return;
+  }
   if (!add || ownedSelection(world, playerFaction) === 0) clearSelection();
   selected[like] = 1;
   for (let eid = 1; eid < world.nextEid; eid++) {

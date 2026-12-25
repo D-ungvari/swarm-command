@@ -417,3 +417,4 @@ The unfinished patches in `.sdlc/model-wip/` were superseded by the later model 
 
 - A Shift-queued cast from out of range no longer vanishes on arrival.
 - Dragging a box over own units drops an armed order and selects them.
+- Controls audit: Shift release drops an armed order; keys no longer swallow a click in progress; spells disarm with their casters; Shift queues Hold, Return Cargo, boarding and mixed gathers; patrols of several points; attacks on rocks and own units; Tab stays on its kind; minimap attacks go to ground; Ctrl+Shift+click removes a kind.

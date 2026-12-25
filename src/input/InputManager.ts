@@ -127,9 +127,9 @@ export class InputManager {
     this.handlers.push({ target, event, handler });
   }
 
-  private pushKey(code: string, place: string, modifiers: { shift: boolean; ctrl: boolean; alt: boolean }, repeat: boolean): void {
+  private pushKey(code: string, place: string, modifiers: { shift: boolean; ctrl: boolean; alt: boolean }, repeat: boolean, released = false): void {
     this.pendingMouseEvents.push(Object.freeze({
-      kind: 'key', code, place, time: performance.now(), source: 'keyboard', ...modifiers, sequence: this.nextInputSequence++, repeat,
+      kind: 'key', code, place, time: performance.now(), source: 'keyboard', ...modifiers, sequence: this.nextInputSequence++, repeat, ...(released ? { released } : {}),
     }));
   }
 
@@ -214,6 +214,8 @@ export class InputManager {
       // Releasing Alt would otherwise open the browser menu
       if (ke.code === 'AltLeft' || ke.code === 'AltRight') ke.preventDefault();
       this.rawKeysDown.delete(printedCode(ke));
+      // What was armed to place several with Shift is dropped with it
+      if (ke.key === 'Shift') this.pushKey(printedCode(ke), ke.code, { shift: false, ctrl: ke.ctrlKey || ke.metaKey, alt: ke.altKey }, false, true);
     });
 
     this.on(window, 'blur', () => this.clearTransientState());

@@ -29,6 +29,8 @@ export interface KeyInputEvent extends OrderedInputEventBase {
   /** Code of the key's place, the same on every keyboard. */
   readonly place?: string;
   readonly repeat: boolean;
+  /** The key was let go. Only Shift says so. */
+  readonly released?: boolean;
 }
 
 export type OrderedInputEvent = PointerInputEvent | KeyInputEvent;

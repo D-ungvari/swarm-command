@@ -89,6 +89,10 @@ export interface GameCommand {
   sx2?: number;
   sy2?: number;
   targetEid?: number;
+  /** Meant for the ground at that place, whatever stands there: an attack ordered on the minimap. */
+  pointOnly?: boolean;
+  /** An attack on exactly what was clicked, one's own side included. */
+  forced?: boolean;
   units?: number[];
   data?: number;
   shiftHeld?: boolean;

@@ -19,7 +19,7 @@ import { abilityStructure, abilityUpgrade, BURROW_TIMES } from '../data/upgrades
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { PlayerResources } from '../types';
-import { findBuildingAt, findEnemyAt, findFriendlyAt, findFriendlyBuildingAt, findResourceAt, hasCompletedBuilding } from '../ecs/queries';
+import { findAttackTargetAt, findBuildingAt, findEnemyAt, findFriendlyAt, findFriendlyBuildingAt, findResourceAt, hasCompletedBuilding } from '../ecs/queries';
 import {
   type ActorCommandResult, type CommandAdmission, type CommandEnvelope,
   type CommandExecutionResult, type CommandRejectionReason, type CommandSource,
@@ -162,6 +162,8 @@ function immutableAction(command: GameCommand): CommandEnvelope['action'] {
     ...(command.wy !== undefined ? { wy: command.wy } : {}),
     ...(command.data !== undefined && command.type !== CommandType.LoadTransport ? { data: command.data } : {}),
     ...(command.shiftHeld !== undefined ? { shiftHeld: command.shiftHeld } : {}),
+    ...(command.pointOnly ? { pointOnly: true } : {}),
+    ...(command.forced ? { forced: true } : {}),
   });
 }
 
@@ -250,6 +252,7 @@ export class CommandGateway {
           findEnemyAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.AttackMove:
       case CommandType.AttackTarget:
+        return command.pointOnly ? undefined : findAttackTargetAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.Yamato:
       case CommandType.Abduct:
       case CommandType.Snipe:

@@ -8,7 +8,7 @@ import {
 } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import { Faction, MAX_ENTITIES, MAX_LIVE_ENTITIES, TILE_SIZE } from '../constants';
-import { subgroupsOf, type Subgroup } from './Subgroups';
+import { kindOf, subgroupsOf, type Subgroup } from './Subgroups';
 import type { CameraView } from './CameraView';
 
 export interface ControlGroupSlot {
@@ -35,6 +35,9 @@ export class SelectionController {
   private readonly groups: EntityRef[][] = Array.from({ length: 10 }, () => []);
   private lastActiveGroup = -1;
   private activeSubgroupIndex = 0;
+  /** The kind Tab is on: its place in the order moves when others die. */
+  private focusedKind: number | null = null;
+  private focusOwner = Faction.Terran;
   private cameraCenter: CameraCenterRequest = { x: 0, y: 0, revision: 0 };
   private pendingRecallFilter: { group: number; type: number } | null = null;
   private bootstrapped = false;
@@ -85,7 +88,7 @@ export class SelectionController {
     this.bootstrapped = true;
     this.selection = this.captureRefs(eids);
     this.lastActiveGroup = -1;
-    this.activeSubgroupIndex = 0;
+    { this.activeSubgroupIndex = 0; this.focusedKind = null; }
     this.writeSelectionView();
   }
 
@@ -100,7 +103,7 @@ export class SelectionController {
     for (let eid = MAX_LIVE_ENTITIES; eid < MAX_ENTITIES; eid++) if (selected[eid] === 1) eids.push(eid);
     this.selection = this.captureRefs(eids);
     this.lastActiveGroup = -1;
-    if (resetSubgroup) this.activeSubgroupIndex = 0;
+    if (resetSubgroup) { this.activeSubgroupIndex = 0; this.focusedKind = null; }
     this.writeSelectionView();
   }
 
@@ -175,7 +178,7 @@ export class SelectionController {
     const chosen = filter ? ids.filter((eid) => unitType[eid] === filter.type) : ids;
     this.selection = this.captureRefs(chosen);
     this.lastActiveGroup = index;
-    this.activeSubgroupIndex = 0;
+    { this.activeSubgroupIndex = 0; this.focusedKind = null; }
     this.writeSelectionView();
     if (center) this.centerOn(chosen);
   }
@@ -211,6 +214,13 @@ export class SelectionController {
   }
 
   getActiveSubgroupIndex(): number {
+    // Every change of focus sets the index; the kind holds it in place when groups come and go
+    if (this.focusedKind !== null) {
+      const groups = subgroupsOf(this.world, this.getCommandableEntityIds(this.focusOwner));
+      const at = groups.findIndex((group) => kindOf(this.world, group.ids[0]) === this.focusedKind);
+      if (at >= 0) this.activeSubgroupIndex = at;
+      else this.focusedKind = null;
+    }
     return this.activeSubgroupIndex;
   }
 
@@ -223,12 +233,16 @@ export class SelectionController {
   getActiveSubgroupType(playerFaction: Faction): number {
     const groups = this.getSubgroups(playerFaction);
     if (groups.length <= 1) return -1;
-    return groups[this.activeSubgroupIndex % groups.length].type;
+    this.focusOwner = playerFaction;
+    return groups[this.getActiveSubgroupIndex() % groups.length].type;
   }
 
   cycleSubgroup(playerFaction: Faction, direction: 1 | -1): void {
-    const count = this.getSubgroups(playerFaction).length;
-    this.activeSubgroupIndex = count <= 1 ? 0 : (this.activeSubgroupIndex + direction + count) % count;
+    this.focusOwner = playerFaction;
+    const groups = this.getSubgroups(playerFaction);
+    const count = groups.length;
+    this.activeSubgroupIndex = count <= 1 ? 0 : (this.getActiveSubgroupIndex() + direction + count) % count;
+    this.focusedKind = count <= 1 ? null : kindOf(this.world, groups[this.activeSubgroupIndex].ids[0]);
   }
 
   getCameraCenterRequest(): CameraCenterRequest {

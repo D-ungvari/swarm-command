@@ -1,7 +1,7 @@
 import { ArmorClass, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
   armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, mindHome, morphTarget, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
-  unitType, velX, velY, workerState,
+  unitType, velX, velY, WORKER, workerCarrying, workerState,
 } from '../ecs/components';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { giveOrder } from '../simulation/AiOrders';
@@ -14,6 +14,7 @@ import { activateUnitOrder, finishActiveOrder, issueSemanticOrder, unitOrders } 
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
 import { passengersOf, unloadNext } from './CargoSystem';
 import { assignDropOff } from './DropOff';
+import { returnCargo } from './GatherSystem';
 
 /** A follower looks this often where its unit has gone. */
 const FOLLOW_TICKS = 12;
@@ -30,6 +31,21 @@ export function repairable(world: World, eid: number, side: number): boolean {
   return hasComponents(world, eid, UNIT_TYPE) && (armorClass[eid] & ArmorClass.Mechanical) !== 0;
 }
 export const canRepair = (eid: number): boolean => unitType[eid] === UnitType.SCV || unitType[eid] === UnitType.MULE;
+
+/** Send loaded workers to the closest town hall; they go back to mining there afterwards. */
+export function bringHome(world: World, units: readonly number[], map: MapData): Array<{ eid: number; sent: boolean }> {
+  return units.map((eid) => {
+    if (!hasComponents(world, eid, WORKER) || workerCarrying[eid] <= 0) return { eid, sent: false };
+    cancelWorkerActivity(world, eid);
+    releaseBuilderAssignment(world, eid);
+    unitOrders(world).clear(eid);
+    targetEntity[eid] = -1;
+    returnCargo(world, eid, map);
+    const sent = workerState[eid] === WorkerState.ReturningToBase;
+    commandMode[eid] = sent ? CommandMode.Gather : CommandMode.Idle;
+    return { eid, sent };
+  });
+}
 
 /** Send a worker to mine a patch or a gas building. */
 export function gatherFrom(world: World, worker: number, target: number, map: MapData): void {
@@ -116,6 +132,10 @@ export function runQueuedOrder(world: World, eid: number, map: MapData, gameTime
       if (target > 0) gatherFrom(world, eid, target, map); else next(world, eid, map, gameTime);
       return true;
     }
+    case 'Return':
+      // With nothing in its arms it goes on to what comes next
+      if (!bringHome(world, [eid], map)[0].sent) next(world, eid, map, gameTime);
+      return true;
     case 'Repair': {
       if (workerState[eid] === WorkerState.Repairing) return true;
       const target = resolveEntityRef(world, order.target);

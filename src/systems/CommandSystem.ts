@@ -27,7 +27,7 @@ import { cancelEgg, cancelLastProduction, enqueueProduction, hasLarvaFor, hasQue
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
-import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
+import { findAttackTargetAt, findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { riseFrom, sinkInto, siteCentre } from '../map/Footprint';
@@ -49,7 +49,7 @@ import { abilityStructure, abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
 import { explode } from './CombatSystem';
-import { canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
+import { bringHome, canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
 import { RALLY_UNITS, RALLY_WORKERS, rallies, setRally } from './Rally';
 import { returnCargo } from './GatherSystem';
 import { cancelMorph, morphUnits, rallyCocoons, withoutCocoons } from './MorphSystem';
@@ -133,15 +133,24 @@ export function commandSystem(
         if (cmd.units) {
           for (const eid of cmd.units) {
             if (standsStill(world, eid)) continue;
-            const queued = issueSemanticOrder(world, eid, 'HoldPosition', posX[eid], posY[eid], false);
+            const queued = issueSemanticOrder(world, eid, 'HoldPosition', posX[eid], posY[eid], cmd.shiftHeld ?? false);
             if (queued.activated) holdUnits(world, [eid]);
           }
         }
         break;
 
-      case CommandType.ReturnCargo:
-        if (!bringHome(world, cmd.units ?? [], map).some(({ sent }) => sent)) effect = effectRejected('invalid-state');
+      case CommandType.ReturnCargo: {
+        let units = cmd.units ?? [];
+        if (cmd.shiftHeld) {
+          // Behind what a worker has to do already
+          const later = units.filter((eid) => unitOrders(world).count(eid) > 0 && canAppendOrder(world, eid));
+          for (const eid of later) issueSemanticOrder(world, eid, 'Return', posX[eid], posY[eid], true);
+          units = units.filter((eid) => !later.includes(eid));
+          if (units.length === 0) break;
+        }
+        if (!bringHome(world, units, map).some(({ sent }) => sent)) effect = effectRejected('invalid-state');
         break;
+      }
 
       case CommandType.Patrol: {
         const units = cmd.units ?? [];
@@ -464,9 +473,10 @@ export function commandSystem(
       case CommandType.AttackMove: {
         if (!cmd.units?.length) break;
         // Check if clicking on an enemy
-        const enemy = cmd.targetEid !== undefined
-          ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, (eid) => faction[eid] !== playerFaction && faction[eid] !== 0)
-          : findEnemyAt(world, cmd.wx!, cmd.wy!, playerFaction);
+        const attackable = (eid: number): boolean => cmd.forced === true || (faction[eid] !== playerFaction && (faction[eid] !== 0 || buildingType[eid] === BuildingType.Rock));
+        const enemy = cmd.pointOnly ? 0 : cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, attackable)
+          : findAttackTargetAt(world, cmd.wx!, cmd.wy!, playerFaction);
         const units = focusStructures(world, cmd.units, enemy);
         const crawlers = cmd.units.filter((eid) => takesMoves(eid) && !MOBILE_FORMS[buildingType[eid]]?.air);
         if (!issuePathCommand(world, crawlers, cmd.wx!, cmd.wy!, map, CommandMode.Move, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
@@ -555,7 +565,7 @@ export function commandSystem(
             const patch = patches[wi % patches.length];
             mineAt(world, eid, patch, map, cmd.shiftHeld ?? false);
           }
-          if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
+          if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
           if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44bbff, gameTime);
           break;
         }
@@ -581,7 +591,7 @@ export function commandSystem(
             if (buildState[refinery] === BuildState.UnderConstruction && resolveOrderRelationship(world, 'builder', refinery) === eid) continue;
             mineAt(world, eid, refinery, map, cmd.shiftHeld ?? false);
           }
-          if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
+          if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
           if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44ff66, gameTime);
           break;
         }
@@ -912,21 +922,6 @@ function runWorkerTasks(world: World, map: MapData): void {
       if (target !== null && resourceRemaining[target] > 0) gatherFrom(world, worker, target, map);
     }
   }
-}
-
-/** Send loaded workers to the closest town hall; they go back to mining there afterwards. */
-function bringHome(world: World, units: readonly number[], map: MapData): Array<{ eid: number; sent: boolean }> {
-  return units.map((eid) => {
-    if (!hasComponents(world, eid, WORKER) || workerCarrying[eid] <= 0) return { eid, sent: false };
-    cancelWorkerActivity(world, eid);
-    releaseBuilderAssignment(world, eid);
-    unitOrders(world).clear(eid);
-    targetEntity[eid] = -1;
-    returnCargo(world, eid, map);
-    const sent = workerState[eid] === WorkerState.ReturningToBase;
-    commandMode[eid] = sent ? CommandMode.Gather : CommandMode.Idle;
-    return { eid, sent };
-  });
 }
 
 /** Send a worker mining, with Shift after what it has to do already. */

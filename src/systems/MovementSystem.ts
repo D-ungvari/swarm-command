@@ -328,7 +328,9 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
             continue;
           }
         }
-        if (commandMode[eid] === CommandMode.Patrol && map) {
+        if (commandMode[eid] === CommandMode.Patrol && map && unitOrders(world).patrolOn(eid, patrolOriginX[eid], patrolOriginY[eid])) {
+          activateOrderRoute(world, eid, map);
+        } else if (commandMode[eid] === CommandMode.Patrol && map) {
           // Swap endpoints: use waypoint destination (not current pos) to prevent drift
           const newTargetX = patrolOriginX[eid];
           const newTargetY = patrolOriginY[eid];

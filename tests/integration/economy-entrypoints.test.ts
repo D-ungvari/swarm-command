@@ -48,7 +48,7 @@ describe('revival integration: economy entrypoints', () => {
     if (!commands.every(isCommandEnvelope)) return;
     expect(commands.map((command) => command.action)).toEqual([
       { type: CommandType.Move, wx: 1200, wy: 800 },
-      { type: CommandType.AttackMove, wx: 1400, wy: 900, shiftHeld: true },
+      { type: CommandType.AttackMove, wx: 1400, wy: 900, shiftHeld: true, pointOnly: true },
     ]);
     expect(commands.map((command) => command.actors.map((actor) => actor.id))).toEqual([[first], [second]]);
     // Shift keeps the order armed for the next click; a plain click puts it away

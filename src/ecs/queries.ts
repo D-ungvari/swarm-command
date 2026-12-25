@@ -3,7 +3,7 @@ import {
   POSITION, SELECTABLE, RENDERABLE, HEALTH, RESOURCE, BUILDING, UNIT_TYPE, WORKER, workerState, workerTargetEid, posX, posY, renderWidth, renderHeight, faction,
   hpCurrent, resourceRemaining, resourceType, workerCountOnResource, buildingType, buildState, isAir, canTargetGround, canTargetAir, unitType,
 } from './components';
-import { type Faction, ResourceType, BuildingType, countsAs, isCommandCenter, BuildState, MAX_ENTITIES, WorkerState, UnitType } from '../constants';
+import { type Faction, ResourceType, BuildingType, countsAs, isCommandCenter, BuildState, MAX_ENTITIES, WorkerState, UnitType, TILE_SIZE } from '../constants';
 import { spatialHash } from './SpatialHash';
 import { MAX_BODY_REACH } from '../data/bodies';
 import { canAimAt } from '../systems/FogSystem';
@@ -68,6 +68,17 @@ export function findEnemyAt(world: World, wx: number, wy: number, myFaction: Fac
   }
 
   return closestEid;
+}
+
+/** What an attack order clicked at a place is meant for: an enemy, or else rocks in the way. */
+export function findAttackTargetAt(world: World, wx: number, wy: number, myFaction: Faction): number {
+  const enemy = findEnemyAt(world, wx, wy, myFaction);
+  if (enemy > 0) return enemy;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (hasComponents(world, eid, BUILDING) && buildingType[eid] === BuildingType.Rock && hpCurrent[eid] > 0
+      && Math.abs(posX[eid] - wx) <= TILE_SIZE / 2 && Math.abs(posY[eid] - wy) <= TILE_SIZE / 2) return eid;
+  }
+  return 0;
 }
 
 /**

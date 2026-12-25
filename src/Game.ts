@@ -58,7 +58,6 @@ import { ObserverPanel, OBSERVER_SPEEDS, type ObserverSetup, type Sight } from '
 import { TROUBLE_TEXT, Watchdog } from './observer/Watchdog';
 import { addAI, aiSystem, hasConceded, initAI, getAIState } from './systems/AISystem';
 import { fogSystem, isTileVisible, resetFogSystem } from './systems/FogSystem';
-import { eggsSystem } from './systems/Eggs';
 import { creepSeen, memorySystem } from './systems/Memory';
 import { radarSystem } from './systems/Radar';
 import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
@@ -1132,8 +1131,7 @@ export class Game {
         }
       },
     });
-    // After production, so what has just hatched takes its egg's place
-    const laid = eggsSystem(this.world, this.observer ? Faction.None : this.playerFaction);
+    const laid = this.observer ? [] : this.simulation!.laidEggs.filter((eid) => faction[eid] === this.playerFaction);
     if (laid.length > 0) this.inputProcessor.eggsLaid(laid);
     this.flushCommandFeedback();
     this.flushSimulationEvents();

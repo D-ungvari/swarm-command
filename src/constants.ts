@@ -8,10 +8,10 @@ export const MAP_HEIGHT = MAP_ROWS * TILE_SIZE;
 // ── ECS ──
 /** Length of every component array. */
 export const MAX_ENTITIES = 4352;
-/** Ids from here on are the viewer's eggs (systems/Eggs.ts). */
-export const FIRST_EGG = 4096;
+/** End of the ids of remembered structures. */
+export const MEMORY_END = 4096;
 /** Ids from here on are not entities but structures that the player remembers (systems/Memory.ts). */
-export const MAX_LIVE_ENTITIES = FIRST_EGG - 400;
+export const MAX_LIVE_ENTITIES = MEMORY_END - 400;
 
 // ── Timing ──
 export const TICKS_PER_SECOND = 60;

@@ -1,3 +1,4 @@
+import { isEgg, loseEgg } from './Eggs';
 import { isBunker, unloadAll } from './CargoSystem';
 import { isOverlord, UnitType } from '../constants';
 import { type World, hasComponentsIncludingDead, entityExists } from '../ecs/world';
@@ -89,6 +90,7 @@ export function deathSystem(
     // --- Pass 1: Start death animation for newly-dead entities ---
     if (deathTime[eid] === 0) {
       deathTime[eid] = gameTime;
+      if (isEgg(eid)) loseEgg(eid);
       if (map && hasComponentsIncludingDead(world, eid, BUILDING)) giveBackGround(world, eid, map);
 
       // A bunker falls apart around its garrison, which walks away

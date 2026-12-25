@@ -288,3 +288,4 @@ src/
 | Harvester counts over town halls and gas buildings | Done |
 | Fidelity audit: controls and macro | Done |
 | Fidelity audit: abilities and combat | Done |
+| Attackable cocoons | Done |

@@ -1,4 +1,4 @@
-import { Faction, FIRST_EGG, MAP_COLS, MAP_ROWS, MAX_ENTITIES, MAX_LIVE_ENTITIES } from '../constants';
+import { Faction, MEMORY_END, MAP_COLS, MAP_ROWS, MAX_ENTITIES, MAX_LIVE_ENTITIES } from '../constants';
 import {
   addonPending, addonType, armorClass, atkCooldown, atkDamage, atkRange, atkSplash, baseArmor, bodyRadius, bonusDmg, bonusVsTag, BUILDING,
   buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, depotLowered, detectionRange, faction, HEALTH, hpCurrent, hpMax, isAir, isDetector, mobility,
@@ -44,7 +44,7 @@ let epoch = -1;
 let known: World | null = null;
 let eyes = -1;
 
-export const isMemory = (eid: number): boolean => eid >= MAX_LIVE_ENTITIES && eid < FIRST_EGG;
+export const isMemory = (eid: number): boolean => eid >= MAX_LIVE_ENTITIES && eid < MEMORY_END;
 
 /** Whether the viewer has this structure before its eyes. */
 export const structureShown = (world: World, eid: number): boolean => shown[eid] !== 0 && shown[eid] === world.generation[eid] && memoryFor[eid] === 0;
@@ -52,7 +52,7 @@ export const structureShown = (world: World, eid: number): boolean => shown[eid]
 function forgetEverything(world: World): void {
   if (known) for (const id of memories) known.allocated[id] = known.alive[id] = known.mask[id] = 0;
   memories.length = free.length = 0;
-  for (let id = FIRST_EGG - 1; id >= MAX_LIVE_ENTITIES; id--) { free.push(id); selected[id] = 0; }
+  for (let id = MEMORY_END - 1; id >= MAX_LIVE_ENTITIES; id--) { free.push(id); selected[id] = 0; }
   creepSeen.fill(0);
   shown.fill(0);
   fresh.fill(0);

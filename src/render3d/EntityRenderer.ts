@@ -23,13 +23,13 @@ import {
   depotLowered, energy, expiresAt, faction, HEALTH, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, kd8LandTime, labResearch, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
   POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal,
   prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, siegeTransitionEnd, snipeEnd, stimEndTime, targetEntity, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
-  workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE,
+  workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE, eggHome, eggSpot,
 } from '../ecs/components';
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
 import { tumorReady } from '../systems/CreepTumorSystem';
 import { inSight, isTileVisible } from '../systems/FogSystem';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
-import { broodSpot } from '../systems/Eggs';
+import { broodSpot, forEachEgg } from '../systems/Eggs';
 import { memories, memoryOf, seenAt } from '../systems/Memory';
 import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
@@ -924,27 +924,31 @@ export class EntityRenderer implements Casters {
   private drawBrood(ctx: FrameContext, eid: number, x: number, z: number): void {
     const larva = propModel('larva');
     const egg = propModel('egg');
+    // Eggs keep the places they were laid in; larvae fill the ones left
+    const taken = new Set<number>();
+    forEachEgg(ctx.world, (id) => {
+      if (eggHome[id] !== eid) return;
+      taken.add(eggSpot[id]);
+      if (!egg) return;
+      const ex = posX[id] / TILE_SIZE;
+      const ez = posY[id] / TILE_SIZE;
+      const s = this.resetState(ctx.time, eid + eggSpot[id] * 11);
+      s.busy = prodTimeTotal[id] > 0 ? 1 - Math.max(0, prodProgress[id]) / prodTimeTotal[id] : 0;
+      const ey = this.field.heightAt(ex, ez);
+      this.models.add(egg, s, ex, ey, ez, eggSpot[id] * 0.7, this.resetLook(faction[id]));
+      // Drawn like any other entity: it can be picked, and wears a ring and a health bar
+      this.x[id] = ex; this.y[id] = ey; this.z[id] = ez;
+      this.height[id] = egg.meta.height;
+      this.radius[id] = egg.meta.radius;
+      this.drawn[id] = 1;
+      this.decals.contact(ex, ez, 0.4, 0.8);
+    });
     let slot = 0;
     const place = (): { x: number; z: number } => {
+      while (taken.has(slot)) slot++;
       const at = broodSpot(slot++);
       return { x: x + at.x, z: z + at.z };
     };
-    if (egg) {
-      const count = Math.min(PROD_QUEUE_MAX, prodQueueLen[eid]);
-      const drawEgg = (remaining: number, total: number): void => {
-        const at = place();
-        const s = this.resetState(ctx.time, eid + slot * 11);
-        s.busy = total > 0 ? 1 - Math.max(0, remaining) / total : 0;
-        const y = this.field.heightAt(at.x, at.z);
-        this.models.add(egg, s, at.x, y, at.z, slot * 0.7, this.resetLook(faction[eid]));
-        this.decals.contact(at.x, at.z, 0.4, 0.8);
-      };
-      if (prodUnitType[eid] > 0) drawEgg(prodProgress[eid], prodTimeTotal[eid]);
-      for (let i = 0; i < count; i++) {
-        const q = eid * PROD_QUEUE_MAX + i;
-        if (prodQueue[q] > 0 && prodQueueTimeTotal[q] > 0) drawEgg(prodQueueProgress[q], prodQueueTimeTotal[q]);
-      }
-    }
     if (larva) {
       const count = Math.min(19, larvaCount[eid]);
       for (let i = 0; i < count; i++) {

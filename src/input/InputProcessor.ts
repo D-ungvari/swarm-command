@@ -19,7 +19,8 @@ import {
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
-import { eggHome, eggSerial, isEgg } from '../systems/Eggs';
+import { isEgg } from '../systems/Eggs';
+import { eggHome, eggSerial } from '../ecs/components';
 import { isMemory } from '../systems/Memory';
 import { findEntitiesInBox, findEntityAt } from '../systems/SelectionSystem';
 import { getSelectionController } from './SelectionController';

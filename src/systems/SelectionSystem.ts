@@ -12,7 +12,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { kindOf } from '../input/Subgroups';
 import { getSelectionController, type SelectionController } from '../input/SelectionController';
 import { isTileVisible } from './FogSystem';
-import { eggs, isEgg } from './Eggs';
+import { forEachEgg, isEgg } from './Eggs';
 import { isMemory } from './Memory';
 
 // Session state lives in the world-owned SelectionController.
@@ -193,6 +193,7 @@ export function findEntitiesInBox(
     let halfWidth = 0;
     let halfHeight = 0;
     let at: { x: number; y: number };
+    if (isEgg(eid)) continue;
     if (view.entityScreenBounds) {
       const bounds = view.entityScreenBounds(eid);
       if (!bounds) continue;
@@ -206,22 +207,23 @@ export function findEntitiesInBox(
   }
   // Eggs come with the box only when it holds no unit, and before any structure
   if (units.length === 0) {
-    for (const id of eggs) {
+    forEachEgg(world, (id) => {
       const at = view.toScreen(posX[id], posY[id]);
       if (faction[id] === playerFaction && at.x >= left && at.x <= right && at.y >= top && at.y <= bottom) units.push(id);
-    }
+    });
   }
   return units.length > 0 ? units : structures;
 }
 
-function eggAt(view: CameraView, screenX: number, screenY: number, reach: number): number {
+function eggAt(world: World, view: CameraView, screenX: number, screenY: number, reach: number, playerFaction: Faction): number {
   let best = 0;
   let nearest = reach;
-  for (const id of eggs) {
+  forEachEgg(world, (id) => {
+    if (faction[id] !== playerFaction && !isTileVisible(posX[id], posY[id])) return;
     const at = view.toScreen(posX[id], posY[id]);
     const distance = Math.hypot(at.x - screenX, at.y - screenY);
     if (distance < nearest) { best = id; nearest = distance; }
-  }
+  });
   return best;
 }
 
@@ -235,9 +237,9 @@ export function findEntityAt(
     const hit = view.pickEntity(screenX, screenY, 5 + extraTolerance, allowed);
     // An egg lies small beside its hatchery: a press on it beats the structure behind, never a unit
     if (hit > 0 && !hasComponents(world, hit, BUILDING)) return hit;
-    return eggAt(view, screenX, screenY, 16 + extraTolerance) || hit;
+    return eggAt(world, view, screenX, screenY, 16 + extraTolerance, playerFaction) || hit;
   }
-  const egg = eggAt(view, screenX, screenY, 16 + extraTolerance);
+  const egg = eggAt(world, view, screenX, screenY, 16 + extraTolerance, playerFaction);
   if (egg > 0) return egg;
   const at = view.toWorld(screenX, screenY);
   // Without a renderer: nearest footprint on the ground, units before structures

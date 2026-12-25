@@ -1,3 +1,4 @@
+import { eggsSystem } from '../systems/Eggs';
 import { specialistSystem } from '../systems/SpecialistSystem';
 import { salvageSystem, unloadSystem } from '../systems/CargoSystem';
 import type { CameraView } from '../input/CameraView';
@@ -83,6 +84,8 @@ export class Simulation {
   readonly events: SimulationEventSink;
   readonly commandGateway: CommandGateway;
   lastCommandResults: CommandExecutionResult[] = [];
+  /** Eggs laid in the last step, for whoever shows them. */
+  laidEggs: number[] = [];
   private tick = 0;
 
   constructor(readonly context: SimulationContext) {
@@ -141,6 +144,7 @@ export class Simulation {
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     buildSystem(world, dt, resources, gameTime, map, input.spawnBuilding, tickEvents);
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
+    this.laidEggs = eggsSystem(world);
     upgradeSystem(world, dt, resources);
     mobileStructureSystem(world, dt, gameTime, map, tickEvents);
     rallySystem(world);

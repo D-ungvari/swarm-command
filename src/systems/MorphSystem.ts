@@ -1,3 +1,4 @@
+import { isEgg } from './Eggs';
 import { ArmorClass, CommandMode, Faction, MORPH_DEFS, morphsFrom, TILE_SIZE, type MorphDef, type UnitType } from '../constants';
 import { COCOONS, MORPH_REFUND } from '../data/cocoons';
 import { UNIT_DEFS } from '../data/units';
@@ -104,7 +105,8 @@ function unwrap(eid: number, type: number, heals: boolean, res: PlayerResources 
 
 /** Turn a cocoon back into what went in, for most of the price. */
 export function cancelMorph(world: World, eid: number, resources: Record<number, PlayerResources>): boolean {
-  if (!inCocoon(eid) || hpCurrent[eid] <= 0 || hasComponents(world, eid, BUILDING)) return false;
+  // An egg is cancelled at its hatchery, by the number of its order
+  if (!inCocoon(eid) || isEgg(eid) || hpCurrent[eid] <= 0 || hasComponents(world, eid, BUILDING)) return false;
   const def = MORPH_DEFS.find(({ to }) => to === morphTarget[eid])!;
   const res = resources[faction[eid]];
   if (res) {

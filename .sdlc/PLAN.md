@@ -92,6 +92,10 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Zerg AI economy: Drones ahead of the army, Extractors tied to the Drone count
 - [x] Interface overhaul: shared fonts and tokens, size that follows the window, console frame per race, explained tooltips, production slots, idle and army buttons, pause menu, options, map previews, drill grid, new loading and end screens
 
+- [x] Main menu redrawn over a recorded battle
+- [x] The mouse stays in the match until the menu opens
+- [ ] Merge `master-0ubde1` into `master`
+
 ## What's Built (Shipped)
 
 ### Core Engine

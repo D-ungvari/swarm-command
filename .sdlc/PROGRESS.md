@@ -389,3 +389,9 @@ The computer sent its repair crew with a right click, which on a Refinery means 
 ## Replays of an older version are not played
 
 A replay holds only commands, so under changed rules it played out as another match. The build stamps a hash of the rule sources into it (`vite.config.ts`, `playsAlike`), and the menu says when the saved match is from an older version. `Game.ts` is not in the hash.
+
+## Main menu and held mouse
+
+The menu plays an 11 s recorded battle (`tools/menu-clip.mjs`, staged as `battle=menu` in `render3d/viewer/battle.ts`); it stands still under reduced motion and stops when a match starts. The loop's end dissolves into its beginning over one second.
+A match locks the pointer and draws its own cursor (`input/CursorCapture.ts`), handing events to what lies under it; pause, end screens and the hotkey list give it back, and a lock the browser takes away opens the menu. Not for spectating or touch. Tested with real X input in Chromium only.
+The unfinished patches in `.sdlc/model-wip/` were superseded by the later model batches and are removed (in git history).

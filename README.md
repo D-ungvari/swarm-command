@@ -1,6 +1,6 @@
 # Swarm Command
 
-A browser RTS for practising StarCraft II mechanics: build orders, control groups, camera saves and army control. No install.
+A Terran vs Zerg RTS in the browser, built for practising StarCraft II mechanics: build orders, control groups, camera saves and army control. No install.
 
 **[Play now](https://d-ungvari.github.io/swarm-command/)**
 
@@ -8,37 +8,62 @@ A browser RTS for practising StarCraft II mechanics: build orders, control group
 
 ![Terran and Zerg armies fighting, rendered in the game](public/menu.webp)
 
-## Features
+Made for a desktop browser with a mouse and keyboard, and WebGL2.
 
-- 3D world and animated units, all built in code with original designs
-- Matches against an AI that starts even with you, expands and techs up, at 4 difficulty levels on 6 maps
-- The enemy plays a different build every match, drawn at random from 10 openings and 9 later armies, or the one you pick to practise against
-- Build order coach with three openings for each race, and a report on macro, control groups and camera use after it
-- 11 practice drills, one of them for control groups and saved views
-- Standard or Grid hotkeys, or your own StarCraft II layout: import a `.SC2Hotkeys` file under Options
-- Control groups on 1 to 0, eight saved views on F5 to F8 and Shift + F5 to F8 (Ctrl saves), Tab subgroups, Shift queues (hold Shift to line up structures; each waits as a green outline). F11 lists them all
-- Watch AI vs AI: follow a computer match with a free camera, up to 8x speed, and a list of units that seem confused
-- Unit stats, costs, build times and abilities follow StarCraft 2 (patch 5.0.17), and a test holds them there
+## Practise
 
-## Architecture
+- **Build order coach** with three openings for each race, and a report after the match on macro, control groups and camera use
+- **11 drills** for one skill at a time, including control groups and saved views
+- **Matches against the AI** at 4 difficulty levels on 6 maps. All levels play by the same rules, with the same income and sight as you
+- **Pick what you practise against:** 10 enemy openings and 9 later armies, or a random build every match
+- **Watch AI vs AI:** follow two computer players with a free camera, up to 8x speed, with a list of units that seem confused
+- **Replays** of your last saved match
 
-Hand-rolled ECS with TypedArrays and bitmask queries. The simulation runs headless at a fixed 60 ticks per second and emits events; a Three.js view draws them with instanced models. The HUD is plain DOM.
+## Plays like StarCraft II
 
-## Run Locally
+- Unit stats, costs, build times, abilities and upgrades follow patch 5.0.17, and tests hold the numbers there
+- Control groups on 1 to 0, eight saved views on F5 to F8 and Shift + F5 to F8 (Ctrl saves), Tab subgroups, Shift queues
+- Standard or Grid hotkeys, or your own layout: import a `.SC2Hotkeys` file under Options
+- The mouse stays inside the match, so the screen edge always scrolls
+
+| Key | |
+| --- | --- |
+| F10 | Menu: pause, options, leave. Gives the mouse back |
+| F11 | List of every hotkey |
+| Esc | Cancel an order or close a menu. While the mouse is held, the browser uses it to free the mouse, which opens the menu |
+
+In full screen (under Options), Chrome and Edge give Esc and Ctrl + number to the game.
+
+## Original art and sound
+
+Every unit and structure is modelled and animated in code. Sound effects are synthesised by the scripts in `tools/audio` and then edited by ear; voice lines are spoken by the open-weight [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices. All designs are original; no Blizzard assets are used.
+
+## Develop
+
+Needs Node 22.
 
 ```bash
 npm install
-npm run dev      # http://localhost:3000
+npm run dev        # http://localhost:3000
 npm test
-npm run build    # production build
+npm run build      # type check and production build
+npm run observe -- 0:21 3:24:zerg --minutes 20 --level 2   # computer against computer, no screen
 ```
 
-## Tech
+TypeScript (strict), Three.js, Vite and Vitest. A hand-rolled ECS over TypedArrays, with its own A* pathfinder. The simulation runs headless at a fixed 60 ticks per second and emits events; the Three.js view draws them with instanced models. The HUD is plain DOM.
 
-TypeScript (strict) · Three.js · Vite · Vitest · custom ECS · A* pathfinding
+| Folder | |
+| --- | --- |
+| `src/simulation`, `src/systems` | Game rules, including the computer player |
+| `src/data` | Unit, building and upgrade numbers |
+| `src/render3d` | Models, animation, terrain and effects |
+| `src/input`, `src/ui` | Controls and HUD |
+| `tools` | Computer matches, screenshots, the menu clip, audio |
+
+`CLAUDE.md` describes the patterns the code follows. A push to `master` tests, builds and publishes the game to GitHub Pages.
 
 ## License
 
 MIT
 
-Fan project, not affiliated with Blizzard Entertainment. No Blizzard assets are used.
+Fan project, not affiliated with Blizzard Entertainment.

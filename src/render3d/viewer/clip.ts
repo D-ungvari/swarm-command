@@ -1,13 +1,13 @@
 import type { BufferAttribute, InstancedBufferAttribute } from 'three';
-import { CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UpgradeType } from '../../constants';
-import { hpCurrent, resetComponents, vanished } from '../../ecs/components';
+import { CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../constants';
+import { hpCurrent, resetComponents, unitType, vanished } from '../../ecs/components';
 import { createWorld } from '../../ecs/world';
 import type { CameraView } from '../../input/CameraView';
 import { generateMap, type MapType } from '../../map/MapData';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../simulation/Orders';
 import { Simulation } from '../../simulation/Simulation';
 import { Spawner } from '../../simulation/Spawner';
-import { issuePathCommand } from '../../systems/CommandSystem';
+import { issuePathCommand, toggleSiegeMode } from '../../systems/CommandSystem';
 import type { PlayerResources } from '../../types';
 import { unitRadius } from '../../data/bodies';
 import { UNIT_DEFS } from '../../data/units';
@@ -20,6 +20,7 @@ import { openGround } from './openGround';
  * Two armies attack each other by the real rules, one frame at a time, for `tools/film-clip.mjs`. URL parameters:
  *   clip     left army,right army such as unit:2*8,unit:11*16; mix kinds with +: unit:2*8+unit:3*2,unit:11*16
  *   apart    tiles between the front lines (default 9)
+ *   siege    1 = Siege Tanks dig in where they stand and stay there
  *   fps      pictures per second (default 30)
  *   fov      opening of the camera in degrees; smaller is closer (default 20)
  *   map      0..7 (default 6, a flat field)        quality  low | medium | high (default) | ultra
@@ -58,7 +59,9 @@ const lines = armies.map((army, side) => {
   return army.map((type, i) => spawner.spawnUnitAt(type, owners[side],
     middle.x + sign * (front + Math.floor(i / wide) * pitch), middle.y + ((i % wide) - (Math.min(wide, army.length) - 1) / 2) * pitch));
 });
-lines.forEach((line, side) => issuePathCommand(world, line, middle.x + (side === 0 ? front : -front), middle.y, map, CommandMode.AttackMove, false));
+const digsIn = (eid: number): boolean => number('siege', 0) === 1 && unitType[eid] === UnitType.SiegeTank;
+toggleSiegeMode(world, lines.flat().filter(digsIn), 0);
+lines.forEach((line, side) => issuePathCommand(world, line.filter((eid) => !digsIn(eid)), middle.x + (side === 0 ? front : -front), middle.y, map, CommandMode.AttackMove, false));
 
 const view = await WorldView.create(map, () => undefined, (params.get('quality') ?? 'high') as QualitySetting);
 view.stage.resize(innerWidth, innerHeight);
@@ -80,7 +83,7 @@ view.stage.render = (ms) => {
   drawStage(ms);
 };
 
-let time = 1;
+let time = 10; // Weapons count from 0 and are loaded by now
 const steps = Math.max(1, Math.round(60 / number('fps', 30)));
 const spawnUnit = (type: number, owner: number, x: number, y: number): number => spawner.spawnUnitAt(type, owner, x, y);
 const draw = (): void => view.render({ world, playerFaction: Faction.Terran, time, alpha: 1, dt: STEP, fogEnabled: false }, 16);

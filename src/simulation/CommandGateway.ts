@@ -1,6 +1,7 @@
 import { inTransit } from '../ecs/casting';
 import { isGasBuilding } from '../systems/Construction';
 import { adrift, takesMoves } from '../systems/MobileStructures';
+import { cocoonAnswers, inCocoon } from '../systems/MorphSystem';
 import { rooted } from '../systems/SpecialistSystem';
 import { canAimAt } from '../systems/FogSystem';
 import {
@@ -52,6 +53,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
   CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle, CommandType.Repair,
+  CommandType.Explode, CommandType.StructureAttack,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -68,6 +70,7 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
   CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle, CommandType.Repair,
+  CommandType.Explode, CommandType.StructureAttack,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
@@ -90,6 +93,7 @@ const ADRIFT_ANSWERS = new Set<number>([
 /** All that a burrowed unit answers to. Whether it can move is up to `rooted`. */
 const BURROWED_ANSWERS = new Set<number>([
   CommandType.Burrow, CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.Stop, CommandType.HoldPosition,
+  CommandType.Explode, CommandType.StructureAttack,
 ]);
 /** Orders that dug-in and deployed units ignore. */
 const ROOTED_REFUSES = new Set<number>([CommandType.Move, CommandType.AttackMove, CommandType.Patrol]);
@@ -126,6 +130,8 @@ const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.InterferenceMatrix, [UnitType.Raven]],
   [CommandType.AntiArmorMissile, [UnitType.Raven]],
   [CommandType.Repair, [UnitType.SCV, UnitType.MULE]],
+  [CommandType.Explode, [UnitType.Baneling]],
+  [CommandType.StructureAttack, [UnitType.Baneling]],
 ]);
 
 function createSessionId(): string {
@@ -425,7 +431,7 @@ export class CommandGateway {
       return produces !== undefined && Number.isInteger(slotIndex) && slotIndex >= 0 && slotIndex < produces.length;
     }
     if (commandType === CommandType.Cancel) {
-      return hasComponents(this.world, eid, BUILDING);
+      return hasComponents(this.world, eid, BUILDING) || inCocoon(eid);
     }
     if (commandType === CommandType.DepotLower) {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.SupplyDepot &&
@@ -457,6 +463,7 @@ export class CommandGateway {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.OrbitalCommand;
     }
     if (BUILDING_COMMANDS.has(commandType)) return hasComponents(this.world, eid, BUILDING);
+    if (inCocoon(eid)) return cocoonAnswers(eid, commandType);
     if (rooted(eid) && ROOTED_REFUSES.has(commandType)) return false;
     if (commandType === CommandType.Move) {
       if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;

@@ -1,7 +1,7 @@
 import { casting } from '../ecs/casting';
 import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
 import { isLevelled } from '../data/upgrades';
-import { buildProgress, siegeMode, stimEndTime } from '../ecs/components';
+import { bitesStructures, buildProgress, siegeMode, stimEndTime } from '../ecs/components';
 import { ArmorClass, SiegeMode } from '../constants';
 import { castRange } from './castRanges';
 import { burrowed, isAir, zoneState } from '../ecs/components';
@@ -76,6 +76,7 @@ function march(world: World, units: number[], x: number, y: number, by?: { x: nu
   if (units.length === 0) return;
   const goal = { x, y };
   for (const eid of units) brain.goals.set(eid, goal);
+  order(world, CommandType.StructureAttack, units.filter((eid) => unitType[eid] === UnitType.Baneling && bitesStructures[eid] === 0), { data: 1 });
   if (by) order(world, CommandType.AttackMove, units, { wx: by.x, wy: by.y });
   order(world, CommandType.AttackMove, units, { wx: x, wy: y, shiftHeld: by !== undefined });
 }
@@ -353,6 +354,9 @@ function aiQueueUnit(
       if (morphTarget[eid] !== 0 || brain.ordered.has(eid)) continue;
       reserve(res, morphDef.minerals, morphDef.gas);
       order(world, CommandType.Morph, [eid], { data: morphDef.to });
+      // What hatches keeps its number, but starts afresh with the army: a Baneling is no raider
+      brain.harassEids.delete(eid);
+      brain.goals.delete(eid);
       return true;
     }
     return false; // no source unit available

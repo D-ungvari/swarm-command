@@ -75,6 +75,7 @@ export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
   Lower: ['lower/supplydepot'], Raise: ['raise/supplydepotlowered'],
   'Spawn Larva': ['morphmorphalisk/queen'], Transfusion: ['transfusion/queen'], 'Creep Tumor': ['buildcreeptumor/queen', 'buildcreeptumorpropagate/creeptumorburrowed'],
   Burrow: ['burrowdown'], Unburrow: ['burrowup'], 'Spawn Locusts': ['voidswarmhostspawnlocust/swarmhostmp', 'swarmhost/swarmhostmp'], 'Corrosive Bile': ['ravagercorrosivebile/ravager'],
+  Explode: ['explode/baneling', 'explode/banelingburrowed'], 'Enable Structure Attack': ['enablebuildingattack/baneling'], 'Disable Structure Attack': ['disablebuildingattack/baneling'],
   'Fungal Growth': ['fungalgrowth/infestor'], 'Neural Parasite': ['neuralparasite/infestor'], 'Caustic Spray': ['causticspray/corruptor'], Abduct: ['faceembrace/viper'],
   'Blinding Cloud': ['blindingcloud/viper'], 'Parasitic Bomb': ['parasiticbomb/viper'], Consume: ['viperconsume/viper'],
   'Build Structure': ['terranbuild/scv', 'zergbuild/drone'], 'Build Advanced Structure': ['terranbuildadvanced/scv', 'zergbuildadvanced/drone'],

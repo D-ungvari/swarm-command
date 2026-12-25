@@ -8,11 +8,12 @@ import { expiresAt, mobility, mobilityUntil, tumorReadyAt } from '../../ecs/comp
 import './console.css';
 import { AddonType, ArmorClass, BuildState, Faction, isHatchType, Mobility, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
 import { BUILDING_DEFS } from '../../data/buildings';
+import { COCOONS } from '../../data/cocoons';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
 import {
   addonPending, addonProgress, addonTimeTotal, addonType, armorClass, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, burrowed,
-  cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, mindHome, moveSpeed, prodProgress, prodQueue,
+  cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, mindHome, morphProgress, morphTarget, morphTimeTotal, moveSpeed, prodProgress, prodQueue,
   PROD_QUEUE_MAX, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, RESOURCE,
   resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
 } from '../../ecs/components';
@@ -282,6 +283,7 @@ export class Console {
   private subjectOf(world: World, eid: number): Subject {
     if (hasComponents(world, eid, BUILDING)) return { kind: 'building', type: buildingType[eid] };
     if (hasComponents(world, eid, RESOURCE)) return { kind: 'prop', type: resourceType[eid] === ResourceType.Gas ? 'geyser' : 'minerals' };
+    if (morphTarget[eid] > 0) return { kind: 'prop', type: isAir[eid] === 1 ? 'airCocoon' : 'cocoon' };
     return { kind: 'unit', type: unitType[eid] };
   }
 
@@ -292,7 +294,7 @@ export class Console {
     const lead = focused?.ids[0] ?? ids[0] ?? 0;
     const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
     const inside = ids.length === 1 && faction[lead] === this.owner && mindHome[lead] === 0 ? passengersOf(world, lead) : [];
-    const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]}` : ''}`;
+    const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]},${unitType[lead]},${morphTarget[lead]}` : ids.map((eid) => unitType[eid] + 256 * morphTarget[eid]).join()}`;
     if (key !== this.bodyKey) {
       const sameUnits = this.bodyKey.split('|')[0] === ids.join();
       if (!sameUnits) this.page = 0;
@@ -346,7 +348,7 @@ export class Console {
     const main = el('div', 'sel-main', row);
     const def = structure ? undefined : UNIT_DEFS[unitType[eid]];
     const name = structure ? BUILDING_DEFS[buildingType[eid]]?.name ?? 'Structure' : resource ? (resourceType[eid] === ResourceType.Gas ? 'Geyser' : 'Mineral Field') : def?.name ?? 'Unit';
-    el('div', 'sel-name', main).textContent = name;
+    el('div', 'sel-name', main).textContent = COCOONS[morphTarget[eid]]?.name ?? name;
     const sub = el('div', 'sel-sub', main);
     if (resource) {
       const text = el('div', 'bar-text', main);
@@ -464,7 +466,7 @@ export class Console {
 
   private unitDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
     const type = unitType[eid];
-    const def = UNIT_DEFS[type];
+    if (morphTarget[eid] > 0) { this.cocoonDetails(eid, sub, row); return; }
     const line = this.statLines(row);
     this.live.push(() => {
       const kind = `${isAir[eid] === 1 ? 'Air' : 'Ground'}${tagNames(armorClass[eid])}`;
@@ -479,6 +481,22 @@ export class Console {
     if (cargoCapacity[eid] > 0 && faction[eid] === this.owner) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
     line('Kills', () => String(killCount[eid]));
     el('p', 'sel-text', row).textContent = UNIT_TEXT[type] ?? '';
+  }
+
+  /** A morph under way, shown like something in production. */
+  private cocoonDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
+    sub.textContent = `${isAir[eid] === 1 ? 'Air' : 'Ground'}${tagNames(armorClass[eid])}`;
+    const box = el('div', 'work', row);
+    const now = el('div', 'work-now', box);
+    el('b', '', now).textContent = `Morphing into ${UNIT_DEFS[morphTarget[eid]]?.name ?? 'another unit'}`;
+    const left = el('span', '', now);
+    const progress = el('i', '', el('div', 'bar work-bar', box));
+    el('p', 'sel-text', box).textContent = `Armor ${num(baseArmor[eid])}. Cancel gives the old unit back.`;
+    this.live.push(() => {
+      const seconds = `${Math.max(0, Math.ceil(morphProgress[eid]))} s`;
+      if (left.textContent !== seconds) left.textContent = seconds;
+      progress.style.width = `${Math.max(0, Math.min(1, 1 - morphProgress[eid] / morphTimeTotal[eid])) * 100}%`;
+    });
   }
 
   /** Who is inside a transport or Bunker, in place of the text. A click lets that one out. */

@@ -1,11 +1,13 @@
 import { AddonType, BuildingType, BuildState, Faction, morphsOf, NEXT_FORMS, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { castTimes } from '../data/castTimes';
 import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
 import { MOBILE_FORMS } from '../data/mobileStructures';
 import { abilityStructure, abilityUpgrade, isLevelled } from '../data/upgrades';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, burrowed, cargoCount, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { addonPending, addonType, buildState, burrowed, cargoCount, castAbility, castStage, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { CastStage } from '../ecs/casting';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { standing, type Standing } from '../systems/CasterChoice';
@@ -215,7 +217,11 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'V', label: 'Spawn Larva', glyph: 'larva', slot: 10, target: 'inject' }, { key: 'T', label: 'Transfusion', glyph: 'heal', slot: 11, target: 'transfuse' },
     { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 12, target: 'tumor' }, ...BURROW,
   ],
-  [UnitType.Drone]: BURROW, [UnitType.Zergling]: BURROW, [UnitType.Baneling]: BURROW, [UnitType.Roach]: BURROW, [UnitType.Hydralisk]: BURROW, [UnitType.Ultralisk]: BURROW,
+  [UnitType.Drone]: BURROW, [UnitType.Zergling]: BURROW, [UnitType.Baneling]: [
+    { key: 'X', label: 'Explode', glyph: 'explode', slot: 10, command: CommandType.Explode },
+    { key: 'F', label: 'Enable Structure Attack', glyph: 'acid', slot: 11, command: CommandType.StructureAttack, data: 1 },
+    { key: 'G', label: 'Disable Structure Attack', glyph: 'noacid', slot: 12, command: CommandType.StructureAttack, data: 2 }, ...BURROW,
+  ], [UnitType.Roach]: BURROW, [UnitType.Hydralisk]: BURROW, [UnitType.Ultralisk]: BURROW,
   [UnitType.WidowMine]: [
     { key: 'E', label: 'Activate Mine', glyph: 'burrow', slot: 10, command: CommandType.Burrow, data: 1 }, { key: 'D', label: 'Deactivate Mine', glyph: 'unburrow', slot: 11, command: CommandType.Burrow, data: 2 },
   ],
@@ -438,16 +444,26 @@ function buildCard(ctx: CardContext, page: 'build' | 'advanced'): CardButton[] {
   return card;
 }
 
+/** Units in their cocoons: nothing to do but wait, or to take it back. Those in the air can be sent about. */
+function cocoonCard(group: Subgroup): CardButton[] {
+  const cancel: CardButton = {
+    slot: 14, key: 'Escape', label: 'Cancel', text: 'Stop the morph. The old unit comes back out, with 75% of the price.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Cancel, actors: group.ids },
+  };
+  return isAir[group.ids[0]] === 1 ? [...orders(group.ids), cancel] : [cancel];
+}
+
+const orders = (everyone: number[]): CardButton[] => [
+  { slot: 0, key: key('M'), label: 'Move', icon: glyph('move'), action: { kind: 'target', target: 'move' } },
+  { slot: 1, key: key('S'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: everyone } },
+  { slot: 2, key: key('H'), label: 'Hold Position', icon: glyph('hold'), action: { kind: 'command', command: CommandType.HoldPosition, actors: everyone } },
+  { slot: 3, key: key('P'), label: 'Patrol', icon: glyph('patrol'), action: { kind: 'target', target: 'patrol' } },
+  { slot: 4, key: key('A'), label: 'Attack', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } },
+];
+
 function unitCard(ctx: CardContext): CardButton[] {
   const units = ctx.groups.filter((group) => !group.building);
   const everyone = [...units, ...ctx.groups.filter((group) => group.adrift)].flatMap((group) => group.ids);
-  const card: CardButton[] = [
-    { slot: 0, key: key('M'), label: 'Move', icon: glyph('move'), action: { kind: 'target', target: 'move' } },
-    { slot: 1, key: key('S'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: everyone } },
-    { slot: 2, key: key('H'), label: 'Hold Position', icon: glyph('hold'), action: { kind: 'command', command: CommandType.HoldPosition, actors: everyone } },
-    { slot: 3, key: key('P'), label: 'Patrol', icon: glyph('patrol'), action: { kind: 'target', target: 'patrol' } },
-    { slot: 4, key: key('A'), label: 'Attack', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } },
-  ];
+  const card = orders(everyone);
   const slots = new Set(card.map((button) => button.slot));
   const add = (button: CardButton): void => {
     let { slot } = button;
@@ -471,15 +487,17 @@ function unitCard(ctx: CardContext): CardButton[] {
     }
     if (canRepair(group.ids[0])) add({ slot: 12, key: key('R'), label: 'Repair', icon: glyph('repair'), action: { kind: 'target', target: 'repair' } });
   }
+  const channeling = group.ids.filter((eid) => castStage[eid] === CastStage.Channel && castTimes(castAbility[eid]).cancelable);
+  if (channeling.length > 0) add({ slot: 14, key: 'Escape', label: 'Cancel', text: 'Let go of the spell.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Stop, actors: channeling } });
   for (const ability of UNIT_ABILITIES[group.type] ?? []) {
-    const actors = units.filter((other) => UNIT_ABILITIES[other.type]?.some((a) => a.label === ability.label && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
+    const actors = units.filter((other) => !other.cocoon && UNIT_ABILITIES[other.type]?.some((a) => a.label === ability.label && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
     add({
       slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
       ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
       action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
     });
   }
-  for (const morph of morphsOf(group.type)) {
+  for (const morph of mindHome[group.ids[0]] !== 0 ? [] : morphsOf(group.type)) {
     add({
       slot: morphSlot(morph.to), ids: [MORPH_IDS[morph.to] ?? ''], key: key(MORPH_KEYS[morph.to] ?? 'E'), label: `Morph to ${UNIT_DEFS[morph.to]!.name}`, icon: { kind: 'unit', type: morph.to }, locked: requirement(ctx, morph.requires),
       minerals: morph.minerals, gas: morph.gas, time: morph.time, action: { kind: 'command', command: CommandType.Morph, data: morph.to, actors: group.ids.filter((eid) => cargoCount[eid] === 0) },
@@ -578,6 +596,7 @@ function cardButtons(ctx: CardContext): CardButton[] {
   if (ctx.page === 'targeting') return [{ slot: 14, key: 'Escape', label: 'Cancel', icon: glyph('cancel'), action: { kind: 'cancel' } }];
   if (ctx.page === 'larva') return larvaCard(ctx);
   if (ctx.page === 'build' || ctx.page === 'advanced') return buildCard(ctx, ctx.page);
+  if (ctx.groups[0].cocoon) return cocoonCard(ctx.groups[0]);
   if (ctx.groups[0].adrift) return roamingCard(ctx, ctx.groups[0]);
   return ctx.groups[0].building ? structureCard(ctx, ctx.groups[0]) : unitCard(ctx);
 }

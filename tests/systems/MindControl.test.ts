@@ -111,23 +111,17 @@ describe('A unit under Neural Parasite', () => {
     expect(hpCurrent[prey]).toBeLessThan(before);
   });
 
-  it('keeps its passengers in, and lets them out for its own side afterwards', () => {
-    const medivac = harmless(bench.unit(UnitType.Medivac, 27, 20, Faction.Terran));
+  it('takes no passengers in; one that has some cannot be taken (HasNoCargo)', () => {
+    const { infestor, prey: medivac } = take(UnitType.Medivac);
+    const card = commandCard({ world: bench.world, owner: Faction.Zerg, page: 'main', groups: subgroupsOf(bench.world, [medivac]), resources: bench.resources[Faction.Zerg] });
+    expect(card.find((button) => button.label === 'Load')!.locked).toBeTruthy();
+    bench.run(0.1, { type: CommandType.Stop, units: [infestor] });
     const marine = bench.unit(UnitType.Marine, 27, 20, Faction.Terran);
     loadedInto[marine] = medivac;
     cargoCount[medivac] = 1;
-    const infestor = bench.unit(UnitType.Infestor, 20, 20);
     energy[infestor] = 200;
     bench.run(1.5, neural(infestor, medivac));
-    expect(faction[medivac]).toBe(Faction.Zerg);
-    bench.run(1.5, { type: CommandType.UnloadTransport, units: [medivac] });
-    expect(loadedInto[marine]).toBe(medivac);
-    expect(faction[marine]).toBe(Faction.Terran);
-    const card = commandCard({ world: bench.world, owner: Faction.Zerg, page: 'main', groups: subgroupsOf(bench.world, [medivac]), resources: bench.resources[Faction.Zerg] });
-    expect(card.find((button) => button.label === 'Unload All')!.locked).toBeTruthy();
-    bench.run(0.1, { type: CommandType.Stop, units: [infestor] });
-    expect(faction[medivac]).toBe(Faction.Terran);
-    expect(loadedInto[marine]).toBe(medivac);
+    expect([faction[medivac], loadedInto[marine], energy[infestor] > 195]).toEqual([Faction.Terran, medivac, true]);
   });
 
   it('has what its own side researched meanwhile', () => {

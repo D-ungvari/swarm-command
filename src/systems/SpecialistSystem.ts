@@ -30,7 +30,7 @@ const tunnels = (eid: number): boolean => unitType[eid] === UnitType.Infestor ||
 
 /** Units that cannot move until they pull up again or have changed their shape. */
 export function rooted(eid: number): boolean {
-  return zoneState[eid] !== Zone.None || digState[eid] !== Dig.None || (burrowed[eid] === 1 && !tunnels(eid)) || transformUntil[eid] > 0;
+  return zoneState[eid] !== Zone.None || digState[eid] !== Dig.None || (burrowed[eid] === 1 && !tunnels(eid)) || transformUntil[eid] > 0 || (morphTarget[eid] > 0 && isAir[eid] === 0);
 }
 export const jammed = (eid: number, gameTime: number): boolean => jammedUntil[eid] > gameTime;
 

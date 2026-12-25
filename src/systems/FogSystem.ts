@@ -2,9 +2,10 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, BUILDING,
   posX, posY, faction, hpCurrent,
-  bodyRadius, buildingType, isAir, unitType, burrowed, cloaked, loadedInto, revealed,
+  bodyRadius, buildingType, isAir, unitType, burrowed, cloaked, loadedInto, morphTarget, revealed,
 } from '../ecs/components';
 import { BuildingType, UnitType, MAP_COLS, MAP_ROWS, TILE_SIZE, activePlayerFaction, SCAN_RADIUS } from '../constants';
+import { COCOON_SIGHT } from '../data/cocoons';
 import { activeScans, scannedBy } from './OrbitalSystem';
 import type { MapData } from '../map/MapData';
 
@@ -50,6 +51,7 @@ const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
 };
 /** How far a unit or structure sees, in tiles. */
 export function sightOf(structure: boolean, eid: number): number {
+  if (!structure && morphTarget[eid] > 0) return COCOON_SIGHT;
   return (structure ? STRUCTURE_SIGHT[buildingType[eid]] : UNIT_SIGHT[unitType[eid]]) ?? DEFAULT_SIGHT;
 }
 

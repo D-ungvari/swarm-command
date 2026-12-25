@@ -70,6 +70,9 @@ export const enum CommandType {
   /** Land or take root at a point; `data` is the structure type meant. */
   Settle = 64,
   Repair = 65,
+  Explode = 66,
+  /** Whether Banelings pick structures by themselves: `data` 1 = yes, 2 = no. */
+  StructureAttack = 67,
 }
 
 export interface GameCommand {

@@ -3,7 +3,7 @@ import { damagePointOf, reachSlack } from '../data/damagePoints';
 import { volleyOf, type Volley } from '../data/missiles';
 import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrades';
 import {
-  aim, atkCooldown, atkDamage, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, posX, posY,
+  aim, atkCooldown, atkDamage, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, mindHome, posX, posY,
   siegeMode, thorMode, unitType, zoneState,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
@@ -76,7 +76,7 @@ export function armorBonus(eid: number, resources: Record<number, PlayerResource
   const upgrades = resources[faction[eid]]?.upgrades;
   if (!upgrades) return 0;
   if (buildingType[eid] > 0 || unitType[eid] === UnitType.AutoTurret) return faction[eid] === Faction.Terran && upgrades[UpgradeType.BuildingArmor] > 0 ? NEOSTEEL.armor : 0;
-  const type = armorUpgrade(unitType[eid], faction[eid] === Faction.Zerg);
+  const type = armorUpgrade(unitType[eid], (mindHome[eid] || faction[eid]) === Faction.Zerg);
   return type === null ? 0 : upgrades[type] ?? 0;
 }
 

@@ -237,6 +237,9 @@ src/
 | Cancelled Zerg structure gives the Drone back | Done |
 | Neural Parasite hands the unit over | Done |
 | Losses, kills and achievements on the end screen | Done |
+| Morphs keep selection, groups and followers; cocoons with card, progress and Cancel | Done (open: a morph behind other orders with Shift) |
+| Baneling: Explode, Structure Attack on and off | Done |
+| Supply for a morph checked per unit | Done |
 | Reapers jump up and down cliffs by themselves | Done |
 | Info panel at 1280x720 | Done |
 | A right click on an own unit follows it, Medivacs take it in | Done |

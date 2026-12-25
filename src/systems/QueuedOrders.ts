@@ -1,9 +1,10 @@
 import { ArmorClass, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
-  armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, mindHome, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
+  armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, mindHome, morphTarget, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
   unitType, velX, velY, workerState,
 } from '../ecs/components';
-import type { GameCommand } from '../input/CommandQueue';
+import { CommandType, type GameCommand } from '../input/CommandQueue';
+import { giveOrder } from '../simulation/AiOrders';
 import { bodyGap } from '../ecs/bodies';
 import { findNearestMineral } from '../ecs/queries';
 import { hasComponents, resolveEntityRef, type World } from '../ecs/world';
@@ -89,7 +90,7 @@ function next(world: World, eid: number, map: MapData, gameTime: number): void {
 
 /** Walk behind a unit until another order comes, or it is gone. It pays no heed to enemies, like any move. */
 function follow(world: World, eid: number, target: number | null, map: MapData, gameTime: number): void {
-  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0) { next(world, eid, map, gameTime); return; }
+  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0 || faction[target] !== faction[eid]) { next(world, eid, map, gameTime); return; }
   commandMode[eid] = CommandMode.Move;
   targetEntity[eid] = -1;
   if (bodyGap(eid, target) <= FOLLOW_GAP) { movePathIndex[eid] = -1; velX[eid] = velY[eid] = 0; return; }
@@ -128,6 +129,9 @@ export function runQueuedOrder(world: World, eid: number, map: MapData, gameTime
       if (!unloadNext(world, eid, map, gameTime)) next(world, eid, map, gameTime);
       return true;
     }
+    case 'Explode':
+      giveOrder(world, { type: CommandType.Explode, units: [eid] });
+      return true;
     default: return false;
   }
 }
@@ -136,7 +140,7 @@ export function runQueuedOrder(world: World, eid: number, map: MapData, gameTime
 export function queuedOrderSystem(world: World, map: MapData, gameTime: number): void {
   tick++;
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, POSITION | UNIT_TYPE)) continue;
+    if (hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || (morphTarget[eid] > 0 && isAir[eid] === 0) || !hasComponents(world, eid, POSITION | UNIT_TYPE)) continue;
     runQueuedOrder(world, eid, map, gameTime);
   }
 }

@@ -7,6 +7,7 @@ import { calldownMule, callExtraSupplies, canTakeExtraSupplies, mineralNear, sca
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
 import { castsAhead, holdOrders, resolveCastRange } from './CastOrders';
 import { assignCasters } from './CasterChoice';
+import { mindSought } from './Aim';
 import { beginCast, mayCast } from './CastSystem';
 import { castRange } from './castRanges';
 import { castTimes, faster } from '../data/castTimes';
@@ -15,7 +16,7 @@ import {
   faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown, siegeMode,
   siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
   plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt, castAbility,
-  draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, morphTarget, morphProgress, morphTimeTotal, cargoCount, digState, labResearch,
+  draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, cargoCount, labResearch, bitesStructures,
   hellbatMode, bodyRadius, calledOff, droneInside,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
@@ -31,7 +32,7 @@ import { riseFrom, sinkInto, siteCentre } from '../map/Footprint';
 import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from '../map/MapData';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
-  UpgradeType, MORPH_DEFS, morphsFrom, NEXT_FORMS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
+  UpgradeType, NEXT_FORMS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
   CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
@@ -42,9 +43,11 @@ import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { abilityStructure, abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
+import { explode } from './CombatSystem';
 import { canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
 import { RALLY_UNITS, RALLY_WORKERS, setRally } from './Rally';
 import { returnCargo } from './GatherSystem';
+import { cancelMorph, morphUnits, rallyCocoons, withoutCocoons } from './MorphSystem';
 import { bodyGap } from '../ecs/bodies';
 import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
@@ -66,7 +69,8 @@ const TARGET_SPELLS: Partial<Record<CommandType, TargetSpell>> = {
   [CommandType.Abduct]: { caster: UnitType.Viper, color: 0xcc44ff, fits: (world, _, other) => !hasComponents(world, other, BUILDING) && unitType[other] !== UnitType.Ultralisk
     && castAbility[other] !== CommandType.TacticalJump && draggedBy[other] < 1 },
   [CommandType.ParasiticBomb]: { caster: UnitType.Viper, color: 0xff4488, fits: (_, __, other) => isAir[other] === 1 },
-  [CommandType.NeuralParasite]: { caster: UnitType.Infestor, color: 0xcc44ff, fits: (world, _, other) => !hasComponents(world, other, BUILDING) },
+  [CommandType.NeuralParasite]: { caster: UnitType.Infestor, color: 0xcc44ff, fits: (world, _, other) => !hasComponents(world, other, BUILDING) && unitType[other] !== UnitType.Ultralisk
+    && cargoCount[other] === 0 && !mindSought(world, other) },
   [CommandType.ViperConsume]: { caster: UnitType.Viper, color: 0x66ff44, friends: true, fits: (world, eid, other) => hasComponents(world, other, BUILDING) && hpCurrent[other] > VIPER_CONSUME_STEP.life && energy[eid] < 200 },
   [CommandType.Transfuse]: { caster: UnitType.Queen, color: 0x44ff44, friends: true, fits: (_, __, other) => hpCurrent[other] < hpMax[other] },
 };
@@ -103,7 +107,7 @@ export function commandSystem(
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(world, command, resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -280,7 +284,8 @@ export function commandSystem(
         break;
 
       case CommandType.Cancel:
-        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, map, spawnUnit, (eid) => stopRooting(world, eid, map, gameTime))
+        if (resources && cancelMorphs(world, cmd.units, resources)) effect = { status: 'applied' };
+        else if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, map, spawnUnit, (eid) => stopRooting(world, eid, map, gameTime))
           ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
         else effect = { status: 'rejected', reason: 'unavailable' };
         break;
@@ -314,33 +319,8 @@ export function commandSystem(
         break;
 
       case CommandType.Morph: {
-        // Morph command: data = target UnitType
-        if (!cmd.units || !resources) break;
-        const morphToType = cmd.data as UnitType;
-        const morphDef = MORPH_DEFS.find((def) => def.to === morphToType);
-        if (!morphDef) break;
-        const morphFac = faction[cmd.units[0]];
-        // Check tech requirement
-        if (!hasCompletedBuilding(world, morphFac as Faction, morphDef.requires)) break;
-        const res = resources[morphFac];
-        if (!res) break;
-        for (const eid of cmd.units) {
-          if (!morphsFrom(morphDef, unitType[eid]) || cargoCount[eid] > 0) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (morphTarget[eid] !== 0) continue; // already morphing
-          if (burrowed[eid] === 1 || digState[eid] !== 0) continue;
-          if (res.minerals < morphDef.minerals || res.gas < morphDef.gas) break;
-          res.minerals -= morphDef.minerals;
-          res.gas -= morphDef.gas;
-          // Begin morph: unit becomes immobile cocoon
-          morphTarget[eid] = morphDef.to;
-          morphProgress[eid] = morphDef.time;
-          morphTimeTotal[eid] = morphDef.time;
-          commandMode[eid] = CommandMode.Idle;
-          movePathIndex[eid] = -1;
-          velX[eid] = 0;
-          velY[eid] = 0;
-        }
+        const why = resources ? morphUnits(world, cmd.units ?? [], cmd.data as UnitType, resources) : 'unavailable';
+        if (why !== null) effect = effectRejected(why);
         break;
       }
 
@@ -379,6 +359,19 @@ export function commandSystem(
         }
         break;
       }
+
+      case CommandType.Explode:
+        for (const eid of cmd.units ?? []) {
+          if (unitType[eid] !== UnitType.Baneling || !resources) continue;
+          // With Shift it goes off where the orders it has have brought it
+          if (cmd.shiftHeld && !issueSemanticOrder(world, eid, 'Explode', posX[eid], posY[eid], true).activated) continue;
+          explode(world, eid, map, gameTime, resources, allEvents);
+        }
+        break;
+
+      case CommandType.StructureAttack:
+        for (const eid of cmd.units ?? []) if (unitType[eid] === UnitType.Baneling) bitesStructures[eid] = cmd.data === 2 ? 0 : 1;
+        break;
 
       case CommandType.SpawnLocusts:
         for (const eid of cmd.units ?? []) spawnLocusts(world, eid, cmd.wx!, cmd.wy!, gameTime);
@@ -501,6 +494,7 @@ export function commandSystem(
           if (!setRally(world, eid, wx, wy, rallyTarget, cmd.shiftHeld ?? false, cmd.data === RALLY_UNITS ? 'units' : cmd.data === RALLY_WORKERS ? 'workers' : 'smart')) effect = effectRejected('queue-full');
         }
 
+        units = rallyCocoons(world, units, wx, wy, rallyResource > 0 ? 0 : rallyTarget, cmd.shiftHeld ?? false);
         if (units.length === 0) break;
 
         // Structures on the move simply go there, whatever was clicked. The others stay out of it, but armed ones may take aim.
@@ -1130,6 +1124,11 @@ function cancelWork(eid: number, res: PlayerResources, map: MapData): boolean {
     return true;
   }
   return cancelLastProduction(eid, res);
+}
+
+/** Cancel on cocoons. False if there is none among the units. */
+function cancelMorphs(world: World, units: readonly number[] | undefined, resources: Record<number, PlayerResources>): boolean {
+  return (units ?? []).filter((eid) => cancelMorph(world, eid, resources)).length > 0;
 }
 
 /** The Drone in a cancelled structure climbs out as it went in. A geyser stays closed, so there it comes out beside. */

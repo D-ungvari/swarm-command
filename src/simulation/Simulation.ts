@@ -57,7 +57,8 @@ export interface SimulationStep {
   spawnProducedUnit: (type: number, faction: number, x: number, y: number) => number;
   /** Optional in headless or non-building sessions; BuildPlace rejects when absent. */
   spawnBuilding?: (type: number, faction: number, col: number, row: number) => number;
-  clearEntity: (eid: number) => void;
+  /** Nothing calls it any more: units that morph stay who they are. */
+  clearEntity?: (eid: number) => void;
   afterGather?: (gatheredResources: number, damageDealt: number, damageTaken: number, gatheredGas: number) => void;
   afterDeath?: () => void;
   /** Called whenever a part of the tick is done; for tools/profile.ts. */
@@ -160,7 +161,7 @@ export class Simulation {
     lap?.('tank ground');
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
-    morphSystem(world, dt, input.spawnUnit, input.clearEntity);
+    morphSystem(world, dt, map, gameTime, resources);
     specialistSystem(world, dt, gameTime, map, input.spawnUnit, (units, x, y, mode) => { issuePathCommand(world, units, x, y, map, mode); });
     transformSystem(world, gameTime, resources);
     salvageSystem(world, gameTime, resources);

@@ -15,7 +15,7 @@ import {
   lastCombatTime, bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime, burrowed, isAir, canTargetGround,
   canTargetAir, thorMode, blindingCloudEndTime, nextHelpCall, workerState,
 } from '../ecs/components';
-import { findBestTarget, hidden, rankOf, scanReach, TOP_RANK } from './Targeting';
+import { findBestTarget, hidden, leavesAlone, rankOf, scanReach, TOP_RANK } from './Targeting';
 import { CALL_FOR_HELP_PERIOD, CALL_FOR_HELP_RADIUS, FLEE_RANGE, FLEES, LEASH } from '../data/targeting';
 import {
   flies, flyShots, load, passOn, send, shotAir, shotAway, shotBonus, shotBonusStep, shotDamage, shotForm, shotFrom, shotFromX, shotFromY, shotIndex, shotOwner, shotSkipA,
@@ -513,7 +513,7 @@ function answer(world: World, victim: number, attacker: number, map: MapData, ga
 
 /** Return fire, even at one beyond its own scan, as long as somebody sees it. */
 function turnOn(world: World, eid: number, attacker: number, map: MapData): void {
-  if (atkDamage[eid] <= 0 || !hasComponents(world, eid, ATTACK) || !sideSees(world, faction[eid], attacker, map) || unitType[eid] === UnitType.WidowMine || unitType[eid] === UnitType.Lurker) return;
+  if (atkDamage[eid] <= 0 || leavesAlone(eid, attacker) || !hasComponents(world, eid, ATTACK) || !sideSees(world, faction[eid], attacker, map) || unitType[eid] === UnitType.WidowMine || unitType[eid] === UnitType.Lurker) return;
   if ((isAir[attacker] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1) targetEntity[eid] = attacker;
 }
 
@@ -535,18 +535,30 @@ function burstDyingBanelings(world: World, map: MapData, gameTime: number, resou
     if (unitType[eid] !== UnitType.Baneling || hpCurrent[eid] > 0 || hpMax[eid] <= 0 || burst.has(eid)
       || !hasComponents(world, eid, POSITION | HEALTH)) continue;
     burst.add(eid);
-    const level = weaponLevel(eid, resources);
-    eachInArea(world, BANELING_AREA, faction[eid], posX[eid], posY[eid], map, (other) => {
-      const wall = hasComponents(world, other, BUILDING);
-      const base = wall ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP
-        : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + level * weaponStep(eid, false)[0];
-      hpCurrent[other] -= Math.max(0.5, base - (wall ? 0 : armorNow(other, gameTime, resources)));
-      lastCombatTime[other] = gameTime;
-      if (hpCurrent[other] <= 0) killCount[eid]++;
-      events?.emit({ type: 'damage-indicator', damage: { x: posX[other], y: posY[other], amount: base, time: gameTime, color: 0xff4444 } });
-    });
+    spill(world, eid, map, gameTime, resources, events);
   }
   burst.clear();
+}
+
+/** A Baneling goes off where it is, on command. */
+export function explode(world: World, eid: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  if (unitType[eid] !== UnitType.Baneling || hpCurrent[eid] <= 0) return;
+  hpCurrent[eid] = 0;
+  spill(world, eid, map, gameTime, resources, events);
+}
+
+/** The acid of a Baneling over whatever stands next to it. */
+function spill(world: World, eid: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const level = weaponLevel(eid, resources);
+  eachInArea(world, BANELING_AREA, faction[eid], posX[eid], posY[eid], map, (other) => {
+    const wall = hasComponents(world, other, BUILDING);
+    const base = wall ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP
+      : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + level * weaponStep(eid, false)[0];
+    hpCurrent[other] -= Math.max(0.5, base - (wall ? 0 : armorNow(other, gameTime, resources)));
+    lastCombatTime[other] = gameTime;
+    if (hpCurrent[other] <= 0) killCount[eid]++;
+    events?.emit({ type: 'damage-indicator', damage: { x: posX[other], y: posY[other], amount: base, time: gameTime, color: 0xff4444 } });
+  });
 }
 
 /** Paths lead from tile to tile, which can end just short of a target; the last bit goes straight at it. */

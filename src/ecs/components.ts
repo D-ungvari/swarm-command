@@ -335,6 +335,8 @@ export const vanished = new Uint8Array(MAX_ENTITIES);
 export const calledOff = new Uint8Array(MAX_ENTITIES);
 /** Health of the Drone that went into an unfinished structure and comes out again when that is cancelled. */
 export const droneInside = new Float32Array(MAX_ENTITIES);
+/** Banelings: 1 = "Enable Structure Attack". */
+export const bitesStructures = new Uint8Array(MAX_ENTITIES);
 /** Structure a worker is walking to place (BuildingType, 0 = none) and its tile. */
 export const plannedBuilding = new Uint8Array(MAX_ENTITIES);
 export const plannedCol = new Uint16Array(MAX_ENTITIES);
@@ -599,6 +601,7 @@ export function resetComponents(eid: number): void {
   plannedBuilding[eid] = 0;
   plannedPatience[eid] = 0;
   vanished[eid] = 0; droneInside[eid] = calledOff[eid] = 0;
+  bitesStructures[eid] = 0;
   buildingType[eid] = 0;
   buildState[eid] = 0;
   buildProgress[eid] = 0;

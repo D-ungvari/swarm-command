@@ -57,6 +57,11 @@ function onItsWay(world: World, eid: number): boolean {
   return pendingByWorld.get(world)?.has(eid) === true || queuedByWorld.get(world)?.has(eid) === true;
 }
 
+/** Drop every cast that waits for this unit, held back, queued or walked up to. */
+export function forgetCasts(world: World, eid: number): void {
+  for (const waiting of [pendingByWorld, queuedByWorld, heldByWorld]) waiting.get(world)?.delete(eid);
+}
+
 /** Casts that a unit has been told to do and has not begun: walking up to one, or with others behind it. */
 export function castsAhead(world: World, eid: number): CommandType[] {
   const list: CommandType[] = [];

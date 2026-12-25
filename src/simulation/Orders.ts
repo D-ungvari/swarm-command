@@ -15,7 +15,7 @@ export type UnitOrderKind = 'Move' | 'AttackMove' | 'AttackTarget' | 'Patrol' | 
   // Carried out by systems/QueuedOrders.ts
   | 'Follow' | 'Gather' | 'Repair'
   /** Fly there and let everybody out. With a target, which is the transport itself, out where it is by then. */
-  | 'Unload';
+  | 'Unload' | 'Explode';
 export interface UnitOrder {
   readonly token: string;
   readonly kind: UnitOrderKind;
@@ -159,7 +159,7 @@ export function modeForOrder(order: UnitOrder): CommandMode {
     case 'AttackTarget': return CommandMode.AttackTarget;
     case 'Patrol': return CommandMode.Patrol;
     case 'HoldPosition': return CommandMode.HoldPosition;
-    case 'Settle': case 'Follow': case 'Unload': return CommandMode.Move;
+    case 'Settle': case 'Follow': case 'Unload': case 'Explode': return CommandMode.Move;
     case 'Gather': case 'Repair': return CommandMode.Gather;
     case 'LeaveGround': return CommandMode.Idle;
   }
@@ -188,7 +188,7 @@ export function activateUnitOrder(world: World, eid: number, map: MapData, route
     return true;
   }
   if (order.kind === 'AttackTarget') return activateAttackTarget(world, eid);
-  if (order.kind === 'Unload' && order.target) {
+  if ((order.kind === 'Unload' && order.target) || order.kind === 'Explode') {
     commandMode[eid] = CommandMode.Move;
     movePathIndex[eid] = -1;
     velX[eid] = velY[eid] = 0;

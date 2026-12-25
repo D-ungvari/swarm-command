@@ -5,7 +5,7 @@ import {
 } from '../data/targeting';
 import { bodyGap } from '../ecs/bodies';
 import {
-  aim, atkDamage, atkMinRange, bodyRadius, BUILDING, buildingType, buildState, burrowed, canTargetAir, canTargetGround, cargoCount, cloaked, faction, HEALTH, hellbatMode,
+  aim, atkDamage, atkMinRange, bitesStructures, bodyRadius, BUILDING, buildingType, buildState, burrowed, canTargetAir, canTargetGround, cargoCount, cloaked, faction, HEALTH, hellbatMode,
   hpCurrent, isAir, loadedInto, morphTarget, movePathIndex, pendingDamage, POSITION, posX, posY, revealed, targetEntity, unitType, velX, velY, workerState,
   workerTargetEid, zoneState,
 } from '../ecs/components';
@@ -13,6 +13,9 @@ import { spatialHash } from '../ecs/SpatialHash';
 import { hasComponents, type World } from '../ecs/world';
 import { adrift } from './MobileStructures';
 import { altForm, weaponRange } from './weapons';
+
+/** Banelings go for a structure by themselves only once they are told to (weapon VolatileBurst against VolatileBurstBuilding). An order to attack one they always follow. */
+export const leavesAlone = (eid: number, other: number): boolean => unitType[eid] === UnitType.Baneling && buildingType[other] > 0 && bitesStructures[eid] === 0;
 
 /** Nobody on the other side sees it, so nobody can pick it. */
 export const hidden = (eid: number): boolean => (cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] === 0;
@@ -90,7 +93,7 @@ export function findBestTarget(world: World, eid: number, range: number, airRang
   const count = spatialHash.queryInto(near, posX[eid], posY[eid], Math.max(range, airRange) + bodyRadius[eid] + MAX_BODY_REACH);
   for (let i = 0; i < count; i++) {
     const other = near[i];
-    if (faction[other] === mine || faction[other] === 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || hidden(other)) continue;
+    if (faction[other] === mine || faction[other] === 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || hidden(other) || leavesAlone(eid, other)) continue;
     if (!hasComponents(world, other, POSITION | HEALTH)) continue;
     const flying = isAir[other] === 1;
     if ((flying ? canTargetAir[eid] : canTargetGround[eid]) !== 1) continue;

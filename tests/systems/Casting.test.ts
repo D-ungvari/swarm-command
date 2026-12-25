@@ -3,7 +3,7 @@ import { ArmorClass, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, 
 import { isLevelled } from '../../src/data/upgrades';
 import {
   atkDamage, abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, bodyRadius, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
-  jumpCooldownEnd, loadedInto, mindHome, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
+  jumpCooldownEnd, loadedInto, mindHome, neuralEndTime, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
 } from '../../src/ecs/components';
 import { castProgress, inTransit } from '../../src/ecs/casting';
 import { disposeEntity } from '../../src/ecs/EntityLifecycle';
@@ -365,6 +365,7 @@ describe('Neural Parasite', () => {
     const prey = dummy(27);
     step([cast(CommandType.NeuralParasite, infestor, prey)]);
     until(() => neuralTarget[infestor] === prey);
+    expect(neuralEndTime[infestor]).toBeCloseTo(time + 10.71, 1);
     expect(mindHome[prey]).toBeGreaterThan(0);
     step([move(infestor, 10)]);
     run(5);

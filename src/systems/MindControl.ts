@@ -1,6 +1,6 @@
 import { CommandMode, isOverlord, type Faction } from '../constants';
 import {
-  BUILDING, commandMode, faction, hpCurrent, lockOnTarget, mindHome, movePathIndex, moveTargetX, moveTargetY, neuralTarget, plannedBuilding, steppingOut, supplyCost, targetEntity, unitType, velX, velY,
+  blowTarget, BUILDING, castTarget, commandMode, faction, hpCurrent, lockOnTarget, mindHome, movePathIndex, moveTargetX, moveTargetY, neuralTarget, plannedBuilding, steppingOut, supplyCost, targetEntity, unitType, velX, velY,
 } from '../ecs/components';
 import { announceNewOwner } from '../ecs/EntityLifecycle';
 import { entityIsAlive, hasComponents, type World } from '../ecs/world';
@@ -9,6 +9,7 @@ import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolve
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import type { PlayerResources } from '../types';
 import { passengersOf } from './CargoSystem';
+import { forgetCasts } from './CastOrders';
 import { breakOff } from './CastSystem';
 import { workerTasks } from './Construction';
 import { callOff } from './weapons';
@@ -56,19 +57,22 @@ function changeHands(world: World, eid: number, side: number, gameTime: number, 
   announceNewOwner(world, eid);
   for (let other = 1; other < world.nextEid; other++) {
     if (other === eid || faction[other] !== side) continue;
-    // Its new friends stop shooting at it
+    // Its new friends stop shooting at it, and call off what they were about to do to it
+    if (blowTarget[other] === eid) callOff(other);
+    if (castTarget[other] === eid && neuralTarget[other] !== eid) breakOff(world, other, gameTime);
     if (targetEntity[other] === eid) {
       callOff(other);
       setOrderRelationship(world, 'target', other, -1);
       if (commandMode[other] === CommandMode.AttackTarget) commandMode[other] = CommandMode.Idle;
     }
-    if (lockOnTarget[other] === eid) setOrderRelationship(world, 'lock-on', other, -1);
+    if (lockOnTarget[other] === eid) cancelChannels(world, other);
   }
 }
 
 /** Everything the unit was doing for its old side. */
 function drop(world: World, eid: number, gameTime: number): void {
   breakOff(world, eid, gameTime);
+  forgetCasts(world, eid);
   for (const passenger of passengersOf(world, eid)) steppingOut[passenger] = 0;
   unitOrders(world).clear(eid);
   workerTasks(world).delete(eid);

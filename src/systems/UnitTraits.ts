@@ -3,7 +3,7 @@ import { structureCargo } from '../data/cargo';
 import { HI_SEC_RANGE, HI_SEC_STRUCTURES, NEOSTEEL, PRE_IGNITER, Trait, TUNNEL_SPEED, UNIT_BOOSTS, type Boost } from '../data/upgrades';
 import { UNIT_DEFS } from '../data/units';
 import {
-  atkCooldown, atkRange, baseArmor, bonusDmg, bonusVsTag, BUILDING, buildingType, buildState, burrowed, cargoCapacity, faction, hellbatMode, hpCurrent, hpMax, mindHome, moveSpeed, traits,
+  atkCooldown, atkRange, baseArmor, bonusDmg, bonusVsTag, BUILDING, buildingType, buildState, burrowed, cargoCapacity, faction, hellbatMode, hpCurrent, hpMax, mindHome, morphTarget, moveSpeed, traits,
   UNIT_TYPE, unitType,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
@@ -34,7 +34,7 @@ export function igniteHellion(eid: number, researched: boolean): void {
 /** Roaches and Infestors have another speed underground. Without Tunneling Claws a Roach stays where it is. Runs every tick, because a Viper can pull them out as well. */
 export function setPace(eid: number): void {
   const type = unitType[eid];
-  if (type !== UnitType.Roach && type !== UnitType.Infestor) return;
+  if ((type !== UnitType.Roach && type !== UnitType.Infestor) || morphTarget[eid] > 0) return;
   const under = burrowed[eid] === 1;
   const glial = hasTrait(eid, Trait.Glial);
   const pace = type === UnitType.Infestor ? (under ? TUNNEL_SPEED.infestor : UNIT_DEFS[type].speed)
@@ -44,6 +44,8 @@ export function setPace(eid: number): void {
 }
 
 function upgradeUnit(eid: number, type: UpgradeType): void {
+  // A cocoon has nothing of either form; what comes out gets it all
+  if (morphTarget[eid] > 0) return;
   const change = UNIT_BOOSTS[type]?.[unitType[eid] as UnitType];
   if (change) boost(eid, change);
   else if (type === UpgradeType.InfernalPreIgniter && unitType[eid] === UnitType.Hellion) igniteHellion(eid, true);

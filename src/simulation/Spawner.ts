@@ -7,25 +7,25 @@ import { geyserUnder } from '../systems/GatherSystem';
 import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
-import { structureCargo, unitCargo } from '../data/cargo';
-import { unitRadius } from '../data/bodies';
+import { structureCargo } from '../data/cargo';
 import { armStructure } from '../systems/BuildSystem';
-import { upgradeNewUnit, upgradeStructure } from '../systems/UnitTraits';
+import { dressUnit } from '../systems/UnitForm';
+import { upgradeStructure } from '../systems/UnitTraits';
 import type { PlayerResources } from '../types';
 import { addEntity, hasComponents, type World } from '../ecs/world';
 import {
-  ArmorClass, makeup, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
+  ArmorClass, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
   MAP_COLS, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, ResourceType,
-  STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, UpgradeType, WorkerState, isHatchType, isOverlord,
+  STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, WorkerState, isHatchType, isOverlord,
 } from '../constants';
 import {
-  POSITION, RESOURCE, WORKER, addBuildingComponents, addResourceComponents, addUnitComponents, addWorkerComponent, armorClass, atkCooldown,
-  atkDamage, atkLastTime, atkRange, atkSplash, baseArmor, bodyRadius, bonusDmg, bonusVsTag, buildProgress, buildState,
-  buildTimeTotal, builderEid, buildingType, canTargetAir, canTargetGround, cargoCapacity, cloaked, commandMode, detectionRange, energy,
-  faction, hpCurrent, hpMax, isAir, isDetector, killCount, larvaCount, larvaRegenTimer, lastCombatTime, movePathIndex, moveSpeed,
+  POSITION, RESOURCE, WORKER, addBuildingComponents, addResourceComponents, addUnitComponents, addWorkerComponent, armorClass,
+  atkLastTime, baseArmor, bodyRadius, buildProgress, buildState,
+  buildTimeTotal, builderEid, buildingType, cargoCapacity, cloaked, commandMode,
+  faction, hpCurrent, hpMax, killCount, larvaCount, larvaRegenTimer, lastCombatTime, movePathIndex,
   pendingDamage, posX, posY, prodProgress, prodTimeTotal, prodUnitType, rallyX, rallyY, renderHeight, renderTint, renderWidth,
   resourceRemaining, resourceType, siegeMode, siegeTransitionEnd, slowEndTime, slowFactor, stimEndTime, supplyCost, supplyProvided,
-  targetEntity, unitType, veterancyLevel, workerBaseX, workerBaseY, workerCarrying, workerMineTimer, workerState, workerTargetEid,
+  targetEntity, veterancyLevel, workerBaseX, workerBaseY, workerCarrying, workerMineTimer, workerState, workerTargetEid,
 } from '../ecs/components';
 
 /** Puts units, structures and whole starting positions into a world. Needs no renderer, so matches can run headless. */
@@ -221,23 +221,15 @@ export class Spawner {
     posX[eid] = x;
     posY[eid] = y;
 
-    hpCurrent[eid] = def.hp;
-    hpMax[eid] = def.hp;
-    moveSpeed[eid] = def.speed * TILE_SIZE;
-    movePathIndex[eid] = -1;
+    faction[eid] = fac;
+    const res = this.resources[fac];
+    dressUnit(eid, type, res?.upgrades);
 
-    atkDamage[eid] = def.damage;
-    atkRange[eid] = def.range * TILE_SIZE;
-    atkCooldown[eid] = def.attackCooldown;
-    atkSplash[eid] = def.splashRadius;
+    movePathIndex[eid] = -1;
     atkLastTime[eid] = 0;
-    // Multi-hit units: Reaper 4×2, Queen 4×2 (ground), Thor 6×4 (Javelin)
-    bonusDmg[eid] = def.bonusDamage;
-    bonusVsTag[eid] = def.bonusVsTag;
-    armorClass[eid] = def.armorClass | makeup(type, def.faction);
-    baseArmor[eid] = def.baseArmor;
     pendingDamage[eid] = 0;
     killCount[eid] = 0;
+    veterancyLevel[eid] = 0;
     targetEntity[eid] = -1;
     commandMode[eid] = 0;
     stimEndTime[eid] = 0;
@@ -246,52 +238,10 @@ export class Spawner {
     siegeMode[eid] = 0;
     siegeTransitionEnd[eid] = 0;
     lastCombatTime[eid] = 0;
-    supplyCost[eid] = def.supply;
-
-    bodyRadius[eid] = unitRadius(type);
-    renderWidth[eid] = def.width;
-    renderHeight[eid] = def.height;
-    renderTint[eid] = def.color;
-
-    faction[eid] = fac;
-    unitType[eid] = def.type;
-    isAir[eid] = def.isAir;
-    canTargetGround[eid] = def.canTargetGround;
-    canTargetAir[eid] = def.canTargetAir;
     cloaked[eid] = 0;
-    veterancyLevel[eid] = 0;
-
-    // Energy setup for caster units (SC2: casters spawn with 50 energy, Queen with 25)
-    if (type === UnitType.Ghost || type === UnitType.Banshee) {
-      energy[eid] = 50;
-    }
-    if (type === UnitType.Raven) {
-      energy[eid] = 50;
-    }
-    if (type === UnitType.Infestor) {
-      energy[eid] = 75;
-    }
-    if (type === UnitType.Viper) {
-      energy[eid] = 50;
-    }
-    if (type === UnitType.Queen) {
-      energy[eid] = 25;
-    }
-    cargoCapacity[eid] = unitCargo(type);
-    if (type === UnitType.Medivac) {
-      energy[eid] = 50;
-    }
-    // Mobile detectors
-    if (type === UnitType.Raven || type === UnitType.Overseer) {
-      isDetector[eid] = 1;
-      detectionRange[eid] = 11 * TILE_SIZE;
-    }
 
     // Overlord provides 8 supply when spawned
-    if (isOverlord(type)) {
-      const res = this.resources[fac];
-      if (res) res.supplyProvided += 8;
-    }
+    if (res && isOverlord(type)) res.supplyProvided += 8;
 
     // Worker setup
     if (type === UnitType.SCV || type === UnitType.Drone || type === UnitType.MULE) {
@@ -305,12 +255,7 @@ export class Spawner {
     }
 
     // Track supply
-    const res = this.resources[fac];
-    if (res) {
-      res.supplyUsed += def.supply;
-    }
-
-    if (res) upgradeNewUnit(eid, res.upgrades);
+    if (res) res.supplyUsed += def.supply;
 
     return eid;
   }

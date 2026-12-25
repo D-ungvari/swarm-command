@@ -51,6 +51,17 @@ describe('A cancelled Zerg structure', () => {
     expect(bench.map.walkable[Math.floor(posY[back] / 32) * bench.map.cols + Math.floor(posX[back] / 32)]).toBe(1);
   });
 
+  it('is cancelled once, however often the key is pressed', () => {
+    const drone = bench.unit(UnitType.Drone, 20, 20);
+    bench.run(3, { type: CommandType.BuildPlace, units: [drone], data: BuildingType.EvolutionChamber, wx: at(20), wy: at(20), sx: 0, sy: 0 });
+    const chamber = site();
+    const cancel = { type: CommandType.Cancel, units: [chamber] };
+    bench.run(1 / 60, cancel, cancel);
+    expect(drones()).toHaveLength(1);
+    expect(() => bench.run(1 / 60, cancel)).toThrow();
+    expect(drones()).toHaveLength(1);
+  });
+
   it('that is shot down takes the Drone with it', () => {
     const drone = bench.unit(UnitType.Drone, 20, 20);
     bench.run(3, { type: CommandType.BuildPlace, units: [drone], data: BuildingType.EvolutionChamber, wx: at(20), wy: at(20), sx: 0, sy: 0 });

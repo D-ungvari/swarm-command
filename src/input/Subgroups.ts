@@ -1,5 +1,5 @@
 import { UnitType } from '../constants';
-import { BUILDING, buildingType, unitType } from '../ecs/components';
+import { BUILDING, buildingType, morphTarget, unitType } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import { adrift } from '../systems/MobileStructures';
 
@@ -13,10 +13,15 @@ const PRIORITY: Partial<Record<number, number>> = {
   [UnitType.Medivac]: 60, [UnitType.SCV]: 58, [UnitType.WidowMine]: 54, [UnitType.Thor]: 52,
 };
 
+const COCOON_RANK = 54;
+const rank = ({ type, cocoon }: Subgroup): number => (cocoon ? COCOON_RANK : PRIORITY[type] ?? 0);
+
 export interface Subgroup {
   building: boolean;
   /** A structure in the air or on its roots: it has a card of its own. */
   adrift?: boolean;
+  /** Units in their cocoons, and what comes out of them. They have a card of their own too. */
+  cocoon?: number;
   type: number;
   ids: number[];
 }
@@ -29,10 +34,11 @@ export function subgroupsOf(world: World, ids: readonly number[]): Subgroup[] {
     const type = building ? buildingType[eid] : unitType[eid];
     if (type <= 0) continue;
     const loose = building && adrift(eid);
-    const key = building ? (loose ? 2000 : 1000) + type : type;
+    const cocoon = building ? 0 : morphTarget[eid];
+    const key = building ? (loose ? 2000 : 1000) + type : cocoon > 0 ? 3000 + cocoon : type;
     const group = groups.get(key);
-    if (group) group.ids.push(eid); else groups.set(key, { building, ...(loose ? { adrift: true } : {}), type, ids: [eid] });
+    if (group) group.ids.push(eid); else groups.set(key, { building, ...(loose ? { adrift: true } : {}), ...(cocoon > 0 ? { cocoon } : {}), type, ids: [eid] });
   }
   return [...groups.values()].sort((a, b) =>
-    Number(a.building) - Number(b.building) || (a.building ? 0 : (PRIORITY[b.type] ?? 0) - (PRIORITY[a.type] ?? 0)) || a.type - b.type || Number(a.adrift ?? false) - Number(b.adrift ?? false));
+    Number(a.building) - Number(b.building) || (a.building ? 0 : rank(b) - rank(a)) || a.type - b.type || (a.cocoon ?? 0) - (b.cocoon ?? 0) || Number(a.adrift ?? false) - Number(b.adrift ?? false));
 }

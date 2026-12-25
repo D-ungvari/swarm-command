@@ -111,9 +111,14 @@ export function supplyInProduction(world: World, owner: Faction): number {
   return total;
 }
 
+/** Supply that neither a unit nor an egg has taken. Below zero for a player who has lost Overlords or depots. */
+export function supplyLeft(world: World, owner: Faction, res: PlayerResources): number {
+  return Math.min(SUPPLY_CAP, res.supplyProvided) - res.supplyUsed - supplyInProduction(world, owner);
+}
+
 export function hasSupplyFor(world: World, owner: Faction, res: PlayerResources, type: number): boolean {
   const { supply } = productionOrder(type);
-  return supply === 0 || res.supplyUsed + supplyInProduction(world, owner) + supply <= Math.min(SUPPLY_CAP, res.supplyProvided);
+  return supply === 0 || supply <= supplyLeft(world, owner, res);
 }
 
 /** Add everything `owner` is making or has queued to `out`, indexed by unit type. Zerglings hatch in pairs. */

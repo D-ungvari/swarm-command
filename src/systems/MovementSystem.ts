@@ -11,7 +11,7 @@ import {
   slowFactor, siegeMode, faction, hpCurrent, bodyRadius, burrowed,
   patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
-  loadedInto, mindHome,
+  loadedInto, mindHome, morphTarget,
   boostEndTime, draggedUntil, jumpLength, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
@@ -429,6 +429,8 @@ const SLIDE = 0.35;
 
 /** 0 stands its ground, 1 gives way freely. Fighting, sieged and holding units do not budge. */
 function yields(eid: number): number {
+  // A cocoon goes nowhere by itself, but friends push it aside: Blizzard gives it a speed and the body of a unit
+  if (morphTarget[eid] > 0 && isAir[eid] === 0) return 0.7;
   if (siegeMode[eid] !== SiegeMode.Mobile || moveSpeed[eid] === 0 || rooted(eid) || burrowed[eid] === 1 || commandMode[eid] === CommandMode.HoldPosition || commandMode[eid] === CommandMode.Build) return 0;
   if (movePathIndex[eid] >= 0) return 1;
   return targetEntity[eid] >= 1 ? 0.05 : 0.7;

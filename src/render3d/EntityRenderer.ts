@@ -219,6 +219,9 @@ function wrapAngle(a: number): number {
   return a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 }
 
+/** Which body stands for a unit: its type, and whether it is in a cocoon. */
+const bodyOf = (eid: number): number => unitType[eid] + 256 * morphTarget[eid];
+
 /** Turns simulation state into posed, lit models, and answers "what is under the cursor". */
 export class EntityRenderer implements Casters {
   // Interpolated draw state, indexed by entity
@@ -327,6 +330,8 @@ export class EntityRenderer implements Casters {
   private fogEnabled = false;
   private playerFaction = 0;
   private readonly lastHp = new Float32Array(MAX_ENTITIES);
+  /** What was drawn last under this number: units turn into others and stay who they are. */
+  private readonly form = new Uint16Array(MAX_ENTITIES);
   private readonly lastAttack = new Float32Array(MAX_ENTITIES);
   private readonly generation = new Int32Array(MAX_ENTITIES).fill(-1);
   private readonly remembered = new Uint8Array(MAX_ENTITIES);
@@ -380,6 +385,16 @@ export class EntityRenderer implements Casters {
     this.previousY.set(posY.subarray(0, n));
   }
 
+  /** It is another unit from here on, in the same place: its health and its attacks do not go on from those of the old one. */
+  private changeForm(eid: number): void {
+    this.form[eid] = bodyOf(eid);
+    this.lastHp[eid] = hpCurrent[eid];
+    this.lastAttack[eid] = atkLastTime[eid];
+    this.phase[eid] = Attack.None;
+    this.expected[eid] = this.victim[eid] = this.chained[eid] = this.attacks[eid] = 0;
+    this.move[eid] = this.combat[eid] = this.aim[eid] = this.alt[eid] = this.work[eid] = this.busy[eid] = 0;
+  }
+
   private reset(world: World, eid: number): void {
     this.generation[eid] = world.generation[eid];
     this.previousX[eid] = posX[eid];
@@ -388,7 +403,7 @@ export class EntityRenderer implements Casters {
     this.z[eid] = posY[eid] / TILE_SIZE;
     // New units face the camera, slightly varied
     this.yaw[eid] = ((eid * 37) % 100) / 100 - 0.5;
-    this.move[eid] = this.combat[eid] = this.aim[eid] = this.alt[eid] = this.work[eid] = this.busy[eid] = this.turn[eid] = 0;
+    this.turn[eid] = 0;
     // Nobody marches in step
     this.stride[eid] = ((eid * 37) % 89) / 89 * 4;
     this.minesAtX[eid] = this.minesAtZ[eid] = 0;
@@ -401,9 +416,7 @@ export class EntityRenderer implements Casters {
     this.windX[eid] = this.windZ[eid] = this.lateX[eid] = this.lateZ[eid] = 0;
     this.lastEnergy[eid] = energy[eid];
     this.lastInject[eid] = injectTimer[eid];
-    this.expected[eid] = this.phase[eid] = this.victim[eid] = this.chained[eid] = this.attacks[eid] = 0;
-    this.lastHp[eid] = hpCurrent[eid];
-    this.lastAttack[eid] = atkLastTime[eid];
+    this.changeForm(eid);
     this.remembered[eid] = 0;
     this.torn[eid] = this.spilt[eid] = 0;
     this.bledAt[eid] = -99;
@@ -447,6 +460,7 @@ export class EntityRenderer implements Casters {
     const needed = POSITION | HEALTH;
     for (let eid = 1; eid < world.nextEid; eid++) {
       // Before anybody is drawn, so that a body knows that a visible blow is on its way when its health drops
+      if (this.form[eid] !== bodyOf(eid) && this.generation[eid] === world.generation[eid]) this.changeForm(eid);
       if (atkLastTime[eid] !== this.lastAttack[eid] && this.generation[eid] === world.generation[eid]) this.noteAttack(eid);
       if (!hasComponentsIncludingDead(world, eid, BUILDING)) { if (hpCurrent[eid] > 0) this.noteCrew(eid); continue; }
       if (hpCurrent[eid] > 0 && (buildingType[eid] === BuildingType.Refinery || buildingType[eid] === BuildingType.Extractor)) {

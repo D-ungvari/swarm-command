@@ -1,6 +1,6 @@
 import { ArmorClass, BuildState, isHatchType, TILE_SIZE, UnitType } from '../constants';
 import {
-  armorClass, BUILDING, buildingType, buildState, castAbility, draggedBy, faction, HEALTH, hpCurrent, hpMax, isAir, loadedInto, POSITION, posX, posY, UNIT_TYPE, unitType,
+  armorClass, BUILDING, buildingType, buildState, cargoCount, castAbility, castTarget, draggedBy, faction, HEALTH, hpCurrent, hpMax, isAir, loadedInto, POSITION, posX, posY, UNIT_TYPE, unitType,
 } from '../ecs/components';
 import { findEnemyAt, findFriendlyAt, findFriendlyBuildingAt } from '../ecs/queries';
 import { hasComponents, type World } from '../ecs/world';
@@ -20,6 +20,12 @@ const structure = (world: World, eid: number): boolean => hasComponents(world, e
 const noStructure: Check = [(world, eid) => !structure(world, eid), "Can't target structures"];
 const onlyStructure: Check = [structure, 'Must target structures'];
 
+/** An Infestor has its tentacle on the way to this unit or holds it already. */
+export function mindSought(world: World, eid: number): boolean {
+  for (let other = 1; other < world.nextEid; other++) if (castAbility[other] === CommandType.NeuralParasite && castTarget[other] === eid) return true;
+  return false;
+}
+
 const AIMS: Partial<Record<CommandType, Aim>> = {
   [CommandType.Yamato]: { own: false, checks: [] },
   [CommandType.Snipe]: { own: false, checks: [noStructure, [(_, eid) => (armorClass[eid] & ArmorClass.Biological) !== 0, 'Must target biological units']] },
@@ -28,7 +34,10 @@ const AIMS: Partial<Record<CommandType, Aim>> = {
     [(_, eid) => castAbility[eid] !== CommandType.TacticalJump, "Can't target a Tactical Jumping unit"], [(_, eid) => draggedBy[eid] < 1, 'Target already being abducted'],
   ] },
   [CommandType.ParasiticBomb]: { own: false, checks: [noStructure, [(_, eid) => isAir[eid] === 1, 'Must target air units']] },
-  [CommandType.NeuralParasite]: { own: false, checks: [noStructure] },
+  [CommandType.NeuralParasite]: { own: false, checks: [
+    noStructure, [(_, eid) => unitType[eid] !== UnitType.Ultralisk, "Can't target Frenzied units"], [(_, eid) => cargoCount[eid] === 0, "Can't do that while occupied"],
+    [(world, eid) => !mindSought(world, eid), "Can't be targeted by multiple units"],
+  ] },
   [CommandType.LockOn]: { own: false, checks: [noStructure] },
   [CommandType.InterferenceMatrix]: { own: false, checks: [noStructure, [canJam, 'Must target a Mechanical or Psionic unit']] },
   [CommandType.CausticSpray]: { own: false, checks: [onlyStructure] },

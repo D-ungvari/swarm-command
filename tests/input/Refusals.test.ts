@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { BuildingType, Faction, UnitType } from '../../src/constants';
+import { BuildingType, Faction, UnitType, UpgradeType } from '../../src/constants';
 import { atkLastTime, castAbility, energy, hpCurrent, rallyTargetEid } from '../../src/ecs/components';
 import { CommandType } from '../../src/input/CommandQueue';
 import { SelectionController } from '../../src/input/SelectionController';
@@ -45,6 +45,27 @@ describe('an ability aimed at the wrong thing', () => {
       const before = hands.refused.length;
       hands.click(col, row);
       expect(hands.refused.slice(before), `${key} at ${col},${row}`).toEqual([words]);
+    }
+  });
+
+  it('is told apart for every other Zerg spell on a target', () => {
+    bench = new Bench(Faction.Zerg);
+    bench.resources[Faction.Zerg].upgrades[UpgradeType.NeuralParasite] = 1;
+    const casters = { infestor: bench.unit(UnitType.Infestor, 10, 10), viper: bench.unit(UnitType.Viper, 10, 14), corruptor: bench.unit(UnitType.Corruptor, 10, 18) };
+    for (const eid of Object.values(casters)) energy[eid] = 200;
+    bench.unit(UnitType.Roach, 14, 14);
+    bench.structure(BuildingType.Bunker, 20, 10, Faction.Terran);
+    bench.unit(UnitType.Viking, 20, 18, Faction.Terran);
+    for (const [caster, key, col, row, words] of [
+      ['infestor', 'E', 30, 30, 'Must target unit'], ['infestor', 'E', 14, 14, "Can't target your own units"], ['infestor', 'E', 20, 10, "Can't target structures"],
+      ['viper', 'D', 20, 10, "Can't target structures"], ['viper', 'D', 14, 14, "Can't target your own units"],
+      ['corruptor', 'C', 20, 18, 'Must target structures'], ['corruptor', 'C', 30, 30, 'Must target unit'],
+    ] as const) {
+      const hands = new Hands(bench, [casters[caster]]);
+      hands.key(key);
+      hands.click(col, row);
+      expect(hands.refused, `${caster} at ${col},${row}`).toEqual([words]);
+      expect(hands.armed).not.toBeNull();
     }
   });
 

@@ -2,7 +2,7 @@ import type { BufferAttribute, InstancedBufferAttribute } from 'three';
 import { BuildingType, type CommandMode as Mode, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../../constants';
 import {
   atkCooldown, atkDamage, atkLastTime, atkMinRange, atkRange, bodyRadius, buildingType, burrowed, canTargetAir, canTargetGround, commandMode, hellbatMode, hpCurrent,
-  hpMax, isAir, moveSpeed, posX, posY, resetComponents, revealed, targetEntity, vanished, zoneX, zoneY,
+  hpMax, isAir, moveSpeed, posX, posY, resetComponents, revealed, targetEntity, thorMode, vanished, zoneX, zoneY,
 } from '../../ecs/components';
 import { bodyGap } from '../../ecs/bodies';
 import { createWorld, type World } from '../../ecs/world';
@@ -31,7 +31,7 @@ import { factsOf, momentsOf } from './poses';
  *   which    2 (default): an attack that follows another; 1: the one that opens the fight
  *   distance tiles between the two bodies (default: as far as the weapon reaches)
  *   after    seconds shown after contact (default: long enough for the shot to arrive)
- *   form     1 = attacker in its second form: siege mode, Hellbat, landed Viking, Liberator over its zone
+ *   form     1 = attacker in its second form: siege mode, Hellbat, landed Viking, Liberator over its zone, Thor with Explosive Payload
  *   kill     1 = the target has its true health and may die; otherwise it stands and takes it
  *   back     1 = the target fights back
  *   angle    direction of the attack in degrees, 0 = to the right, 90 = towards the camera (default 15)
@@ -142,7 +142,8 @@ class Fight {
     else if (attacker.id === UnitType.Hellion) {
       hellbatMode[eid] = 1;
       atkDamage[eid] = 18; atkRange[eid] = facts.range * TILE_SIZE; atkCooldown[eid] = facts.attackPeriod * 1000; moveSpeed[eid] = facts.speed * TILE_SIZE;
-    } else if (attacker.id === UnitType.Liberator) deployZone(this.world, eid, posX[eid], posY[eid], this.time);
+    } else if (attacker.id === UnitType.Thor) thorMode[eid] = 1;
+    else if (attacker.id === UnitType.Liberator) deployZone(this.world, eid, posX[eid], posY[eid], this.time);
     else throw new Error('No second form to fight in for this attacker');
   }
 

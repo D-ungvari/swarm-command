@@ -1,4 +1,5 @@
-import { clamp01, coil, footAhead, kick, lerp, recoil, smooth, TAU, type AnimState, type Animator, type Poses } from '../../kit';
+import { clamp01, coil, footAhead, kick, lerp, recoil, smooth, TAU, type AnimState, type Animator, type PartPose, type Poses, type Vec3 } from '../../kit';
+import { carry } from './footwork';
 
 /** Joints and movement of the transforming fighter; the shapes are in viking.ts. */
 
@@ -11,6 +12,21 @@ export const KNEE_Z = -0.39;
 export const ANKLE_Z = -0.7;
 const THIGH = HIP[1] - KNEE_Z;
 const SHIN = KNEE_Z - ANKLE_Z;
+/** Joints that carry the weapons, the nose of the missile that is fired next, and the mouth of a gatling. */
+const WING_JOINT: Vec3 = [0.17, 0.08, -0.12];
+const ARM_JOINT: Vec3 = [0.2, 0, 0.05];
+/** Middle of a launcher, which turns on the wing. */
+export const BOX: Vec3 = [0.44, 0.158, 0.02];
+export const GUN_JOINT: Vec3 = [0.31, -0.05, 0.05];
+export const MOUTH: Vec3 = [0.49, 0.156, 0.255];
+export const MUZZLE: Vec3 = [0.36, -0.075, 0.6];
+/** Size of the gatlings under the wings and in the hands of the walker. */
+const STOWED = 0.5;
+const DRAWN = 1.42;
+/** Folded wings: swept back along the body, raised a little, the tips tucked under. */
+const SWEEP = 1.22;
+const RAISE = 0.1;
+const HANG = -2.35;
 /** Height of the ankle over the sole, and from the ankle forward to the edge the foot rolls over. */
 export const SOLE = 0.128;
 const BALL = 0.2;
@@ -24,8 +40,8 @@ const STAND = (SOLE + (THIGH + SHIN) * 0.9) * LEG_SCALE - HIP[0];
 /** Tiles covered by one left and one right step, and the share of it each foot stands still. */
 const CYCLE = 1.5;
 const STANCE = 0.4;
-/** Radius at which the renderer counts the ground covered in a turn. */
-const BODY = 0.75;
+/** Tiles of ground the game counts for one radian of turning on the spot. */
+const BODY = 0.39;
 /** Hull height above the ground of a fighter that has crashed. */
 const CRASH = -2.36;
 
@@ -97,11 +113,8 @@ export const animateViking: Animator = (p, s) => {
   p.spinL.rz = memory[o + M.Angle] + click * (TAU / 6);
   p.spinR.rz = -p.spinL.rz;
 
-  // --- Shots leave from the missile boxes in the air and from the barrels on the ground
-  const boxes = landed ? 0 : 1;
-  p.launchL.x = 0.07 * boxes; p.launchR.x = -0.07 * boxes;
-  p.launchL.y = p.launchR.y = 0.232 * boxes;
-  p.launchL.z = p.launchR.z = -0.6 * boxes;
+  aimMuzzle(p.launchL, landed ? p.gunL : p.wingL, landed ? p.armL : null, 1);
+  aimMuzzle(p.launchR, landed ? p.gunR : p.wingR, landed ? p.armR : null, -1);
 
   if (s.death > 0) {
     if (landed) collapse(p, s.death);
@@ -109,21 +122,53 @@ export const animateViking: Animator = (p, s) => {
   }
 };
 
+const point = new Float64Array(3);
+const left3 = (v: Vec3, side: number): Vec3 => [v[0] * side, v[1], v[2]];
+const MUZZLES = [left3(MUZZLE, 1), left3(MUZZLE, -1)];
+const GUN_JOINTS = [left3(GUN_JOINT, 1), left3(GUN_JOINT, -1)];
+const ARM_JOINTS = [left3(ARM_JOINT, 1), left3(ARM_JOINT, -1)];
+const WING_JOINTS = [left3(WING_JOINT, 1), left3(WING_JOINT, -1)];
+
+/** Shots leave from the launcher on the wing in the air and from the barrels on the ground: puts the empty launch part there. */
+function aimMuzzle(launch: PartPose, holder: PartPose, arm: PartPose | null, side: 1 | -1): void {
+  const i = side > 0 ? 0 : 1;
+  const rest = MUZZLES[i];
+  if (arm) {
+    const joint = GUN_JOINTS[i];
+    for (let k = 0; k < 3; k++) point[k] = joint[k] + (rest[k] - joint[k]) * holder.sx;
+    carry(point, holder, joint);
+    carry(point, arm, ARM_JOINTS[i]);
+  } else {
+    point[0] = MOUTH[0] * side; point[1] = MOUTH[1]; point[2] = MOUTH[2];
+    carry(point, holder, WING_JOINTS[i]);
+  }
+  launch.x = point[0] - rest[0];
+  launch.y = point[1] - rest[1];
+  launch.z = point[2] - rest[2];
+}
+
 /** Where the folding parts belong at this stage of the change, before anything moves them. */
 function stow(p: Poses, fold: number, reach: number, tuck: number): void {
   p.nose.rx = tuck * 1.5;
   p.nose.y = p.nose.z = tuck * -0.02;
   p.tip.rx = tuck * 1.25;
-  p.wingL.rz = 0.62 * fold; p.wingR.rz = -0.62 * fold;
-  p.wingL.ry = 0.3 * fold; p.wingR.ry = -0.3 * fold;
-  p.wingL.y = p.wingR.y = 0.03 * fold;
-  p.outerL.rz = -2.86 * fold; p.outerR.rz = 2.86 * fold;
-  p.outerL.y = p.outerR.y = -0.02 * fold;
-  p.armL.x = 0.035 * reach; p.armR.x = -0.035 * reach;
-  p.armL.rz = -0.45 * reach; p.armR.rz = 0.45 * reach;
-  p.gunL.rz = 0.45 * reach; p.gunR.rz = -0.45 * reach;
+  p.wingL.ry = SWEEP * fold; p.wingR.ry = -SWEEP * fold;
+  p.wingL.rz = RAISE * fold; p.wingR.rz = -RAISE * fold;
+  p.boxL.ry = -SWEEP * fold; p.boxR.ry = SWEEP * fold;
+  p.outerL.rz = HANG * fold; p.outerR.rz = -HANG * fold;
+  p.armL.x = 0.05 * reach; p.armR.x = -0.05 * reach;
+  p.armL.rz = -0.2 * reach; p.armR.rz = 0.2 * reach;
+  p.gunL.rz = 0.2 * reach; p.gunR.rz = -0.2 * reach;
   p.gunL.ry = -0.05 * reach; p.gunR.ry = 0.05 * reach;
-  p.gunL.sx = p.gunL.sy = p.gunL.sz = p.gunR.sx = p.gunR.sy = p.gunR.sz = lerp(1, 1.22, reach);
+  p.gunL.z = p.gunR.z = lerp(-0.2, 0.09, reach);
+  p.gunL.sx = p.gunL.sy = p.gunL.sz = p.gunR.sx = p.gunR.sy = p.gunR.sz = lerp(STOWED, DRAWN, reach);
+}
+
+/** The outer missile leaves with the shot; the next one comes up through the tube. */
+function reload(shot: PartPose, since: number): void {
+  if (since < 0 || since > 1.05) return;
+  if (since < 0.45) shot.sx = shot.sy = shot.sz = 0.0001;
+  shot.z = -0.2 * (1 - smooth((since - 0.45) / 0.55));
 }
 
 /** The fighter hangs on its swivelling nozzles, lies on them to go fast, and opens the petals around them to brake. */
@@ -137,10 +182,14 @@ function flight(p: Poses, s: AnimState, o: number, air: number, calm: number): v
   const hover = 1 - smooth(s.move * 1.2);
   const bank = limit(memory[o + M.Turn], 4);
 
-  // --- Missiles: lids up, then both boxes kick the frame back and it rings for a moment
+  // --- Missiles: the launchers kick the frame back and it rings for a moment
   const draw = coil(s, 0.2);
   const slam = recoil(s, 0.55);
   const since = s.sinceAttack - Math.min(s.contactAt, s.attackPeriod * 0.7);
+  if (s.contactAt > 0) {
+    reload(p.shotL, since);
+    reload(p.shotR, since - 0.1);
+  }
   const ring = since > 0 && since < 0.7 ? Math.sin(since * 26) * (1 - since / 0.7) ** 2 : 0;
 
   // --- Never quite still: drifts, and one nozzle after the other pushes it back
@@ -160,20 +209,12 @@ function flight(p: Poses, s: AnimState, o: number, air: number, calm: number): v
   body.rx = -0.03 * ring * air;
   p.nose.ry = (0.07 * look - bank * 0.012) * air;
 
-  // --- Flaps: one, the other, then both, as in a preflight test; down to brake, against each other in a turn
-  const testL = during(f, 0.1, 0.17, 0.025) + during(f, 0.26, 0.38, 0.03);
-  const testR = during(f, 0.18, 0.25, 0.025) + during(f, 0.26, 0.38, 0.03);
-  const roll = limit(bank * 0.16, 0.5) + 0.12 * catching * hover;
-  p.flapL.rx = (0.55 * testL * calm + 0.7 * brake + roll) * air;
-  p.flapR.rx = (0.55 * testR * calm + 0.7 * brake - roll) * air;
-
   for (let side = 0; side < 2; side++) {
     const left = side === 0;
     const sign = left ? 1 : -1;
     const flex = 0.016 * Math.sin(t * 1.5 - 0.7) - 0.05 * s.move * push + 0.09 * brake + 0.07 * ring + 0.05 * slam + sign * bank * 0.012;
     (left ? p.wingL : p.wingR).rz += sign * flex * 0.5 * air;
     (left ? p.outerL : p.outerR).rz += sign * flex * air;
-    (left ? p.lidL : p.lidR).rx = -(0.55 * s.combat + 1.25 * Math.max(draw, Math.min(1, slam * 2.5))) * air;
 
     // Nozzles swing down to carry the ship and further forward to stop it
     const trim = sign * 0.09 * drift * hover;
@@ -186,7 +227,6 @@ function flight(p: Poses, s: AnimState, o: number, air: number, calm: number): v
 
     const gun = left ? p.gunL : p.gunR;
     gun.rx = (0.04 * ring - 0.07 * during(f, 0.42, 0.49, 0.03) * calm) * air;
-    gun.z = -0.02 * slam * air;
 
     // Flames answer every correction
     const flame = left ? p.fireL : p.fireR;
@@ -244,7 +284,9 @@ function stand(p: Poses, s: AnimState, o: number, legs: number, fold: number, re
   frame.z += (0.015 * draw - 0.035 * both) * legs;
   frame.ry += -0.12 * swing * legs;
 
-  const stagger = 0.07 * brace;
+  // No two of a group stand alike
+  const stance = (s.seed - 0.5) * 0.16 * (1 - walk) * (1 - Math.abs(pivot));
+  const stagger = 0.07 * brace + stance;
   leg(p, 1, s, cycle, walk, stagger, pivot, legs);
   leg(p, -1, s, cycle + 0.5, walk, -stagger, pivot, legs);
 
@@ -276,7 +318,6 @@ function stand(p: Poses, s: AnimState, o: number, legs: number, fold: number, re
     const outer = left ? p.outerL : p.outerR;
     wing.rz += sign * (-0.05 * thudLate + 0.015 * breath + 0.02 * both + 0.16 * shrug + 0.05 * flutter) * fold;
     outer.rz += sign * (0.12 * thudLate + 0.5 * shrug + 0.1 * flutter + 0.02 * shake) * fold;
-    (left ? p.flapL : p.flapR).rx += (0.35 + 0.08 * thudLate + 0.4 * flutter) * fold;
   }
 }
 
@@ -354,40 +395,41 @@ function crash(p: Poses, death: number, seed: number): void {
   dead.sx = dead.sy = dead.sz = 0.0001;
   live.sx = live.sy = 1 - hit;
   live.sz = (1.5 + Math.sin(death * 90) * 0.4) * (1 - hit) + 0.0001;
-  // The dead side's petals and flap hang loose, its wing folds up on impact
+  // The dead side's petals hang loose, its wing folds up on impact
   const loose = Math.min(1, death * 5);
   (side > 0 ? p.toeL : p.toeR).rx = 0.7 * loose;
   (side > 0 ? p.heelL : p.heelR).rx = -0.5 * loose;
-  (side > 0 ? p.flapL : p.flapR).rx = 0.8 * loose;
   p.outerL.rz = 0.25 * down + (side > 0 ? 0.3 : 0.15) * hit; p.outerR.rz = -0.25 * down - (side > 0 ? 0.15 : 0.9) * hit;
   p.thighL.rx = p.thighR.rx = -0.1 * down;
   p.nose.rx = -0.32 * hit;
   p.gunL.rx = 0.12 * hit; p.gunR.rx = -0.2 * hit;
 }
 
-/** Knees give way over planted feet, the torso slumps forward over one gun, the wings drop last. */
+/** The knees give way at once, the hull drops between its own legs and slides onto its chest, the wings come down last. */
 function collapse(p: Poses, death: number): void {
-  const buckle = smooth(death * 2.2);
-  const t = clamp01(death * 1.75 - 0.35);
+  const buckle = smooth(death / 0.1);
+  const t = clamp01((death - 0.05) / 0.42);
   const fall = t * t;
-  const jolt = Math.sin(clamp01((death - 0.78) / 0.22) * Math.PI) * 0.035;
-  const slump = smooth((death - 0.6) / 0.4);
+  const jolt = Math.sin(clamp01((death - 0.47) / 0.2) * Math.PI) * 0.03;
+  const spread = smooth((death - 0.3) / 0.4);
   const { frame, body } = p;
-  frame.x = 0.05 * fall;
-  frame.y = STAND - 0.1 * buckle - 0.27 * fall + jolt * 0.5;
-  frame.z = -0.05 * fall;
-  frame.ry = 0.1 * fall;
-  leg(p, 1, DEAD, 0.2, 0, 0.12 * buckle, 0, 1);
-  leg(p, -1, DEAD, 0.2, 0, -0.16 * buckle, 0, 1);
-  body.rx = -0.07 + 0.1 * buckle + 0.36 * fall - jolt;
-  body.rz = 0.3 * fall;
-  body.ry = 0.25 * fall;
-  p.nose.rx = 1.5 + 0.2 * fall;
-  p.armL.rz = -0.45 - 0.2 * fall; p.armR.rz = 0.45 - 0.35 * fall;
-  p.armL.rx = 0.1 * fall; p.armR.rx = 0.25 * fall;
-  p.gunL.rx = 0.2 * buckle - 0.3 * fall; p.gunR.rx = 0.2 * buckle - 0.74 * fall;
-  p.wingL.rz = 0.62 - 0.35 * slump + jolt; p.wingR.rz = -0.62 + 0.2 * slump - jolt;
-  p.outerL.rz = -2.86 + 1.5 * slump; p.outerR.rz = 2.86 - 0.5 * slump;
-  p.flapL.rx = p.flapR.rx = 0.35 + 0.4 * slump;
+  frame.x = 0.08 * fall;
+  frame.y = lerp(STAND - 0.13 * buckle, 0.13, fall) + jolt;
+  frame.z = 0.06 * fall;
+  frame.ry = 0.12 * fall;
+  frame.rz = 0.1 * fall;
+  leg(p, 1, DEAD, 0.2, 0, 0.1 * buckle + 0.42 * fall, 0, 1);
+  leg(p, -1, DEAD, 0.2, 0, -0.1 * buckle - 0.42 * fall, 0, 1);
+  body.rx = -0.07 + 0.22 * buckle * (1 - fall) + 0.14 * fall;
+  body.rz = 0.1 * fall;
+  body.ry = 0.2 * fall;
+  p.nose.rx = 1.5 * (1 - 0.9 * fall);
+  p.tip.rx = 1.25 * (1 - 0.9 * fall);
+  p.armL.rz = -0.2 + 0.1 * fall; p.armR.rz = 0.2 - 0.25 * fall;
+  p.gunL.rx = 0.25 * buckle * (1 - fall) - 0.1 * fall; p.gunR.rx = 0.25 * buckle * (1 - fall) + 0.05 * fall;
+  p.gunL.ry = -0.05 + 0.35 * fall; p.gunR.ry = 0.05 - 0.6 * fall;
+  p.wingL.ry = SWEEP - 0.35 * spread; p.wingR.ry = -SWEEP + 0.1 * spread;
+  p.wingL.rz = RAISE - 0.3 * spread + jolt; p.wingR.rz = -RAISE + 0.12 * spread - jolt;
+  p.outerL.rz = HANG * (1 - 0.9 * spread); p.outerR.rz = -HANG * (1 - 0.6 * spread);
 }
 const DEAD = { death: 1 } as AnimState;

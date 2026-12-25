@@ -44,7 +44,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
   - [x] Announcer for both races: under attack, not enough minerals, gas or supply, research and structure complete
   - [x] Better weapon, impact, ability, structure and interface sounds, placed in the world and mixed so that large fights stay readable
   - [ ] Listen through the voice lines and the mix in a real match
-- [ ] Visual upgrade, by `.sdlc/model-wip/BRIEF.md`: movement and attacks that connect first, then detail on the present designs. Zergling, new materials and their tuning at game size are in, the rest waits in `.sdlc/model-wip/` Marauder, Marine, Ghost and Liberator: third round done (`.sdlc/PROGRESS.md`).
+- [ ] Visual upgrade, by `.sdlc/model-wip/BRIEF.md`: movement and attacks that connect first, then detail on the present designs. Zergling, new materials and their tuning at game size are in, the rest waits in `.sdlc/model-wip/` Marauder, Marine, Ghost, Liberator, Thor and Viking: third round done (`.sdlc/PROGRESS.md`).
 - [ ] The world the units stand on
   - [x] Rocks and plants of its own for every map theme; creep as living flesh with veins; brighter ember
   - [ ] Ground without visible repeats, worn paths, traces round structures, cliffs and ramps, minerals and geysers

@@ -1,6 +1,6 @@
 import { Faction, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { UNIT_DEFS } from '../data/units';
-import { cloaked, zoneState } from '../ecs/components';
+import { cloaked, isAir, zoneState } from '../ecs/components';
 import { createWorld } from '../ecs/world';
 import { generateMap, playerStart, type MapType } from '../map/MapData';
 import { Spawner } from '../simulation/Spawner';
@@ -15,7 +15,7 @@ import { WorldView } from './WorldView';
  *           default 2.1) and, underneath, as at the start of a match
  *   swap    1 = in the other side's colour
  *   cloak   1 = Ghosts and Banshees are cloaked, as their owner sees them
- *   form    1 = Liberators stand over a zone; 2 = every second one
+ *   form    1 = Liberators stand over a zone and Vikings on the ground; 2 = in every second place of the line
  *   bench   number of frames to draw and time; the result is in the page title
  */
 const params = new URLSearchParams(location.search);
@@ -42,11 +42,14 @@ if (units.length > 0) {
     units.forEach((type, i) => {
       const own = UNIT_DEFS[type].faction;
       const owner = params.get('swap') !== '1' ? own : own === Faction.Terran ? Faction.Zerg : Faction.Terran;
+      const second = form === 1 || (form === 2 && i % 2 === 1);
+      const landed = second && type === UnitType.Viking;
       // Flyers hang above their shadow; bring them down into the line
-      const drop = UNIT_DEFS[type].isAir ? 1.6 : 0;
+      const drop = UNIT_DEFS[type].isAir && !landed ? 1.6 : 0;
       const eid = spawner.spawnUnitAt(type, owner, (x + rooms[i] / 2) * TILE_SIZE, (place.row + 0.5 + line * LINE_GAP + drop) * TILE_SIZE);
       if (params.get('cloak') === '1' && (type === UnitType.Ghost || type === UnitType.Banshee)) cloaked[eid] = 1;
-      if (type === UnitType.Liberator && (form === 1 || (form === 2 && i % 2 === 1))) zoneState[eid] = 2;
+      if (second && type === UnitType.Liberator) zoneState[eid] = 2;
+      if (landed) isAir[eid] = 0;
       x += rooms[i];
     });
   }

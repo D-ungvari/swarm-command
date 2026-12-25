@@ -3,7 +3,7 @@ import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal, RESEARCH_
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker, passengersOf } from '../../systems/CargoSystem';
 import { adrift, takesMoves } from '../../systems/MobileStructures';
-import { MOBILE_FORMS } from '../../data/mobileStructures';
+import { isAddon, MOBILE_FORMS } from '../../data/mobileStructures';
 import { expiresAt, mobility, mobilityUntil, tumorReadyAt } from '../../ecs/components';
 import './console.css';
 import { AddonType, ArmorClass, BuildState, Faction, isHatchType, Mobility, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
@@ -12,7 +12,7 @@ import { COCOONS } from '../../data/cocoons';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
 import {
-  addonPending, addonProgress, addonTimeTotal, addonType, armorClass, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, burrowed,
+  addonEid, addonHost, addonPending, addonType, armorClass, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, buildTimeTotal, burrowed,
   cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, mindHome, morphProgress, morphTarget, morphTimeTotal, moveSpeed, prodProgress, prodQueue,
   PROD_QUEUE_MAX, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, RESOURCE,
   resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
@@ -24,7 +24,7 @@ import { upgradeGlyph, type CardButton, type CardIcon } from '../../input/Comman
 import type { Subgroup } from '../../input/Subgroups';
 import { UPGRADE_RESEARCH_OFFSET } from '../../systems/UpgradeSystem';
 import type { PlayerResources } from '../../types';
-import { BUILDING_TEXT, UNIT_TEXT } from '../../data/descriptions';
+import { ATTACHED_TEXT, BUILDING_TEXT, UNIT_TEXT } from '../../data/descriptions';
 import { queueSlots } from '../../systems/ProductionQueue';
 import { uiScale } from '../scale';
 import { ConsoleFrame } from './ConsoleFrame';
@@ -294,7 +294,7 @@ export class Console {
     const lead = focused?.ids[0] ?? ids[0] ?? 0;
     const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
     const inside = ids.length === 1 && faction[lead] === this.owner && mindHome[lead] === 0 ? passengersOf(world, lead) : [];
-    const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]},${unitType[lead]},${morphTarget[lead]}` : ids.map((eid) => unitType[eid] + 256 * morphTarget[eid]).join()}`;
+    const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${addonHost[lead]}/${mobility[lead]},${unitType[lead]},${morphTarget[lead]}` : ids.map((eid) => unitType[eid] + 256 * morphTarget[eid]).join()}`;
     if (key !== this.bodyKey) {
       const sameUnits = this.bodyKey.split('|')[0] === ids.join();
       if (!sameUnits) this.page = 0;
@@ -328,7 +328,7 @@ export class Console {
       if (type >= UPGRADE_RESEARCH_OFFSET) out.push({ subject: null, glyph: upgradeGlyph(type - UPGRADE_RESEARCH_OFFSET), label: UPGRADE_NAMES[type - UPGRADE_RESEARCH_OFFSET] ?? 'Research', fraction: total > 0 ? 1 - left / total : 0, left });
       else if (type > 0) out.push({ subject: { kind: 'unit', type }, label: UNIT_DEFS[type]?.name ?? '', fraction: total > 0 ? 1 - left / total : 0, left });
     };
-    if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: 1 - addonProgress[eid] / addonTimeTotal[eid], left: addonProgress[eid] });
+    if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: buildProgress[addonEid[eid]], left: (1 - buildProgress[addonEid[eid]]) * buildTimeTotal[addonEid[eid]] });
     if (upgradingTo[eid] > 0) out.push({ subject: { kind: 'building', type: upgradingTo[eid] }, label: BUILDING_DEFS[upgradingTo[eid]]?.name ?? '', fraction: upgradeTimeTotal[eid] > 0 ? 1 - upgradeProgress[eid] / upgradeTimeTotal[eid] : 0, left: upgradeProgress[eid] });
     add(prodUnitType[eid], prodProgress[eid], prodTimeTotal[eid]);
     if (labResearch[eid] > 0) add(labResearch[eid] - 1 + UPGRADE_RESEARCH_OFFSET, labProgress[eid], labTimeTotal[eid]);
@@ -390,7 +390,8 @@ export class Console {
       this.live.push((state) => { fill.style.width = `${Math.max(0, Math.min(1, 1 - (mobilityUntil[eid] - state.time) / total)) * 100}%`; });
       return;
     }
-    const attached = addonType[eid] === AddonType.TechLab ? 'With Tech Lab' : addonType[eid] === AddonType.Reactor ? 'With Reactor' : 'Structure';
+    const attached = addonType[eid] === AddonType.TechLab ? 'With Tech Lab' : addonType[eid] === AddonType.Reactor ? 'With Reactor'
+      : addonHost[eid] > 0 ? `Of a ${BUILDING_DEFS[buildingType[addonHost[eid]]]?.name}` : isAddon(buildingType[eid]) ? 'Without a building' : 'Structure';
     this.live.push((state) => {
       sub.textContent = isHatchType(buildingType[eid])
         ? `${larvaCount[eid]} ${larvaCount[eid] === 1 ? 'larva' : 'larvae'}${injectTimer[eid] > 0 ? `, more in ${Math.max(0, Math.ceil(injectTimer[eid] - state.time))} s` : ''}`
@@ -406,7 +407,7 @@ export class Console {
       return;
     }
     if (!BUILDING_DEFS[buildingType[eid]]?.produces.length && queue.length === 0) {
-      el('p', 'sel-text', row).textContent = BUILDING_TEXT[buildingType[eid]] ?? '';
+      el('p', 'sel-text', row).textContent = (addonHost[eid] > 0 ? ATTACHED_TEXT : BUILDING_TEXT)[buildingType[eid]] ?? '';
       return;
     }
     const box = el('div', 'work', row);

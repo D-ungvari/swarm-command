@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AddonType, BuildingType, BuildState, CommandMode, Faction, Mobility, ResourceType, TILE_SIZE, UnitType } from '../../src/constants';
 import { MOBILE_FORMS } from '../../src/data/mobileStructures';
 import {
-  addonPending, addonProgress, addonType, atkLastTime, ATTACK, buildingType, buildState, burrowed, commandMode, energy, faction, hpCurrent, isAir, isDetector, mobility, MOVEMENT, posX, posY, prodUnitType,
+  addonEid, addonPending, addonType, atkLastTime, ATTACK, buildingType, buildState, burrowed, commandMode, energy, faction, hpCurrent, isAir, isDetector, mobility, MOVEMENT, posX, posY, prodUnitType,
   rallyX, rallyY, resetComponents, resourceRemaining, resourceType, targetEntity, upgradingTo, workerBaseX, addResourceComponents,
 } from '../../src/ecs/components';
 import { addEntity, createWorld, entityExists, hasComponents, type World } from '../../src/ecs/world';
@@ -335,9 +335,9 @@ describe('orders in line', () => {
 });
 
 describe('add-ons', () => {
-  function equipped(type: BuildingType, addon: AddonType, col: number, row: number): number {
+  function equipped(type: BuildingType, addon: AddonType.TechLab | AddonType.Reactor, col: number, row: number): number {
     const eid = terran(type, col, row);
-    addonType[eid] = addon;
+    spawner.spawnAddon(eid, addon);
     return eid;
   }
 
@@ -363,7 +363,7 @@ describe('add-ons', () => {
     step(4);
     expect(mobility[starport]).toBe(Mobility.Fixed);
     expect(addonType[starport]).toBe(AddonType.Reactor);
-    expect(count(BuildingType.Reactor)).toBe(0);
+    expect(count(BuildingType.Reactor)).toBe(1);
     expect([isBuildable(map, 23, 20, 1, 1), open(23, 20)]).toEqual([false, false]);
     step(STEP, { type: CommandType.Produce, units: [starport], data: 0 }, { type: CommandType.Produce, units: [starport], data: 0 });
     expect(prodUnitType[starport]).toBeGreaterThan(0);
@@ -389,7 +389,7 @@ describe('add-ons', () => {
   it('hold their building down while they go up', () => {
     const eid = terran(BuildingType.Barracks, 20, 20);
     step(STEP, { type: CommandType.Addon, units: [eid], data: AddonType.TechLab });
-    expect(addonProgress[eid]).toBeGreaterThan(0);
+    expect([addonPending[eid], buildState[addonEid[eid]]]).toEqual([AddonType.TechLab, BuildState.UnderConstruction]);
     step(STEP, lift(eid));
     expect(mobility[eid]).toBe(Mobility.Fixed);
   });

@@ -2,6 +2,8 @@ import { TUMOR_FLIGHT_GROWTH } from '../data/castTimes';
 import { inTransit } from '../ecs/casting';
 import { loadedInto, tumorReadyAt } from '../ecs/components';
 import { settleTumor } from './CreepTumorSystem';
+import { isAddon } from '../data/mobileStructures';
+import { tieAddon } from '../ecs/addons';
 import { takeOverAddon } from './MobileStructures';
 import type { BuildingDef } from '../types';
 import { structureCargo } from '../data/cargo';
@@ -17,7 +19,7 @@ import {
   movePathIndex,
   bonusDmg, bonusVsTag, baseArmor, atkDamage, atkRange, atkCooldown, atkLastTime, atkSplash,
   canTargetGround, canTargetAir, targetEntity,
-  burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedPatience, plannedRow,
+  addonHost, burrowed, cargoCapacity, isDetector, detectionRange, plannedBuilding, plannedCol, plannedPatience, plannedRow,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BuildState, BuildingType, CommandMode, WorkerState, Faction, TILE_SIZE, isHatchType } from '../constants';
@@ -77,9 +79,10 @@ export function buildSystem(
     if (buildState[eid] !== BuildState.UnderConstruction) continue;
 
     const isZerg = faction[eid] === Faction.Zerg;
+    const addon = isAddon(buildingType[eid]);
     const builder = resolveOrderRelationship(world, 'builder', eid) ?? -1;
 
-    if (!isZerg) {
+    if (!isZerg && !addon) {
       // Terran: Check builder exists and is close enough
       if (builder < 1 || !entityExists(world, builder) || !hasComponents(world, builder, WORKER)) {
         setOrderRelationship(world, 'builder', eid, -1);
@@ -109,15 +112,17 @@ export function buildSystem(
     if (buildingType[eid] === BuildingType.CreepTumor && inTransit(eid)) {
       if (gameTime >= tumorReadyAt[eid]) loadedInto[eid] = 0; else increment *= TUMOR_FLIGHT_GROWTH;
     }
-    buildProgress[eid] = Math.min(1.0, buildProgress[eid] + increment);
+    increment = Math.min(increment, 1 - buildProgress[eid]);
+    buildProgress[eid] += increment;
 
-    // HP scales with progress
-    hpCurrent[eid] = hpMax[eid] * (0.1 + 0.9 * buildProgress[eid]);
+    // HP scales with progress; an add-on keeps the hits it has taken
+    if (addon) hpCurrent[eid] = Math.min(hpMax[eid], hpCurrent[eid] + hpMax[eid] * 0.9 * increment);
+    else hpCurrent[eid] = hpMax[eid] * (0.1 + 0.9 * buildProgress[eid]);
 
     // Check completion
     if (buildProgress[eid] >= 1.0) {
       buildState[eid] = BuildState.Complete;
-      hpCurrent[eid] = hpMax[eid];
+      if (!addon || hpMax[eid] - hpCurrent[eid] < 0.5) hpCurrent[eid] = hpMax[eid];
       buildProgress[eid] = 1.0;
 
       cargoCapacity[eid] = structureCargo(buildingType[eid]);
@@ -140,6 +145,7 @@ export function buildSystem(
       const bt = buildingType[eid];
       startDetecting(eid);
       takeOverAddon(world, eid);
+      if (addonHost[eid] > 0) tieAddon(addonHost[eid], eid);
 
       // Release builder SCV (Terran only — Zerg drone was already consumed)
       if (!isZerg && builder > 0 && entityExists(world, builder)) {

@@ -1,11 +1,11 @@
 import { BuildingType, BuildState, Faction, isTownHall, MAX_ENTITIES, Mobility, ResourceType, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
-  addonPending, bileLandTime, boostEndTime, BUILDING, buildingType, buildProgress, buildState, burrowed, builderEid, castAbility, causticTarget, cloaked, depotLowered, energy, expiresAt, faction,
+  bileLandTime, boostEndTime, BUILDING, buildingType, buildProgress, buildState, burrowed, builderEid, castAbility, causticTarget, cloaked, depotLowered, energy, expiresAt, faction,
   fungalLandTime, hpCurrent, injectTimer, isAir, jammedUntil, jumpChannelEnd, kd8LandTime, lastCombatTime, loadedInto, lockOnTarget, mobility, morphTarget, movePathIndex, neuralTarget,
   posX, posY, prodUnitType, RESOURCE, resourceRemaining, resourceType, siegeMode, snipeEnd, stimEndTime, transformUntil, UNIT_TYPE, unitType, WORKER, workerState, workerTargetEid, zoneState,
 } from '../ecs/components';
 import { CommandType } from '../input/CommandQueue';
-import { MOBILE_FORMS } from '../data/mobileStructures';
+import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
 import { isLevelled } from '../data/upgrades';
 import { hasComponents, type World } from '../ecs/world';
 import { inOtherForm } from '../systems/Transform';
@@ -65,7 +65,6 @@ export class WorldEars {
   private readonly state = new Uint8Array(MAX_ENTITIES);
   private readonly work = new Uint8Array(MAX_ENTITIES);
   private readonly carrier = new Int16Array(MAX_ENTITIES);
-  private readonly addon = new Uint8Array(MAX_ENTITIES);
   private readonly charge = new Float32Array(MAX_ENTITIES);
   private readonly making = new Uint8Array(MAX_ENTITIES);
   private readonly nextLoop = new Float32Array(MAX_ENTITIES);
@@ -138,7 +137,6 @@ export class WorldEars {
     this.state[eid] = buildState[eid];
     this.work[eid] = workerState[eid];
     this.carrier[eid] = loadedInto[eid];
-    this.addon[eid] = addonPending[eid];
     this.charge[eid] = energy[eid];
     this.nextLoop[eid] = 0;
   }
@@ -149,20 +147,12 @@ export class WorldEars {
       this.state[eid] = buildState[eid];
       if (buildState[eid] === BuildState.Complete && settled) {
         if (buildingType[eid] !== BuildingType.CreepTumor) host.at(zerg ? 'built-zerg' : 'built', x, y, 1, 2);
-        if (faction[eid] === player && !QUIET_STRUCTURES.has(buildingType[eid])) host.notice(isTownHall(buildingType[eid]) ? 'expansion' : 'structure', x, y);
+        if (faction[eid] === player && !QUIET_STRUCTURES.has(buildingType[eid])) host.notice(isTownHall(buildingType[eid]) ? 'expansion' : isAddon(buildingType[eid]) ? 'addon' : 'structure', x, y);
       }
     } else if (!zerg && buildState[eid] === BuildState.UnderConstruction && buildProgress[eid] > 0 && gameTime >= this.nextLoop[eid]) {
       const builder = builderEid[eid];
       if (builder > 0 && movePathIndex[builder] < 0) host.at('torch', x, y, 0.55, 0.4);
       this.nextLoop[eid] = gameTime + 0.45 + Math.random() * 0.7;
-    }
-    if (addonPending[eid] !== this.addon[eid]) {
-      if (this.addon[eid] === 0) host.at('found', x, y);
-      else if (buildState[eid] === BuildState.Complete) {
-        host.at('built', x, y);
-        if (faction[eid] === player) host.notice('addon', x, y);
-      }
-      this.addon[eid] = addonPending[eid];
     }
   }
 

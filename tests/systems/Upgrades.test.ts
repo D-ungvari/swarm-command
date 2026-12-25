@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, BuildState, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { BuildingType, BuildState, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { fitsBunker } from '../../src/data/cargo';
 import { UNIT_DEFS } from '../../src/data/units';
+import { upgradeDef } from '../../src/data/upgrades';
+import { tieAddon } from '../../src/ecs/addons';
 import {
-  addonType, atkRange, baseArmor, bodyRadius, bonusDmg, buildState, BUILDING, buildingType, burrowed, cloaked, energy, faction, HEALTH, hellbatMode, hpCurrent, hpMax, labResearch, moveSpeed,
+  atkRange, baseArmor, bodyRadius, bonusDmg, buildState, BUILDING, buildingType, burrowed, cargoCapacity, cargoCount, cloaked, energy, faction, HEALTH, hellbatMode, hpCurrent, hpMax, labResearch, loadedInto, moveSpeed,
   POSITION, posX, posY, researchWaitingLen, resetComponents,
 } from '../../src/ecs/components';
 import { addEntity, createWorld, type World } from '../../src/ecs/world';
@@ -75,12 +78,13 @@ function step(seconds = STEP, commands: GameCommand[] = []): void {
 }
 /** Research done the regular way, at the structure it belongs to. */
 function finish(type: UpgradeType, building: BuildingType, side: Faction): void {
-  const place = structure(building, side);
-  addonType[place] = AddonType.TechLab;
+  const host = structure(building, side);
+  const place = upgradeDef(type)?.lab ? structure(BuildingType.TechLab, side) : host;
+  if (place !== host) tieAddon(host, place);
   expect(startResearch(world, place, type, banks[side])).toBe('started');
   upgradeSystem(world, 1000, banks);
   expect(banks[side].upgrades[type]).toBe(1);
-  hpCurrent[place] = 0;
+  hpCurrent[place] = hpCurrent[host] = 0;
 }
 
 describe('waiting research', () => {
@@ -171,7 +175,7 @@ describe('changing shape', () => {
     expect(hellbatMode[slow]).toBe(0);
   });
 
-  it('needs an Armory for the Hellbat, and nothing for the way back', () => {
+  it('needs an Armory for the Hellbat, and for the way back', () => {
     const car = unit(UnitType.Hellion, Faction.Terran, at(20), at(20));
     step(4, [{ type: CommandType.SiegeToggle, units: [car], data: 1 }]);
     expect(hellbatMode[car]).toBe(0);
@@ -180,7 +184,40 @@ describe('changing shape', () => {
     expect(hellbatMode[car]).toBe(1);
     hpCurrent[armory] = 0;
     step(4, [{ type: CommandType.SiegeToggle, units: [car], data: 2 }]);
+    expect(hellbatMode[car]).toBe(1);
+    structure(BuildingType.Armory, Faction.Terran);
+    step(4, [{ type: CommandType.SiegeToggle, units: [car], data: 2 }]);
     expect(hellbatMode[car]).toBe(0);
+  });
+
+  it('makes a Hellbat of four slots out of a Hellion of two, outside of the transport only', () => {
+    structure(BuildingType.Armory, Faction.Terran);
+    const carrier = unit(UnitType.Medivac, Faction.Terran, at(20), at(20));
+    cargoCapacity[carrier] = 8;
+    const load = (eid: number): GameCommand => ({ type: CommandType.LoadTransport, units: [carrier], data: eid });
+    const shift = (eid: number, data: number): GameCommand => ({ type: CommandType.SiegeToggle, units: [eid], data });
+    const cars = [0, 1, 2].map((i) => unit(UnitType.Hellion, Faction.Terran, at(20) + i, at(20)));
+    // Nobody steps in halfway through the change
+    step(0.5, [shift(cars[0], 1)]);
+    step(0.5, [load(cars[0])]);
+    expect(loadedInto[cars[0]]).toBe(0);
+    step(4, [shift(cars[1], 1)]);
+    expect(cars.map((eid) => hellbatMode[eid])).toEqual([1, 1, 0]);
+    for (const eid of [cars[0], cars[2]]) step(1, [load(eid)]);
+    expect(cargoCount[carrier]).toBe(6);
+    // Two slots are free: enough for a Hellion, too little for the second Hellbat
+    step(1, [load(cars[1])]);
+    expect([loadedInto[cars[1]], cargoCount[carrier]]).toEqual([0, 6]);
+    // Inside, orders to change shape come to nothing
+    step(4, [shift(cars[0], 2), shift(cars[2], 1)]);
+    expect([hellbatMode[cars[0]], hellbatMode[cars[2]], cargoCount[carrier]]).toEqual([1, 0, 6]);
+    step(4, [shift(cars[1], 2)]);
+    step(1, [load(cars[1])]);
+    expect(cargoCount[carrier]).toBe(8);
+    step(10, [{ type: CommandType.UnloadTransport, units: [carrier] }]);
+    expect([cargoCount[carrier], ...cars.map((eid) => loadedInto[eid])]).toEqual([0, 0, 0, 0]);
+    // Neither shape is let into a Bunker (Biological, IsNotHellionTank)
+    expect([UnitType.Hellion, UnitType.WidowMine].some(fitsBunker)).toBe(false);
   });
 
   it('keeps Infernal Pre-Igniter right in both forms', () => {

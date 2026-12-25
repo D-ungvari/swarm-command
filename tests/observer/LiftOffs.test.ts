@@ -54,7 +54,7 @@ describe('a computer Terran', () => {
     const [hall] = structures(Faction.Terran, isTownHall);
     const tile = (at: number): number => Math.floor(at / TILE_SIZE);
     const barracks = spawner().spawnCompletedBuilding(BuildingType.Barracks, Faction.Terran, tile(posX[hall]) + 1, tile(posY[hall]) + 11);
-    addonType[barracks] = AddonType.TechLab;
+    const lab = spawner().spawnAddon(barracks, AddonType.TechLab);
     const at = { x: posX[barracks], y: posY[barracks] };
     const foes = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => spawner().spawnUnitAt(UnitType.Roach, Faction.Zerg, at.x + (i - 4) * 20, at.y + 3 * TILE_SIZE));
     hpCurrent[barracks] = hpMax[barracks] * 0.3;
@@ -67,7 +67,7 @@ describe('a computer Terran', () => {
     expect(mobility[barracks]).toBe(Mobility.Fixed);
     expect([posX[barracks], posY[barracks], addonType[barracks]]).toEqual([at.x, at.y, AddonType.TechLab]);
     expect(unitOrders(match.world).count(barracks)).toBe(0);
-    expect(structures(Faction.Terran, (type) => type === BuildingType.TechLab)).toEqual([]);
+    expect(structures(Faction.Terran, (type) => type === BuildingType.TechLab)).toEqual([lab]);
     expect(buildState[barracks]).toBe(BuildState.Complete);
   });
 });

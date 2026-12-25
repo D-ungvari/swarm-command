@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AddonType, BuildingType, Faction, ResourceType, TILE_SIZE, TileType, UnitType, WorkerState } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import {
-  addonPending, addonType, buildingType, depotLowered, hpCurrent, hpMax, posX, posY, RESOURCE, resetComponents, resourceRemaining, resourceType,
+  addonEid, addonPending, addonType, buildingType, depotLowered, hpCurrent, hpMax, posX, posY, RESOURCE, resetComponents, resourceRemaining, resourceType,
   workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { createWorld, entityExists, hasComponents, type World } from '../../src/ecs/world';
@@ -273,15 +273,20 @@ describe('add-on ground', () => {
     expect(open(tile.col, tile.row)).toBe(true);
   });
 
-  it('is given back when the work is called off or the structure falls', () => {
+  it('is given back when the work is called off or the add-on falls', () => {
     const eid = terran(BuildingType.Barracks, 20, 20);
     step(STEP, build(eid));
-    step(STEP, { type: CommandType.Cancel, units: [eid] });
+    step(FALL, { type: CommandType.Cancel, units: [eid] });
     expect(ground()).toEqual([true, true, true, true]);
     step(26, build(eid));
     expect(addonType[eid]).toBe(AddonType.TechLab);
     expect(ground()).toEqual([false, false, false, false]);
+    // A finished add-on outlives its structure
+    const lab = addonEid[eid];
     hpCurrent[eid] = 0;
+    step(FALL);
+    expect(ground()).toEqual([false, false, false, false]);
+    hpCurrent[lab] = 0;
     step(FALL);
     expect(ground()).toEqual([true, true, true, true]);
     expect(fits(BuildingType.SupplyDepot, 23, 21)).toBe(true);

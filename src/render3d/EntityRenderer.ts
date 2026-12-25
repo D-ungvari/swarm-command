@@ -19,8 +19,8 @@ import {
 } from '../systems/Shots';
 import { damagePoint, volleyInUse, weaponCooldown, weaponRange } from '../systems/weapons';
 import {
-  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, bileLandTime, blowTarget, boostEndTime, cargoCount, lockOnEndTime, lockOnTarget, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
-  depotLowered, energy, expiresAt, faction, HEALTH, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, kd8LandTime, labProgress, labResearch, labTimeTotal, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
+  addonEid, addonHost, atkCooldown, atkDamage, atkLastTime, bileLandTime, blowTarget, boostEndTime, cargoCount, lockOnEndTime, lockOnTarget, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
+  depotLowered, energy, expiresAt, faction, HEALTH, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, kd8LandTime, labResearch, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
   POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal,
   prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, siegeTransitionEnd, snipeEnd, stimEndTime, targetEntity, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
   workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE,
@@ -28,7 +28,7 @@ import {
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
 import { tumorReady } from '../systems/CreepTumorSystem';
 import { isTileVisible } from '../systems/FogSystem';
-import { MOBILE_FORMS } from '../data/mobileStructures';
+import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
 import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
 import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
@@ -652,7 +652,8 @@ export class EntityRenderer implements Casters {
     const working = !building && (tumor ? own && tumorReady(eid, ctx.time) : bunker || gas ? this.manned[eid] === 1 : prodUnitType[eid] > 0 || prodSlot2UnitType[eid] > 0 || prodQueueLen[eid] > 0 || upgradingTo[eid] > 0);
     this.busy[eid] = approach(this.busy[eid], working ? 1 : hatching ? EGG_LIGHT : 0, ctx.dt * 2);
     this.open[eid] = approach(this.open[eid], this.openUntil[eid] > ctx.time ? 1 : 0, ctx.dt * (this.openUntil[eid] > ctx.time ? 6 : 1.8));
-    this.research[eid] = approach(this.research[eid], labResearch[eid] > 0 || prodUnitType[eid] >= UPGRADE_RESEARCH_OFFSET ? 1 : 0, ctx.dt * 2);
+    const researching = labResearch[eid] > 0 || prodUnitType[eid] >= UPGRADE_RESEARCH_OFFSET || prodUnitType[addonEid[eid]] >= UPGRADE_RESEARCH_OFFSET;
+    this.research[eid] = approach(this.research[eid], researching ? 1 : 0, ctx.dt * 2);
     this.larvaBurst[eid] = approach(this.larvaBurst[eid], 0, ctx.dt / BURST_FADE);
     const s = this.resetState(ctx.time, eid);
     s.busy = this.busy[eid];
@@ -663,6 +664,14 @@ export class EntityRenderer implements Casters {
     s.progress = this.progressOf(eid);
     s.sinceScan = ctx.time - this.scannedAt[eid];
     if (growing) s.alt = 1 - s.progress;
+    const host = addonHost[eid];
+    if (host > 0) {
+      // An add-on lives along with the structure it works for
+      s.busy = building ? 1 : Math.max(s.busy, s.research, this.busy[host]);
+      s.open = this.open[host];
+      s.sinceOpen = this.sinceOpen(host);
+      if (prodUnitType[eid] === 0) s.progress = this.progressOf(host);
+    }
     if (isHatchType(type)) {
       s.alt = upgradingTo[eid] > 0 ? s.progress : 0;
       s.work = injectTimer[eid] > 0 ? Math.max(0, Math.min(1, 1 - (injectTimer[eid] - ctx.time) / INJECT_LARVA_TIME)) : 0;
@@ -685,7 +694,7 @@ export class EntityRenderer implements Casters {
 
     if (building) {
       const helper = propModel(zerg ? 'buildCocoon' : 'bunkerScaffold');
-      if (helper && type !== BuildingType.Rock) {
+      if (helper && type !== BuildingType.Rock && !isAddon(type)) {
         const h = this.resetState(ctx.time, eid);
         h.busy = 1;
         h.build = progress;
@@ -701,28 +710,6 @@ export class EntityRenderer implements Casters {
     } else if (zerg) this.bleed(ctx, eid, model, x, y, z, yaw, 1 - health);
     else if (health < 0.67 && type !== BuildingType.Rock) this.effects.burning(x, y + lift, z, size * 0.5, 1 - health, ctx.dt);
     if (type !== BuildingType.Rock) this.decals.contact(x, z, size * 0.72, 0.75 * (form?.air ? 1 - this.alt[eid] : 1));
-    const addonKind = addonType[eid] || addonPending[eid];
-    if (addonKind > 0) {
-      const addon = propModel(addonKind === 1 ? 'techLab' : 'reactor');
-      if (addon) {
-        const progress = labResearch[eid] > 0 ? share(labProgress[eid], labTimeTotal[eid]) : this.progressOf(eid);
-        const a = this.resetState(ctx.time, eid);
-        a.progress = progress;
-        a.busy = addonPending[eid] > 0 ? 1 : Math.max(this.busy[eid], this.research[eid]);
-        a.open = this.open[eid];
-        a.sinceOpen = this.sinceOpen(eid);
-        a.research = this.research[eid];
-        const ax = x + size / 2 + 1;
-        const az = z + size / 2 - 1;
-        const ay = this.field.heightAt(ax, az);
-        const addonLook = this.resetLook(faction[eid]);
-        if (addonPending[eid] > 0) {
-          a.build = 1 - addonProgress[eid] / addonTimeTotal[eid];
-          addonLook.clipY = ay + Math.max(0.05, a.build * addon.meta.height);
-        }
-        this.models.add(addon, a, ax, ay, az, 0, addonLook);
-      }
-    }
     if (isHatchType(type) && !building) { this.drawInjected(ctx, eid, x, z); this.drawBrood(ctx, eid, x, z); }
   }
 
@@ -1759,26 +1746,17 @@ export class EntityRenderer implements Casters {
     });
   }
 
-  /** A structure breaks down, its add-on a moment after it. */
   private collapse(ctx: FrameContext, eid: number, model: Model, y: number): void {
     const type = buildingType[eid];
     const x = this.x[eid];
     const z = this.z[eid];
     const width = BUILDING_DEFS[type]?.tileWidth ?? 1;
-    const size = Math.max(width, BUILDING_DEFS[type]?.tileHeight ?? 1);
     const rock = type === BuildingType.Rock;
     const stuff = rock ? Stuff.Rock : isZergStructure(type) ? Stuff.Growth : Stuff.Steel;
     const seed = ((eid * 73) % 97) / 97;
     const build = buildState[eid] === BuildState.UnderConstruction ? Math.max(0.03, Math.min(1, buildProgress[eid])) : 1;
     const owner = rock ? Faction.None : faction[eid];
     this.ruins.add(model, x, y - this.flightOf(eid), z, this.field.heightAt(x, z), rock ? ((eid * 13) % 4) * (Math.PI / 2) : MOBILE_FORMS[type]?.air === false ? this.yaw[eid] : 0, owner, stuff, width / 2, ctx.time, seed, this.alt[eid], build, isAir[eid] === 1, build < 1 && stuff === Stuff.Growth ? propModel('buildCocoon') : null);
-    const kind = addonType[eid] || addonPending[eid];
-    const addon = kind > 0 ? propModel(kind === 1 ? 'techLab' : 'reactor') : null;
-    if (!addon) return;
-    const ax = x + size / 2 + 1;
-    const az = z + size / 2 - 1;
-    const ay = this.field.heightAt(ax, az);
-    this.ruins.add(addon, ax, ay, az, ay, 0, owner, stuff, 1, ctx.time + 0.22, fraction(seed * 3 + 0.4), 0, addonPending[eid] > 0 ? Math.max(0.03, 1 - addonProgress[eid] / addonTimeTotal[eid]) : 1, false);
   }
 
   /** Killed by a shot that has not been seen to arrive: it falls when that hits, a few frames later. */

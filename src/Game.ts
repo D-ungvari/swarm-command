@@ -1095,7 +1095,7 @@ export class Game {
       },
       afterDeath: () => {
         if (!this.scenarioManager?.getScenario()?.setup.disableAI) {
-          aiSystem(this.world, dt, this.gameTime, this.map, this.resources);
+          aiSystem(this.world, dt, this.gameTime, this.map, this.resources, (type, side, col, row) => this.spawner.spawnBuilding(type, side, col, row));
         }
       },
     });

@@ -6,7 +6,7 @@ import {
   POSITION, HEALTH, BUILDING, UNIT_TYPE,
   posX, posY, faction, hpCurrent, hpMax,
   unitType,
-  addonPending, addonType, buildingType, buildState, builderEid, RESOURCE, resourceRemaining, supplyProvided, supplyCost, vanished, calledOff, expiresAt, mindHome,
+  buildingType, buildState, builderEid, RESOURCE, resourceRemaining, supplyProvided, supplyCost, vanished, calledOff, expiresAt, mindHome,
   commandMode, workerState, workerTargetEid,
   deathTime, renderWidth, renderHeight,
   cargoCount, loadedInto,
@@ -14,8 +14,7 @@ import {
 import { BUILDING_DEFS } from '../data/buildings';
 import { vacateGround } from '../map/Footprint';
 import { clearBuildingTiles, worldToTile } from '../map/MapData';
-import { isAddon } from '../data/mobileStructures';
-import { dropAddon, isGasBuilding } from './Construction';
+import { isGasBuilding } from './Construction';
 import { geyserUnder } from './GatherSystem';
 import { takesMoves } from './MobileStructures';
 import { BuildingType, BuildState, CommandMode, WorkerState, Faction } from '../constants';
@@ -43,9 +42,8 @@ const DEATH_ANIM_DURATION = 0.3; // seconds — shrink/fade before removal
 function giveBackGround(world: World, eid: number, map: MapData): void {
   const type = buildingType[eid];
   if (!BUILDING_DEFS[type]) return;
-  // One that dies in the air or on foot has given its ground back already,
-  // and an add-on that a structure took over goes on standing there as part of it
-  if (!takesMoves(eid) && !(vanished[eid] === 1 && isAddon(type))) {
+  // One that dies in the air or on foot has given its ground back already
+  if (!takesMoves(eid)) {
     const tile = worldToTile(posX[eid], posY[eid]);
     vacateGround(map, type, tile.col, tile.row);
   }
@@ -148,7 +146,6 @@ export function deathSystem(
           const idx = tile.row * map.cols + tile.col;
           map.destructibleHP[idx] = 0;
         }
-        if (addonType[eid] > 0 || addonPending[eid] > 0) dropAddon(eid, map);
       }
       // Zerg building destroyed — mark creep for re-spread
       // Release supply

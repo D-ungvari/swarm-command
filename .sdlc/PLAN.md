@@ -73,6 +73,9 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Zerg AI injects at every base and spreads creep; Terran AI mans bunkers and uses Orbitals
 - [x] Lighter model versions for shadows and lower quality tiers
 - [x] Abilities for Raven, Liberator, Widow Mine, Swarm Host, Brood Lord and Lurker, for the player and the AI
+- [x] Tech Labs and Reactors are structures of their own from their first second: selection, life, card with research and queue (see "Tech Lab and Reactor as structures of their own")
+- [x] The computer hides its units: hurt Roaches dig in to heal, Banshees and Ghosts cloak for a fight; it researches Burrow, Tunneling Claws, both cloaks, Overlord speed, Mag-Field and Hi-Sec when its army has a use for them
+- [ ] The computer Zerg has no Overseers with its army, the computer Terran does not use Scanner Sweep: whatever hides away from their bases goes unseen
 - [x] Tech Lab research beside unit production, SC2 upgrade times and tech requirements, no Siege Tech research
 - [x] AI researches at real buildings and prices, sieges tanks, stims, builds supply ahead, saves for Queens and tech
 - [x] Armour tags (Light, Armored, Massive, none), armoured structures, line attacks for Hellion and Lurker
@@ -149,7 +152,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 
 ### Medium Priority — SC2 Mechanics Completion
 - **MULE / Orbital Command** — CC upgrades to Orbital, call down MULE for accelerated mining
-- **Addon attach/detach UI** — Tech Lab / Reactor buildable from Barracks/Factory/Starport, swappable
+- ~~Addon attach/detach UI~~ — done, see "Tech Lab and Reactor as structures of their own"
 - **Queen Creep Tumor** — manual creep spread ability, tumors spread autonomously
 - **Multi-SCV speed build** — multiple SCVs repairing a building under construction to speed it up
 - **Viper Abduct polish** — pull/teleport animation and targeting
@@ -187,6 +190,26 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - ~~Building system alignment~~ — B from workers, SCV orbit, Zerg auto-build
 - ~~Fair-play AI~~ — real economy (workers mine, production queues, supply limits), macro management, difficulty scaling via APM + worker caps
 - ~~Unit iteration pass~~ — 15 new abilities, 3 defensive buildings, 14 bug fixes, per-unit supply costs, SC2 stat corrections (~70% → ~93% completeness)
+
+## Tech Lab and Reactor as structures of their own
+Status: both steps done.
+
+An add-on was a number on its Barracks, Factory or Starport (`addonType`) and only became a structure when that lifted off. In StarCraft II it is one from its first second on: 400 life, armour 1, sight 9, own selection, own card.
+
+The rule now: an add-on is a structure from the moment it is paid for. `addonEid[host]` and `addonHost[addon]` tie the two together, and `ecs/addons.ts` alone ties and unties them. `addonType[host]` (finished) and `addonPending[host]` (going up) stay as short answers to "what does this one have", so whoever only reads them needs no change.
+
+| What it touches | What changes | Step |
+|---|---|---|
+| Building it | `startAddon` puts up a structure; `BuildSystem` lets it grow without an SCV, hits it takes meanwhile count; nobody can be sent to work on it; Cancel on either of the two gives 75 % back | 1 |
+| Death | The add-on dies alone: its host goes on without it. The host dies: a finished add-on stands on, an unfinished one goes too | 1 |
+| Lift-off, landing | Untie and tie; the same structure with its damage, its number and its place in control groups | 1 |
+| Combat, repair, sight, minimap, creep, armour upgrade | Nothing of their own: they see one more structure | 1 |
+| Drawing | The add-on draws itself; its lights follow the host's work and its own research | 1 |
+| Sounds and alerts | The structure's own, with the "add-on complete" call | 1 |
+| Research | At the lab, in its own slot with its own queue; what it offers goes by its host. A busy lab keeps its host on the ground | 2 |
+| Card, console, Tab | The research leaves the host's card for the lab's, with StarCraft II's keys; labs of different hosts are different groups | 2 |
+| Computer player | Its add-ons are put up the same way; `runResearch` finds the lab by itself; `freeAddon` and `resumeConstruction` look only at what is theirs | 1, 2 |
+| Recordings | They store commands by entity number: an older recording with an add-on runs differently from there on, as with every change of the rules | 1 |
 
 ## Architecture
 

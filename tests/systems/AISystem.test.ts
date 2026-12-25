@@ -16,12 +16,13 @@ import {
 import {
   addWorkerComponent,
   faction, hpCurrent,
-  prodUnitType,
-  larvaCount, workerState,
+  prodQueueLen, prodUnitType,
+  labResearch, larvaCount, workerState,
 } from '../../src/ecs/components';
 import { type World } from '../../src/ecs/world';
 import { CommandType } from '../../src/input/CommandQueue';
 import { takeOrders } from '../../src/simulation/AiOrders';
+import { Difficulty, UpgradeType } from '../../src/constants';
 import type { MapData } from '../../src/map/MapData';
 import type { PlayerResources } from '../../src/types';
 
@@ -459,6 +460,25 @@ describe('AISystem', () => {
     const sent = takeOrders(world).filter((order) => order.type === CommandType.Move && overlords.includes(order.units?.[0] ?? 0));
     expect(sent.length).toBeGreaterThanOrEqual(5); // one may stay where it is, or scout
     expect(new Set(sent.map((order) => `${order.wx},${order.wy}`)).size).toBe(sent.length);
+  });
+
+  it('researches Burrow only once it has Roaches enough to use it', () => {
+    initAI(Difficulty.Normal, Faction.Zerg, undefined, 'enemy', 'two-base/roach-hydra');
+    const at = 117 * 32 + 16;
+    const roach = (): number => track(spawnUnit(world, { factionId: Faction.Zerg, unitTypeId: UnitType.Roach, hp: 145, x: at, y: at + 200 }));
+    const researching = (): boolean => labResearch[hatchEid] === UpgradeType.Burrow + 1;
+    for (let i = 0; i < 5; i++) roach();
+    const decide = (time: number): void => {
+      Object.assign(resources[Faction.Zerg], { minerals: 1000, gas: 1000, upgrades: new Uint8Array(64) });
+      // Its Hatchery is not busy with a Queen
+      prodUnitType[hatchEid] = prodQueueLen[hatchEid] = 0;
+      runOneDecision(time);
+    };
+    decide(310);
+    expect(researching()).toBe(false);
+    roach();
+    decide(320);
+    expect(researching()).toBe(true);
   });
 
   it('drops no Corrosive Bile on its own units', () => {

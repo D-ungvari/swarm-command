@@ -12,10 +12,10 @@ import {
   workerState, workerTargetEid, workerBaseX, workerBaseY,
   WORKER,
   larvaCount, larvaRegenTimer, injectQueue, injectTimer,
-  addonPending, addonProgress, addonType,
+  addonPending, addonType,
   upgradingTo, upgradeProgress, upgradeTimeTotal, energy, labResearch,
 } from '../ecs/components';
-import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType, ORBITAL_ENERGY_START } from '../constants';
+import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType, ORBITAL_ENERGY_START, TECHLAB_UNITS } from '../constants';
 import type { PlayerResources } from '../types';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
@@ -131,9 +131,15 @@ export function productionSystem(
 
   /** Next trainee, or null while the queue is empty or the player is supply blocked. */
   function dequeueNext(eid: number): { type: number; buildTime: number } | null {
+    const res = resources[faction[eid]];
+    // Whatever waited for a Tech Lab that is gone gets its money back
+    while (prodQueueLen[eid] > 0 && TECHLAB_UNITS.has(prodQueue[eid * PROD_QUEUE_MAX]) && addonType[eid] !== AddonType.TechLab) {
+      const order = productionOrder(prodQueue[eid * PROD_QUEUE_MAX]);
+      if (res) { res.minerals += order.minerals; res.gas += order.gas; }
+      removeQueued(eid, 0);
+    }
     if (prodQueueLen[eid] === 0) return null;
     const type = prodQueue[eid * PROD_QUEUE_MAX];
-    const res = resources[faction[eid]];
     if (res && !hasSupplyFor(world, faction[eid], res, type)) return null;
     removeQueued(eid, 0);
     return { type, buildTime: productionOrder(type).time };
@@ -152,12 +158,7 @@ export function productionSystem(
     const hasReactor = addonType[eid] === AddonType.Reactor;
     const isZergBase = isHatchType(bt);
 
-    if (addonPending[eid] > 0) {
-      addonProgress[eid] -= dt;
-      if (addonProgress[eid] > 0) continue;
-      addonType[eid] = addonPending[eid];
-      addonPending[eid] = 0;
-    }
+    if (addonPending[eid] > 0) continue;
 
     if (isZergBase) { hatch(eid); continue; }
 
@@ -179,8 +180,7 @@ export function productionSystem(
       }
     }
 
-    // ── Slot 2 (Reactor only) ──
-    if (!hasReactor) continue;
+    // ── Slot 2 (Reactor only; what it had begun is finished if the Reactor is shot) ──
     if (prodSlot2UnitType[eid] !== 0) {
       prodSlot2Progress[eid] -= dt;
       if (prodSlot2Progress[eid] <= 0) {
@@ -190,7 +190,7 @@ export function productionSystem(
         finish(eid, done);
       }
     }
-    if (prodSlot2UnitType[eid] === 0) {
+    if (hasReactor && prodSlot2UnitType[eid] === 0) {
       const next = dequeueNext(eid);
       if (next) {
         prodSlot2UnitType[eid] = next.type;

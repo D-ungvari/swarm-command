@@ -292,28 +292,41 @@ export interface Style {
   readonly research: ReadonlyArray<readonly [UpgradeType, number]>;
 }
 
+/** For everybody with Roaches: they dig in to heal, and crawl away under the ground. */
+const ROACHES: Style['research'] = [[UpgradeType.Burrow, 300], [UpgradeType.TunnelingClaws, 420]];
 const LINGS: Style['research'] = [
   [UpgradeType.MetabolicBoost, 90], [UpgradeType.ZergMelee, 280], [UpgradeType.ZergCarapace, 390], [UpgradeType.AdrenalGlands, 480],
   [UpgradeType.GroovedSpines, 480], [UpgradeType.MuscularAugments, 520],
-  [UpgradeType.CentrifugalHooks, 360], [UpgradeType.GlialReconstitution, 450], [UpgradeType.ChitinousPlating, 540], [UpgradeType.FlyerAttacks, 560], [UpgradeType.AnabolicSynthesis, 640],
+  [UpgradeType.CentrifugalHooks, 360], [UpgradeType.GlialReconstitution, 450], ...ROACHES, [UpgradeType.PneumatizedCarapace, 440], [UpgradeType.ChitinousPlating, 540], [UpgradeType.FlyerAttacks, 560], [UpgradeType.AnabolicSynthesis, 640],
 ];
 const HYDRAS: Style['research'] = [
   [UpgradeType.MetabolicBoost, 90], [UpgradeType.GroovedSpines, 270], [UpgradeType.MuscularAugments, 330], [UpgradeType.ZergRanged, 280],
   [UpgradeType.ZergCarapace, 390], [UpgradeType.AdrenalGlands, 480], [UpgradeType.ZergMelee, 480],
-  [UpgradeType.GlialReconstitution, 340], [UpgradeType.SeismicSpines, 640], [UpgradeType.AdaptiveTalons, 720], [UpgradeType.ChitinousPlating, 660],
+  [UpgradeType.GlialReconstitution, 340], ...ROACHES, [UpgradeType.PneumatizedCarapace, 440], [UpgradeType.SeismicSpines, 640], [UpgradeType.AdaptiveTalons, 720], [UpgradeType.ChitinousPlating, 660],
 ];
 const BIO: Style['research'] = [
+  [UpgradeType.HiSecTracking, 420],
   [UpgradeType.StimPack, 150], [UpgradeType.CombatShield, 220], [UpgradeType.ConcussiveShells, 330],
   [UpgradeType.InfantryWeapons, 280], [UpgradeType.InfantryArmor, 420], [UpgradeType.VehicleWeapons, 480],
 ];
-const MINES: Style['research'] = [...BIO, [UpgradeType.DrillingClaws, 540]];
+const MINES: Style['research'] = [...BIO, [UpgradeType.DrillingClaws, 540], [UpgradeType.PersonalCloaking, 660]];
 const MACHINES: Style['research'] = [
   [UpgradeType.VehicleWeapons, 260], [UpgradeType.VehicleArmor, 330], [UpgradeType.CombatShield, 400], [UpgradeType.StimPack, 460], [UpgradeType.InfernalPreIgniter, 360],
+  [UpgradeType.MagFieldAccelerator, 380], [UpgradeType.HiSecTracking, 420],
 ];
-/** Banshees and Battlecruisers. Cloak and Yamato are left out while the computer does not use them. */
+/** Banshees and Battlecruisers. Yamato is left out while the computer does not fire it. */
 const SHIPS: Style['research'] = [
-  [UpgradeType.HyperflightRotors, 260], [UpgradeType.ShipWeapons, 300], [UpgradeType.VehicleArmor, 360], [UpgradeType.CombatShield, 420], [UpgradeType.StimPack, 480],
+  [UpgradeType.BansheeCloak, 230], [UpgradeType.HyperflightRotors, 260], [UpgradeType.ShipWeapons, 300], [UpgradeType.VehicleArmor, 360], [UpgradeType.CombatShield, 420], [UpgradeType.StimPack, 480], [UpgradeType.HiSecTracking, 480],
 ];
+
+/** Research that only pays with these units or structures of one's own, or against flyers seen of so much worth. Other research needs nothing but its time. */
+export interface Occasion { readonly units?: readonly [UnitType, number]; readonly structures?: readonly [BuildingType, number]; readonly flyers?: number }
+export const RESEARCH_OCCASIONS: Partial<Record<UpgradeType, Occasion>> = {
+  [UpgradeType.Burrow]: { units: [UnitType.Roach, 6] }, [UpgradeType.TunnelingClaws]: { units: [UnitType.Roach, 6] },
+  [UpgradeType.BansheeCloak]: { units: [UnitType.Banshee, 1] }, [UpgradeType.PersonalCloaking]: { units: [UnitType.Ghost, 2] },
+  [UpgradeType.MagFieldAccelerator]: { units: [UnitType.Cyclone, 2] },
+  [UpgradeType.HiSecTracking]: { structures: [BuildingType.MissileTurret, 2], flyers: 300 },
+};
 
 const ROACH_HYDRA: Style = {
   id: 'roach-hydra', name: 'Roach and Hydralisk', patience: 1, research: HYDRAS,

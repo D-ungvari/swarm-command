@@ -1,7 +1,7 @@
-import { AddonType, BuildState, isHatchType, UnitType, type BuildingType, type UpgradeType } from '../constants';
+import { BuildingType, BuildState, isHatchType, UnitType, type UpgradeType } from '../constants';
 import { BUILDING_RESEARCH, upgradeDef, type UpgradeCost } from '../data/upgrades';
 import {
-  addonPending, addonType, BUILDING, buildingType, buildState, faction, hpCurrent, labProgress, labResearch, labTimeTotal, prodProgress, prodQueue, prodQueueLen, prodTimeTotal,
+  addonHost, BUILDING, buildingType, buildState, faction, hpCurrent, labProgress, labResearch, labTimeTotal, prodProgress, prodQueue, prodQueueLen, prodTimeTotal,
   prodUnitType, PROD_QUEUE_MAX, RESEARCH_WAITING_MAX, researchWaiting, researchWaitingLen, upgradingTo,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
@@ -36,8 +36,8 @@ export function getUpgradeCost(type: UpgradeType, currentLevel: number): Upgrade
   return upgradeDef(type)?.costs[currentLevel] ?? null;
 }
 
-/** Tech Labs research beside their structure, and hatcheries beside their eggs. */
-const besideWork = (eid: number, type: UpgradeType): boolean => upgradeDef(type)?.lab === true || isHatchType(buildingType[eid]);
+/** Hatcheries research beside their eggs. */
+const besideWork = (eid: number): boolean => isHatchType(buildingType[eid]);
 
 /** A hatchery grows Queens, does research and mutates one after another. */
 export function queenGrowing(eid: number): boolean {
@@ -84,7 +84,7 @@ function startNext(eid: number, res: PlayerResources | undefined): void {
 }
 
 function begin(eid: number, type: UpgradeType, time: number): void {
-  if (besideWork(eid, type)) {
+  if (besideWork(eid)) {
     labResearch[eid] = type + 1;
     labProgress[eid] = labTimeTotal[eid] = time;
   } else {
@@ -100,7 +100,7 @@ function finishResearch(world: World, owner: number, type: UpgradeType, resource
   upgradeEveryone(world, owner, type);
 }
 
-/** What `eid` is researching, in its own slot or its Tech Lab, or null. */
+/** What `eid` is researching, or null. */
 export function researchAt(eid: number): UpgradeType | null {
   return labResearch[eid] > 0 ? labResearch[eid] - 1 : decodeResearch(prodUnitType[eid]);
 }
@@ -122,7 +122,7 @@ export function researchRequirement(type: UpgradeType, level: number): BuildingT
 
 /** Whether `eid` could begin this research at once. */
 export function canStartResearch(eid: number, type: UpgradeType): boolean {
-  return canBuildingResearch(eid, type) && addonPending[eid] === 0 && !mutating(eid) && (besideWork(eid, type) ? labResearch[eid] === 0 : prodUnitType[eid] === 0);
+  return canBuildingResearch(eid, type) && !mutating(eid) && (besideWork(eid) ? labResearch[eid] === 0 : prodUnitType[eid] === 0);
 }
 
 export type ResearchResult = 'started' | 'queued' | 'busy' | 'queue-full' | 'missing-tech' | 'done' | 'too-expensive';
@@ -132,7 +132,7 @@ export function startResearch(world: World, eid: number, type: UpgradeType, res:
   if (!cost) return 'done';
   const needs = researchRequirement(type, res.upgrades[type]);
   if (!canBuildingResearch(eid, type) || (needs !== null && !hasCompletedBuilding(world, faction[eid], needs))) return 'missing-tech';
-  if (isResearching(world, faction[eid], type) || addonPending[eid] > 0) return 'busy';
+  if (isResearching(world, faction[eid], type)) return 'busy';
   const now = researchWaitingLen[eid] === 0 && canStartResearch(eid, type);
   if (!now && !wait) return 'busy';
   if (!now && researchWaitingLen[eid] >= RESEARCH_WAITING_MAX) return 'queue-full';
@@ -158,8 +158,9 @@ export function cancelResearch(eid: number, res: PlayerResources): boolean {
   return true;
 }
 
-/** Whether this structure does this research, with a Tech Lab where one is needed. */
+/** Whether this structure does this research. A Tech Lab does what belongs to the structure it stands beside, and nothing alone. */
 export function canBuildingResearch(eid: number, type: UpgradeType): boolean {
   const def = upgradeDef(type);
-  return def !== undefined && def.at.includes(buildingType[eid]) && (def.lab !== true || addonType[eid] === AddonType.TechLab);
+  if (def === undefined) return false;
+  return def.lab === true ? buildingType[eid] === BuildingType.TechLab && def.at.includes(buildingType[addonHost[eid]]) : def.at.includes(buildingType[eid]);
 }

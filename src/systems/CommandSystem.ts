@@ -14,17 +14,18 @@ import { castTimes, faster } from '../data/castTimes';
 import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown, siegeMode,
-  siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
+  siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonEid, addonHost, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
   plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt, castAbility,
   draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, cargoCount, labResearch, bitesStructures,
-  hellbatMode, bodyRadius, calledOff, droneInside,
+  bodyRadius, calledOff, droneInside,
 } from '../ecs/components';
-import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
-import { siteProblem, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { productionOrder, UNIT_TECH } from '../data/techTree';
+import { untieAddon } from '../ecs/addons';
+import { siteProblem, clearFootprint, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
-import { MOBILE_FORMS } from '../data/mobileStructures';
+import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
 import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
@@ -86,7 +87,7 @@ function withoutLocked(world: World, command: GameCommand, resources: Record<num
 export function unlocked(world: World, type: CommandType, eid: number, data: number | undefined, resources: Record<number, PlayerResources>): boolean {
   const upgrade = abilityUpgrade(type, unitType[eid], data);
   if (upgrade !== null && !resources[faction[eid]]?.upgrades[upgrade]) return false;
-  const structure = abilityStructure(type, unitType[eid], data ?? (hellbatMode[eid] === 1 ? 2 : 1));
+  const structure = abilityStructure(type, unitType[eid]);
   return structure === null || hasCompletedBuilding(world, faction[eid] as Faction, structure);
 }
 
@@ -276,7 +277,7 @@ export function commandSystem(
       }
 
       case CommandType.LeaveGround:
-        effect = executeLeaveGround(world, cmd, map, gameTime, createBuilding);
+        effect = executeLeaveGround(world, cmd, map, gameTime);
         break;
 
       case CommandType.Settle:
@@ -306,7 +307,7 @@ export function commandSystem(
         break;
 
       case CommandType.Addon:
-        effect = executeAddon(world, cmd, resources, playerFaction, map);
+        effect = executeAddon(world, cmd, resources, playerFaction, map, createBuilding);
         break;
 
       case CommandType.BuildingUpgrade:
@@ -573,7 +574,7 @@ export function commandSystem(
           }
         }
         // Pick up construction where another SCV left off
-        if (friendlyBuilding > 0 && buildState[friendlyBuilding] === BuildState.UnderConstruction && playerFaction === Faction.Terran) {
+        if (friendlyBuilding > 0 && buildState[friendlyBuilding] === BuildState.UnderConstruction && playerFaction === Faction.Terran && !isAddon(buildingType[friendlyBuilding])) {
           const builder = resolveOrderRelationship(world, 'builder', friendlyBuilding);
           let nearest = 0;
           let nearestDist = Infinity;
@@ -960,6 +961,7 @@ function executeAddon(
   resources: Record<number, PlayerResources> | undefined,
   playerFaction: Faction,
   map: MapData,
+  createBuilding: CreateBuilding | undefined,
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
   if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
@@ -968,10 +970,10 @@ function executeAddon(
     return effectRejected('invalid-state');
   }
   const res = resources?.[playerFaction];
-  if (!res) return effectRejected('unavailable');
+  if (!res || !createBuilding) return effectRejected('unavailable');
   if (addonType[eid] !== AddonType.None) return effectRejected('invalid-state');
   if (addonPending[eid] !== AddonType.None || queuedCount(eid) > 0) return effectRejected('invalid-state');
-  return startAddon(world, eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res, map);
+  return startAddon(world, eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res, map, createBuilding);
 }
 
 function executeBuildingUpgrade(
@@ -1003,13 +1005,13 @@ function executeBuildingUpgrade(
   return { status: 'applied' };
 }
 
-function executeLeaveGround(world: World, cmd: GameCommand, map: MapData, gameTime: number, createBuilding?: CreateBuilding): CommandEffectResult {
+function executeLeaveGround(world: World, cmd: GameCommand, map: MapData, gameTime: number): CommandEffectResult {
   let result: CommandEffectResult = effectRejected('invalid-state');
   for (const eid of cmd.units ?? []) {
     // Told ahead of time, on the way to where it lands
     if (cmd.shiftHeld && adrift(eid)) {
       result = issueSemanticOrder(world, eid, 'LeaveGround', posX[eid], posY[eid], true).accepted ? { status: 'applied' } : effectRejected('queue-full');
-    } else if (leaveGround(world, eid, map, gameTime, createBuilding)) result = { status: 'applied' };
+    } else if (leaveGround(world, eid, map, gameTime)) result = { status: 'applied' };
   }
   return result;
 }
@@ -1107,14 +1109,23 @@ function handleProductionCommand(
   return { status: 'applied' };
 }
 
-/** Escape on a structure: stop construction (75% back), the add-on, or the last thing it was told to make. */
-function cancelWork(eid: number, res: PlayerResources, map: MapData): boolean {
+/** Give up an unfinished structure for 75% of its price. DeathSystem frees the ground and the builder. */
+function abandon(eid: number, res: PlayerResources | undefined): void {
+  const def = BUILDING_DEFS[buildingType[eid]];
+  if (res && def) {
+    res.minerals += Math.floor(def.costMinerals * 0.75);
+    res.gas += Math.floor(def.costGas * 0.75);
+  }
+  // Death clears up the ground and frees the builder
+  hpCurrent[eid] = 0;
+  calledOff[eid] = 1;
+  if (addonHost[eid] > 0) untieAddon(addonHost[eid]);
+}
+
+/** Escape on a structure: stop its add-on, its upgrade, or the last thing it was told to make. */
+function cancelWork(eid: number, res: PlayerResources): boolean {
   if (addonPending[eid] > 0) {
-    const def = ADDON_DEFS[addonPending[eid] as AddonType.TechLab | AddonType.Reactor];
-    res.minerals += def.minerals;
-    res.gas += def.gas;
-    addonPending[eid] = 0;
-    dropAddon(eid, map);
+    abandon(addonEid[eid], res);
     return true;
   }
   if (upgradingTo[eid] > 0) {
@@ -1154,25 +1165,13 @@ function cancelSelectedBuildings(world: World, resources: Record<number, PlayerR
     if (!hasComponents(world, eid, bits)) continue;
     if (capturedActors === undefined && selected[eid] !== 1) continue;
     if (hpCurrent[eid] > 0 && buildState[eid] === BuildState.Complete && resources[faction[eid]] && !canceled) {
-      canceled = adrift(eid) ? stopRooting(eid) : cancelWork(eid, resources[faction[eid]], map);
+      canceled = adrift(eid) ? stopRooting(eid) : cancelWork(eid, resources[faction[eid]]);
       continue;
     }
     if (buildState[eid] !== BuildState.UnderConstruction) continue;
     if (hpCurrent[eid] <= 0) continue; // repeated cancellation must not refund twice
 
-    const fac = faction[eid];
-    const res = resources[fac];
-    const bDef = BUILDING_DEFS[buildingType[eid]];
-
-    // Refund 75% of mineral/gas cost
-    if (res && bDef) {
-      res.minerals += Math.floor(bDef.costMinerals * 0.75);
-      res.gas += Math.floor(bDef.costGas * 0.75);
-    }
-
-    // Kill the building (DeathSystem will clean up tiles, release builder)
-    hpCurrent[eid] = 0;
-    calledOff[eid] = 1;
+    abandon(eid, resources[faction[eid]]);
     canceled = true;
     if (droneInside[eid] > 0 && spawnUnit) releaseDrone(eid, map, spawnUnit);
   }

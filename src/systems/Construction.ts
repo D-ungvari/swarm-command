@@ -1,9 +1,10 @@
-import { AddonType, BuildingType, CommandMode, Faction, isTownHall, Mobility, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { type AddonType, BuildingType, CommandMode, Faction, isTownHall, Mobility, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_BUILDING, ADDON_OFFSET } from '../data/mobileStructures';
 import { ADDON_DEFS } from '../data/techTree';
+import { tieAddon } from '../ecs/addons';
 import {
-  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
@@ -143,8 +144,10 @@ export function addonProblem(map: MapData, col: number, row: number): SiteProble
   return null;
 }
 
-/** Pay for an add-on, take the ground beside the structure and start the timer. */
-export function startAddon(world: World, eid: number, addon: AddonType.TechLab | AddonType.Reactor, res: PlayerResources, map: MapData): CommandEffectResult {
+/** Pay for an add-on, take the ground beside the structure and start it. It needs no SCV. */
+export function startAddon(
+  world: World, eid: number, addon: AddonType.TechLab | AddonType.Reactor, res: PlayerResources, map: MapData, createBuilding: CreateBuilding,
+): CommandEffectResult {
   const def = ADDON_DEFS[addon];
   const { col, row } = worldToTile(posX[eid], posY[eid]);
   if (mobility[eid] !== Mobility.Fixed) return { status: 'rejected', reason: 'invalid-state' };
@@ -154,18 +157,11 @@ export function startAddon(world: World, eid: number, addon: AddonType.TechLab |
   if (res.gas < def.gas) return { status: 'rejected', reason: 'insufficient-gas' };
   res.minerals -= def.minerals;
   res.gas -= def.gas;
-  addonPending[eid] = addon;
-  addonProgress[eid] = addonTimeTotal[eid] = def.time;
   const site = addonSite(eid);
-  occupyGround(map, ADDON_BUILDING[addon], site.col, site.row);
-  clearFootprint(world, eid, ADDON_BUILDING[addon], site.col, site.row, map);
+  const type = ADDON_BUILDING[addon];
+  tieAddon(eid, createBuilding(type, faction[eid] as Faction, site.col, site.row));
+  clearFootprint(world, eid, type, site.col, site.row, map);
   return { status: 'applied' };
-}
-
-/** Give back the ground of an add-on that was called off or went down with its structure. */
-export function dropAddon(eid: number, map: MapData): void {
-  const site = addonSite(eid);
-  vacateGround(map, BuildingType.TechLab, site.col, site.row);
 }
 
 /** Work a player lined up with Shift for one worker: more structures, or mining afterwards. */

@@ -25,7 +25,7 @@ import { type World, entityExists, hasComponents } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
 import {
   POSITION, BUILDING, HEALTH, UNIT_TYPE, WORKER, posX, posY, faction, hpCurrent, hpMax, commandMode, unitType, buildingType, buildState,
-  targetEntity, movePathIndex, abilityReadyAt, energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime, addonPending, upgradingTo, upgradeProgress,
+  addonHost, targetEntity, movePathIndex, abilityReadyAt, energy, injectTimer, atkDamage, atkRange, atkCooldown, atkLastTime, addonPending, upgradingTo, upgradeProgress,
   upgradeTimeTotal, larvaCount, workerState, workerTargetEid, workerBaseX, workerBaseY, resourceRemaining, addonType, morphTarget, supplyCost,
 } from '../ecs/components';
 import { findNearbyMinerals, findNearestMineral, hasCompletedBuilding } from '../ecs/queries';
@@ -44,7 +44,7 @@ import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
 import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { addUnitsInProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount, SUPPLY_CAP, supplyInProduction } from './ProductionQueue';
-import { canPlace, startAddon } from './Construction';
+import { canPlace, startAddon, type CreateBuilding } from './Construction';
 import { resolveOrderRelationship } from '../simulation/OrderTransitions';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -52,9 +52,11 @@ import { rng } from '../utils/SeededRng';
 import { fightingWorth, forceNear, fullPrice } from './ArmyWorth';
 import { isLost } from './AiConcede';
 import { windingUp } from './weapons';
+import { hidingWish } from './AiHiding';
+import { rooted } from './SpecialistSystem';
 import { keepWall, waitingBuilder, wallSite } from './AiWall';
 import { sightOf } from './FogSystem';
-import { choosePlan, planId, planName, type BuildOrderStep, type CompositionTarget, type Plan, type Share } from '../data/aiPlans';
+import { choosePlan, planId, planName, RESEARCH_OCCASIONS, type BuildOrderStep, type CompositionTarget, type Plan, type Share } from '../data/aiPlans';
 
 // ─────────────────────────────────────────
 // Orders: everything a player would click goes through the same command code
@@ -722,6 +724,8 @@ function findSiteAtBases(world: World, map: MapData, type: number, col: number, 
   return null;
 }
 
+const GUARDS: ReadonlySet<number> = new Set([BuildingType.Bunker, BuildingType.SporeCrawler, BuildingType.MissileTurret]);
+
 function aiBuildBuilding(
   world: World,
   bType: number,
@@ -747,8 +751,8 @@ function aiBuildBuilding(
     placeCol = spot.col;
     placeRow = spot.row;
   } else {
-    // A Bunker guards one base and is of no use at another
-    const spot = wallSite(world, map, brain.currentAIFaction, bType, brain.cachedGameTime, brain.sites) ?? (bType === BuildingType.Bunker ? findOpenSite : findSiteAtBases)(world, map, bType, col, row);
+    // What guards one base is of no use at another
+    const spot = wallSite(world, map, brain.currentAIFaction, bType, brain.cachedGameTime, brain.sites) ?? (GUARDS.has(bType) ? findOpenSite : findSiteAtBases)(world, map, bType, col, row);
     if (!spot) return false;
     placeCol = spot.col;
     placeRow = spot.row;
@@ -794,7 +798,7 @@ function underFire(world: World, site: number): boolean {
 function resumeConstruction(world: World): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING | POSITION) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
-    if (buildState[eid] !== BuildState.UnderConstruction || resolveOrderRelationship(world, 'builder', eid) !== null) continue;
+    if (buildState[eid] !== BuildState.UnderConstruction || isAddon(buildingType[eid]) || resolveOrderRelationship(world, 'builder', eid) !== null) continue;
     if (underFire(world, eid)) continue;
     const worker = findAIBuilder(world, posX[eid], posY[eid]);
     if (worker > 0) order(world, CommandType.Move, [worker], { wx: posX[eid], wy: posY[eid], targetEid: eid });
@@ -1104,6 +1108,8 @@ function runMacroManagement(
     }
   }
 
+  guardMinerals(world, map, resources, gameTime);
+
   // Gas for the better units and upgrades keeps pace with the bases
   const gasBuilding = zerg ? BuildingType.Extractor : BuildingType.Refinery;
   const gasWanted = zerg ? Math.min(baseCount * 2, Math.floor((workerCount - 12) / 7)) : Math.min(production === BuildingType.Barracks ? baseCount + 1 : baseCount * 2, Math.floor(workerCount / 8));
@@ -1131,7 +1137,7 @@ function runMacroManagement(
       // Tech Labs for Marauders and Siege Tanks, Reactors elsewhere
       const addon = bt === BuildingType.Factory || (bt === BuildingType.Starport && wantsStarportLab()) || (bt === BuildingType.Barracks && firstBarracks) ? AddonType.TechLab : AddonType.Reactor;
       // Wait for a gap in training, as a player would
-      if (queuedCount(eid) === 0) startAddon(world, eid, addon, res, map);
+      if (queuedCount(eid) === 0 && raise) startAddon(world, eid, addon, res, map, raise);
       if (bt === BuildingType.Barracks) firstBarracks = false;
     }
   }
@@ -1258,6 +1264,11 @@ class Brain {
   savingForTech = false;
   techSavingFrom = 0;
   nextResearchCheck = 0;
+  nextAirGuard = 0;
+  /** Flyers that go for workers were seen at some time. */
+  airRaiders = false;
+  /** Base -> how often a guard against them was built there: once, and once more when it fell. */
+  readonly airGuards = new Map<number, number>();
   apmBudget = 0; // current action points available this tick
   apmSpentTotal = 0; // lifetime APM spent (for stats)
   personality = randomPersonality();
@@ -2074,7 +2085,7 @@ function bringDown(world: World, map: MapData, eid: number, hall: boolean): void
 /** Where a building would stand to take over an add-on that lost its own. */
 function freeAddon(world: World, map: MapData, eid: number): TilePos | null {
   for (let addon = 1; addon < world.nextEid; addon++) {
-    if (!isAddon(buildingType[addon]) || faction[addon] !== brain.currentAIFaction || hpCurrent[addon] <= 0 || !hasComponents(world, addon, BUILDING)) continue;
+    if (!isAddon(buildingType[addon]) || addonHost[addon] > 0 || faction[addon] !== brain.currentAIFaction || hpCurrent[addon] <= 0 || !hasComponents(world, addon, BUILDING)) continue;
     const at = worldToTile(posX[addon], posY[addon]);
     const site = { col: at.col - ADDON_OFFSET.col, row: at.row - ADDON_OFFSET.row };
     if (canPlace(map, brain.currentAIFaction, buildingType[eid], site.col, site.row) && !threatened(world, posX[addon], posY[addon]) && !goesDownAt(world, eid, tileToWorld(site.col, site.row).x, tileToWorld(site.col, site.row).y)) return site;
@@ -2202,6 +2213,16 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
         if (target > 0) order(world, CommandType.CorrosiveBile, [eid], { wx: posX[target], wy: posY[target] });
         break;
       }
+      case UnitType.Roach:
+      case UnitType.Banshee:
+      case UnitType.Ghost: {
+        const wish = brain.currentDifficulty === Difficulty.Easy ? null : hidingWish(world, eid, brain.cachedResources?.[brain.currentAIFaction]?.upgrades);
+        if (wish === null) break;
+        const digs = unitType[eid] === UnitType.Roach;
+        order(world, digs ? CommandType.Burrow : CommandType.Cloak, [eid], { data: wish === 'hide' ? 1 : 2 });
+        resume = digs && wish === 'show';
+        break;
+      }
       default: break;
     }
     if (resume) brain.regroup.set(eid, gameTime + 3);
@@ -2236,6 +2257,7 @@ registerEntityLifecycleCleanup((_world, eid) => {
     mind.knownBarracks.delete(eid);
     if (mind.flyingScout === eid) mind.flyingScout = -1;
     mind.unsafe.delete(eid);
+    mind.airGuards.delete(eid);
     mind.overlordPost.delete(eid);
   }
 });
@@ -2327,13 +2349,18 @@ function countArmy(world: World, army: Set<number>): Map<UnitType, number> {
 // ─────────────────────────────────────────
 // Main system entry
 // ─────────────────────────────────────────
+/** How a structure comes into the world, for the add-ons. */
+let raise: CreateBuilding | undefined;
+
 export function aiSystem(
   world: World,
   dt: number,
   gameTime: number,
   map: MapData,
   resources: Record<number, PlayerResources>,
+  createBuilding?: CreateBuilding,
 ): void {
+  raise = createBuilding;
   for (const mind of brains.values()) {
     brain = mind;
     brain.ordered.clear();
@@ -3385,12 +3412,57 @@ function nextBaseSite(world: World): TilePos | null {
   return null;
 }
 
+/**
+ * Once flyers that go for workers were seen: a Spore Crawler or Missile Turret at every mineral line.
+ * Queens cannot see a cloaked Banshee, and the army is somewhere else when Mutalisks come.
+ */
+function guardMinerals(world: World, map: MapData, resources: Record<number, PlayerResources>, gameTime: number): void {
+  if (gameTime < brain.nextAirGuard || brain.currentDifficulty === Difficulty.Easy) return;
+  brain.nextAirGuard = gameTime + 5;
+  const [raider, guard] = brain.currentAIFaction === Faction.Zerg ? [UnitType.Banshee, BuildingType.SporeCrawler] : [UnitType.Mutalisk, BuildingType.MissileTurret];
+  if (!brain.airRaiders) for (const eid of brain.sightings.keys()) if (unitType[eid] === raider && isAir[eid] === 1 && !hasComponents(world, eid, BUILDING)) { brain.airRaiders = true; break; }
+  if (!brain.airRaiders || isBuildingNow(world, guard)) return;
+  for (const { eid } of findMiningBases(world)) {
+    const patches = findNearbyMinerals(world, posX[eid], posY[eid], BASE_MINERAL_RANGE);
+    if (patches.length === 0) continue;
+    let x = 0, y = 0;
+    for (const patch of patches) { x += posX[patch] / patches.length; y += posY[patch] / patches.length; }
+    // It may stand behind the minerals, where there is room
+    let guarded = false;
+    for (let other = 1; other < world.nextEid && !guarded; other++) {
+      guarded = faction[other] === brain.currentAIFaction && buildingType[other] === guard && hpCurrent[other] > 0 && hasComponents(world, other, BUILDING)
+        && Math.min(Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]), Math.hypot(posX[other] - x, posY[other] - y)) < 9 * TILE_SIZE;
+    }
+    const built = brain.airGuards.get(eid) ?? 0;
+    if (guarded || built === 2) continue;
+    const at = worldToTile(posX[eid] + (x - posX[eid]) * 0.7, posY[eid] + (y - posY[eid]) * 0.7);
+    if (aiBuildBuilding(world, guard, at.col, at.row, map, resources)) { brain.airGuards.set(eid, built + 1); return; }
+  }
+}
+
+/** Whether there is something that this research would help now. */
+function worthResearching(world: World, type: UpgradeType): boolean {
+  const occasion = RESEARCH_OCCASIONS[type];
+  if (!occasion) return true;
+  const { units, structures, flyers } = occasion;
+  if (structures && countBuildings(world, structures[0]) < structures[1]) return false;
+  if (units) {
+    let count = 0;
+    for (let eid = 1; eid < world.nextEid; eid++) if (unitType[eid] === units[0] && faction[eid] === brain.currentAIFaction && hpCurrent[eid] > 0 && hasComponents(world, eid, UNIT_TYPE) && !hasComponents(world, eid, BUILDING)) count++;
+    if (count < units[1]) return false;
+  }
+  if (flyers === undefined) return true;
+  let seen = 0;
+  for (const eid of brain.sightings.keys()) if (isAir[eid] === 1) seen += fightingWorth(world, eid);
+  return seen >= flyers;
+}
+
 /** Same buildings, prices and times as the player. Easy never gets past the single-step upgrades. */
 function runResearch(world: World, res: PlayerResources, gameTime: number): void {
   for (const [type, from] of brain.plan.style.research) {
     if (gameTime < from || (brain.currentDifficulty === Difficulty.Easy && isLevelled(type))) continue;
     const cost = getUpgradeCost(type, res.upgrades[type]);
-    if (cost === null) continue;
+    if (cost === null || !worthResearching(world, type)) continue;
     for (let eid = 1; eid < world.nextEid; eid++) {
       if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) continue;
       if (!canStartResearch(eid, type) || (buildingType[eid] === BuildingType.Spire && spireShouldGrow(world))) continue;
@@ -3429,7 +3501,7 @@ function runTacticalMicro(world: World, gameTime: number): void {
 
   for (const eid of activeUnits) {
     if (microActions >= maxMicroPerTick) break;
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
+    if (!entityExists(world, eid) || hpCurrent[eid] <= 0 || rooted(eid)) continue;
 
     const ut = unitType[eid] as UnitType;
 

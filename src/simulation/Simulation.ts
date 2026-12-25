@@ -138,7 +138,7 @@ export class Simulation {
     buildSystem(world, dt, resources, gameTime, map, input.spawnBuilding, tickEvents);
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
-    mobileStructureSystem(world, dt, gameTime, map, input.spawnBuilding, tickEvents);
+    mobileStructureSystem(world, dt, gameTime, map, tickEvents);
     rallySystem(world);
     queuedOrderSystem(world, map, gameTime);
     unloadSystem(world, map, gameTime);

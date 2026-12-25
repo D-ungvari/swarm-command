@@ -325,10 +325,11 @@ export const hellbatMode = new Uint8Array(MAX_ENTITIES);
 // ── Addon (Tech Lab / Reactor) ──
 /** 0=none, 1=TechLab, 2=Reactor */
 export const addonType = new Uint8Array(MAX_ENTITIES);
-/** Add-on under construction (AddonType) and its timer in seconds; the building cannot train meanwhile. */
+/** Add-on under construction (AddonType); the building cannot train meanwhile. */
 export const addonPending = new Uint8Array(MAX_ENTITIES);
-export const addonProgress = new Float32Array(MAX_ENTITIES);
-export const addonTimeTotal = new Float32Array(MAX_ENTITIES);
+/** The add-on's own entity, and of an add-on the building it belongs to; 0 = none. Only `ecs/addons.ts` writes these four. */
+export const addonEid = new Uint32Array(MAX_ENTITIES);
+export const addonHost = new Uint32Array(MAX_ENTITIES);
 /** 1 when the entity turned into something else and leaves no corpse. */
 export const vanished = new Uint8Array(MAX_ENTITIES);
 /** 1 when a structure under construction was cancelled by its owner: it falls apart, but nobody has lost it. */
@@ -401,7 +402,7 @@ export const transformUntil = new Float32Array(MAX_ENTITIES);
 /** Raven effects: cannot attack or cast; loses armour. */
 export const jammedUntil = new Float32Array(MAX_ENTITIES);
 export const armorShredEnd = new Float32Array(MAX_ENTITIES);
-/** Research in an attached Tech Lab, beside whatever the building trains: upgrade type + 1, or 0. */
+/** Research that goes on beside the production queue, in hatcheries only: upgrade type + 1, or 0. A Tech Lab researches in its own prodUnitType. */
 export const labResearch = new Uint8Array(MAX_ENTITIES);
 export const labProgress = new Float32Array(MAX_ENTITIES);
 export const labTimeTotal = new Float32Array(MAX_ENTITIES);
@@ -596,8 +597,8 @@ export function resetComponents(eid: number): void {
   landRow[eid] = 0;
   addonType[eid] = 0;
   addonPending[eid] = 0;
-  addonProgress[eid] = 0;
-  addonTimeTotal[eid] = 0;
+  addonEid[eid] = 0;
+  addonHost[eid] = 0;
   plannedBuilding[eid] = 0;
   plannedPatience[eid] = 0;
   vanished[eid] = 0; droneInside[eid] = calledOff[eid] = 0;

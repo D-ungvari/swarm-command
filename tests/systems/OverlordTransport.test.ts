@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildingType, BuildState, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
-import { cargoSize, unitCargo } from '../../src/data/cargo';
+import { typeSlots, unitCargo } from '../../src/data/cargo';
 import { UNIT_DEFS } from '../../src/data/units';
 import {
   bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, faction, HEALTH, hpCurrent, hpMax, loadedInto, moveSpeed, POSITION, posX, posY, resetComponents, unitType,
@@ -127,6 +127,6 @@ describe('Overlord transport', () => {
   });
 
   it('counts cargo as StarCraft II does', () => {
-    expect([UnitType.Zergling, UnitType.Baneling, UnitType.Queen, UnitType.Ravager, UnitType.SwarmHost, UnitType.Ultralisk, UnitType.Ghost].map(cargoSize)).toEqual([1, 2, 2, 4, 4, 8, 2]);
+    expect([UnitType.Zergling, UnitType.Baneling, UnitType.Queen, UnitType.Ravager, UnitType.SwarmHost, UnitType.Ultralisk, UnitType.Ghost].map(typeSlots)).toEqual([1, 2, 2, 4, 4, 8, 2]);
   });
 });

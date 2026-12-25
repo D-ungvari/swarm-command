@@ -41,6 +41,7 @@ match their density of detail and finish.
 
 ## Budgets
 - Massed small units: up to 9k triangles. Medium: 14k. Huge units and structures: 26k. Props: 3k.
+- Exception: the Greater Spire has 42k, since a player has one at most.
 - Parts: 20 or fewer for massed units, 30 for the rest. Build time under 150 ms each (raise the `cell` if slower).
 
 ## Checking

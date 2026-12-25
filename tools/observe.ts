@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
-import { AddonType, BuildingType, type Difficulty, Faction, TILE_SIZE, TileType } from '../src/constants';
+import { BuildingType, type Difficulty, Faction, TILE_SIZE, TileType } from '../src/constants';
 import { BUILDING_DEFS } from '../src/data/buildings';
+import { isAddon } from '../src/data/mobileStructures';
 import { UPGRADE_NAMES } from '../src/data/techTree';
 import { UNIT_DEFS } from '../src/data/units';
-import { addonType, BUILDING, buildingType, faction, hpCurrent, mobility, posX, posY, UNIT_TYPE, unitType } from '../src/ecs/components';
+import { BUILDING, buildingType, faction, hpCurrent, mobility, posX, posY, UNIT_TYPE, unitType } from '../src/ecs/components';
 import { hasComponents } from '../src/ecs/world';
 import { enemyStart, type MapType, playerStart } from '../src/map/MapData';
 import { AiMatch } from '../src/observer/AiMatch';
@@ -41,8 +42,7 @@ function drawBases({ map, world }: AiMatch): string[] {
     const { name, tileWidth, tileHeight } = BUILDING_DEFS[buildingType[eid]]!;
     const left = Math.round(posX[eid] / TILE_SIZE - tileWidth / 2);
     const top = Math.round(posY[eid] / TILE_SIZE - tileHeight / 2);
-    fill(left, top, tileWidth, tileHeight, name[0]);
-    if (addonType[eid] !== AddonType.None) fill(left + tileWidth, top + 1, 2, 2, '+');
+    fill(left, top, tileWidth, tileHeight, isAddon(buildingType[eid]) ? '+' : name[0]);
   }
   return [playerStart(map), enemyStart(map)].flatMap(({ col, row }) => [
     `around ${col},${row}`,

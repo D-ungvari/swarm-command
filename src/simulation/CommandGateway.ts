@@ -476,7 +476,7 @@ export class CommandGateway {
     if (commandType === CommandType.Gather || commandType === CommandType.ReturnCargo) return hasComponents(this.world, eid, WORKER);
     const research = abilityUpgrade(commandType, unitType[eid], data);
     if (research !== null && !resources?.[playerFaction]?.upgrades[research]) return false;
-    const needed = abilityStructure(commandType, unitType[eid], data);
+    const needed = abilityStructure(commandType, unitType[eid]);
     if (needed !== null && !hasCompletedBuilding(this.world, playerFaction, needed)) return false;
     if (burrowed[eid] === 1 && !BURROWED_ANSWERS.has(commandType) && !(commandType === CommandType.SpawnLocusts && unitType[eid] === UnitType.SwarmHost)) return false;
     if (commandType === CommandType.Morph) {

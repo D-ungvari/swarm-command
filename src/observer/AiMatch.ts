@@ -65,7 +65,7 @@ export class AiMatch {
         spawnUnit, spawnProducedUnit: spawnUnit, spawnBuilding,
         clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
         lap: this.lap,
-        afterDeath: () => aiSystem(this.world, STEP, this.time, this.map, this.resources),
+        afterDeath: () => aiSystem(this.world, STEP, this.time, this.map, this.resources, (type, side, col, row) => this.spawner.spawnBuilding(type, side, col, row)),
       });
       this.watchdog.update(this.time);
       if (i % 60 === 0 && this.winner() !== null) return false;

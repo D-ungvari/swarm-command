@@ -1,4 +1,5 @@
-import { cargoSize } from '../data/cargo';
+import { partFromAddon } from './addons';
+import { slotsOf } from './cargo';
 import { resetCombatEntity } from '../systems/CombatSystem';
 import {
   builderEid, causticTarget, cargoCount, loadedInto, lockOnTarget, neuralTarget, nextAutoAcquireTime,
@@ -27,6 +28,7 @@ export function markEntityDead(world: World, eid: number): boolean {
   clearOrderRelationships(world, eid);
   world.alive[eid] = 0;
   selected[eid] = 0;
+  partFromAddon(eid);
   for (const cleanup of [...cleanupHooks]) cleanup(world, eid);
 
   const resource = workerTargetEid[eid];
@@ -37,7 +39,7 @@ export function markEntityDead(world: World, eid: number): boolean {
 
   const transport = loadedInto[eid];
   if (transport > 0 && entityExists(world, transport)) {
-    cargoCount[transport] = Math.max(0, cargoCount[transport] - cargoSize(unitType[eid]));
+    cargoCount[transport] = Math.max(0, cargoCount[transport] - slotsOf(eid));
     loadedInto[eid] = 0;
   }
 

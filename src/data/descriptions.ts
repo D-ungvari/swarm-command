@@ -42,6 +42,12 @@ export const UNIT_TEXT: Record<number, string> = {
   [UnitType.Broodling]: 'Short-lived attacker.',
 };
 
+/** What an add-on says of itself while it works for something. */
+export const ATTACHED_TEXT: Record<number, string> = {
+  [BuildingType.TechLab]: 'Unlocks advanced units and researches their upgrades.',
+  [BuildingType.Reactor]: 'Lets its building make two units at a time.',
+};
+
 export const BUILDING_TEXT: Record<number, string> = {
   [BuildingType.CommandCenter]: 'Main base. Trains SCVs, takes in resources and provides 15 supply.',
   [BuildingType.OrbitalCommand]: 'Command Center that spends energy on MULEs, scans and extra supplies.',

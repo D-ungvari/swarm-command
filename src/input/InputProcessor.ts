@@ -17,7 +17,7 @@ import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
 import { findEntityAt } from '../systems/SelectionSystem';
 import { getSelectionController } from './SelectionController';
-import { subgroupsOf } from './Subgroups';
+import { kindOf, subgroupsOf } from './Subgroups';
 import { InputManager, type InputState } from './InputManager';
 import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
@@ -544,15 +544,13 @@ export class InputProcessor {
   private findDoubleClickTarget(screenX: number, screenY: number): DoubleClickTarget | null {
     const eid = findEntityAt(this.world, this.viewport, screenX, screenY, 0, this.playerFaction);
     const entity = eid > 0 && faction[eid] === this.playerFaction ? entityRef(this.world, eid) : null;
-    return entity ? { entity, unitType: this.typeKey(eid) } : null;
+    return entity ? { entity, unitType: kindOf(this.world, eid) } : null;
   }
-
-  private typeKey(eid: number): number { return hasComponents(this.world, eid, BUILDING) ? 1000 + buildingType[eid] : unitType[eid]; }
 
   private sameTarget(a: DoubleClickTarget | null, b: DoubleClickTarget | null): boolean {
     return a !== null && b !== null && a.entity.id === b.entity.id && a.entity.generation === b.entity.generation &&
       a.unitType === b.unitType && resolveEntityRef(this.world, a.entity) !== null &&
-      resolveEntityRef(this.world, b.entity) !== null && this.typeKey(a.entity.id) === a.unitType;
+      resolveEntityRef(this.world, b.entity) !== null && kindOf(this.world, a.entity.id) === a.unitType;
   }
 
   private clearDoubleClickSequence(pointerId?: string): void {

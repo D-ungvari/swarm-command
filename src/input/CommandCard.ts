@@ -138,18 +138,12 @@ const RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
   [BuildingType.Spire]: SPIRE_RESEARCH, [BuildingType.GreaterSpire]: SPIRE_RESEARCH,
   [BuildingType.UltraliskCavern]: [[UpgradeType.ChitinousPlating, 'C'], [UpgradeType.AnabolicSynthesis, 'A']],
 };
-/**
- * Only offered with a Tech Lab attached. StarCraft II shows them on the card of the lab itself; here they share one with the trainees and the add-ons.
- * T, C, I and R are its own keys. Concussive Shells (G), Smart Servos (S), Hyperflight Rotors (B) and Interference Matrix (E) have to leave theirs to a
- * unit until a Tech Lab can be selected. The third entry stands in for C while the card also offers a Reactor.
- */
-type LabRow = readonly [upgrade: UpgradeType, letter: string, besideReactor?: string];
-const LAB_RESEARCH: Partial<Record<number, readonly LabRow[]>> = {
-  [BuildingType.Barracks]: [[UpgradeType.StimPack, 'T'], [UpgradeType.CombatShield, 'C', 'V'], [UpgradeType.ConcussiveShells, 'E']],
-  [BuildingType.Factory]: [[UpgradeType.InfernalPreIgniter, 'I'], [UpgradeType.MagFieldAccelerator, 'R'], [UpgradeType.DrillingClaws, 'C', 'W'], [UpgradeType.SmartServos, 'V']],
-  [BuildingType.Starport]: [[UpgradeType.HyperflightRotors, 'H'], [UpgradeType.InterferenceMatrix, 'M'], [UpgradeType.BansheeCloak, 'C', 'K']],
+/** On the card of a Tech Lab, by what it works for: StarCraft II's own keys and places. */
+const LAB_RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
+  [BuildingType.Barracks]: [[UpgradeType.CombatShield, 'C'], [UpgradeType.StimPack, 'T'], [UpgradeType.ConcussiveShells, 'G']],
+  [BuildingType.Factory]: [[UpgradeType.InfernalPreIgniter, 'I'], [UpgradeType.MagFieldAccelerator, 'R'], [UpgradeType.DrillingClaws, 'C'], [UpgradeType.SmartServos, 'S']],
+  [BuildingType.Starport]: [[UpgradeType.BansheeCloak, 'C'], [UpgradeType.HyperflightRotors, 'B'], [UpgradeType.InterferenceMatrix, 'E']],
 };
-const labSlot = (building: number, i: number): number => 5 + i + (BUILDING_DEFS[building]!.produces.length > 5 ? 1 : 0);
 
 const UPGRADE_GLYPHS: Partial<Record<number, string>> = {
   [UpgradeType.InfantryArmor]: 'shield', [UpgradeType.VehicleArmor]: 'plating', [UpgradeType.ZergCarapace]: 'carapace', [UpgradeType.FlyerCarapace]: 'wingcase', [UpgradeType.CombatShield]: 'shield',
@@ -365,17 +359,10 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     }
   }
 
-  (RESEARCH[group.type] ?? []).forEach(([upgrade, letter, slot], i) => {
+  ((group.type === BuildingType.TechLab ? LAB_RESEARCH[group.host ?? 0] : RESEARCH[group.type]) ?? []).forEach(([upgrade, letter, slot], i) => {
     const button = researchButton(ctx, ready, upgrade, letter, slot ?? i);
     if (button) card.push(button);
   });
-  if (finished.some((eid) => addonType[eid] === AddonType.TechLab)) {
-    const reactor = finished.some((eid) => addonType[eid] === AddonType.None && addonPending[eid] === AddonType.None);
-    (LAB_RESEARCH[group.type] ?? []).forEach(([upgrade, letter, besideReactor], i) => {
-      const button = researchButton(ctx, ready, upgrade, reactor ? besideReactor ?? letter : letter, labSlot(group.type, i));
-      if (button) card.push(button);
-    });
-  }
   if (group.type === BuildingType.Barracks || group.type === BuildingType.Factory || group.type === BuildingType.Starport) {
     const bare = finished.find((eid) => addonType[eid] === AddonType.None && addonPending[eid] === AddonType.None && prodUnitType[eid] === 0)
       ?? finished.find((eid) => addonType[eid] === AddonType.None && addonPending[eid] === AddonType.None);
@@ -530,7 +517,7 @@ const LOCKED_SPELLS: Partial<Record<CommandTarget, CommandType>> = { yamato: Com
 function abilityLock(ctx: CardContext, { type, ids }: Subgroup, ability: AbilityDef): string | undefined {
   if ((ability.target === 'load' || ability.target === 'unload') && ids.length > 0 && ids.every((eid) => mindHome[eid] !== 0)) return 'Not under Neural Parasite';
   const command = ability.command ?? (ability.target && LOCKED_SPELLS[ability.target]);
-  const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type, ability.data));
+  const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type));
   if (missing || !ctx.resources) return missing ?? undefined;
   const upgrade = command === undefined ? null : abilityUpgrade(command, type, ability.data);
   return upgrade === null || ctx.resources.upgrades[upgrade] ? undefined : `Requires ${UPGRADE_NAMES[upgrade]} research`;
@@ -642,7 +629,7 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       ...(LAB_RESEARCH[def.type] ? [[show([LAB_IDS[def.type]!], 10, 'X'), 'Tech Lab'], [show([REACTOR_IDS[def.type]!], 11, 'C'), 'Reactor']] as Array<readonly [string, string]> : []),
       ...(RESEARCH[def.type] ?? []).map(([upgrade, letter, slot], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], slot ?? i, letter), UPGRADE_NAMES[upgrade]]),
     ]);
-    add(`${def.name} with a Tech Lab`, (LAB_RESEARCH[def.type] ?? []).map(([upgrade, letter], i) => [show(UPGRADE_IDS[upgrade], labSlot(def.type, i), letter), UPGRADE_NAMES[upgrade]]));
+    add(`Tech Lab of a ${def.name}`, (LAB_RESEARCH[def.type] ?? []).map(([upgrade, letter], i) => [show(UPGRADE_IDS[upgrade], i, letter), UPGRADE_NAMES[upgrade]]));
   }
   for (const def of Object.values(UNIT_DEFS)) {
     if (!def || def.faction !== owner) continue;

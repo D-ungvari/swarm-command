@@ -82,9 +82,9 @@ export const upgradeDef = (type: number): UpgradeDef | undefined => (UPGRADE_DEF
 /** Weapons, armour and carapace come in three levels; everything else is done once. */
 export const isLevelled = (type: number): boolean => (upgradeDef(type)?.costs.length ?? 0) > 1;
 
-/** What each structure researches. */
+/** What each structure researches. What needs a Tech Lab is done by the lab, for the structure it stands beside. */
 export const BUILDING_RESEARCH: Partial<Record<BuildingType, UpgradeType[]>> = {};
-for (let type = 0; type < UpgradeType.COUNT; type++) for (const building of upgradeDef(type)?.at ?? []) (BUILDING_RESEARCH[building] ??= []).push(type);
+for (let type = 0; type < UpgradeType.COUNT; type++) for (const building of upgradeDef(type)?.lab ? [BuildingType.TechLab] : upgradeDef(type)?.at ?? []) (BUILDING_RESEARCH[building] ??= []).push(type);
 
 // ── What a finished upgrade does ──
 
@@ -221,9 +221,9 @@ export function abilityUpgrade(command: CommandType, unit: number, data?: number
   }
 }
 
-/** The structure a unit's ability waits for, or null. */
-export const abilityStructure = (command: CommandType, unit: number, data?: number): BuildingType | null =>
-  command === CommandType.SiegeToggle && unit === UnitType.Hellion && data !== 2 ? BuildingType.Armory : null;
+/** The structure a unit's ability waits for, or null: Hellbats and back, both need an Armory (MorphToHellionTank, MorphToHellion). */
+export const abilityStructure = (command: CommandType, unit: number): BuildingType | null =>
+  command === CommandType.SiegeToggle && unit === UnitType.Hellion ? BuildingType.Armory : null;
 
 // ── Burrowing and changing shape ──
 

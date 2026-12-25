@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AddonType, BuildingType, Faction, isTownHall, Mobility, TileType, UnitType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { takesAddon } from '../../src/data/mobileStructures';
-import { addonPending, addonType, BUILDING, buildingType, faction, hpCurrent, isAir, loadedInto, mobility, posX, posY, UNIT_TYPE, unitType } from '../../src/ecs/components';
+import { addonHost, addonPending, addonType, BUILDING, buildingType, faction, hpCurrent, isAir, loadedInto, mobility, posX, posY, UNIT_TYPE, unitType } from '../../src/ecs/components';
 import { hasComponents } from '../../src/ecs/world';
 import { worldToTile } from '../../src/map/MapData';
 import { AiMatch } from '../../src/observer/AiMatch';
@@ -21,6 +21,8 @@ function boxes(): Box[] {
     if (!hasComponents(match.world, eid, BUILDING) || hpCurrent[eid] <= 0 || mobility[eid] !== Mobility.Fixed) continue;
     // Tumors are walked over, rocks are not built by anybody and gas works stand where the geyser is
     if ([BuildingType.CreepTumor, BuildingType.Rock, BuildingType.Refinery, BuildingType.Extractor].includes(type)) continue;
+    // An add-on belongs to the ground of its host
+    if (addonHost[eid] > 0) continue;
     const { name, tileWidth, tileHeight } = BUILDING_DEFS[type]!;
     const { col, row } = worldToTile(posX[eid], posY[eid]);
     const left = col - (tileWidth >> 1);

@@ -4,6 +4,7 @@ import { BUILDING_DEFS } from '../../src/data/buildings';
 import { UNIT_DEFS } from '../../src/data/units';
 import { isAddon } from '../../src/data/mobileStructures';
 import { addonType, energy, larvaCount, mobility, prodUnitType, resetComponents } from '../../src/ecs/components';
+import { tieAddon } from '../../src/ecs/addons';
 import { createWorld, type World } from '../../src/ecs/world';
 import { commandCard, hotkeyReference, type CardButton, type CardPage } from '../../src/input/CommandCard';
 import { CommandType, GameCommandQueue } from '../../src/input/CommandQueue';
@@ -70,18 +71,25 @@ describe('command card', () => {
     }
   });
 
-  it('gives Tech Lab research the keys of StarCraft II, and never one that is taken', () => {
-    const keysOf = (type: BuildingType, addons: AddonType[]): Record<string, string> => {
-      const ids = addons.map((addon) => { const eid = structure(type, Faction.Terran); addonType[eid] = addon; return eid; });
+  it('puts the research on the card of the Tech Lab, with the keys of StarCraft II', () => {
+    const lab = (type: BuildingType): number => { const eid = structure(BuildingType.TechLab, Faction.Terran); tieAddon(structure(type, Faction.Terran), eid); return eid; };
+    const keysOf = (...ids: number[]): Record<string, string> => {
       const card = cardFor(ids, Faction.Terran);
-      expectNoClashes(card, `${type} with ${addons.join()}`);
+      expectNoClashes(card, ids.join());
       return Object.fromEntries(card.map((button) => [button.label, button.key]));
     };
-    const { TechLab, None } = { TechLab: AddonType.TechLab, None: AddonType.None };
-    expect(keysOf(BuildingType.Barracks, [TechLab])).toMatchObject({ Stimpack: 'KeyT', 'Combat Shield': 'KeyC' });
-    expect(keysOf(BuildingType.Factory, [TechLab])).toMatchObject({ 'Infernal Pre-Igniter': 'KeyI', 'Mag-Field Accelerator': 'KeyR', 'Drilling Claws': 'KeyC' });
-    expect(keysOf(BuildingType.Starport, [TechLab])).toMatchObject({ 'Cloaking Field': 'KeyC' });
-    for (const type of [BuildingType.Barracks, BuildingType.Factory, BuildingType.Starport]) expect(keysOf(type, [TechLab, None])).toMatchObject({ 'Build Reactor': 'KeyC' });
+    expect(keysOf(lab(BuildingType.Barracks))).toEqual({ Stimpack: 'KeyT', 'Combat Shield': 'KeyC', 'Concussive Shells': 'KeyG' });
+    expect(keysOf(lab(BuildingType.Factory))).toEqual({ 'Infernal Pre-Igniter': 'KeyI', 'Mag-Field Accelerator': 'KeyR', 'Drilling Claws': 'KeyC', 'Smart Servos': 'KeyS' });
+    expect(keysOf(lab(BuildingType.Starport))).toEqual({ 'Cloaking Field': 'KeyC', 'Hyperflight Rotors': 'KeyB', 'Interference Matrix': 'KeyE' });
+    expect(keysOf(structure(BuildingType.TechLab, Faction.Terran))).toEqual({});
+    const barracks = structure(BuildingType.Barracks, Faction.Terran);
+    tieAddon(barracks, structure(BuildingType.TechLab, Faction.Terran));
+    expect(keysOf(barracks)).not.toHaveProperty('Stimpack');
+    // Labs of different structures are Tab groups of their own, behind everything that trains
+    const mixed = [lab(BuildingType.Starport), lab(BuildingType.Barracks), barracks, lab(BuildingType.Barracks)];
+    expect(subgroupsOf(world, mixed).map(({ type, host, ids }) => [type, host, ids.length])).toEqual([
+      [BuildingType.Barracks, undefined, 1], [BuildingType.TechLab, BuildingType.Barracks, 2], [BuildingType.TechLab, BuildingType.Starport, 1],
+    ]);
   });
 
   it('locks what waits for research, says which, and opens it afterwards', () => {

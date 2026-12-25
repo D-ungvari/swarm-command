@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AddonType, BuildingType, BuildState, CommandMode, Faction, ResourceType, TILE_SIZE, UnitType, WorkerState } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
+import { isAddon } from '../../src/data/mobileStructures';
 import { ADDON_DEFS } from '../../src/data/techTree';
 import {
   addonPending, addonType, buildingType, buildState, commandMode, hpCurrent, posX, posY, prodQueueLen, prodUnitType, resetComponents, rallyTargetEid, resourceRemaining, workerCarrying,
@@ -63,7 +64,7 @@ describe('worker jobs and add-ons', () => {
       spawnUnit: () => 0,
       spawnProducedUnit: (type, owner, x, y) => spawnUnit(world, { x, y, unitTypeId: type, factionId: owner, damage: 0 }),
       spawnBuilding: (type, owner, col, row) => {
-        const eid = spawnBuilding(world, { factionId: owner, buildingTypeId: type, x: at(col), y: at(row), buildTime: 1 });
+        const eid = spawnBuilding(world, { factionId: owner, buildingTypeId: type, x: at(col), y: at(row), buildTime: isAddon(type) ? BUILDING_DEFS[type]!.buildTime : 1 });
         const def = BUILDING_DEFS[type]!;
         markBuildingTiles(map, col, row, def.tileWidth, def.tileHeight);
         structures.push(eid);
@@ -209,7 +210,7 @@ describe('worker jobs and add-ons', () => {
     expect(prodUnitType[barracks]).toBe(UnitType.Marine);
   });
 
-  it('refuses an add-on while training and refunds a cancelled one', () => {
+  it('refuses an add-on while training and gives 75% back for a cancelled one', () => {
     const barracks = spawnBuilding(world, { buildingTypeId: BuildingType.Barracks, buildStateId: BuildState.Complete, x: at(20), y: at(20) });
     step([{ type: CommandType.Produce, data: 0, units: [barracks] }, { type: CommandType.Addon, data: AddonType.Reactor, units: [barracks] }]);
     expect(simulation.lastCommandResults[1].effect).toEqual({ status: 'rejected', reason: 'invalid-state' });
@@ -218,7 +219,7 @@ describe('worker jobs and add-ons', () => {
     step([{ type: CommandType.Addon, data: AddonType.Reactor, units: [barracks] }]);
     step([{ type: CommandType.Cancel, units: [barracks] }]);
     expect(addonPending[barracks]).toBe(AddonType.None);
-    expect(resources[Faction.Terran]).toMatchObject({ minerals: 1000, gas: 1000 });
+    expect(resources[Faction.Terran]).toMatchObject({ minerals: 987, gas: 987 });
   });
 
   it('lets another SCV finish a structure after its builder dies', () => {

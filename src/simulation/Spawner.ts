@@ -8,13 +8,16 @@ import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { structureCargo } from '../data/cargo';
+import { ADDON_BUILDING } from '../data/mobileStructures';
+import { tieAddon } from '../ecs/addons';
+import { addonSite } from '../systems/Construction';
 import { armStructure } from '../systems/BuildSystem';
 import { dressUnit } from '../systems/UnitForm';
 import { upgradeStructure } from '../systems/UnitTraits';
 import type { PlayerResources } from '../types';
 import { addEntity, hasComponents, type World } from '../ecs/world';
 import {
-  ArmorClass, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
+  type AddonType, ArmorClass, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
   MAP_COLS, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, ResourceType,
   STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, WorkerState, isHatchType, isOverlord,
 } from '../constants';
@@ -56,6 +59,14 @@ export class Spawner {
     const supply = BUILDING_DEFS[type].supplyProvided;
     supplyProvided[eid] = supply;
     this.resources[fac].supplyProvided += supply;
+    return eid;
+  }
+
+  /** Put a finished add-on beside a standing Barracks, Factory or Starport. */
+  spawnAddon(host: number, addon: AddonType.TechLab | AddonType.Reactor): number {
+    const { col, row } = addonSite(host);
+    const eid = this.spawnCompletedBuilding(ADDON_BUILDING[addon], faction[host] as Faction, col, row);
+    tieAddon(host, eid);
     return eid;
   }
 

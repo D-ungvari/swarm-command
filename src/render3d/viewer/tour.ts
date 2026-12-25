@@ -58,4 +58,4 @@ function costs(): string {
   return `world built in ${Math.round(built)} ms; ${render.calls} draw calls, ${render.triangles} triangles, ${memory.textures} textures, ${memory.geometries} geometries`;
 }
 
-Object.assign(window, { look, costs, view, viewerReady: true });
+Object.assign(window, { look, costs, view, match, viewerReady: true });

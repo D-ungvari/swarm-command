@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, BuildState, Faction, UnitType, UpgradeType } from '../../src/constants';
-import { addonType, buildState, BUILDING, buildingType, faction, HEALTH, hpCurrent, labResearch, POSITION, prodUnitType, resetComponents } from '../../src/ecs/components';
+import { BuildingType, BuildState, Faction, UnitType, UpgradeType } from '../../src/constants';
+import { buildState, BUILDING, buildingType, faction, HEALTH, hpCurrent, POSITION, prodUnitType, resetComponents } from '../../src/ecs/components';
 import { addEntity, createWorld, type World } from '../../src/ecs/world';
 import { cancelLastProduction, enqueueProduction } from '../../src/systems/ProductionQueue';
-import { researchAt, startResearch, upgradeSystem } from '../../src/systems/UpgradeSystem';
+import { tieAddon } from '../../src/ecs/addons';
+import { whyItStays } from '../../src/systems/MobileStructures';
+import { canBuildingResearch, researchAt, startResearch, upgradeSystem } from '../../src/systems/UpgradeSystem';
 import type { PlayerResources } from '../../src/types';
 
 let world: World;
@@ -25,27 +27,42 @@ function structure(type: BuildingType, owner = Faction.Terran): number {
   return eid;
 }
 
+function withLab(host: number): number {
+  const lab = structure(BuildingType.TechLab);
+  tieAddon(host, lab);
+  return lab;
+}
+
 describe('Tech Lab research', () => {
-  it('runs beside unit production', () => {
+  it('runs in the lab, beside unit production, and keeps its Barracks on the ground', () => {
     const barracks = structure(BuildingType.Barracks);
-    addonType[barracks] = AddonType.TechLab;
+    const lab = withLab(barracks);
     enqueueProduction(barracks, UnitType.Marine);
-    expect(startResearch(world, barracks, UpgradeType.StimPack, bank)).toBe('started');
+    expect(startResearch(world, lab, UpgradeType.StimPack, bank)).toBe('started');
+    expect(researchAt(lab)).toBe(UpgradeType.StimPack);
     expect(prodUnitType[barracks]).toBe(UnitType.Marine);
-    expect(startResearch(world, barracks, UpgradeType.CombatShield, bank)).toBe('busy');
+    expect(startResearch(world, lab, UpgradeType.CombatShield, bank)).toBe('busy');
+    prodUnitType[barracks] = 0;
+    expect(whyItStays(barracks)).toBe('Finish the research first');
+    prodUnitType[barracks] = UnitType.Marine;
     upgradeSystem(world, 101, { [Faction.Terran]: bank });
     expect(bank.upgrades[UpgradeType.StimPack]).toBe(1);
     expect(prodUnitType[barracks]).toBe(UnitType.Marine);
   });
 
-  it('needs the Tech Lab, and gives a full refund when cancelled', () => {
+  it('goes by what the lab stands beside, and gives a full refund when cancelled', () => {
+    const lab = structure(BuildingType.TechLab);
+    expect(startResearch(world, lab, UpgradeType.StimPack, bank)).toBe('missing-tech');
+    tieAddon(structure(BuildingType.Starport), lab);
+    expect(startResearch(world, lab, UpgradeType.StimPack, bank)).toBe('missing-tech');
+    expect(canBuildingResearch(lab, UpgradeType.BansheeCloak)).toBe(true);
     const barracks = structure(BuildingType.Barracks);
+    const own = withLab(barracks);
     expect(startResearch(world, barracks, UpgradeType.StimPack, bank)).toBe('missing-tech');
-    addonType[barracks] = AddonType.TechLab;
-    startResearch(world, barracks, UpgradeType.StimPack, bank);
+    startResearch(world, own, UpgradeType.StimPack, bank);
     expect(bank.minerals).toBe(900);
-    expect(cancelLastProduction(barracks, bank)).toBe(true);
-    expect(labResearch[barracks]).toBe(0);
+    expect(cancelLastProduction(own, bank)).toBe(true);
+    expect(researchAt(own)).toBe(null);
     expect([bank.minerals, bank.gas]).toEqual([1000, 1000]);
   });
 });

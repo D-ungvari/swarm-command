@@ -9,6 +9,7 @@ import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { Faction } from '../constants';
 import type { CameraView } from '../input/CameraView';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
+import { kindOf } from '../input/Subgroups';
 import { getSelectionController, type SelectionController } from '../input/SelectionController';
 import { isTileVisible } from './FogSystem';
 
@@ -159,13 +160,12 @@ function announce(world: World, eid: number, own: boolean, events?: SimulationEv
 }
 
 function selectTypeOnScreen(world: World, view: CameraView, like: number, playerFaction: Faction, add: boolean): void {
-  const structure = hasComponents(world, like, BUILDING);
-  const type = structure ? buildingType[like] : unitType[like];
+  const kind = kindOf(world, like);
   if (!add || ownedSelection(world, playerFaction) === 0) clearSelection(world);
   selected[like] = 1;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, POSITION | SELECTABLE) || faction[eid] !== playerFaction || hpCurrent[eid] <= 0) continue;
-    if (hasComponents(world, eid, BUILDING) !== structure || (structure ? buildingType[eid] : unitType[eid]) !== type) continue;
+    if (kindOf(world, eid) !== kind) continue;
     const at = view.entityScreenBounds ? view.entityScreenBounds(eid) : view.toScreen(posX[eid], posY[eid]);
     if (at && at.x >= 0 && at.x <= view.screenWidth && at.y >= 0 && at.y <= view.screenHeight) selected[eid] = 1;
   }

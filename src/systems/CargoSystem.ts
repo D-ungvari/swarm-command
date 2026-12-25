@@ -1,11 +1,12 @@
 import { BuildingType, BuildState, CommandMode, TILE_SIZE, UnitType } from '../constants';
 import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
+import { BUNKER_RANGE_BONUS, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
 import {
   bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, mindHome, movePathIndex, nextUnloadAt,
-  posX, posY, steppingOut, targetEntity, UNIT_TYPE, unitType, vanished, velX, velY,
+  posX, posY, steppingOut, targetEntity, transformUntil, UNIT_TYPE, unitType, vanished, velX, velY,
 } from '../ecs/components';
+import { slotsOf } from '../ecs/cargo';
 import { hasComponents, type World } from '../ecs/world';
 import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
@@ -16,9 +17,9 @@ export const isBunker = (eid: number): boolean => buildingType[eid] === Building
 const carries = (eid: number): boolean => unitCargo(unitType[eid]) > 0 || (isBunker(eid) && buildState[eid] === BuildState.Complete && expiresAt[eid] === 0);
 
 export function canBoard(world: World, transport: number, passenger: number): boolean {
-  return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 && burrowed[passenger] === 0 &&
+  return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 && burrowed[passenger] === 0 && transformUntil[passenger] === 0 &&
     mindHome[passenger] === 0 && mindHome[transport] === 0 && faction[passenger] === faction[transport] && hasComponents(world, passenger, UNIT_TYPE) && !hasComponents(world, passenger, BUILDING) &&
-    (!isBunker(transport) || fitsBunker(unitType[passenger])) && cargoCount[transport] + cargoSize(unitType[passenger]) <= cargoCapacity[transport];
+    (!isBunker(transport) || fitsBunker(unitType[passenger])) && cargoCount[transport] + slotsOf(passenger) <= cargoCapacity[transport];
 }
 
 export function board(world: World, transport: number, passenger: number): boolean {
@@ -29,7 +30,7 @@ export function board(world: World, transport: number, passenger: number): boole
   unitOrders(world).clear(passenger);
   setOrderRelationship(world, 'cargo', passenger, transport);
   steppingOut[passenger] = 0;
-  cargoCount[transport] += cargoSize(unitType[passenger]);
+  cargoCount[transport] += slotsOf(passenger);
   movePathIndex[passenger] = -1;
   velX[passenger] = velY[passenger] = 0;
   targetEntity[passenger] = -1;
@@ -69,7 +70,7 @@ function letOut(world: World, transport: number, eid: number, map: MapData, plac
   if (!at) return false;
   setOrderRelationship(world, 'cargo', eid, 0);
   steppingOut[eid] = 0;
-  cargoCount[transport] = Math.max(0, cargoCount[transport] - cargoSize(unitType[eid]));
+  cargoCount[transport] = Math.max(0, cargoCount[transport] - slotsOf(eid));
   commandMode[eid] = CommandMode.Idle;
   targetEntity[eid] = -1;
   posX[eid] = at.x;

@@ -1,4 +1,4 @@
-import { cargoSize } from '../data/cargo';
+import { slotsOf } from '../ecs/cargo';
 import {
   builderEid, causticTarget, cargoCount, loadedInto, lockOnEndTime, lockOnTarget,
   neuralEndTime, neuralTarget, rallyTargetEid, targetEntity,
@@ -173,7 +173,7 @@ export function clearOrderRelationships(world: World, eid: number): void {
     const relationKey = key(kind, eid);
     state.refs.delete(relationKey);
     const linked = field(kind, eid);
-    if (kind === 'cargo' && linked > 0) cargoCount[linked] = Math.max(0, cargoCount[linked] - cargoSize(unitType[eid]));
+    if (kind === 'cargo' && linked > 0) cargoCount[linked] = Math.max(0, cargoCount[linked] - slotsOf(eid));
     if (linked > 0) writeField(kind, eid, kind === 'cargo' || kind === 'rally' ? 0 : -1);
   }
   lockOnEndTime[eid] = 0;
@@ -187,7 +187,7 @@ export function clearOrderRelationships(world: World, eid: number): void {
     const kind = KINDS[(relationKey - owner) / MAX_ENTITIES];
     if (field(kind, owner) === eid) {
       writeField(kind, owner, kind === 'cargo' || kind === 'rally' ? 0 : -1);
-      if (kind === 'cargo') cargoCount[eid] = Math.max(0, cargoCount[eid] - cargoSize(unitType[owner]));
+      if (kind === 'cargo') cargoCount[eid] = Math.max(0, cargoCount[eid] - slotsOf(owner));
       if (kind === 'worker') {
         state.reservations.delete(owner);
         if (!(workerCarrying[owner] > 0 && workerState[owner] === WorkerState.ReturningToBase)) {

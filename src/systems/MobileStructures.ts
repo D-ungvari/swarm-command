@@ -1,11 +1,12 @@
-import { AddonType, BuildingType, BuildState, CommandMode, Faction, Mobility, TILE_SIZE } from '../constants';
+import { BuildState, CommandMode, Faction, Mobility, TILE_SIZE } from '../constants';
 import { CRAWLER_RADIUS } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
-import { ADDON_BUILDING, ADDON_OFFSET, isAddon, MOBILE_FORMS, takesAddon } from '../data/mobileStructures';
+import { ADDON_OFFSET, isAddon, MOBILE_FORMS, takesAddon } from '../data/mobileStructures';
+import { tieAddon, untieAddon } from '../ecs/addons';
 import {
-  addonPending, addonType, atkDamage, atkRange, ATTACK, bodyRadius, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, commandMode,
-  detectionRange, faction, hpCurrent, hpMax, isAir, isDetector, labResearch, landCol, landRow, lastMovedTime, mobility, mobilityUntil, MOVEMENT, movePathIndex, moveSpeed,
-  posX, posY, targetEntity, upgradingTo, vanished, velX, velY, VELOCITY,
+  addonEid, addonHost, addonPending, atkDamage, atkRange, ATTACK, bodyRadius, BUILDING, buildingType, buildState, burrowed, canTargetAir, canTargetGround, commandMode,
+  detectionRange, faction, hpCurrent, isAir, isDetector, landCol, landRow, lastMovedTime, mobility, mobilityUntil, MOVEMENT, movePathIndex, moveSpeed,
+  posX, posY, prodUnitType, targetEntity, upgradingTo, velX, velY, VELOCITY,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import { occupyGround, siteCentre, vacateGround } from '../map/Footprint';
@@ -13,7 +14,7 @@ import { worldToTile, type MapData } from '../map/MapData';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { armStructure, startDetecting } from './BuildSystem';
-import { addonSite, canPlace, clearFootprint, siteProblem, type CreateBuilding } from './Construction';
+import { canPlace, clearFootprint, siteProblem } from './Construction';
 import { queuedCount } from './ProductionQueue';
 import { clearRally } from './Rally';
 import { rooted } from './SpecialistSystem';
@@ -36,17 +37,17 @@ export function whyItStays(eid: number): string | null {
   if (!MOBILE_FORMS[buildingType[eid]] || buildState[eid] !== BuildState.Complete || hpCurrent[eid] <= 0 || adrift(eid)) return 'Not possible now';
   if (addonPending[eid] > 0) return 'Finish the add-on first';
   if (upgradingTo[eid] > 0) return 'Finish the upgrade first';
-  if (labResearch[eid] > 0) return 'Finish the research first';
+  if (prodUnitType[addonEid[eid]] > 0) return 'Finish the research first';
   return queuedCount(eid) > 0 ? 'Finish training first' : null;
 }
 
 /** Lift off or uproot. The ground is free from the first moment; an add-on stays behind. */
-export function leaveGround(world: World, eid: number, map: MapData, gameTime: number, createBuilding?: CreateBuilding): boolean {
-  if (whyItStays(eid) !== null || (addonType[eid] !== AddonType.None && !createBuilding)) return false;
+export function leaveGround(world: World, eid: number, map: MapData, gameTime: number): boolean {
+  if (whyItStays(eid) !== null) return false;
   const type = buildingType[eid];
   const { col, row } = worldToTile(posX[eid], posY[eid]);
   vacateGround(map, type, col, row);
-  if (addonType[eid] !== AddonType.None) leaveAddon(eid, createBuilding!);
+  if (addonEid[eid] > 0) untieAddon(eid);
   mobility[eid] = Mobility.Rising;
   mobilityUntil[eid] = gameTime + MOBILE_FORMS[type]!.leaveTime;
   // Its weapon and eyes are packed up, and nobody comes out of it any more
@@ -61,20 +62,10 @@ export function leaveGround(world: World, eid: number, map: MapData, gameTime: n
   return true;
 }
 
-function leaveAddon(eid: number, createBuilding: CreateBuilding): void {
-  const type = ADDON_BUILDING[addonType[eid] as AddonType.TechLab | AddonType.Reactor];
-  const { col, row } = addonSite(eid);
-  addonType[eid] = AddonType.None;
-  const addon = createBuilding(type, faction[eid] as Faction, col, row);
-  buildState[addon] = BuildState.Complete;
-  buildProgress[addon] = 1;
-  hpCurrent[addon] = hpMax[addon];
-}
-
 /** Add-on without a building that waits for one on this site, or 0. */
 export function waitingAddon(world: World, owner: number, col: number, row: number): number {
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!isAddon(buildingType[eid]) || faction[eid] !== owner || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING)) continue;
+    if (!isAddon(buildingType[eid]) || addonHost[eid] > 0 || faction[eid] !== owner || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING)) continue;
     const spot = worldToTile(posX[eid], posY[eid]);
     if (spot.col === col + ADDON_OFFSET.col && spot.row === row + ADDON_OFFSET.row) return eid;
   }
@@ -83,13 +74,10 @@ export function waitingAddon(world: World, owner: number, col: number, row: numb
 
 /** A Barracks, Factory or Starport that stands where an add-on of its owner waits makes it its own. */
 export function takeOverAddon(world: World, eid: number): void {
-  if (!takesAddon(buildingType[eid]) || addonType[eid] !== AddonType.None || addonPending[eid] > 0) return;
+  if (!takesAddon(buildingType[eid]) || addonEid[eid] > 0) return;
   const at = worldToTile(posX[eid], posY[eid]);
   const addon = waitingAddon(world, faction[eid], at.col, at.row);
-  if (addon === 0) return;
-  addonType[eid] = buildingType[addon] === BuildingType.TechLab ? AddonType.TechLab : AddonType.Reactor;
-  vanished[addon] = 1;
-  hpCurrent[addon] = 0;
+  if (addon > 0) tieAddon(eid, addon);
 }
 
 function comeLoose(world: World, eid: number, gameTime: number): void {
@@ -157,7 +145,7 @@ function touchDown(world: World, eid: number): void {
 }
 
 /** Take structures up, over their landing site and down again. Movement itself is the same as for units. */
-export function mobileStructureSystem(world: World, dt: number, gameTime: number, map: MapData, createBuilding?: CreateBuilding, events?: SimulationEventSink): void {
+export function mobileStructureSystem(world: World, dt: number, gameTime: number, map: MapData, events?: SimulationEventSink): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (mobility[eid] === Mobility.Fixed || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING)) continue;
     if (mobility[eid] === Mobility.Rising) {
@@ -174,7 +162,7 @@ export function mobileStructureSystem(world: World, dt: number, gameTime: number
       touchDown(world, eid);
       // Down for good, unless the next order in line is to go up again
       const next = unitOrders(world).active(eid);
-      if (next?.kind !== 'LeaveGround' || !leaveInTurn(world, eid, map, gameTime, createBuilding)) unitOrders(world).clear(eid);
+      if (next?.kind !== 'LeaveGround' || !leaveInTurn(world, eid, map, gameTime)) unitOrders(world).clear(eid);
       continue;
     }
     const order = unitOrders(world).active(eid);
@@ -196,10 +184,10 @@ export function mobileStructureSystem(world: World, dt: number, gameTime: number
 }
 
 /** Lift off as the next of several orders, and keep the ones behind it. */
-function leaveInTurn(world: World, eid: number, map: MapData, gameTime: number, createBuilding?: CreateBuilding): boolean {
+function leaveInTurn(world: World, eid: number, map: MapData, gameTime: number): boolean {
   const store = unitOrders(world);
   const rest = store.snapshot(eid).slice(1);
-  if (!leaveGround(world, eid, map, gameTime, createBuilding)) return false;
+  if (!leaveGround(world, eid, map, gameTime)) return false;
   for (const { token: _token, ...order } of rest) store.issue(eid, order, true);
   return true;
 }

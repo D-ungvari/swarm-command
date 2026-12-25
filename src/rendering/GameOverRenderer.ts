@@ -56,9 +56,10 @@ export class GameOverRenderer {
     return this.shown;
   }
 
-  update(world: World, gameTime: number, winCondition: string = 'destroy', totalResourcesGathered: number = 0): void {
+  update(world: World, gameTime: number, winCondition: string = 'destroy', totalResourcesGathered: number = 0, enemyConceded = false): void {
     if (this.shown) return;
     if (gameTime < 2) return; // bases are still being set up
+    if (enemyConceded) { this.show(true, 'Your opponent left the match: \u201cgg\u201d'); return; }
 
     const enemyFaction = activePlayerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg;
     let playerHasBuildings = false;

@@ -45,7 +45,8 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Computer Zerg holds its own against computer Terran: weighs forces before it fights, retreats, keeps Drones out of danger, scouts with its first Overlord and answers an early rush
 - [x] A different enemy build every match, drawn at random: 5 openings and 4 or 5 later armies per race (`data/aiPlans.ts`), or picked by hand on the start screen
 - [x] Replays remember map, starting minerals, rules and the picked build
-- [ ] Computer Terran on machines (mech) is the weakest plan, about 0.3 of the supply share behind
+- [x] Computer player as a sparring partner: both races look, weigh and retreat alike; a clear advantage is split over several bases and brought to an end; a full bank becomes bases, production, upgrades and guns; whoever is truly lost says "gg" (`systems/AiConcede.ts`)
+- [ ] Computer Terran on machines (mech) no longer collapses, but against Roaches and Hydralisks at Hard it is still the weaker side
 - [ ] Wide units find ways that are wide enough for them
 - [x] Major audio upgrade
   - [x] Voice lines for every unit of both races: ready, selected, move, attack, ability, under attack, repeated clicks, death. Several of each, original wording and voices, no recordings from StarCraft

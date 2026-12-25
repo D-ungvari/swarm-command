@@ -110,8 +110,8 @@ describe('Medivacs', () => {
   it('of the computer player stay with their army and do not fly over the enemy alone', () => {
     spawner.setUpMatch(Faction.Zerg, true);
     seedRng(5);
-    initAI(Difficulty.Hard, Faction.Terran, map);
-    time = 300; // late enough for a first wave
+    initAI(Difficulty.Hard, Faction.Terran, map, 'enemy', 'three-rax/bio-mine');
+    time = 170; // before the computer starts to guess what the enemy has
     think = () => aiSystem(world, STEP, time, map, resources);
     const soldiers = [
       ...Array.from({ length: 24 }, (_, i) => unit(UnitType.Marine, Faction.Terran, 84 + (i % 6), 84 + Math.floor(i / 6))),
@@ -130,15 +130,15 @@ describe('Medivacs', () => {
       for (const eid of soldiers) hpCurrent[eid] = hpMax[eid];
       for (const eid of medivacs) alone = Math.max(alone, Math.min(...soldiers.map((other) => Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]))) / TILE_SIZE);
     });
-    expect(getAIState().isAttacking).toBe(true);
+    expect(['marching', 'attacking']).toContain(getAIState().phase);
     expect(alone).toBeLessThan(6);
   }, 60_000);
 
   it('of the computer player hang over an army that stands, instead of being called back whenever they drift apart', () => {
     spawner.setUpMatch(Faction.Zerg, true);
     seedRng(5);
-    initAI(Difficulty.Hard, Faction.Terran, map);
-    time = 300;
+    initAI(Difficulty.Hard, Faction.Terran, map, 'enemy', 'three-rax/bio-mine');
+    time = 170;
     think = () => aiSystem(world, STEP, time, map, resources);
     const soldiers = Array.from({ length: 30 }, (_, i) => unit(UnitType.Marine, Faction.Terran, 84 + (i % 6), 84 + Math.floor(i / 6)));
     const medivacs = Array.from({ length: 12 }, (_, i) => unit(UnitType.Medivac, Faction.Terran, 84 + (i % 6), 86 + Math.floor(i / 6)));
@@ -153,7 +153,7 @@ describe('Medivacs', () => {
         flying.set(eid, now);
       }
     });
-    expect(getAIState().isAttacking).toBe(true);
+    expect(['marching', 'attacking']).toContain(getAIState().phase);
     expect(starts).toBeLessThan(6);
   }, 60_000);
 });

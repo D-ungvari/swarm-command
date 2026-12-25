@@ -98,9 +98,10 @@ describe('orders of the Terran computer player', () => {
     expect(called.length).toBeGreaterThan(2);
     // They vanish, and others stand on the other side of the base
     for (const eid of first) { vanished[eid] = 1; hpCurrent[eid] = 0; }
-    dummies(UnitType.Roach, 2, col - 10, row);
+    const others = dummies(UnitType.Roach, 2, col - 10, row);
     run(8);
-    const close = called.filter((eid) => Math.hypot(posX[eid] - at(col - 10), posY[eid] - at(row)) < 9 * TILE_SIZE);
+    // Marines shoot and step back, and push the enemy about
+    const close = called.filter((eid) => others.some((foe) => Math.hypot(posX[eid] - posX[foe], posY[eid] - posY[foe]) < 9 * TILE_SIZE));
     expect(close.length).toBe(called.length);
   }, 60_000);
 });

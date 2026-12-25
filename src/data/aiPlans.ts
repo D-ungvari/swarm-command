@@ -352,8 +352,8 @@ const BIO_MINE: Style = {
   army: [[UnitType.WidowMine, 0.18], [UnitType.Hellion, 0.08], [UnitType.Medivac, 0.18], [UnitType.Marauder, 0.18], [UnitType.Ghost, 0.06]],
 };
 const MECH: Style = {
-  id: 'mech', name: 'Tanks, Hellions and Thors', patience: 1.35, research: MACHINES, production: BuildingType.Factory, raiders: [UnitType.Hellion, 4],
-  schedule: schedule(TERRAN_BASICS, { [BuildingType.Refinery]: [35, 90], [BuildingType.Barracks]: [20], [BuildingType.Factory]: [80, 200, 280], [BuildingType.Armory]: [240, 420], [BuildingType.Starport]: [230], [BuildingType.EngineeringBay]: [360] }),
+  id: 'mech', name: 'Tanks, Hellions and Thors', patience: 1.7, research: MACHINES, production: BuildingType.Factory, raiders: [UnitType.Hellion, 4],
+  schedule: schedule(TERRAN_BASICS, { [BuildingType.Refinery]: [35, 90], [BuildingType.Barracks]: [20], [BuildingType.Factory]: [80, 170, 280], [BuildingType.Armory]: [270, 480], [BuildingType.Starport]: [230], [BuildingType.EngineeringBay]: [360] }),
   army: [[UnitType.SiegeTank, 0.42], [UnitType.Thor, 0.2], [UnitType.Cyclone, 0.15], [UnitType.Hellion, 0.12], [UnitType.Viking, 0.06], [UnitType.Raven, 0.04]],
 };
 const SKY: Style = {
@@ -397,7 +397,7 @@ export const OPENINGS: readonly Opening[] = [
   { id: 'two-base', name: 'Two-Base Roach', note: 'A solid Roach army from two bases', owner: Faction.Zerg, from: Difficulty.Easy, steps: ZERG_ROACH_HYDRA_PUSH, styles: [ROACH_HYDRA, HYDRA_LURKER, ROACH_RAVAGER], extra: HATCH_FIRST },
   { id: 'three-hatch', name: 'Three Hatcheries', note: 'Quick bases and Drones, a big army later', owner: Faction.Zerg, from: Difficulty.Easy, steps: ZERG_MACRO_HATCH_FIRST, styles: [LING_ULTRA, LING_BANE_MUTA, HYDRA_LURKER, ROACH_HYDRA], bases: [30, 140, 330], extra: HATCH_FIRST },
   { id: 'reaper-expand', name: 'Reaper Expand', note: 'One Reaper, a base, then a steady build-up', owner: Faction.Terran, from: Difficulty.Easy, steps: [train(UnitType.Reaper, 14), train(UnitType.Marine, 16), train(UnitType.Marine, 18)], styles: [BIO_TANK, BIO_MINE, MECH, SKY] },
-  { id: 'three-rax', name: 'Three Barracks', note: 'Early pressure from three Barracks', owner: Faction.Terran, from: Difficulty.Normal, steps: [train(UnitType.Marine, 14), train(UnitType.Marine, 15), train(UnitType.Marauder, 18)], styles: [BIO_TANK, BIO_MINE], bases: [130, 300, 460], extra: schedule({ [BuildingType.Barracks]: [20, 55, 95] }), haste: 0.75 },
+  { id: 'three-rax', name: 'Three Barracks', note: 'Early pressure from three Barracks', owner: Faction.Terran, from: Difficulty.Normal, steps: [train(UnitType.Marine, 14), train(UnitType.Marine, 15), train(UnitType.Marauder, 18), { trigger: 'supply', triggerValue: 30, action: { kind: 'attack' }, done: false }], strike: 600, styles: [BIO_TANK, BIO_MINE], bases: [130, 300, 460], extra: schedule({ [BuildingType.Barracks]: [20, 55, 95] }), haste: 0.75 },
   { id: 'hellion-expand', name: 'Hellion Expand', note: 'Hellions hold the map and hunt workers', owner: Faction.Terran, from: Difficulty.Easy, steps: [train(UnitType.Marine, 15), train(UnitType.Hellion, 18), train(UnitType.Hellion, 20), train(UnitType.Hellion, 22)], styles: [MECH, BIO_MINE], extra: schedule({ [BuildingType.Factory]: [75] }) },
   { id: 'banshee', name: 'One-Base Banshee', note: 'Flyers in the mineral line from one base', owner: Faction.Terran, from: Difficulty.Normal, steps: [train(UnitType.Marine, 15), train(UnitType.Marine, 17), train(UnitType.Banshee, 20), train(UnitType.Banshee, 24)], styles: [SKY, BIO_TANK], bases: [95, 270, 440], extra: schedule({ [BuildingType.Refinery]: [30, 60], [BuildingType.Factory]: [75], [BuildingType.Starport]: [125] }) },
   { id: 'command-first', name: 'CC First', note: 'Greedy economy, thin early on', owner: Faction.Terran, from: Difficulty.Easy, steps: [train(UnitType.Marine, 18), train(UnitType.Marine, 20)], styles: [BIO_TANK, MECH, SKY], bases: [15, 200, 380], haste: 1.15 },

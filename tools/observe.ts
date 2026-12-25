@@ -92,7 +92,7 @@ function play(name: string): string {
   const plan = values.plan ? drawBases(match) : [];
   match.dispose();
   const winner = match.winner();
-  lines.push(`${winner === null ? 'Nobody' : winner === Faction.Terran ? 'Terran' : 'Zerg'} won by ${clock(match.time)}`);
+  lines.push(`${winner === null ? 'Nobody' : winner === Faction.Terran ? 'Terran' : 'Zerg'} won by ${clock(match.time)}${match.conceded() === null ? '' : ', the other side conceded'}`);
   if (!values.brief) for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} built ${built[owner].join(', ')}`);
   for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} researched ${researched[owner].join(', ') || 'nothing'}`);
   if (!values.brief) for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} had at most ${[...most[owner]].sort((a, b) => b[1] - a[1]).map(([type, number]) => `${number} ${UNIT_DEFS[type]!.name}`).join(', ')}`);

@@ -315,6 +315,14 @@ describe('repair', () => {
     step(6, { type: CommandType.Move, units: [worker], wx: posX[hall], wy: posY[hall] });
     expect(hpCurrent[hall]).toBeGreaterThan(1000);
   });
+
+  it('goes on until a tank is whole, however far the SCV had to walk', () => {
+    const tank = spawner.spawnUnitAt(UnitType.SiegeTank, Faction.Terran, at(30), at(30));
+    hpCurrent[tank] = 100;
+    const worker = spawner.spawnUnitAt(UnitType.SCV, Faction.Terran, at(20), at(23));
+    step(12, { type: CommandType.Move, units: [worker], wx: posX[tank], wy: posY[tank], targetEid: tank });
+    expect(hpCurrent[tank]).toBe(hpMax[tank]);
+  });
 });
 
 /*

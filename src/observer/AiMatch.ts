@@ -7,7 +7,7 @@ import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../simulation/Orders';
 import { Simulation } from '../simulation/Simulation';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { Spawner } from '../simulation/Spawner';
-import { addAI, aiSystem, initAI } from '../systems/AISystem';
+import { addAI, aiSystem, hasConceded, initAI } from '../systems/AISystem';
 import type { PlayerResources } from '../types';
 import { seedRng } from '../utils/SeededRng';
 import { Watchdog } from './Watchdog';
@@ -70,9 +70,15 @@ export class AiMatch {
     return true;
   }
 
-  /** The faction with structures left, or null while both have some. */
+  /** The one that said "gg" instead of fighting to the last structure, or null. */
+  conceded(): Faction | null {
+    return [Faction.Terran, Faction.Zerg].find(hasConceded) ?? null;
+  }
+
+  /** The faction that is left, or null while both play on. */
   winner(): Faction | null {
     const standing = [Faction.Terran, Faction.Zerg].filter((owner) => {
+      if (hasConceded(owner)) return false;
       for (let eid = 1; eid < this.world.nextEid; eid++) {
         if (faction[eid] === owner && hpCurrent[eid] > 0 && hasComponents(this.world, eid, BUILDING) && buildingType[eid] !== BuildingType.CreepTumor) return true;
       }

@@ -53,7 +53,7 @@ import type { PointerInputEvent } from './input/InputEvents';
 import { damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './systems/CombatSystem';
 import { ObserverPanel, OBSERVER_SPEEDS, type ObserverSetup, type Sight } from './ui/ObserverPanel';
 import { TROUBLE_TEXT, Watchdog } from './observer/Watchdog';
-import { addAI, aiSystem, initAI, getAIState } from './systems/AISystem';
+import { addAI, aiSystem, hasConceded, initAI, getAIState } from './systems/AISystem';
 import { isTileVisible, resetFogSystem } from './systems/FogSystem';
 import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
 import type { PlayerResources } from './types';
@@ -1273,6 +1273,7 @@ export class Game {
     }
     if (this.gameEnded || this.gameTime < 2) return;
     const standing = (side: Faction): boolean => {
+      if (hasConceded(side)) return false;
       for (let eid = 1; eid < this.world.nextEid; eid++) {
         if (faction[eid] === side && hpCurrent[eid] > 0 && hasComponents(this.world, eid, BUILDING) && buildingType[eid] !== BuildingType.CreepTumor) return true;
       }
@@ -1282,7 +1283,7 @@ export class Game {
     if (terran && standing(Faction.Zerg)) return;
     this.gameEnded = true;
     const rows = [...this.watchdog!.tally()].map(([kind, times]) => `<div class="over-row"><span>${TROUBLE_TEXT[kind]}</span><b>${times}</b></div>`).join('');
-    this.gameOverRenderer.announce(`${terran ? 'Terran' : 'Zerg'} wins`, `Every ${terran ? 'Zerg' : 'Terran'} structure is down. Match ${setup.number}.`, `<div><h3>Confused units</h3>${rows || 'None.'}</div>`);
+    this.gameOverRenderer.announce(`${terran ? 'Terran' : 'Zerg'} wins`, `${hasConceded(terran ? Faction.Zerg : Faction.Terran) ? `${terran ? 'Zerg' : 'Terran'} left the match: \u201cgg\u201d.` : `Every ${terran ? 'Zerg' : 'Terran'} structure is down.`} Match ${setup.number}.`, `<div><h3>Confused units</h3>${rows || 'None.'}</div>`);
   }
 
   /** Show the place where the most damage was dealt in the last seconds. */
@@ -1399,7 +1400,7 @@ export class Game {
     const snapshot = this.stats.getSnapshot(this.gameTime);
     // Skip normal game-over check in scenario mode — ScenarioManager handles win/loss
     if (!this.scenarioManager && !this.observer) {
-      this.gameOverRenderer.update(this.world, this.gameTime, this.winCondition, snapshot.resourcesGathered);
+      this.gameOverRenderer.update(this.world, this.gameTime, this.winCondition, snapshot.resourcesGathered, hasConceded(this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg));
     }
     if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded && !this.observer) {
       this.gameEnded = true;

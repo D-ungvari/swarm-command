@@ -123,6 +123,26 @@ const BUILD_PAGES: Record<'build' | 'advanced', Partial<Record<Faction, Readonly
   },
 };
 
+/** Where StarCraft II has each unit or structure on the card that makes it, so a grid key is the same there as here. */
+const TRAIN_SLOTS: Partial<Record<number, number>> = {
+  [UnitType.SCV]: 0,
+  [UnitType.Marine]: 0, [UnitType.Reaper]: 1, [UnitType.Marauder]: 2, [UnitType.Ghost]: 3,
+  [UnitType.Hellion]: 0, [UnitType.WidowMine]: 1, [UnitType.Cyclone]: 2, [UnitType.SiegeTank]: 3, [UnitType.Thor]: 6,
+  [UnitType.Viking]: 0, [UnitType.Medivac]: 1, [UnitType.Liberator]: 2, [UnitType.Raven]: 3, [UnitType.Banshee]: 4, [UnitType.Battlecruiser]: 5,
+  [UnitType.Queen]: 1,
+  [UnitType.Drone]: 0, [UnitType.Overlord]: 1, [UnitType.Zergling]: 2, [UnitType.Roach]: 3, [UnitType.Hydralisk]: 5, [UnitType.Mutalisk]: 6,
+  [UnitType.Corruptor]: 7, [UnitType.Infestor]: 8, [UnitType.SwarmHost]: 9, [UnitType.Viper]: 10, [UnitType.Ultralisk]: 11,
+};
+const BUILD_SLOTS: Partial<Record<number, number>> = {
+  [BuildingType.CommandCenter]: 0, [BuildingType.Refinery]: 1, [BuildingType.SupplyDepot]: 2, [BuildingType.Barracks]: 5, [BuildingType.EngineeringBay]: 6,
+  [BuildingType.Bunker]: 10, [BuildingType.MissileTurret]: 11, [BuildingType.SensorTower]: 12,
+  [BuildingType.GhostAcademy]: 0, [BuildingType.Factory]: 5, [BuildingType.Armory]: 6, [BuildingType.Starport]: 10, [BuildingType.FusionCore]: 11,
+  [BuildingType.Hatchery]: 0, [BuildingType.Extractor]: 1, [BuildingType.SpawningPool]: 5, [BuildingType.EvolutionChamber]: 6, [BuildingType.RoachWarren]: 7,
+  [BuildingType.BanelingNest]: 8, [BuildingType.SpineCrawler]: 10, [BuildingType.SporeCrawler]: 11,
+  [BuildingType.HydraliskDen]: 0, [BuildingType.InfestationPit]: 1, [BuildingType.LurkerDen]: 2, [BuildingType.Spire]: 5, [BuildingType.UltraliskCavern]: 10,
+};
+const slotOf = (slots: Partial<Record<number, number>>, type: number): number => slots[type] ?? 0;
+
 /** Upgrade, key and place on the card; without a place they follow one another. */
 type ResearchRow = readonly [upgrade: UpgradeType, letter: string, slot?: number];
 const HATCHERY_RESEARCH: readonly ResearchRow[] = [[UpgradeType.Burrow, 'B', 4], [UpgradeType.PneumatizedCarapace, 'P', 5]];
@@ -149,7 +169,7 @@ const RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
 const LAB_RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
   [BuildingType.Barracks]: [[UpgradeType.CombatShield, 'C'], [UpgradeType.StimPack, 'T'], [UpgradeType.ConcussiveShells, 'G']],
   [BuildingType.Factory]: [[UpgradeType.InfernalPreIgniter, 'I'], [UpgradeType.MagFieldAccelerator, 'R'], [UpgradeType.DrillingClaws, 'C'], [UpgradeType.SmartServos, 'S']],
-  [BuildingType.Starport]: [[UpgradeType.BansheeCloak, 'C'], [UpgradeType.HyperflightRotors, 'B'], [UpgradeType.InterferenceMatrix, 'E']],
+  [BuildingType.Starport]: [[UpgradeType.BansheeCloak, 'C', 1], [UpgradeType.HyperflightRotors, 'B', 2], [UpgradeType.InterferenceMatrix, 'E', 0]],
 };
 
 const UPGRADE_GLYPHS: Partial<Record<number, string>> = {
@@ -193,7 +213,7 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'C', label: 'Cloak', glyph: 'cloak', slot: 10, command: CommandType.Cloak, data: 1 }, { key: 'D', label: 'Decloak', glyph: 'decloak', slot: 11, command: CommandType.Cloak, data: 2 },
   ],
   [UnitType.Hellion]: [
-    { key: 'D', label: 'Hellbat Mode', glyph: 'transform', slot: 10, command: CommandType.SiegeToggle, data: 1 }, { key: 'E', label: 'Hellion Mode', glyph: 'wheel', slot: 11, command: CommandType.SiegeToggle, data: 2 },
+    { key: 'D', label: 'Hellbat Mode', glyph: 'transform', slot: 11, command: CommandType.SiegeToggle, data: 1 }, { key: 'E', label: 'Hellion Mode', glyph: 'wheel', slot: 10, command: CommandType.SiegeToggle, data: 2 },
   ],
   [UnitType.SiegeTank]: [
     { key: 'E', label: 'Siege Mode', glyph: 'siege', slot: 10, command: CommandType.SiegeToggle, data: 1 }, { key: 'D', label: 'Tank Mode', glyph: 'wheel', slot: 11, command: CommandType.SiegeToggle, data: 2 },
@@ -216,8 +236,9 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'Y', label: 'Yamato Cannon', glyph: 'yamato', slot: 10, target: 'yamato' }, { key: 'T', label: 'Tactical Jump', glyph: 'jump', slot: 11, target: 'tacticalJump' },
   ],
   [UnitType.Queen]: [
-    { key: 'V', label: 'Spawn Larva', glyph: 'larva', slot: 10, target: 'inject' }, { key: 'T', label: 'Transfusion', glyph: 'heal', slot: 11, target: 'transfuse' },
-    { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 12, target: 'tumor' }, ...BURROW,
+    // Blizzard's places on the Queen's card: Creep Tumor, Spawn Larva, Transfusion
+    { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 10, target: 'tumor' }, { key: 'V', label: 'Spawn Larva', glyph: 'larva', slot: 11, target: 'inject' },
+    { key: 'T', label: 'Transfusion', glyph: 'heal', slot: 12, target: 'transfuse' }, ...BURROW,
   ],
   [UnitType.Drone]: BURROW, [UnitType.Zergling]: BURROW, [UnitType.Baneling]: [
     { key: 'X', label: 'Explode', glyph: 'explode', slot: 10, command: CommandType.Explode },
@@ -240,11 +261,11 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'R', label: 'Anti-Armor Missile', glyph: 'shell', slot: 12, target: 'antiArmor' },
   ],
   [UnitType.Ravager]: [{ key: 'C', label: 'Corrosive Bile', glyph: 'bile', slot: 10, target: 'corrosiveBile' }, ...BURROW],
-  [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 10, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'neural', slot: 11, target: 'neuralParasite' }, ...BURROW],
+  [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 11, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'neural', slot: 12, target: 'neuralParasite' }, ...BURROW],
   [UnitType.Corruptor]: [{ key: 'C', label: 'Caustic Spray', glyph: 'bile', slot: 10, target: 'causticSpray' }],
   [UnitType.Viper]: [
-    { key: 'D', label: 'Abduct', glyph: 'abduct', slot: 10, target: 'abduct' }, { key: 'B', label: 'Blinding Cloud', glyph: 'cloud', slot: 11, target: 'blindingCloud' },
-    { key: 'R', label: 'Parasitic Bomb', glyph: 'grenade', slot: 12, target: 'parasiticBomb' }, { key: 'C', label: 'Consume', glyph: 'heal', slot: 13, target: 'consume' },
+    { key: 'D', label: 'Abduct', glyph: 'abduct', slot: 11, target: 'abduct' }, { key: 'B', label: 'Blinding Cloud', glyph: 'cloud', slot: 12, target: 'blindingCloud' },
+    { key: 'R', label: 'Parasitic Bomb', glyph: 'grenade', slot: 13, target: 'parasiticBomb' }, { key: 'C', label: 'Consume', glyph: 'heal', slot: 10, target: 'consume' },
   ],
 };
 
@@ -253,7 +274,9 @@ const ORBITAL_CALLS: ReadonlyArray<readonly [number, string, string, string, Com
 ];
 
 /** Where StarCraft II has the button; the rest is at the third place. */
-const MORPH_SLOTS: Partial<Record<number, number>> = { [UnitType.Overseer]: 10 };
+const MORPH_SLOTS: Partial<Record<number, number>> = {
+  [UnitType.Overseer]: 10, [UnitType.Baneling]: 10, [UnitType.Ravager]: 10, [UnitType.Lurker]: 11, [UnitType.BroodLord]: 11,
+};
 const morphSlot = (type: number): number => MORPH_SLOTS[type] ?? 12;
 const MORPH_KEYS: Partial<Record<number, string>> = {
   [UnitType.Baneling]: 'E', [UnitType.Ravager]: 'V', [UnitType.Lurker]: 'E', [UnitType.Overseer]: 'V', [UnitType.OverlordTransport]: 'T', [UnitType.BroodLord]: 'B',
@@ -335,7 +358,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   const busy = finished.some((eid) => prodUnitType[eid] > 0 || labResearch[eid] > 0 || addonPending[eid] > 0 || upgradingTo[eid] > 0);
 
   if (def.damage) {
-    card.push({ slot: 3, ids: FORTRESS_STOP, key: key('T'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: finished } });
+    card.push({ slot: group.type === BuildingType.PlanetaryFortress ? 3 : 1, ids: FORTRESS_STOP, key: key('T'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: finished } });
     card.push({ slot: 4, key: key('A'), label: 'Attack', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } });
   }
 
@@ -346,7 +369,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       card.push(trainButton(ctx, ready, UnitType.Queen, 1));
     }
   } else if (ctx.allowProduction !== false) {
-    def.produces.forEach((type, i) => card.push(trainButton(ctx, ready, type, i)));
+    def.produces.forEach((type) => card.push(trainButton(ctx, ready, type, slotOf(TRAIN_SLOTS, type))));
   }
 
   const growth = MUTATE_KEYS[group.type];
@@ -363,7 +386,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   if (group.type === BuildingType.CommandCenter) {
     const site = finished.find((eid) => upgradingTo[eid] === 0 && prodUnitType[eid] === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
     if (site !== undefined) {
-      for (const [slot, letter, next] of [[10, 'B', BuildingType.OrbitalCommand], [11, 'P', BuildingType.PlanetaryFortress]] as const) {
+      for (const [slot, letter, next] of [[3, 'B', BuildingType.OrbitalCommand], [4, 'P', BuildingType.PlanetaryFortress]] as const) {
         const to = BUILDING_DEFS[next]!;
         card.push({
           slot, ids: [BUILDING_IDS[next]!], key: key(letter), label: `Upgrade to ${to.name}`, icon: { kind: 'building', type: next }, minerals: to.costMinerals, gas: to.costGas, time: to.buildTime,
@@ -406,24 +429,24 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     for (let eid = 1; eid < ctx.world.nextEid; eid++) if (loadedInto[eid] > 0 && finished.includes(loadedInto[eid])) garrison.push(eid);
     const stimmed = garrison.filter((eid) => unitType[eid] === UnitType.Marine || unitType[eid] === UnitType.Marauder);
     if (stimmed.length > 0) {
-      card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: abilityLock(ctx, { building: false, type: UnitType.Marine, ids: [] }, UNIT_ABILITIES[UnitType.Marine]![0]), action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
+      card.push({ slot: 10, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: abilityLock(ctx, { building: false, type: UnitType.Marine, ids: [] }, UNIT_ABILITIES[UnitType.Marine]![0]), action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
     }
-    card.push({ slot: 10, key: key('L'), label: 'Load', icon: glyph('load'), action: { kind: 'target', target: 'load' } });
+    card.push({ slot: 11, key: key('L'), label: 'Load', icon: glyph('load'), action: { kind: 'target', target: 'load' } });
     if (garrison.length > 0) card.push(
       { slot: 1, key: key('S'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: garrison } },
       { slot: 4, key: key('A'), label: 'Attack', text: 'Everyone inside who can reach it shoots at one target.', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } },
     );
-    if (garrison.length > 0) card.push({ slot: 11, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
+    if (garrison.length > 0) card.push({ slot: 12, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
   }
-  if (salvageable(group.type)) card.push({ slot: 12, key: key('R'), label: 'Salvage (75% back)', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
+  if (salvageable(group.type)) card.push({ slot: 13, key: key('R'), label: 'Salvage (75% back)', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
   if (group.type === BuildingType.SupplyDepot) {
     const lowered = depotLowered[finished[0]] === 1;
-    card.push({ slot: 0, key: key('R'), label: lowered ? 'Raise' : 'Lower', icon: glyph(lowered ? 'unburrow' : 'burrow'), action: { kind: 'command', command: CommandType.DepotLower, actors: finished } });
+    card.push({ slot: 10, key: key('R'), label: lowered ? 'Raise' : 'Lower', icon: glyph(lowered ? 'unburrow' : 'burrow'), action: { kind: 'command', command: CommandType.DepotLower, actors: finished } });
   }
   const form = MOBILE_FORMS[group.type];
   if (form) {
     card.push({
-      ...(form.air ? { slot: 13, key: key('L'), label: 'Lift Off', icon: glyph('liftoff') } : { slot: 10, key: key('R'), label: 'Uproot', icon: glyph('uproot'), ids: UPROOT_IDS[group.type] }),
+      ...(form.air ? { slot: 13, key: key('L'), label: 'Lift Off', icon: glyph('liftoff') } : { slot: 11, key: key('R'), label: 'Uproot', icon: glyph('uproot'), ids: UPROOT_IDS[group.type] }),
       locked: finished.some((eid) => whyItStays(eid) === null) ? undefined : whyItStays(finished[0])!, action: { kind: 'command', command: CommandType.LeaveGround, actors: finished },
     });
   }
@@ -438,16 +461,16 @@ function larvaCard(ctx: CardContext): CardButton[] {
   if (!hatcheries) return [];
   const units = BUILDING_DEFS[hatcheries.type]!.produces.filter((type) => type !== UnitType.Queen);
   return [
-    ...units.map((type, i) => trainButton(ctx, hatcheries, type, i)),
+    ...units.map((type) => trainButton(ctx, hatcheries, type, slotOf(TRAIN_SLOTS, type))),
     { slot: 14, key: 'Escape', label: 'Back', icon: glyph('cancel'), action: { kind: 'cancel' } },
   ];
 }
 
 function buildCard(ctx: CardContext, page: 'build' | 'advanced'): CardButton[] {
-  const card: CardButton[] = (BUILD_PAGES[page][ctx.owner] ?? []).map(([type, letter], slot) => {
+  const card: CardButton[] = (BUILD_PAGES[page][ctx.owner] ?? []).map(([type, letter]) => {
     const def = BUILDING_DEFS[type]!;
     return {
-      slot, ids: [BUILDING_IDS[type]!], key: key(letter), label: def.name, icon: { kind: 'building', type }, locked: requirement(ctx, def.requires),
+      slot: slotOf(BUILD_SLOTS, type), ids: [BUILDING_IDS[type]!], key: key(letter), label: def.name, icon: { kind: 'building', type }, locked: requirement(ctx, def.requires),
       minerals: def.costMinerals, gas: def.costGas, time: def.buildTime, action: { kind: 'place', building: type },
     };
   });
@@ -640,28 +663,27 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
   ]);
   const [opener, advanced] = [order('Build Structure', 10, 'B')[0], order('Build Advanced Structure', 11, 'V')[0]];
   for (const page of ['build', 'advanced'] as const) {
-    add(page === 'build' ? 'Worker: build' : 'Worker: advanced', (BUILD_PAGES[page][owner] ?? []).map(([type, letter], slot) =>
-      [`${page === 'build' ? opener : advanced}, ${show([BUILDING_IDS[type]!], slot, letter)}`, BUILDING_DEFS[type]!.name]));
+    add(page === 'build' ? 'Worker: build' : 'Worker: advanced', (BUILD_PAGES[page][owner] ?? []).map(([type, letter]) =>
+      [`${page === 'build' ? opener : advanced}, ${show([BUILDING_IDS[type]!], slotOf(BUILD_SLOTS, type), letter)}`, BUILDING_DEFS[type]!.name]));
   }
   for (const def of Object.values(BUILDING_DEFS)) {
     if (!def || def.faction !== owner || def.type === BuildingType.Lair || def.type === BuildingType.Hive || def.type === BuildingType.GreaterSpire) continue;
     const hatchery = isHatchType(def.type);
-    const larvae = def.produces.filter((type) => type !== UnitType.Queen);
     add(def.name, [
-      ...def.produces.map((type, i): readonly [string, string] => {
-        if (!hatchery || type === UnitType.Queen) return [show([TRAIN_IDS[type]!], hatchery ? 1 : i, UNIT_KEYS[type]), UNIT_DEFS[type]!.name];
-        return [`${order('Select Larva', 0, 'S')[0]}, ${show([TRAIN_IDS[type]!], larvae.indexOf(type), UNIT_KEYS[type])}`, UNIT_DEFS[type]!.name];
+      ...def.produces.map((type): readonly [string, string] => {
+        if (!hatchery || type === UnitType.Queen) return [show([TRAIN_IDS[type]!], slotOf(TRAIN_SLOTS, type), UNIT_KEYS[type]), UNIT_DEFS[type]!.name];
+        return [`${order('Select Larva', 0, 'S')[0]}, ${show([TRAIN_IDS[type]!], slotOf(TRAIN_SLOTS, type), UNIT_KEYS[type])}`, UNIT_DEFS[type]!.name];
       }),
-      ...(def.type === BuildingType.CommandCenter ? ([[BuildingType.OrbitalCommand, 10, 'B'], [BuildingType.PlanetaryFortress, 11, 'P']] as const).map(([type, slot, letter]): readonly [string, string] =>
+      ...(def.type === BuildingType.CommandCenter ? ([[BuildingType.OrbitalCommand, 3, 'B'], [BuildingType.PlanetaryFortress, 4, 'P']] as const).map(([type, slot, letter]): readonly [string, string] =>
         [show([BUILDING_IDS[type]!], slot, letter), `Upgrade to ${BUILDING_DEFS[type]!.name}`]) : []),
       ...[def.type, hatchery ? BuildingType.Lair : 0].flatMap((from) => MUTATE_KEYS[from] ? NEXT_FORMS[from]!.map((to): readonly [string, string] => [show([BUILDING_IDS[to]!], 10, MUTATE_KEYS[from]!), `Mutate into ${BUILDING_DEFS[to]!.name}`]) : []),
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([slot, letter, label]) => order(label, slot, letter)) : []),
       ...(hatchery ? [order('Set Worker Rally Point', 8, 'G')] : []),
       ...(def.type === BuildingType.CreepTumor ? [order('Creep Tumor', 10, 'C')] : []),
-      ...(def.type === BuildingType.Bunker ? [order('Use Stimpack', 5, 'T'), [show(BUNKER_RALLY, 9, 'Y'), 'Set Rally Point'] as const, order('Load', 10, 'L'), order('Unload All', 11, 'D')] : []),
-      ...(salvageable(def.type) ? [order('Salvage', 12, 'R')] : []),
+      ...(def.type === BuildingType.Bunker ? [order('Use Stimpack', 10, 'T'), [show(BUNKER_RALLY, 9, 'Y'), 'Set Rally Point'] as const, order('Load', 11, 'L'), order('Unload All', 12, 'D')] : []),
+      ...(salvageable(def.type) ? [order('Salvage', 13, 'R')] : []),
       ...(MOBILE_FORMS[def.type]?.air ? pair(order('Lift Off', 13, 'L'), order('Land', 13, 'L')) : []),
-      ...(UPROOT_IDS[def.type] ? pair([show(UPROOT_IDS[def.type], 10, 'R'), 'Uproot'], [show(ROOT_IDS[def.type], 10, 'R'), 'Root']) : []),
+      ...(UPROOT_IDS[def.type] ? pair([show(UPROOT_IDS[def.type], 11, 'R'), 'Uproot'], [show(ROOT_IDS[def.type], 10, 'R'), 'Root']) : []),
       ...(LAB_RESEARCH[def.type] ? [[show([LAB_IDS[def.type]!], 10, 'X'), 'Tech Lab'], [show([REACTOR_IDS[def.type]!], 11, 'C'), 'Reactor']] as Array<readonly [string, string]> : []),
       ...(RESEARCH[def.type] ?? []).map(([upgrade, letter, slot], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], slot ?? i, letter), UPGRADE_NAMES[upgrade]]),
     ]);

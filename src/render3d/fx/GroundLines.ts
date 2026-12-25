@@ -32,7 +32,8 @@ export class GroundLines {
       fragmentShader: `uniform float uClock; varying vec4 vColor; varying vec3 vAlong;
         void main() {
           float edge = 1.0 - abs(vAlong.y);
-          float dash = vAlong.z > 0.0 ? smoothstep(0.42, 0.5, abs(fract(vAlong.x / vAlong.z - uClock * 1.2) - 0.5) + 0.18) : 1.0;
+          // A negative length is a row of dashes that stands still
+          float dash = vAlong.z == 0.0 ? 1.0 : smoothstep(0.42, 0.5, abs(fract(vAlong.x / abs(vAlong.z) - (vAlong.z > 0.0 ? uClock * 1.2 : 0.0)) - 0.5) + 0.18);
           float a = vColor.a * smoothstep(0.0, 0.6, edge) * dash;
           if (a < 0.01) discard;
           gl_FragColor = vec4(vColor.rgb * 1.3, a);

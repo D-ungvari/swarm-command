@@ -109,7 +109,8 @@ export class WorldMarkers {
     const z = entities.z[eid];
     // A flyer wears its ring; on the ground it would circle whatever stands there
     if (isAir[eid] === 1) {
-      lines.circle(x, z, radius, color, alpha, kind === Decal.Selection ? 0.11 : 0.08, 0, entities.y[eid] - 0.05);
+      const picked = kind === Decal.Selection;
+      lines.circle(x, z, radius, color, picked ? alpha * 0.75 : alpha, picked ? 0.05 : 0.08, picked ? -0.17 : 0, entities.y[eid] - 0.05);
       return;
     }
     decals.add(kind, x, z, radius, color, alpha);

@@ -395,3 +395,9 @@ A replay holds only commands, so under changed rules it played out as another ma
 The menu plays an 11 s battle recorded at half speed (`tools/menu-clip.mjs`, staged as `battle=menu` in `render3d/viewer/battle.ts`); it stands still under reduced motion and stops when a match starts. The loop's end dissolves into its beginning over one second.
 A match locks the pointer and draws its own cursor (`input/CursorCapture.ts`), handing events to what lies under it; pause, end screens and the hotkey list give it back, and a lock the browser takes away opens the menu. Not for spectating or touch. Tested with real X input in Chromium only.
 The unfinished patches in `.sdlc/model-wip/` were superseded by the later model batches and are removed (in git history).
+
+## Playtest round: selection rings, grid keys, army select
+
+- Selection ring is a fine dotted ring.
+- Grid layout: Cancel and Back sit on their own key (B); every card position audited against Blizzard's `CardLayouts` (merged in patch order) and pinned in `tests/input/GridKeys.test.ts`. The data conflicts with itself for Hydralisk → Lurker (X or Z, X kept), the Raven's two missiles (kept X, C) and the Factory Tech Lab (kept Q W E R).
+- Select army leaves out Queens and Broodlings (no `ArmySelect` flag).

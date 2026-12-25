@@ -79,7 +79,7 @@ describe('Sensor Tower', () => {
   it('can be salvaged for three quarters of minerals and gas', () => {
     const tower = bench.structure(BuildingType.SensorTower, 40, 40);
     const hands = new Hands(bench, [tower]);
-    expect(hands.button('Salvage (75% back)')?.slot).toBe(12);
+    expect(hands.button('Salvage (75% back)')?.slot).toBe(13);
     const { minerals, gas } = bench.resources[Faction.Terran];
     bench.run(5, { type: CommandType.Salvage, units: [tower] });
     expect(hpCurrent[tower]).toBe(0);

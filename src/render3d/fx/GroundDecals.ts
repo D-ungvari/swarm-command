@@ -110,11 +110,12 @@ export class GroundDecals {
           vec3 c = vColor.rgb; float a = 0.0;
           float light = fogOfWar(vTile);
           if (vKind < 0.5) {
-            float width = max(0.035 / vRadius, px * 1.3);
+            // Selection: a fine ring of dots, as many as fit round it
+            float width = max(0.018 / vRadius, px * 0.9);
             float d = abs(r - 0.93);
-            a = smoothstep(width + px, width - px, d);
-            a += smoothstep(0.7, 0.93, r) * step(r, 0.93) * 0.045;
-            c *= 1.25;
+            float dots = max(10.0, floor(6.2832 * 0.93 * vRadius / 0.17));
+            float along = abs(fract(atan(vQ.y, vQ.x) / 6.2832 * dots) - 0.5);
+            a = smoothstep(width + px, width - px, d) * smoothstep(0.34, 0.22, along) * 0.75;
           } else if (vKind < 1.5) { a = smoothstep(1.0, 0.15, r) * 0.55; c = vec3(0.0); }
           else if (vKind < 2.5) {
             float n = n2(vQ * 3.0 + vParam * 40.0) * 0.6 + n2(vQ * 9.0 + vParam * 70.0) * 0.4;

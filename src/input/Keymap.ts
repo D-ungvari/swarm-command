@@ -92,17 +92,19 @@ export class Keymap {
    * `standard` its key code in this game's Standard layout.
    */
   cardKeys(ids: readonly string[], slot: number, standard: string): { keys: readonly string[]; custom: boolean } {
-    if (standard === 'Escape' && !this.profile) return { keys: ['Escape'], custom: false };
-    if (this.layout === 'grid') return { keys: [placeChord(`Key${GRID[slot]}`)], custom: false };
+    // A grid has one key for each place, Cancel and Back included; Escape still answers for them
+    const back = standard === 'Escape' ? ['Escape'] : [];
+    if (this.layout === 'grid') return { keys: [placeChord(`Key${GRID[slot]}`), ...back], custom: false };
+    if (standard === 'Escape' && !this.profile) return { keys: back, custom: false };
     if (this.profile) {
       for (const id of ids) {
         const own = this.profile.bindings.get(id);
         // Escape always leads back out, whatever else is bound to it
         if (own) return { keys: standard === 'Escape' && !own.includes('Escape') ? [...own, 'Escape'] : own, custom: true };
       }
+      if (this.base === 'grid') return { keys: [`Key${GRID[slot]}`, ...back], custom: false };
+      if (this.base === 'grid-lefty') return { keys: [LEFTY_GRID[slot], ...back], custom: false };
       if (standard !== 'Escape' && this.base !== 'standard') {
-        if (this.base === 'grid') return { keys: [`Key${GRID[slot]}`], custom: false };
-        if (this.base === 'grid-lefty') return { keys: [LEFTY_GRID[slot]], custom: false };
         for (const id of ids) {
           const token = OTHER_BASES[id]?.[this.base === 'lefty' ? 0 : 1];
           if (token) return { keys: [keyToken(token)!], custom: false };

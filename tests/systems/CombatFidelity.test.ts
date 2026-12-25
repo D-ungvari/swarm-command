@@ -102,3 +102,18 @@ describe('Stim Pack', () => {
     expect(C.hpCurrent[marine]).toBe(35);
   });
 });
+
+describe('Cloak', () => {
+  it('takes energy to switch on', () => {
+    const banshee = bench.unit(UnitType.Banshee, 20, 30);
+    const cloak = (data: number) => ({ type: CommandType.Cloak, units: [banshee], data });
+    C.energy[banshee] = 20;
+    bench.run(0.02, cloak(1));
+    expect(C.cloaked[banshee]).toBe(0);
+    C.energy[banshee] = 60;
+    bench.run(0.02, cloak(1));
+    bench.run(0.02, cloak(1));
+    expect(C.cloaked[banshee]).toBe(1);
+    expect(C.energy[banshee]).toBeCloseTo(35, 0);
+  });
+});

@@ -35,7 +35,7 @@ import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from 
 import { sendTogether } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
-  UpgradeType, NEXT_FORMS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
+  UpgradeType, NEXT_FORMS, CLOAK_ENERGY_COST, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
   CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
@@ -184,7 +184,13 @@ export function commandSystem(
         if (cmd.units) {
           for (const eid of cmd.units) {
             if (unitType[eid] !== UnitType.Ghost && unitType[eid] !== UnitType.Banshee) continue;
-            cloaked[eid] = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
+            const on = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
+            // Going under costs energy at once; staying under goes on costing it
+            if (on === 1 && cloaked[eid] === 0) {
+              if (energy[eid] < CLOAK_ENERGY_COST) continue;
+              energy[eid] -= CLOAK_ENERGY_COST;
+            }
+            cloaked[eid] = on;
           }
           events?.emit({ type: 'sound', cue: 'cloak-toggle' });
         }

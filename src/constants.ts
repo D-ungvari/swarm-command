@@ -384,6 +384,7 @@ export const TRANSFUSE_ENERGY_COST = 50;
 export const TRANSFUSE_RANGE = 7; // tiles
 
 // Stim Pack (Marine + Marauder)
+export const CLOAK_ENERGY_COST = 25;
 export const STIM_DURATION = 7.5;
 export const STIM_HP_COST = 10;            // Marine HP cost
 export const STIM_HP_COST_MARAUDER = 20;   // Marauder HP cost

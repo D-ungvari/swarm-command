@@ -1,11 +1,11 @@
-import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
+import { AddonType, BuildingType, BuildState, Faction, morphsOf, NEXT_FORMS, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
 import { MOBILE_FORMS } from '../data/mobileStructures';
-import { abilityUpgrade, isLevelled } from '../data/upgrades';
+import { abilityStructure, abilityUpgrade, isLevelled } from '../data/upgrades';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, burrowed, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { addonPending, addonType, buildState, burrowed, cargoCount, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { standing } from '../systems/CasterChoice';
@@ -16,7 +16,7 @@ import { CommandType } from './CommandQueue';
 import { chordLabel, matches, type KeyPress } from './KeyChord';
 import { Keymap } from './Keymap';
 import {
-  arePair, BUILDING_IDS, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, ROOT_IDS, TRAIN_IDS, UPGRADE_IDS, UPROOT_IDS,
+  arePair, BUILDING_IDS, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, ROOT_IDS, SAC_LOAD, SAC_UNLOAD, TRAIN_IDS, UPGRADE_IDS, UPROOT_IDS,
 } from './sc2Ids';
 import { TARGET_COMMANDS, type CommandTarget } from './InteractionMode';
 import type { Subgroup } from './Subgroups';
@@ -116,6 +116,9 @@ const BUILD_PAGES: Record<'build' | 'advanced', Partial<Record<Faction, Readonly
 /** Upgrade, key and place on the card; without a place they follow one another. */
 type ResearchRow = readonly [upgrade: UpgradeType, letter: string, slot?: number];
 const HATCHERY_RESEARCH: readonly ResearchRow[] = [[UpgradeType.Burrow, 'B', 4], [UpgradeType.PneumatizedCarapace, 'P', 5]];
+const SPIRE_RESEARCH: readonly ResearchRow[] = [[UpgradeType.FlyerAttacks, 'A'], [UpgradeType.FlyerCarapace, 'C']];
+/** Letters for what a Zerg structure mutates into. */
+const MUTATE_KEYS: Partial<Record<number, string>> = { [BuildingType.Hatchery]: 'L', [BuildingType.Lair]: 'H', [BuildingType.Spire]: 'G' };
 const RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
   [BuildingType.EngineeringBay]: [[UpgradeType.InfantryWeapons, 'E'], [UpgradeType.InfantryArmor, 'A'], [UpgradeType.HiSecTracking, 'H', 5], [UpgradeType.BuildingArmor, 'B', 6]],
   [BuildingType.Armory]: [[UpgradeType.VehicleWeapons, 'E'], [UpgradeType.VehicleArmor, 'V'], [UpgradeType.ShipWeapons, 'S', 5]],
@@ -129,7 +132,7 @@ const RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
   [BuildingType.HydraliskDen]: [[UpgradeType.GroovedSpines, 'G'], [UpgradeType.MuscularAugments, 'A']],
   [BuildingType.LurkerDen]: [[UpgradeType.AdaptiveTalons, 'D'], [UpgradeType.SeismicSpines, 'S']],
   [BuildingType.InfestationPit]: [[UpgradeType.NeuralParasite, 'E']],
-  [BuildingType.Spire]: [[UpgradeType.FlyerAttacks, 'A'], [UpgradeType.FlyerCarapace, 'C']],
+  [BuildingType.Spire]: SPIRE_RESEARCH, [BuildingType.GreaterSpire]: SPIRE_RESEARCH,
   [BuildingType.UltraliskCavern]: [[UpgradeType.ChitinousPlating, 'C'], [UpgradeType.AnabolicSynthesis, 'A']],
 };
 /**
@@ -201,6 +204,9 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'B', label: 'Ignite Afterburners', glyph: 'boost', slot: 10, command: CommandType.MedivacBoost },
     { key: 'L', label: 'Load', glyph: 'load', slot: 11, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 12, command: CommandType.UnloadTransport },
   ],
+  [UnitType.OverlordTransport]: [
+    { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load', ids: SAC_LOAD }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, command: CommandType.UnloadTransport, ids: SAC_UNLOAD },
+  ],
   [UnitType.Battlecruiser]: [
     { key: 'Y', label: 'Yamato Cannon', glyph: 'yamato', slot: 10, target: 'yamato' }, { key: 'T', label: 'Tactical Jump', glyph: 'jump', slot: 11, target: 'tacticalJump' },
   ],
@@ -236,8 +242,11 @@ const ORBITAL_CALLS: ReadonlyArray<readonly [number, string, string, string, Com
   [10, 'E', 'Calldown: MULE', 'mule', 'mule'], [11, 'X', 'Calldown: Extra Supplies', 'supplies', 'extraSupplies'], [12, 'C', 'Scanner Sweep', 'scan', 'scan'],
 ];
 
+/** Where StarCraft II has the button; the rest is at the third place. */
+const MORPH_SLOTS: Partial<Record<number, number>> = { [UnitType.Overseer]: 10 };
+const morphSlot = (type: number): number => MORPH_SLOTS[type] ?? 12;
 const MORPH_KEYS: Partial<Record<number, string>> = {
-  [UnitType.Baneling]: 'E', [UnitType.Ravager]: 'V', [UnitType.Lurker]: 'E', [UnitType.Overseer]: 'V', [UnitType.BroodLord]: 'B',
+  [UnitType.Baneling]: 'E', [UnitType.Ravager]: 'V', [UnitType.Lurker]: 'E', [UnitType.Overseer]: 'V', [UnitType.OverlordTransport]: 'T', [UnitType.BroodLord]: 'B',
 };
 
 function requirement(ctx: CardContext, building: BuildingType | null | undefined): string | undefined {
@@ -315,20 +324,21 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       card.push({ slot: 0, key: key('S'), label: `Select Larva (${larvae})`, icon: glyph('larva'), action: { kind: 'page', page: 'larva' } });
       card.push(trainButton(ctx, ready, UnitType.Queen, 1));
     }
-    const next = group.type === BuildingType.Hatchery ? BuildingType.Lair : group.type === BuildingType.Lair ? BuildingType.Hive : 0;
-    const to = next ? BUILDING_DEFS[next] : undefined;
-    const site = finished.find((eid) => upgradingTo[eid] === 0);
-    if (next && to && site !== undefined) {
-      card.push({
-        slot: 10, ids: [BUILDING_IDS[next]!], key: key(next === BuildingType.Lair ? 'L' : 'H'), label: `Mutate into ${to.name}`, icon: { kind: 'building', type: next },
-        minerals: to.costMinerals, gas: to.costGas, time: to.buildTime, locked: requirement(ctx, to.requires),
-        action: { kind: 'command', command: CommandType.BuildingUpgrade, data: next, actors: [site] },
-      });
-    }
   } else if (ctx.allowProduction !== false) {
     def.produces.forEach((type, i) => card.push(trainButton(ctx, ready, type, i)));
   }
 
+  const growth = MUTATE_KEYS[group.type];
+  const larger = growth && NEXT_FORMS[group.type]![0];
+  const seed = finished.find((eid) => upgradingTo[eid] === 0 && prodUnitType[eid] === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
+  if (growth && larger && seed !== undefined) {
+    const to = BUILDING_DEFS[larger]!;
+    card.push({
+      slot: 10, ids: [BUILDING_IDS[larger]!], key: key(growth), label: `Mutate into ${to.name}`, icon: { kind: 'building', type: larger }, minerals: to.costMinerals, gas: to.costGas, time: to.buildTime,
+      locked: requirement(ctx, to.requires) ?? (!isHatchType(group.type) && prodUnitType[seed] > 0 ? 'Finish the research first' : undefined),
+      action: { kind: 'command', command: CommandType.BuildingUpgrade, data: larger, actors: [seed] },
+    });
+  }
   if (group.type === BuildingType.CommandCenter) {
     const site = finished.find((eid) => upgradingTo[eid] === 0 && prodUnitType[eid] === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
     if (site !== undefined) {
@@ -475,11 +485,10 @@ function unitCard(ctx: CardContext): CardButton[] {
         action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
       });
     }
-    const morph = getMorphDef(group.type as UnitType);
-    if (morph) {
+    for (const morph of morphsOf(group.type)) {
       add({
-        slot: 12, ids: [MORPH_IDS[morph.to] ?? ''], key: key(MORPH_KEYS[morph.to] ?? 'E'), label: `Morph to ${UNIT_DEFS[morph.to]!.name}`, icon: { kind: 'unit', type: morph.to }, locked: requirement(ctx, morph.requires),
-        minerals: morph.minerals, gas: morph.gas, time: morph.time, action: { kind: 'command', command: CommandType.Morph, data: morph.to, actors: group.ids },
+        slot: morphSlot(morph.to), ids: [MORPH_IDS[morph.to] ?? ''], key: key(MORPH_KEYS[morph.to] ?? 'E'), label: `Morph to ${UNIT_DEFS[morph.to]!.name}`, icon: { kind: 'unit', type: morph.to }, locked: requirement(ctx, morph.requires),
+        minerals: morph.minerals, gas: morph.gas, time: morph.time, action: { kind: 'command', command: CommandType.Morph, data: morph.to, actors: group.ids.filter((eid) => cargoCount[eid] === 0) },
       });
     }
   }
@@ -508,8 +517,9 @@ function describe({ action, icon, label }: CardButton): string | undefined {
 const LOCKED_SPELLS: Partial<Record<CommandTarget, CommandType>> = { yamato: CommandType.Yamato, matrix: CommandType.InterferenceMatrix, neuralParasite: CommandType.NeuralParasite };
 
 function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): string | undefined {
-  if (!ctx.resources) return undefined;
   const command = ability.command ?? (ability.target && LOCKED_SPELLS[ability.target]);
+  const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type, ability.data));
+  if (missing || !ctx.resources) return missing ?? undefined;
   const upgrade = command === undefined ? null : abilityUpgrade(command, type, ability.data);
   return upgrade === null || ctx.resources.upgrades[upgrade] ? undefined : `Requires ${UPGRADE_NAMES[upgrade]} research`;
 }
@@ -599,7 +609,7 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       [`${page === 'build' ? opener : advanced}, ${show([BUILDING_IDS[type]!], slot, letter)}`, BUILDING_DEFS[type]!.name]));
   }
   for (const def of Object.values(BUILDING_DEFS)) {
-    if (!def || def.faction !== owner || def.type === BuildingType.Lair || def.type === BuildingType.Hive) continue;
+    if (!def || def.faction !== owner || def.type === BuildingType.Lair || def.type === BuildingType.Hive || def.type === BuildingType.GreaterSpire) continue;
     const hatchery = isHatchType(def.type);
     const larvae = def.produces.filter((type) => type !== UnitType.Queen);
     add(def.name, [
@@ -609,6 +619,7 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       }),
       ...(def.type === BuildingType.CommandCenter ? ([[BuildingType.OrbitalCommand, 10, 'B'], [BuildingType.PlanetaryFortress, 11, 'P']] as const).map(([type, slot, letter]): readonly [string, string] =>
         [show([BUILDING_IDS[type]!], slot, letter), `Upgrade to ${BUILDING_DEFS[type]!.name}`]) : []),
+      ...[def.type, hatchery ? BuildingType.Lair : 0].flatMap((from) => MUTATE_KEYS[from] ? NEXT_FORMS[from]!.map((to): readonly [string, string] => [show([BUILDING_IDS[to]!], 10, MUTATE_KEYS[from]!), `Mutate into ${BUILDING_DEFS[to]!.name}`]) : []),
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([slot, letter, label]) => order(label, slot, letter)) : []),
       ...(hatchery ? [order('Set Worker Rally Point', 8, 'G')] : []),
       ...(def.type === BuildingType.CreepTumor ? [order('Creep Tumor', 10, 'C')] : []),
@@ -622,10 +633,9 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
   }
   for (const def of Object.values(UNIT_DEFS)) {
     if (!def || def.faction !== owner) continue;
-    const morph = getMorphDef(def.type);
     add(def.name, [
       ...(UNIT_ABILITIES[def.type] ?? []).map((ability): readonly [string, string] => [show(ability.ids ?? ORDER_IDS[ability.label], ability.slot, ability.key), ability.label]),
-      ...(morph ? [[show([MORPH_IDS[morph.to] ?? ''], 12, MORPH_KEYS[morph.to] ?? 'E'), `Morph to ${UNIT_DEFS[morph.to]!.name}`] as const] : []),
+      ...morphsOf(def.type).map((morph): readonly [string, string] => [show([MORPH_IDS[morph.to] ?? ''], morphSlot(morph.to), MORPH_KEYS[morph.to] ?? 'E'), `Morph to ${UNIT_DEFS[morph.to]!.name}`]),
     ]);
   }
   return sections;

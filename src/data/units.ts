@@ -280,6 +280,17 @@ export const UNIT_DEFS: Record<number, UnitDef> = {
     bonusDamage: 0, bonusVsTag: -1, armorClass: ArmorClass.Armored, baseArmor: 0,
     isAir: 1, canTargetGround: 0, canTargetAir: 0, supply: 0,
   },
+  [UnitType.OverlordTransport]: {
+    type: UnitType.OverlordTransport,
+    name: 'Overlord Transport',
+    faction: Faction.Zerg,
+    hp: 200, damage: 0, range: 0, speed: 1.28,
+    attackCooldown: 0, splashRadius: 0,
+    width: 16, height: 16, color: 0xaa8833,
+    costMinerals: 25, costGas: 25, buildTime: 15,
+    bonusDamage: 0, bonusVsTag: -1, armorClass: ArmorClass.Armored, baseArmor: 0,
+    isAir: 1, canTargetGround: 0, canTargetAir: 0, supply: 0,
+  },
   [UnitType.Ravager]: {
     type: UnitType.Ravager,
     name: 'Ravager',

@@ -19,6 +19,7 @@ const SIZE = 60;
 const at = (tile: number): number => tile * TILE_SIZE + TILE_SIZE / 2;
 
 let world: World;
+let map: MapData;
 let simulation: Simulation;
 let time: number;
 let owner: Faction;
@@ -27,7 +28,7 @@ let banks: Record<number, PlayerResources>;
 beforeEach(() => {
   world = createWorld();
   const area = SIZE * SIZE;
-  const map: MapData = {
+  map = {
     tiles: new Uint8Array(area), walkable: new Uint8Array(area).fill(1), destructibleHP: new Uint16Array(area),
     creepMap: new Uint8Array(area), elevation: new Uint8Array(area), watchtowerPositions: [], cols: SIZE, rows: SIZE,
   };
@@ -160,18 +161,31 @@ describe('underground', () => {
 describe('changing shape', () => {
   it('takes a moment, less with Smart Servos', () => {
     const slow = unit(UnitType.Hellion, Faction.Terran, at(20), at(20));
+    structure(BuildingType.Armory, Faction.Terran);
     step(2, [{ type: CommandType.SiegeToggle, units: [slow] }]);
     expect(hellbatMode[slow]).toBe(0);
     step(1);
     expect(hellbatMode[slow]).toBe(1);
-    structure(BuildingType.Armory, Faction.Terran);
     finish(UpgradeType.SmartServos, BuildingType.Factory, Faction.Terran);
     step(1.6, [{ type: CommandType.SiegeToggle, units: [slow] }]);
     expect(hellbatMode[slow]).toBe(0);
   });
 
+  it('needs an Armory for the Hellbat, and nothing for the way back', () => {
+    const car = unit(UnitType.Hellion, Faction.Terran, at(20), at(20));
+    step(4, [{ type: CommandType.SiegeToggle, units: [car], data: 1 }]);
+    expect(hellbatMode[car]).toBe(0);
+    const armory = structure(BuildingType.Armory, Faction.Terran);
+    step(4, [{ type: CommandType.SiegeToggle, units: [car], data: 1 }]);
+    expect(hellbatMode[car]).toBe(1);
+    hpCurrent[armory] = 0;
+    step(4, [{ type: CommandType.SiegeToggle, units: [car], data: 2 }]);
+    expect(hellbatMode[car]).toBe(0);
+  });
+
   it('keeps Infernal Pre-Igniter right in both forms', () => {
     const car = unit(UnitType.Hellion, Faction.Terran, at(20), at(20));
+    structure(BuildingType.Armory, Faction.Terran);
     finish(UpgradeType.InfernalPreIgniter, BuildingType.Factory, Faction.Terran);
     expect(bonusDmg[car]).toBe(UNIT_DEFS[UnitType.Hellion]!.bonusDamage + 5);
     step(3, [{ type: CommandType.SiegeToggle, units: [car] }]);
@@ -193,6 +207,23 @@ describe('upgrades on units', () => {
     const young = unit(UnitType.Ultralisk, Faction.Zerg, at(40), at(30));
     for (const eid of [before, after]) expect([rolls(eid), hpMax[eid], hpCurrent[eid], moveSpeed[eid] / TILE_SIZE]).toEqual([true, 35, 35, expect.closeTo(4.13, 2)]);
     for (const eid of [old, young]) expect(baseArmor[eid]).toBe(UNIT_DEFS[UnitType.Ultralisk]!.baseArmor + 2);
+  });
+
+  it('make an Ultralisk faster everywhere but on creep', () => {
+    structure(BuildingType.Hive, Faction.Zerg);
+    owner = Faction.Zerg;
+    const way = (beast: number): number => {
+      const from = posX[beast];
+      step(1.5, [{ type: CommandType.Move, wx: at(50), wy: posY[beast], units: [beast] }]);
+      return (posX[beast] - from) / TILE_SIZE;
+    };
+    const [plain, plainOnCreep] = [25, 32].map((row) => { if (row === 32) map.creepMap.fill(1); return way(unit(UnitType.Ultralisk, Faction.Zerg, at(10), at(row))); });
+    finish(UpgradeType.AnabolicSynthesis, BuildingType.UltraliskCavern, Faction.Zerg);
+    const onCreep = way(unit(UnitType.Ultralisk, Faction.Zerg, at(10), at(39)));
+    map.creepMap.fill(0);
+    const off = way(unit(UnitType.Ultralisk, Faction.Zerg, at(10), at(46)));
+    expect(off / plain).toBeCloseTo(4.72 / 4.13, 1);
+    expect(onCreep / plainOnCreep).toBeCloseTo(1, 2);
   });
 
   it('give Lurkers 2 more range and leave the other side alone', () => {

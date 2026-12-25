@@ -8,7 +8,7 @@ const RADII: Partial<Record<UnitType, number>> = {
   [UnitType.Drone]: 0.375, [UnitType.Zergling]: 0.375, [UnitType.Baneling]: 0.375, [UnitType.Queen]: 0.875, [UnitType.Roach]: 0.625, [UnitType.Ravager]: 0.75,
   [UnitType.Hydralisk]: 0.625, [UnitType.Lurker]: 0.75, [UnitType.Infestor]: 0.625, [UnitType.SwarmHost]: 0.8125, [UnitType.Ultralisk]: 1,
   [UnitType.Locust]: 0.375, [UnitType.Broodling]: 0.3125, [UnitType.AutoTurret]: 0.9,
-  [UnitType.Overlord]: 1, [UnitType.Overseer]: 1, [UnitType.Mutalisk]: 0.5, [UnitType.Corruptor]: 0.625, [UnitType.Viper]: 0.75, [UnitType.BroodLord]: 1,
+  [UnitType.Overlord]: 1, [UnitType.Overseer]: 1, [UnitType.OverlordTransport]: 1, [UnitType.Mutalisk]: 0.5, [UnitType.Corruptor]: 0.625, [UnitType.Viper]: 0.75, [UnitType.BroodLord]: 1,
 };
 export const MAX_UNIT_RADIUS = 1.25 * TILE_SIZE;
 /** Half of the widest structure, for area queries that must not miss one. */

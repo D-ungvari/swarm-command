@@ -323,17 +323,17 @@ const ROACH_HYDRA: Style = {
 const ROACH_RAVAGER: Style = {
   id: 'roach-ravager', name: 'Roach and Ravager', patience: 0.8, research: HYDRAS,
   schedule: schedule(ZERG_BASICS, { [BuildingType.RoachWarren]: [170], [BuildingType.HydraliskDen]: [360], [BuildingType.Spire]: [600] }),
-  army: [[UnitType.Roach, 0.65], [UnitType.Ravager, 0.25], [UnitType.Hydralisk, 0.2], [UnitType.Zergling, 0.1], [UnitType.Ultralisk, 0.3]],
+  army: [[UnitType.Roach, 0.65], [UnitType.Ravager, 0.25], [UnitType.Hydralisk, 0.2], [UnitType.Zergling, 0.1], [UnitType.Ultralisk, 0.3], [UnitType.Corruptor, 0.1], [UnitType.BroodLord, 0.25]],
 };
 const LING_BANE_MUTA: Style = {
   id: 'ling-bane-muta', name: 'Zergling, Baneling and Mutalisk', patience: 1, research: LINGS, raiders: [UnitType.Mutalisk, 6],
   schedule: schedule(ZERG_BASICS, { [BuildingType.BanelingNest]: [200], [BuildingType.Spire]: [245], [BuildingType.RoachWarren]: [330], [BuildingType.HydraliskDen]: [520] }),
-  army: [[UnitType.Zergling, 0.35], [UnitType.Baneling, 0.15], [UnitType.Mutalisk, 0.35], [UnitType.Roach, 0.15], [UnitType.Hydralisk, 0.2], [UnitType.Ultralisk, 0.35]],
+  army: [[UnitType.Zergling, 0.35], [UnitType.Baneling, 0.15], [UnitType.Mutalisk, 0.35], [UnitType.Roach, 0.15], [UnitType.Hydralisk, 0.2], [UnitType.Ultralisk, 0.25], [UnitType.Corruptor, 0.1], [UnitType.BroodLord, 0.3]],
 };
 const HYDRA_LURKER: Style = {
   id: 'hydra-lurker', name: 'Hydralisk and Lurker', patience: 1.15, research: HYDRAS,
   schedule: schedule(ZERG_BASICS, { [BuildingType.RoachWarren]: [250], [BuildingType.HydraliskDen]: [240], [BuildingType.LurkerDen]: [320], [BuildingType.Spire]: [660] }),
-  army: [[UnitType.Hydralisk, 0.45], [UnitType.Lurker, 0.3], [UnitType.Roach, 0.35], [UnitType.Zergling, 0.15], [UnitType.Ultralisk, 0.2]],
+  army: [[UnitType.Hydralisk, 0.45], [UnitType.Lurker, 0.3], [UnitType.Roach, 0.35], [UnitType.Zergling, 0.15], [UnitType.Ultralisk, 0.2], [UnitType.Corruptor, 0.1], [UnitType.BroodLord, 0.3]],
 };
 const LING_ULTRA: Style = {
   id: 'ling-ultra', name: 'Zergling, Roach and fast Ultralisks', patience: 1.25, research: LINGS,

@@ -112,7 +112,7 @@ describe('command card', () => {
       expectNoClashes(card, page);
       return card.flatMap((button) => (button.action.kind === 'place' ? [button.action.building] : []));
     });
-    const buildable = structureTypes.filter((def) => def.faction === owner && def.type !== BuildingType.Lair && def.type !== BuildingType.Hive && def.type !== BuildingType.OrbitalCommand && def.type !== BuildingType.PlanetaryFortress && def.type !== BuildingType.CreepTumor && !isAddon(def.type));
+    const buildable = structureTypes.filter((def) => def.faction === owner && def.type !== BuildingType.Lair && def.type !== BuildingType.Hive && def.type !== BuildingType.GreaterSpire && def.type !== BuildingType.OrbitalCommand && def.type !== BuildingType.PlanetaryFortress && def.type !== BuildingType.CreepTumor && !isAddon(def.type));
     expect([...offered].sort((a, b) => a - b)).toEqual(buildable.map((def) => def.type).sort((a, b) => a - b));
   });
 

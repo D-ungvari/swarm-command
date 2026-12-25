@@ -7,7 +7,7 @@ import { adrift } from '../systems/MobileStructures';
 const PRIORITY: Partial<Record<number, number>> = {
   [UnitType.Queen]: 101, [UnitType.Viper]: 96, [UnitType.Infestor]: 94, [UnitType.Ravager]: 92, [UnitType.Lurker]: 90, [UnitType.Ultralisk]: 88,
   [UnitType.SwarmHost]: 86, [UnitType.Corruptor]: 84, [UnitType.Baneling]: 82, [UnitType.Roach]: 80, [UnitType.BroodLord]: 78, [UnitType.Mutalisk]: 76,
-  [UnitType.Overseer]: 74, [UnitType.Overlord]: 72, [UnitType.Hydralisk]: 70, [UnitType.Zergling]: 68, [UnitType.Drone]: 60,
+  [UnitType.Overseer]: 74, [UnitType.OverlordTransport]: 73, [UnitType.Overlord]: 72, [UnitType.Hydralisk]: 70, [UnitType.Zergling]: 68, [UnitType.Drone]: 60,
   [UnitType.Raven]: 84, [UnitType.Ghost]: 82, [UnitType.Battlecruiser]: 80, [UnitType.Marine]: 78, [UnitType.Marauder]: 76, [UnitType.SiegeTank]: 74,
   [UnitType.Liberator]: 72, [UnitType.Cyclone]: 71, [UnitType.Reaper]: 70, [UnitType.Viking]: 68, [UnitType.Hellion]: 66, [UnitType.Banshee]: 64,
   [UnitType.Medivac]: 60, [UnitType.SCV]: 58, [UnitType.WidowMine]: 54, [UnitType.Thor]: 52,

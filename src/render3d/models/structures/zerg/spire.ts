@@ -5,19 +5,19 @@ import { along, growBody, grown, mix, muscle, polar, scale, shell, squarish, ste
 
 // ---- Colours ----
 
-const HORNSHELL = tint(S.chitin, 0x57402c, { rough: 0.44 });
-const HORNEDGE = tint(S.chitin, 0xa07c50, { rough: 0.42 });
-const SKIN = tint(S.flesh, 0x5a2f56, { rough: 0.42 });
-const SKIN_DARK = tint(S.fleshDark, 0x241022, { rough: 0.45 });
+export const HORNSHELL = tint(S.chitin, 0x57402c, { rough: 0.44 });
+export const HORNEDGE = tint(S.chitin, 0xa07c50, { rough: 0.42 });
+export const SKIN = tint(S.flesh, 0x5a2f56, { rough: 0.42 });
+export const SKIN_DARK = tint(S.fleshDark, 0x241022, { rough: 0.45 });
 const STRIPE = tint(S.flesh, 0xb07a86, { rough: 0.45 });
 const WEB: Surface = { ...S.membrane, color: 0xa04c88, team: 0.55 };
 /** Lips of plates carry the owner's colour, for they are what is left of them in the distance. */
-const LIPS: Surface = { ...S.chitinTeam, color: 0xc08aa0, team: 0.6, rough: 0.42 };
-const LEAF: Surface = { ...S.chitinTeam, color: 0x966084 };
+export const LIPS: Surface = { ...S.chitinTeam, color: 0xc08aa0, team: 0.6, rough: 0.42 };
+export const LEAF: Surface = { ...S.chitinTeam, color: 0x966084 };
 const WEB_DEEP: Surface = { ...S.membrane, color: 0x4a1f48, team: 0.3 };
-const EMBER: Surface = { color: 0x6d1064, metal: 0, rough: 0.3, glow: 0.35, detail: Detail.Flesh };
-const GLOW: Surface = { color: 0xe23cc0, metal: 0, rough: 0.3, glow: 0.85, detail: Detail.Flesh };
-const HOT: Surface = { color: 0xff8ae0, metal: 0, rough: 0.3, glow: 1.25, detail: Detail.Flesh };
+export const EMBER: Surface = { color: 0x6d1064, metal: 0, rough: 0.3, glow: 0.35, detail: Detail.Flesh };
+export const GLOW: Surface = { color: 0xe23cc0, metal: 0, rough: 0.3, glow: 0.85, detail: Detail.Flesh };
+export const HOT: Surface = { color: 0xff8ae0, metal: 0, rough: 0.3, glow: 1.25, detail: Detail.Flesh };
 /** What sits in the sac glows a little, or the closed space would swallow it. */
 const IMP = tint(S.chitin, 0x6e2450, { rough: 0.45, glow: 0.3 });
 const IMP_WING: Surface = { ...S.membrane, color: 0x8e2468, glow: 0.42, rough: 0.4 };
@@ -47,6 +47,12 @@ const WAVES = 3;
 /** Living tower: cords wound round a burning core, wings folded about it, and a caged sac at the top with something winged inside. */
 export function spire(): Model {
   const b = new ModelBuilder();
+  addSpire(b);
+  return b.build({ height: 3.05, radius: 1.08 }, animateSpire);
+}
+
+/** The whole tower, on a part `root` with a `crown` that sways. The Greater Spire grows out of it. */
+export function addSpire(b: ModelBuilder): void {
   b.part('root').part('lower', [0, JOINTS[0], 0], 'root').part('upper', [0, JOINTS[1], 0], 'lower').part('crown', [0, JOINTS[2], 0], 'upper')
     .part('sac', [0, SAC_Y, 0], 'crown').part('imp', [0, SAC_Y, 0], 'crown').part('impL', [0.04, SAC_Y + 0.07, -0.02], 'imp').part('impR', [-0.04, SAC_Y + 0.07, -0.02], 'imp')
     .part('bed', [0, 0, 0], 'root');
@@ -61,7 +67,6 @@ export function spire(): Model {
     b.addSculpt(`spore${i}`, tusk([[0, 2.96, 0], [0, 3.0, 0], [0, 3.05, 0]], [0.004, 0.03, 0.034, 0.004], { segments: 6, steps: 5, up: [0, 0, 1], paint: (u) => mix(HOT, GLOW, u) }));
     for (let k = 0; k < 3; k++) b.addSculpt(`spore${i}`, tusk([[0, 2.98, 0], polar(k * 2.1 + i, 0.05, 2.93), polar(k * 2.1 + i, 0.06, 2.87)], [0.008, 0.005, 0.001], { segments: 4, steps: 3, paint: () => GLOW }));
   }
-  return b.build({ height: 3.05, radius: 1.08 }, animate);
 }
 
 // ---- Tower ----
@@ -331,7 +336,7 @@ const SPORE = Array.from({ length: SPORES }, (_, i) => `spore${i}`);
 /** Direction in which it breaks. */
 const FALL = 1;
 
-function animate(p: Poses, s: AnimState): void {
+export function animateSpire(p: Poses, s: AnimState): void {
   growBody(p.root, s);
   const clock = s.time + s.seed * 37;
   const alive = 1 - smooth(s.death * 3);
@@ -414,7 +419,7 @@ function light(p: Poses, s: AnimState, clock: number, work: number, alive: numbe
 }
 
 /** Turn a part about the level axis across a bearing; positive tips it outward and down. */
-const tip = (p: PartPose, sin: number, cos: number, angle: number): void => turnAbout(p, cos, 0, -sin, angle);
+export const tip = (p: PartPose, sin: number, cos: number, angle: number): void => turnAbout(p, cos, 0, -sin, angle);
 
 /** Growth: a bud of cords unwinds upward, the wings follow from below, the sac fills last. */
 function sprout(p: Poses, build: number): void {

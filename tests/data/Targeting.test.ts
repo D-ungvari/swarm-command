@@ -20,7 +20,7 @@ describe("Blizzard's numbers for whom a unit picks", () => {
     const sorted = (set: ReadonlySet<number>): number[] => [...set].sort((a, b) => a - b);
     expect(sorted(ALWAYS_THREATENS)).toEqual([UnitType.WidowMine, UnitType.Lurker, UnitType.Infestor, UnitType.Viper, UnitType.Raven, UnitType.SwarmHost]);
     expect(sorted(DEFENSIVE)).toEqual([UnitType.SCV, UnitType.Drone, UnitType.MULE]);
-    expect(sorted(FLEES)).toEqual([UnitType.SCV, UnitType.Drone, UnitType.Overlord, UnitType.Viper, UnitType.Overseer, UnitType.MULE]);
+    expect(sorted(FLEES)).toEqual([UnitType.SCV, UnitType.Drone, UnitType.Overlord, UnitType.Viper, UnitType.Overseer, UnitType.MULE, UnitType.OverlordTransport]);
     expect(FLEE_RANGE).toBe(5);
     expect(LEASH).toBe(21);
     expect(CALL_FOR_HELP_RADIUS).toBe(4);

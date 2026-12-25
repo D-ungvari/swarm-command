@@ -33,7 +33,9 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Every Terran and Zerg upgrade of patch 5.0.17 (40, in `data/upgrades.ts`), with price, time, requirement, effect, damage and armour per level, queueing and locked abilities; `tests/data/Upgrades.test.ts` pins them. Left out, since their abilities are missing: Microbial Shroud, Nanomuscular Swell
 - [x] All Zerg ground units burrow; Hellions, Vikings and Thors take StarCraft II's time to change shape
 - [ ] Add-ons that can be selected, with a card, research and queue of their own and all of StarCraft II's keys (Concussive Shells G, Smart Servos S, Hyperflight Rotors B, Interference Matrix E are taken by units on the shared card). An attached add-on is no entity yet, only `addonType` of its structure
-- [ ] Overlords that carry units (25/25 each, with a Lair); a rolling gait for Banelings with Centrifugal Hooks (`rolls(eid)` in `systems/UnitTraits.ts` tells the renderer)
+- [x] Overlords that grow into transports (25/25 each, with a Lair) and carry 8 slots by the same rules as a Medivac; Liberator circles at most 5 tiles away (7 with Advanced Ballistics); Hellbat Mode with an Armory
+- [x] Greater Spire: grows from a Spire with a Hive, Brood Lords need it, its own model, and the computer grows one for the Brood Lords in its plans
+- [ ] A rolling gait for Banelings with Centrifugal Hooks (`rolls(eid)` in `systems/UnitTraits.ts` tells the renderer)
 - [x] Import of StarCraft II hotkey profiles (`.SC2Hotkeys`)
 - [x] Watch AI vs AI, with a watchdog for confused units, and `npm run observe` for the same matches without a screen
 - [x] Units obey: no lost orders, ways past dug-in tanks that fit the unit's body, and a computer player whose parts no longer give one unit contradicting orders; Medivacs that seek patients and stay with their army; burrowed units block nobody

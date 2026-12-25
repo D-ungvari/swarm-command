@@ -16,7 +16,7 @@ const CREEP_STEP = 0.8;
 const STARVING = 4.2;
 const FEEDS_ON_CREEP: ReadonlySet<number> = new Set([
   BuildingType.SpawningPool, BuildingType.EvolutionChamber, BuildingType.RoachWarren, BuildingType.BanelingNest, BuildingType.HydraliskDen, BuildingType.LurkerDen,
-  BuildingType.InfestationPit, BuildingType.UltraliskCavern, BuildingType.Spire, BuildingType.SpineCrawler, BuildingType.SporeCrawler,
+  BuildingType.InfestationPit, BuildingType.UltraliskCavern, BuildingType.Spire, BuildingType.GreaterSpire, BuildingType.SpineCrawler, BuildingType.SporeCrawler,
 ]);
 
 const reach = new Float32Array(MAX_ENTITIES);

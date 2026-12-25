@@ -30,6 +30,7 @@ const CHEAP = [100, 150, 200] as const;
 const DEAR = [100, 175, 250] as const;
 const ARMORY = [null, BuildingType.Armory, BuildingType.Armory];
 const HIVE = [null, BuildingType.Lair, BuildingType.Hive];
+const SPIRES = [BuildingType.Spire, BuildingType.GreaterSpire];
 const HATCHERIES = [BuildingType.Hatchery, BuildingType.Lair, BuildingType.Hive];
 
 type RealUpgrade = Exclude<UpgradeType, UpgradeType.COUNT>;
@@ -59,8 +60,8 @@ export const UPGRADE_DEFS: Readonly<Record<RealUpgrade, UpgradeDef>> = {
   [UpgradeType.ZergMelee]: levels(CHEAP, BuildingType.EvolutionChamber, HIVE),
   [UpgradeType.ZergRanged]: levels(CHEAP, BuildingType.EvolutionChamber, HIVE),
   [UpgradeType.ZergCarapace]: levels([150, 200, 250], BuildingType.EvolutionChamber, HIVE),
-  [UpgradeType.FlyerAttacks]: levels(DEAR, BuildingType.Spire, HIVE),
-  [UpgradeType.FlyerCarapace]: levels(DEAR, BuildingType.Spire, HIVE),
+  [UpgradeType.FlyerAttacks]: { ...levels(DEAR, BuildingType.Spire, HIVE), at: SPIRES },
+  [UpgradeType.FlyerCarapace]: { ...levels(DEAR, BuildingType.Spire, HIVE), at: SPIRES },
   [UpgradeType.Burrow]: { ...once(100, 71, BuildingType.Hatchery), at: HATCHERIES },
   [UpgradeType.PneumatizedCarapace]: { ...once(100, 43, BuildingType.Hatchery), at: HATCHERIES },
   [UpgradeType.MetabolicBoost]: once(100, 79, BuildingType.SpawningPool),
@@ -125,7 +126,7 @@ export const UNIT_BOOSTS: Partial<Record<UpgradeType, Partial<Record<UnitType, B
   [UpgradeType.TunnelingClaws]: { [UnitType.Roach]: { trait: Trait.Tunneling } },
   [UpgradeType.GroovedSpines]: { [UnitType.Hydralisk]: { range: 1 } },
   [UpgradeType.MuscularAugments]: { [UnitType.Hydralisk]: { speed: 0.98 } },
-  [UpgradeType.PneumatizedCarapace]: { [UnitType.Overlord]: { speedTo: 2.63 }, [UnitType.Overseer]: { speed: 2.1 } },
+  [UpgradeType.PneumatizedCarapace]: { [UnitType.Overlord]: { speedTo: 2.63 }, [UnitType.OverlordTransport]: { speedTo: 3 }, [UnitType.Overseer]: { speed: 2.1 } },
   [UpgradeType.AdaptiveTalons]: { [UnitType.Lurker]: { trait: Trait.Talons } },
   [UpgradeType.SeismicSpines]: { [UnitType.Lurker]: { range: 2 } },
   [UpgradeType.ChitinousPlating]: { [UnitType.Ultralisk]: { armor: 2 } },
@@ -151,7 +152,7 @@ export const CADUCEUS_REGEN = 2;
 const INFANTRY = [UnitType.SCV, UnitType.MULE, UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost];
 const VEHICLES = [UnitType.Hellion, UnitType.WidowMine, UnitType.SiegeTank, UnitType.Cyclone, UnitType.Thor];
 const SHIPS = [UnitType.Viking, UnitType.Medivac, UnitType.Liberator, UnitType.Raven, UnitType.Banshee, UnitType.Battlecruiser];
-const FLYERS = [UnitType.Overlord, UnitType.Overseer, UnitType.Mutalisk, UnitType.Corruptor, UnitType.BroodLord, UnitType.Viper];
+const FLYERS = [UnitType.Overlord, UnitType.OverlordTransport, UnitType.Overseer, UnitType.Mutalisk, UnitType.Corruptor, UnitType.BroodLord, UnitType.Viper];
 
 const ARMOR: Partial<Record<number, UpgradeType>> = {};
 for (const type of INFANTRY) ARMOR[type] = UpgradeType.InfantryArmor;
@@ -219,6 +220,10 @@ export function abilityUpgrade(command: CommandType, unit: number, data?: number
     default: return null;
   }
 }
+
+/** The structure a unit's ability waits for, or null. */
+export const abilityStructure = (command: CommandType, unit: number, data?: number): BuildingType | null =>
+  command === CommandType.SiegeToggle && unit === UnitType.Hellion && data !== 2 ? BuildingType.Armory : null;
 
 // ── Burrowing and changing shape ──
 

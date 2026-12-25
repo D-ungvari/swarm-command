@@ -82,7 +82,7 @@ export function shotFor(unitType: number, structureType: number, form: boolean, 
 
 const BIG_WRECKS: ReadonlySet<number> = new Set([UnitType.Battlecruiser, UnitType.Thor, UnitType.SiegeTank, UnitType.Medivac, UnitType.Liberator]);
 const SOLDIERS: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost]);
-const BIG_BEASTS: ReadonlySet<number> = new Set([UnitType.Ultralisk, UnitType.BroodLord, UnitType.Overlord, UnitType.Overseer, UnitType.SwarmHost]);
+const BIG_BEASTS: ReadonlySet<number> = new Set([UnitType.Ultralisk, UnitType.BroodLord, UnitType.Overlord, UnitType.Overseer, UnitType.OverlordTransport, UnitType.SwarmHost]);
 const SMALL_BEASTS: ReadonlySet<number> = new Set([UnitType.Zergling, UnitType.Drone, UnitType.Broodling, UnitType.Locust]);
 
 export function deathCue(unitType: number, zerg: boolean): string {

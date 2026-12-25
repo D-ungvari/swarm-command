@@ -236,7 +236,7 @@ describe('a blow called off', () => {
 it('a Liberator over its zone waits for the point as well', () => {
   const ship = unit(UnitType.Liberator, Faction.Terran, at(20), at(20));
   const target = dummy(at(28));
-  step(STEP, [{ type: CommandType.DefenderZone, wx: at(28), wy: at(20), units: [ship] }]);
+  step(STEP, [{ type: CommandType.DefenderZone, wx: at(25), wy: at(20), units: [ship] }]);
   step(DEFENDER_ZONE.deploy - 0.1);
   expect(Math.abs(delayOf(ship, target) - 0.125 / 1.4)).toBeLessThan(STEP * 0.6);
 });

@@ -1,9 +1,9 @@
 import { BuildingType, BuildState, CommandMode, TILE_SIZE, UnitType } from '../constants';
 import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, SALVAGE_REFUND, SALVAGE_TIME } from '../data/cargo';
+import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME } from '../data/cargo';
 import {
-  bodyRadius, BUILDING, buildingType, buildState, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, movePathIndex,
+  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, movePathIndex,
   posX, posY, targetEntity, UNIT_TYPE, unitType, vanished, velX, velY,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
@@ -13,10 +13,10 @@ import { unitOrders } from '../simulation/Orders';
 import type { PlayerResources } from '../types';
 
 export const isBunker = (eid: number): boolean => buildingType[eid] === BuildingType.Bunker;
-const carries = (eid: number): boolean => unitType[eid] === UnitType.Medivac || (isBunker(eid) && buildState[eid] === BuildState.Complete && expiresAt[eid] === 0);
+const carries = (eid: number): boolean => unitCargo(unitType[eid]) > 0 || (isBunker(eid) && buildState[eid] === BuildState.Complete && expiresAt[eid] === 0);
 
 export function canBoard(world: World, transport: number, passenger: number): boolean {
-  return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 &&
+  return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 && burrowed[passenger] === 0 &&
     faction[passenger] === faction[transport] && hasComponents(world, passenger, UNIT_TYPE) && !hasComponents(world, passenger, BUILDING) &&
     (!isBunker(transport) || fitsBunker(unitType[passenger])) && cargoCount[transport] + cargoSize(unitType[passenger]) <= cargoCapacity[transport];
 }

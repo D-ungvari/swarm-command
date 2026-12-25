@@ -3,7 +3,7 @@ import {
   POSITION, SELECTABLE, RENDERABLE, HEALTH, RESOURCE, BUILDING, UNIT_TYPE, WORKER, workerState, workerTargetEid, posX, posY, renderWidth, renderHeight, faction,
   hpCurrent, resourceRemaining, resourceType, workerCountOnResource, buildingType, buildState, isAir, canTargetGround, canTargetAir, unitType,
 } from './components';
-import { type Faction, ResourceType, BuildingType, isHatchType, BuildState, MAX_ENTITIES, WorkerState, isCommandCenter, UnitType } from '../constants';
+import { type Faction, ResourceType, BuildingType, countsAs, isCommandCenter, BuildState, MAX_ENTITIES, WorkerState, UnitType } from '../constants';
 import { spatialHash } from './SpatialHash';
 import { MAX_BODY_REACH } from '../data/bodies';
 
@@ -288,9 +288,7 @@ export function hasCompletedBuilding(world: World, fac: Faction, bType: Building
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, bits)) continue;
     if (faction[eid] !== fac) continue;
-    const bt = buildingType[eid];
-    // A grown hatchery still counts as every stage before it
-    if (bt !== bType && !(bType === BuildingType.CommandCenter && isCommandCenter(bt)) && !(bt === BuildingType.Hive && bType === BuildingType.Lair) && !(bType === BuildingType.Hatchery && isHatchType(bt))) continue;
+    if (!countsAs(buildingType[eid], bType)) continue;
     if (buildState[eid] !== BuildState.Complete) continue;
     if (hpCurrent[eid] <= 0) continue;
     return true;

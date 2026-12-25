@@ -46,6 +46,7 @@ const UNITS: Partial<Record<number, Substance>> = {
   [UnitType.Viper]: flesh(0x7a8a20, 0x4a3a30),
   [UnitType.Overlord]: flesh(0xa04a4a, 0x7a5040),
   [UnitType.Overseer]: flesh(0xa04a4a, 0x7a5040),
+  [UnitType.OverlordTransport]: flesh(0xa04a4a, 0x7a5040),
 };
 
 export function substanceOf(unitType: number, structureType: number): Substance {

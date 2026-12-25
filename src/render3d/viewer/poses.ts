@@ -30,7 +30,7 @@ const SECOND_FORMS: Partial<Record<number, Partial<Facts>>> = {
   [UnitType.SiegeTank]: { attackPeriod: SIEGE_COOLDOWN / 1000, range: 13, speed: 0 },
   [UnitType.Hellion]: { attackPeriod: 1.43, range: 2, speed: 3.15 },
   [UnitType.Viking]: { attackPeriod: 0.71, range: 6 },
-  [UnitType.Liberator]: { attackPeriod: DEFENDER_ZONE.cooldown, range: DEFENDER_ZONE.range, speed: 0 },
+  [UnitType.Liberator]: { attackPeriod: DEFENDER_ZONE.cooldown, range: DEFENDER_ZONE.range + DEFENDER_ZONE.radius, speed: 0 },
 };
 
 export function factsOf(kind: string, id: string, form = false): Facts {

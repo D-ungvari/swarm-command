@@ -137,9 +137,9 @@ describe('summoners', () => {
 describe('Liberator', () => {
   it('deploys on an area, shoots ground units only inside it, and packs up', () => {
     const ship = unit(UnitType.Liberator, Faction.Terran, at(20), at(20));
-    const inside = dummy(28, 20);
+    const inside = dummy(29, 20);
     const outside = dummy(20, 24);
-    step(1, [{ type: CommandType.DefenderZone, wx: at(28), wy: at(20), units: [ship] }]);
+    step(1, [{ type: CommandType.DefenderZone, wx: at(25), wy: at(20), units: [ship] }]);
     expect(hpCurrent[inside]).toBe(1000);
     step(DEFENDER_ZONE.deploy);
     expect(hpCurrent[inside]).toBeLessThan(1000);
@@ -156,7 +156,9 @@ describe('Liberator', () => {
     expect(zoneState[ship]).toBe(0);
     step(4);
     expect(zoneState[ship]).not.toBe(0);
-    expect(posX[ship]).toBeLessThan(at(21));
+    // The middle of the circle lies at most five tiles away
+    expect(posX[ship]).toBeGreaterThan(at(24));
+    expect(posX[ship]).toBeLessThan(at(26));
   });
 });
 

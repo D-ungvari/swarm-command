@@ -52,6 +52,7 @@ const TABLE: [name: string, minerals: number, gas: number, supply: number, time:
   ['Banshee', 150, 100, 3, 43, 140, 0, 3.85, 24, 0, 890, 6],
   ['Liberator', 150, 125, 3, 43, 180, 0, 4.72, 10, 0, 1290, 5],
   ['Raven', 100, 150, 2, 34, 140, 1, 4.13, 0, 0, 0, 0],
+  ['Overlord Transport', 25, 25, 0, 15, 200, 0, 1.28, 0, 0, 0, 0],
   ['Overseer', 50, 50, 0, 12, 200, 1, 2.62, 0, 0, 0, 0],
   ['Brood Lord', 150, 150, 4, 24, 225, 1, 2.24, 40, 0, 1790, 10],
   ['Swarm Host', 100, 75, 3, 29, 160, 1, 3.15, 0, 0, 0, 0],
@@ -111,7 +112,7 @@ const FOOTPRINTS: [type: BuildingType, tiles: number, footprint: string, radius?
   [BuildingType.BanelingNest, 3, 'Footprint3x3CreepContour'], [BuildingType.HydraliskDen, 3, 'Footprint3x3CreepContour'], [BuildingType.LurkerDen, 3, 'Footprint3x3CreepContour'],
   [BuildingType.InfestationPit, 3, 'Footprint3x3CreepContour'], [BuildingType.UltraliskCavern, 3, 'Footprint3x3CreepContour'],
   [BuildingType.SupplyDepot, 2, 'Footprint2x2Contour'], [BuildingType.MissileTurret, 2, 'Footprint2x2Contour', 0.75], [BuildingType.TechLab, 2, 'Footprint2x2Contour'], [BuildingType.Reactor, 2, 'Footprint2x2Contour'],
-  [BuildingType.Spire, 2, 'Footprint2x2CreepContour'], [BuildingType.SpineCrawler, 2, 'Footprint2x2ZergSpineCrawler', 0.875], [BuildingType.SporeCrawler, 2, 'Footprint2x2Contour2', 0.875],
+  [BuildingType.Spire, 2, 'Footprint2x2CreepContour'], [BuildingType.GreaterSpire, 2, 'Footprint2x2IgnoreCreepContour'], [BuildingType.SpineCrawler, 2, 'Footprint2x2ZergSpineCrawler', 0.875], [BuildingType.SporeCrawler, 2, 'Footprint2x2Contour2', 0.875],
   [BuildingType.CreepTumor, 1, 'CreepTumorBurrowed'],
 ];
 

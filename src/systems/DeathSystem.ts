@@ -1,5 +1,5 @@
 import { isBunker, unloadAll } from './CargoSystem';
-import { UnitType } from '../constants';
+import { isOverlord, UnitType } from '../constants';
 import { type World, hasComponentsIncludingDead, entityExists } from '../ecs/world';
 import { disposeEntity, markEntityDead } from '../ecs/EntityLifecycle';
 import {
@@ -161,7 +161,7 @@ export function deathSystem(
       clearBuildingTiles(map, tile.col, tile.row, 2, 1);
     }
 
-    if (resources && !hasComponentsIncludingDead(world, eid, BUILDING) && (unitType[eid] === UnitType.Overlord || unitType[eid] === UnitType.Overseer)) {
+    if (resources && !hasComponentsIncludingDead(world, eid, BUILDING) && isOverlord(unitType[eid])) {
       const res = resources[faction[eid]];
       if (res) res.supplyProvided -= 8;
     }

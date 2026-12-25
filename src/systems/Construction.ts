@@ -16,7 +16,7 @@ import { cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } 
 import type { PlayerResources } from '../types';
 
 /** Grown out of another structure, never placed. */
-const UPGRADE_ONLY: ReadonlySet<number> = new Set([BuildingType.Lair, BuildingType.Hive, BuildingType.OrbitalCommand, BuildingType.PlanetaryFortress, BuildingType.CreepTumor, BuildingType.TechLab, BuildingType.Reactor]);
+const UPGRADE_ONLY: ReadonlySet<number> = new Set([BuildingType.Lair, BuildingType.Hive, BuildingType.GreaterSpire, BuildingType.OrbitalCommand, BuildingType.PlanetaryFortress, BuildingType.CreepTumor, BuildingType.TechLab, BuildingType.Reactor]);
 
 export type CreateBuilding = (type: BuildingType, owner: Faction, col: number, row: number) => number;
 

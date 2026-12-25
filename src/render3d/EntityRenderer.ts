@@ -158,6 +158,7 @@ const SWAY: Partial<Record<number, Sway>> = {
   [UnitType.Raven]: { after: 0.18, pitch: 0.05, bank: 0.1, most: 0.2 }, [UnitType.Liberator]: { after: 0.22, pitch: 0.05, bank: 0.1, most: 0.2 },
   [UnitType.Corruptor]: { after: 0.16, pitch: 0.12, bank: 0.13, most: 0.3 }, [UnitType.Viper]: { after: 0.15, pitch: 0.12, bank: 0.13, most: 0.3 },
   [UnitType.BroodLord]: { after: 0.34, pitch: 0.12, bank: 0.1, most: 0.16 }, [UnitType.Overlord]: { after: 0.45, pitch: 0.12, bank: 0.1, most: 0.14 },
+  [UnitType.OverlordTransport]: { after: 0.45, pitch: 0.12, bank: 0.1, most: 0.14 },
   [UnitType.Battlecruiser]: { after: 0.55, pitch: 0.05, bank: 0.06, most: 0.07 },
 };
 const clamp = (v: number, most: number): number => Math.max(-most, Math.min(most, v));
@@ -557,7 +558,9 @@ export class EntityRenderer implements Casters {
 
   private drawStructure(ctx: FrameContext, eid: number, onScreen: boolean): void {
     const type = buildingType[eid];
-    const model = structureModel(type);
+    // A Spire that is changing is drawn as the larger one, which starts out with the shape of the smaller
+    const growing = upgradingTo[eid] === BuildingType.GreaterSpire;
+    const model = structureModel(growing ? BuildingType.GreaterSpire : type);
     if (!model) return;
     const def = BUILDING_DEFS[type];
     const x = this.x[eid];
@@ -597,6 +600,7 @@ export class EntityRenderer implements Casters {
     s.research = this.research[eid];
     s.progress = this.progressOf(eid);
     s.sinceScan = ctx.time - this.scannedAt[eid];
+    if (growing) s.alt = 1 - s.progress;
     if (isHatchType(type)) {
       s.alt = upgradingTo[eid] > 0 ? s.progress : 0;
       s.work = injectTimer[eid] > 0 ? Math.max(0, Math.min(1, 1 - (injectTimer[eid] - ctx.time) / INJECT_LARVA_TIME)) : 0;
@@ -1066,7 +1070,7 @@ export class EntityRenderer implements Casters {
         const caring = this.careUntil[eid] > ctx.time ? this.care[eid] : Care.None;
         this.work[eid] = approach(this.work[eid], caring === Care.Feed ? 1 : 0, dt * 4);
         this.busy[eid] = approach(this.busy[eid], caring === Care.Heal ? 1 : 0, dt * 4);
-      } else if (type === UnitType.Medivac) {
+      } else if (type === UnitType.Medivac || type === UnitType.OverlordTransport) {
         if (cargoCount[eid] !== this.lastCargo[eid]) this.doorsUntil[eid] = ctx.time + DOORS_OPEN;
         this.lastCargo[eid] = cargoCount[eid];
         this.work[eid] = approach(this.work[eid], this.doorsUntil[eid] > ctx.time ? 1 : 0, dt * 4);

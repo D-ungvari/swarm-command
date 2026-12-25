@@ -3,11 +3,12 @@ import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem
 import { isLevelled } from '../data/upgrades';
 import { buildProgress, siegeMode, stimEndTime } from '../ecs/components';
 import { SiegeMode } from '../constants';
+import { castRange } from './castRanges';
 import { burrowed, isAir, zoneState } from '../ecs/components';
 import { isBunker } from './CargoSystem';
 import { isTumor, tumorReady, tumorSpot } from './CreepTumorSystem';
 import { canTargetAir, canTargetGround, cargoCapacity, cargoCount, loadedInto, moveSpeed, plannedBuilding, prodUnitType } from '../ecs/components';
-import { CREEP_TUMOR_COST, LOCUST, TRANSFUSE_ENERGY_COST } from '../constants';
+import { CREEP_TUMOR_COST, DEFENDER_ZONE, LOCUST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { isMule, nearestTownHall } from './OrbitalSystem';
 import { shutsPassage } from './TankRoom';
 import { BILE_RADIUS } from '../data/castTimes';
@@ -800,12 +801,15 @@ function basesStarted(world: World): number {
   return count;
 }
 
-/** Whether tech can be paid now. If it is close, nothing else is bought until then, at most once per `TECH_SAVING_GAP`. */
-function payable(res: PlayerResources, minerals: number, gas: number, gameTime: number): boolean {
+/** Whether tech can be paid now. If it is close, nothing else is bought until then, at most once per `TECH_SAVING_GAP`. Overdue tech is saved for from nothing. */
+function payable(res: PlayerResources, minerals: number, gas: number, gameTime: number, overdue = false): boolean {
   if (res.minerals >= minerals && res.gas >= gas) { brain.techSavingFrom = gameTime + TECH_SAVING_GAP; return true; }
-  if (brain.strong && gameTime > brain.techSavingFrom && res.gas >= gas * 0.6) brain.savingForTech = true;
+  if (gameTime > brain.techSavingFrom && ((brain.strong && res.gas >= gas * 0.6) || (overdue && !brain.weak))) brain.savingForTech = true;
   return false;
 }
+
+/** From ten minutes on the late tech goes before more troops, unless the army is too small. */
+const HIVE_OVERDUE = 600;
 
 /** Zerg tech: Lair after the third minute, Hive after the seventh. */
 function advanceHatchery(world: World, res: PlayerResources, gameTime: number): void {
@@ -820,11 +824,31 @@ function advanceHatchery(world: World, res: PlayerResources, gameTime: number): 
     if (upgradingTo[eid] !== 0 || buildingType[eid] === BuildingType.Hive) return;
     if (hall === 0 && buildingType[eid] === from && buildState[eid] === BuildState.Complete) hall = eid;
   }
-  if (hall === 0 || !payable(res, def.costMinerals, def.costGas, gameTime)) return;
+  if (hall === 0 || !payable(res, def.costMinerals, def.costGas, gameTime, gameTime > HIVE_OVERDUE)) return;
   res.minerals -= def.costMinerals;
   res.gas -= def.costGas;
   upgradingTo[hall] = next;
   upgradeProgress[hall] = upgradeTimeTotal[hall] = def.buildTime;
+}
+
+/** Whether the plan's army has Brood Lords and the Spire has yet to grow for them. */
+function spireShouldGrow(world: World): boolean {
+  return brain.plan.style.army.some(([type]) => type === UnitType.BroodLord) && brain.currentDifficulty !== Difficulty.Easy &&
+    hasCompletedBuilding(world, brain.currentAIFaction, BuildingType.Hive) && !hasCompletedBuilding(world, brain.currentAIFaction, BuildingType.GreaterSpire);
+}
+
+function growSpire(world: World, res: PlayerResources, gameTime: number): void {
+  if (brain.threat.force > 150 || brain.unsafe.size > 0 || !spireShouldGrow(world)) return;
+  let spire = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || buildingType[eid] !== BuildingType.Spire || buildState[eid] !== BuildState.Complete) continue;
+    if (upgradingTo[eid] !== 0) return;
+    if (queuedCount(eid) === 0) spire = eid;
+  }
+  const def = BUILDING_DEFS[BuildingType.GreaterSpire]!;
+  if (spire === 0 || !payable(res, def.costMinerals, def.costGas, gameTime, gameTime > HIVE_OVERDUE)) return;
+  reserve(res, def.costMinerals, def.costGas);
+  order(world, CommandType.BuildingUpgrade, [spire], { data: BuildingType.GreaterSpire });
 }
 
 /** Upgrade Command Centers and spend their energy. True while the next upgrade is being saved for. */
@@ -999,7 +1023,7 @@ function runMacroManagement(
     return;
   }
 
-  if (brain.currentAIFaction === Faction.Zerg) advanceHatchery(world, res, gameTime);
+  if (brain.currentAIFaction === Faction.Zerg) { advanceHatchery(world, res, gameTime); growSpire(world, res, gameTime); }
 
   // Terran: more production once what stands cannot spend the income
   const production = brain.plan.style.production ?? BuildingType.Barracks;
@@ -2083,8 +2107,14 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
       }
       case UnitType.Liberator: {
         if (zoneState[eid] === 0) {
-          const target = nearestEnemy(world, eid, 10, groundUnit);
-          if (target > 0 && nearestEnemy(world, eid, 7, (other) => isAir[other] === 1) === 0) order(world, CommandType.DefenderZone, [eid], { wx: posX[target], wy: posY[target] });
+          const reach = castRange(CommandType.DefenderZone, eid);
+          const target = nearestEnemy(world, eid, reach + DEFENDER_ZONE.radius - 1, groundUnit);
+          if (target > 0 && nearestEnemy(world, eid, 7, (other) => isAir[other] === 1) === 0) {
+            // From here, without flying closer: the circle lies towards the enemy and has them in it
+            const [dx, dy] = [posX[target] - posX[eid], posY[target] - posY[eid]];
+            const part = Math.min(1, (reach * TILE_SIZE) / Math.max(1, Math.hypot(dx, dy)));
+            order(world, CommandType.DefenderZone, [eid], { wx: posX[eid] + dx * part, wy: posY[eid] + dy * part });
+          }
         } else if (nearestEnemy(world, eid, 16, groundUnit) === 0) { order(world, CommandType.FighterMode, [eid]); resume = true; }
         break;
       }
@@ -2701,7 +2731,8 @@ function wantedShares(world: World): Share[] {
     else if (unitType[eid] === UnitType.Marine) light += worth;
     else if (atkDamage[eid] > 0) heavy += worth;
   }
-  const shares = brain.plan.style.army.filter(([type]) => has(UNIT_TECH[type]!)).map(([type, share]): Share => {
+  // A plan's Corruptors are there to become Brood Lords
+  const shares = brain.plan.style.army.filter(([type]) => has(type === UnitType.Corruptor ? BuildingType.GreaterSpire : UNIT_TECH[type]!)).map(([type, share]): Share => {
     if (type === UnitType.Hydralisk && air > 400) return [type, share + 0.15];
     if (type === UnitType.Ravager && heavy > 400) return [type, share + 0.05];
     // Banelings are for Marines, and roll past everything else
@@ -3162,7 +3193,7 @@ function runResearch(world: World, res: PlayerResources, gameTime: number): void
     if (cost === null) continue;
     for (let eid = 1; eid < world.nextEid; eid++) {
       if (faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || buildState[eid] !== BuildState.Complete) continue;
-      if (!canStartResearch(eid, type)) continue;
+      if (!canStartResearch(eid, type) || (buildingType[eid] === BuildingType.Spire && spireShouldGrow(world))) continue;
       const result = startResearch(world, eid, type, res);
       if (result === 'started') { brain.techSavingFrom = gameTime + TECH_SAVING_GAP; return; }
       if (result === 'too-expensive' && brain.currentAIFaction === Faction.Zerg) { payable(res, cost.minerals, cost.gas, gameTime); return; }

@@ -16,7 +16,7 @@ export function fullPrice(type: number): number {
 
 /** Units that do not count as an army, whatever they cost. */
 const CIVILIANS: ReadonlySet<number> = new Set([
-  UnitType.SCV, UnitType.Drone, UnitType.Overlord, UnitType.Overseer, UnitType.Locust, UnitType.Broodling, UnitType.AutoTurret,
+  UnitType.SCV, UnitType.Drone, UnitType.Overlord, UnitType.Overseer, UnitType.OverlordTransport, UnitType.Locust, UnitType.Broodling, UnitType.AutoTurret,
 ]);
 const PRICES = new Float32Array(256);
 for (const type of Object.keys(UNIT_DEFS).map(Number)) PRICES[type] = CIVILIANS.has(type) ? 0 : fullPrice(type);

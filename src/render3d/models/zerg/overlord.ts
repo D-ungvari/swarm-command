@@ -58,8 +58,43 @@ const ribRadius = (thick: number) => (t: number, a: number): number =>
 const ribPaint = (t: number, a: number): Surface =>
   tone(tone(RIB_DARK, RIB, segment(t, 4) * 0.9 + 0.3 * Math.abs(Math.sin(a))), RIB_LIT, segment(t, 4) > 0.8 ? 0.7 : 0);
 
+/** Ventral sacs under the flanks, a pair below each big bladder: distance from the middle, place along the hull, size. */
+const SACS = [[0.7, 0.42, 1.08], [0.8, -0.01, 1.24], [0.7, -0.44, 1.1]] as const;
+const SAC_NAMES = SACS.map((_, i) => `sac${i}`);
+const SAC_TOP = -0.02;
+const SAC_SKIN = tint(FILM, 0xc98a58, { rough: 0.2, glow: 0.12 });
+const SAC_LIT = tint(FILM, 0xffd27a, { rough: 0.16, glow: 0.42 });
+
+function addSacs(b: FlyerBuilder): void {
+  SACS.forEach(([x, z, size], i) => {
+    const part = SAC_NAMES[i];
+    b.part(part, [0, SAC_TOP, z], 'body');
+    const at = (dx: number, dy: number, dz: number): Vec3 => [x + dx * size, SAC_TOP + dy * size, z + dz * size];
+    const pouch = blendAll(0.06, ellipsoid(...at(0, -0.17, 0), 0.23 * size, 0.23 * size, 0.2 * size), ellipsoid(...at(0.03, -0.36, 0), 0.15 * size, 0.17 * size, 0.14 * size));
+    b.addSculpt(part, husk(pouch, {
+      centre: [x + 0.01, SAC_TOP - 0.24 * size], cap: 4, around: 18, rows: [0.12, 0.06, 0, -0.06, -0.12].map((dz) => z + dz * size),
+      paint: (px, py, pz) => {
+        const low = clamp01((SAC_TOP - 0.12 * size - py) / (0.32 * size));
+        const web = Math.max(0, 1 - Math.abs(noise3(px * 7, py * 7, pz * 7 + i * 3)) * 6);
+        return tone(tone(SAC_SKIN, SAC_LIT, low * 1.15), VESSEL, web * 0.75);
+      },
+    }), {}, { mirror: true });
+    // A puckered mouth, and bony fingers that hold the pouch to the hull
+    b.add(part, ring(0.075 * size, 0.034 * size, 10, 5), MEAT_DARK, { at: at(0.03, -0.525, 0) }, true);
+    for (const way of [1, -1]) {
+      b.addSculpt(part, sweep([at(-0.14, 0.06, way * 0.16), at(0.13, 0.0, way * 0.14), at(0.215, -0.2, way * 0.08), at(0.15, -0.42, way * 0.03)], {
+        steps: 9, around: 6, up: [0, 0, 1], radius: (t) => (0.036 - 0.028 * t) * size, paint: (t) => tone(tone(RIB_DARK, RIB, t * 2), IVORY, t * 2 - 1),
+      }), {}, { mirror: true });
+    }
+  });
+}
+
 /** Living airship: gas bladders that breathe one after the other between bony hoops, roofed with shell, limbs hanging below. */
-export function overlord(): Model {
+export const overlord = (): Model => airship(false);
+/** The same with sacs for passengers, which swell when somebody boards or leaves. */
+export const overlordTransport = (): Model => airship(true);
+
+function airship(carrier: boolean): Model {
   const b = new FlyerBuilder();
   b.part('body', [0, 0, 0]).part('bag', [0, 0.16, 0], 'body');
   SWELLS.forEach((name, i) => b.part(name, [0, 0.14, BLADDERS[i]], 'bag'));
@@ -227,6 +262,8 @@ export function overlord(): Model {
     }
   });
 
+  if (carrier) addSacs(b);
+
   // Trailing feelers and steering fins at the stern
   FEELERS.forEach((names, side) => {
     const m = side ? -1 : 1;
@@ -275,6 +312,17 @@ export function overlord(): Model {
       const puff = Math.sin(wave - i * 0.85) * (0.045 + 0.025 * s.move) + yawn * 0.03;
       const q = p[SWELLS[i]];
       q.sx = 1 + puff; q.sy = 1 + puff * 0.7; q.sz = 1;
+    }
+
+    if (carrier) for (let i = 0; i < SACS.length; i++) {
+      // They hang from the hull and swing after it; at work they swallow, one after the other
+      const q = p[SAC_NAMES[i]];
+      const gulp = s.work * Math.sin(t * 9 - i * 1.3);
+      q.sx = 1 + Math.sin(wave - 2.2 - i * 0.85) * 0.03 + gulp * 0.05;
+      q.sz = 1 + Math.sin(wave - 2.2 - i * 0.85) * 0.03 + gulp * 0.08;
+      q.sy = 1 - Math.sin(wave - 2.2 - i * 0.85) * 0.025 + s.work * 0.14 - gulp * 0.08;
+      q.rx = 0.16 * s.move + Math.sin(wave - 2 - i * 0.6) * 0.05 - p.body.rx * 0.5;
+      q.rz = -p.body.rz * 0.5;
     }
 
     const glance = Math.sin(t * 0.43) * 0.3 * (1 - s.move * 0.7);
@@ -352,6 +400,11 @@ export function overlord(): Model {
         const m = i % 2 ? -1 : 1;
         p[LEG_NAMES[i][0]].rz += m * (0.7 * drop - jolt * 0.12);
         p[LEG_NAMES[i][1]].rz -= m * 0.9 * drop;
+      }
+      if (carrier) for (let i = 0; i < SACS.length; i++) {
+        const burst = smooth((d - 0.2 - i * 0.12) / 0.08);
+        const q = p[SAC_NAMES[i]];
+        q.sy = 1 + 0.15 * smooth(d * 5) - burst * 0.6; q.sx = q.sz = 1 - burst * 0.18;
       }
       p.finL.rz = 0.9 * drop + jolt * 0.2; p.finR.rz = -0.9 * drop + jolt * 0.2;
     }

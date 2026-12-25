@@ -7,7 +7,7 @@ import { geyserUnder } from '../systems/GatherSystem';
 import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
-import { structureCargo } from '../data/cargo';
+import { structureCargo, unitCargo } from '../data/cargo';
 import { unitRadius } from '../data/bodies';
 import { armStructure } from '../systems/BuildSystem';
 import { upgradeNewUnit, upgradeStructure } from '../systems/UnitTraits';
@@ -16,7 +16,7 @@ import { addEntity, hasComponents, type World } from '../ecs/world';
 import {
   ArmorClass, makeup, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
   MAP_COLS, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, ResourceType,
-  STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, UpgradeType, WorkerState, isHatchType,
+  STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, UpgradeType, WorkerState, isHatchType, isOverlord,
 } from '../constants';
 import {
   POSITION, RESOURCE, WORKER, addBuildingComponents, addResourceComponents, addUnitComponents, addWorkerComponent, armorClass, atkCooldown,
@@ -282,8 +282,8 @@ export class Spawner {
     if (type === UnitType.Queen) {
       energy[eid] = 25;
     }
+    cargoCapacity[eid] = unitCargo(type);
     if (type === UnitType.Medivac) {
-      cargoCapacity[eid] = 8;
       energy[eid] = 50;
     }
     // Mobile detectors
@@ -293,7 +293,7 @@ export class Spawner {
     }
 
     // Overlord provides 8 supply when spawned
-    if (type === UnitType.Overlord || type === UnitType.Overseer) {
+    if (isOverlord(type)) {
       const res = this.resources[fac];
       if (res) res.supplyProvided += 8;
     }

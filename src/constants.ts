@@ -85,6 +85,8 @@ export const enum UnitType {
   Locust     = 37,
   Broodling  = 38,
   AutoTurret = 39,
+  /** An Overlord that has grown ventral sacs. */
+  OverlordTransport = 40,
 }
 
 // ── Command modes ──
@@ -128,6 +130,8 @@ export const enum BuildingType {
   BanelingNest = 45,
   UltraliskCavern = 46,
   LurkerDen = 47,
+  /** Upgrade in place from the Spire. */
+  GreaterSpire = 53,
   // Neutral / Map objects
   Rock = 40,
   // Terran Advanced
@@ -154,6 +158,24 @@ export function isTownHall(bt: number): boolean {
 /** Returns true if the building type is Hatchery, Lair, or Hive (Zerg base building) */
 export function isHatchType(bt: number): boolean {
   return bt === BuildingType.Hatchery || bt === BuildingType.Lair || bt === BuildingType.Hive;
+}
+
+/** An Overlord in any of its forms: each provides supply. */
+export function isOverlord(type: number): boolean {
+  return type === UnitType.Overlord || type === UnitType.Overseer || type === UnitType.OverlordTransport;
+}
+
+/** What a standing structure can turn into. */
+export const NEXT_FORMS: Partial<Record<number, readonly BuildingType[]>> = {
+  [BuildingType.Hatchery]: [BuildingType.Lair], [BuildingType.Lair]: [BuildingType.Hive], [BuildingType.Spire]: [BuildingType.GreaterSpire],
+  [BuildingType.CommandCenter]: [BuildingType.OrbitalCommand, BuildingType.PlanetaryFortress],
+};
+/** Whether a structure counts as `wanted`: it does as every form it has been before, and a Command Center as any of its own. */
+export function countsAs(type: number, wanted: number): boolean {
+  if (type === wanted) return true;
+  if (wanted === BuildingType.CommandCenter) return isCommandCenter(type);
+  if (wanted === BuildingType.Hatchery) return isHatchType(type);
+  return (type === BuildingType.Hive && wanted === BuildingType.Lair) || (type === BuildingType.GreaterSpire && wanted === BuildingType.Spire);
 }
 
 /** Units that require a TechLab addon on the producing building */
@@ -289,20 +311,22 @@ export interface MorphDef {
   gas: number;
   time: number;
   requires: BuildingType;
+  /** A second form that can turn into the same. */
+  alsoFrom?: UnitType;
 }
 
 export const MORPH_DEFS: MorphDef[] = [
   { from: UnitType.Zergling,   to: UnitType.Baneling,   minerals: 25,  gas: 25,  time: 14, requires: BuildingType.BanelingNest },
   { from: UnitType.Roach,      to: UnitType.Ravager,    minerals: 25,  gas: 75,  time: 12, requires: BuildingType.RoachWarren },
   { from: UnitType.Hydralisk,  to: UnitType.Lurker,     minerals: 50,  gas: 100, time: 18, requires: BuildingType.LurkerDen },
-  { from: UnitType.Overlord,   to: UnitType.Overseer,   minerals: 50,  gas: 50,  time: 12, requires: BuildingType.Lair },
-  { from: UnitType.Corruptor,  to: UnitType.BroodLord,  minerals: 150, gas: 150, time: 24, requires: BuildingType.Spire },
+  { from: UnitType.Overlord,   to: UnitType.Overseer,   minerals: 50,  gas: 50,  time: 12, requires: BuildingType.Lair, alsoFrom: UnitType.OverlordTransport },
+  { from: UnitType.Overlord,   to: UnitType.OverlordTransport, minerals: 25, gas: 25, time: 15, requires: BuildingType.Lair },
+  { from: UnitType.Corruptor,  to: UnitType.BroodLord,  minerals: 150, gas: 150, time: 24, requires: BuildingType.GreaterSpire },
 ];
 
-/** Get morph def for a source unit type, or undefined if no morph available */
-export function getMorphDef(fromType: UnitType): MorphDef | undefined {
-  return MORPH_DEFS.find(d => d.from === fromType);
-}
+export const morphsFrom = (def: MorphDef, type: number): boolean => def.from === type || def.alsoFrom === type;
+/** Everything a unit type can turn into. */
+export const morphsOf = (type: number): MorphDef[] => MORPH_DEFS.filter((def) => morphsFrom(def, type));
 
 // ── Ability constants ──
 // Medivac Boost (Afterburners)
@@ -357,6 +381,8 @@ export const STIM_DURATION = 7.5;
 export const STIM_HP_COST = 10;            // Marine HP cost
 export const STIM_HP_COST_MARAUDER = 20;   // Marauder HP cost
 /** Hydralisks with Muscular Augments run at 4.13 and gain less from creep than others: 4.83. */
+/** An Ultralisk with Anabolic Synthesis is no faster on creep than one without. */
+export const ANABOLIC_ON_CREEP = 1.1375;
 export const MUSCULAR_AUGMENTS_ON_CREEP = 4.83 / 4.13;
 
 export const STIM_SPEED_MULT = 1.5;
@@ -406,7 +432,8 @@ export const LARVA_REGEN_TIME = 10.7;        // seconds per larva
 export const QUEEN_ENERGY_MAX = 200;
 export const QUEEN_ENERGY_REGEN = 0.7875;  // per second
 /** Ranges and radii in tiles, times in seconds. */
-export const DEFENDER_ZONE = { range: 10, radius: 5, damage: 75, cooldown: 1.14, deploy: 2.86, leave: 1.07 } as const;
+/** `range` is how far away the middle of the circle may be put down; with its radius the ship then shoots 10 tiles far. */
+export const DEFENDER_ZONE = { range: 5, radius: 5, damage: 75, cooldown: 1.14, deploy: 2.86, leave: 1.07 } as const;
 export const LOCUST = { cooldown: 42.86, life: 17.86, flight: 0.36, unfold: 1.43 } as const;
 export const BROODLING = { life: 3.57 } as const;
 export const AUTO_TURRET = { energy: 50, range: 2, life: 7.86 } as const;

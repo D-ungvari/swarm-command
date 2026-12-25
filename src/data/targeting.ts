@@ -37,7 +37,7 @@ export const ALWAYS_THREATENS: ReadonlySet<UnitType> = new Set([
 /** DefaultAcquireLevel Defensive: they start no fight, and are no threat until they do. */
 export const DEFENSIVE: ReadonlySet<UnitType> = new Set([UnitType.SCV, UnitType.MULE, UnitType.Drone]);
 /** Response Flee: they run when hit instead of turning on the attacker. */
-export const FLEES: ReadonlySet<UnitType> = new Set([UnitType.SCV, UnitType.MULE, UnitType.Drone, UnitType.Overlord, UnitType.Overseer, UnitType.Viper]);
+export const FLEES: ReadonlySet<UnitType> = new Set([UnitType.SCV, UnitType.MULE, UnitType.Drone, UnitType.Overlord, UnitType.OverlordTransport, UnitType.Overseer, UnitType.Viper]);
 export const FLEE_RANGE = 5;
 
 export const CALL_FOR_HELP_RADIUS = 4;

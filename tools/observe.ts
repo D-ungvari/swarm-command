@@ -4,7 +4,8 @@ import { parseArgs } from 'node:util';
 import { AddonType, BuildingType, type Difficulty, Faction, TILE_SIZE, TileType } from '../src/constants';
 import { BUILDING_DEFS } from '../src/data/buildings';
 import { UPGRADE_NAMES } from '../src/data/techTree';
-import { addonType, BUILDING, buildingType, faction, hpCurrent, mobility, posX, posY } from '../src/ecs/components';
+import { UNIT_DEFS } from '../src/data/units';
+import { addonType, BUILDING, buildingType, faction, hpCurrent, mobility, posX, posY, UNIT_TYPE, unitType } from '../src/ecs/components';
 import { hasComponents } from '../src/ecs/world';
 import { enemyStart, type MapType, playerStart } from '../src/map/MapData';
 import { AiMatch } from '../src/observer/AiMatch';
@@ -58,7 +59,10 @@ function play(name: string): string {
     terranPlan: values['terran-build'], zergPlan: values['zerg-build'],
   });
   const lines = [`== ${name}: ${getAIState(Faction.Terran).planName} against ${getAIState(Faction.Zerg).planName}`];
-  const seen = new Set<number>();
+  const seen = new Map<number, number>();
+  /** The most of each kind of unit that stood at one time. */
+  const most: Record<number, Map<number, number>> = { [Faction.Terran]: new Map(), [Faction.Zerg]: new Map() };
+  const now = new Map<number, number>();
   const built: Record<number, string[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
   const levels: Record<number, number[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
   const researched: Record<number, string[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
@@ -71,10 +75,14 @@ function play(name: string): string {
   for (let second = 1; second <= Number(values.minutes) * 60 && goesOn; second++) {
     goesOn = match.run(1);
     for (let eid = 1; eid < match.world.nextEid; eid++) {
-      if (seen.has(eid) || !hasComponents(match.world, eid, BUILDING) || hpCurrent[eid] <= 0 || !built[faction[eid]]) continue;
-      seen.add(eid);
+      if (hpCurrent[eid] <= 0 || !built[faction[eid]]) continue;
+      if (hasComponents(match.world, eid, UNIT_TYPE)) now.set(unitType[eid], (now.get(unitType[eid]) ?? 0) + 1);
+      if (!hasComponents(match.world, eid, BUILDING) || seen.get(eid) === buildingType[eid]) continue;
+      seen.set(eid, buildingType[eid]);
       if (second > 1 && buildingType[eid] !== BuildingType.CreepTumor) built[faction[eid]].push(`${clock(match.time)} ${BUILDING_DEFS[buildingType[eid]]!.name}`);
     }
+    for (const [type, number] of now) { const kinds = most[UNIT_DEFS[type]?.faction ?? 0]; if (kinds && number > (kinds.get(type) ?? 0)) kinds.set(type, number); }
+    now.clear();
     for (const owner of [Faction.Terran, Faction.Zerg]) match.resources[owner].upgrades.forEach((level, type) => {
       if (level > (levels[owner][type] ?? 0)) researched[owner].push(`${clock(match.time)} ${UPGRADE_NAMES[type]}${level > 1 ? ` ${level}` : ''}`);
       levels[owner][type] = level;
@@ -87,6 +95,7 @@ function play(name: string): string {
   lines.push(`${winner === null ? 'Nobody' : winner === Faction.Terran ? 'Terran' : 'Zerg'} won by ${clock(match.time)}`);
   if (!values.brief) for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} built ${built[owner].join(', ')}`);
   for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} researched ${researched[owner].join(', ') || 'nothing'}`);
+  if (!values.brief) for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} had at most ${[...most[owner]].sort((a, b) => b[1] - a[1]).map(([type, number]) => `${number} ${UNIT_DEFS[type]!.name}`).join(', ')}`);
   for (const [kind, times] of [...match.watchdog.tally()].sort((a, b) => b[1] - a[1])) lines.push(`${times} x ${kind}: ${TROUBLE_TEXT[kind]}`);
   for (const report of match.watchdog.reports) lines.push(`  ${clock(report.since)} ${report.kind} ${report.name} #${report.eid}: ${report.detail}`);
   lines.push(...plan);

@@ -115,8 +115,8 @@ export class MacroTracker {
     this.bankMinerals += res.minerals * dt;
     this.bankGas += res.gas * dt;
     if (time >= (this.workersByMinute.length + 1) * 60) this.workersByMinute.push(workers);
-    // Morphs use their source up; an overseer was an overlord once
-    this.units[UnitType.Overlord] += this.units[UnitType.Overseer];
+    // Morphs use their source up; an Overseer or a transport was an Overlord once
+    this.units[UnitType.Overlord] += this.units[UnitType.Overseer] + this.units[UnitType.OverlordTransport];
     addUnitsInProduction(world, this.owner, this.units);
   }
 

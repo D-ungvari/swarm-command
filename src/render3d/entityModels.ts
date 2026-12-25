@@ -12,7 +12,7 @@ export const TURRETED = new Set<number>([UnitType.SiegeTank, UnitType.Hellion, U
 /** Hull turn rate in radians per second; the rest snap round almost at once. */
 export const SLOW_TURN: Partial<Record<number, number>> = {
   [UnitType.SiegeTank]: 5, [UnitType.Thor]: 5, [UnitType.Battlecruiser]: 2.2, [UnitType.Ultralisk]: 6, [UnitType.BroodLord]: 2.5,
-  [UnitType.Overlord]: 2, [UnitType.Overseer]: 3, [UnitType.Hellion]: 11, [UnitType.Cyclone]: 9, [UnitType.Medivac]: 5, [UnitType.Liberator]: 5,
+  [UnitType.Overlord]: 2, [UnitType.OverlordTransport]: 2.4, [UnitType.Overseer]: 3, [UnitType.Hellion]: 11, [UnitType.Cyclone]: 9, [UnitType.Medivac]: 5, [UnitType.Liberator]: 5,
 };
 /** Flyers that land in their second form. */
 export const LANDS_WHEN_ALTERNATE = new Set<number>([UnitType.Viking]);
@@ -20,7 +20,7 @@ export const LANDS_WHEN_ALTERNATE = new Set<number>([UnitType.Viking]);
 const ZERG_STRUCTURES = new Set<number>([
   BuildingType.CreepTumor,
   BuildingType.Hatchery, BuildingType.Lair, BuildingType.Hive, BuildingType.SpawningPool, BuildingType.EvolutionChamber, BuildingType.Extractor,
-  BuildingType.RoachWarren, BuildingType.HydraliskDen, BuildingType.Spire, BuildingType.InfestationPit, BuildingType.SpineCrawler,
+  BuildingType.RoachWarren, BuildingType.HydraliskDen, BuildingType.Spire, BuildingType.GreaterSpire, BuildingType.InfestationPit, BuildingType.SpineCrawler,
   BuildingType.SporeCrawler, BuildingType.BanelingNest, BuildingType.UltraliskCavern, BuildingType.LurkerDen,
 ]);
 

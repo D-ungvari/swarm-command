@@ -1,4 +1,5 @@
 import type { AudioEngine, Playing, Sprite } from './AudioEngine';
+import { UnitType } from '../constants';
 import manifest from './manifest.json';
 
 export type LineKind = 'ready' | 'select' | 'move' | 'attack' | 'work' | 'build' | 'ability' | 'annoyed' | 'hurt' | 'death';
@@ -10,6 +11,8 @@ interface Cast extends Sprite { readonly words?: Readonly<Record<string, string>
 type Casts = Readonly<Record<string, Cast>>;
 
 const UNITS: Casts = { ...(manifest as { units?: Casts }).units, ...(manifest as { creatures?: Casts }).creatures };
+/** Units that speak with the voice of another. */
+if (UNITS[UnitType.Overlord]) (UNITS as Record<string, Cast>)[UnitType.OverlordTransport] = UNITS[UnitType.Overlord];
 const ANNOUNCERS: Casts = (manifest as { announcers?: Casts }).announcers ?? {};
 
 /** What the announcer says first when several things happen together, and how long before saying it again. */

@@ -41,7 +41,7 @@ const UNIT_SIGHT: Partial<Record<number, number>> = {
   [UnitType.SCV]: 8, [UnitType.Marauder]: 10, [UnitType.SiegeTank]: 11, [UnitType.Medivac]: 11, [UnitType.Ghost]: 11, [UnitType.Hellion]: 10,
   [UnitType.Viking]: 10, [UnitType.WidowMine]: 7, [UnitType.Cyclone]: 11, [UnitType.Thor]: 11, [UnitType.Battlecruiser]: 12, [UnitType.Banshee]: 10,
   [UnitType.Liberator]: 10, [UnitType.Raven]: 11, [UnitType.Drone]: 8, [UnitType.Zergling]: 8, [UnitType.Baneling]: 8, [UnitType.Mutalisk]: 11,
-  [UnitType.Overlord]: 11, [UnitType.Overseer]: 11, [UnitType.Lurker]: 10, [UnitType.Infestor]: 10, [UnitType.Corruptor]: 10, [UnitType.Viper]: 11,
+  [UnitType.Overlord]: 11, [UnitType.Overseer]: 11, [UnitType.OverlordTransport]: 11, [UnitType.Lurker]: 10, [UnitType.Infestor]: 10, [UnitType.Corruptor]: 10, [UnitType.Viper]: 11,
   [UnitType.Locust]: 6, [UnitType.Broodling]: 7, [UnitType.AutoTurret]: 7, [UnitType.BroodLord]: 12, [UnitType.SwarmHost]: 10,
 };
 const STRUCTURE_SIGHT: Partial<Record<number, number>> = {

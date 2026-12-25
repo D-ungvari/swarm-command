@@ -45,7 +45,7 @@ export function queenGrowing(eid: number): boolean {
   for (let i = 0; i < prodQueueLen[eid]; i++) if (prodQueue[eid * PROD_QUEUE_MAX + i] === UnitType.Queen) return true;
   return false;
 }
-const hatcheryBusy = (eid: number): boolean => isHatchType(buildingType[eid]) && (upgradingTo[eid] !== 0 || queenGrowing(eid));
+const mutating = (eid: number): boolean => upgradingTo[eid] !== 0 || (isHatchType(buildingType[eid]) && queenGrowing(eid));
 
 export function upgradeSystem(world: World, dt: number, resources: Record<number, PlayerResources>): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -122,7 +122,7 @@ export function researchRequirement(type: UpgradeType, level: number): BuildingT
 
 /** Whether `eid` could begin this research at once. */
 export function canStartResearch(eid: number, type: UpgradeType): boolean {
-  return canBuildingResearch(eid, type) && addonPending[eid] === 0 && !hatcheryBusy(eid) && (besideWork(eid, type) ? labResearch[eid] === 0 : prodUnitType[eid] === 0);
+  return canBuildingResearch(eid, type) && addonPending[eid] === 0 && !mutating(eid) && (besideWork(eid, type) ? labResearch[eid] === 0 : prodUnitType[eid] === 0);
 }
 
 export type ResearchResult = 'started' | 'queued' | 'busy' | 'queue-full' | 'missing-tech' | 'done' | 'too-expensive';

@@ -1,6 +1,6 @@
 import { jumping } from '../ecs/jumping';
 import { casting, stunned } from '../ecs/casting';
-import { BuildingType, BuildState, CommandMode, Faction, isTownHall, MAX_ENTITIES, Mobility, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { BuildingType, BuildState, CommandMode, Faction, isOverlord, isTownHall, MAX_ENTITIES, Mobility, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { bodyGap } from '../ecs/bodies';
@@ -300,7 +300,7 @@ export class Watchdog {
     const foe = attacking || target > 0 || planted ? 0 : this.enemyInReach(eid);
     this.note('passive', eid, foe > 0 && still && mode !== CommandMode.Move, time, () => `${this.nameOf(foe)} ${(bodyGap(eid, foe) / TILE_SIZE).toFixed(1)} tiles away; ${facts()}`);
 
-    const waiting = mode === CommandMode.Idle && !order && still && !planted && !attacking && unitType[eid] !== UnitType.Overlord && unitType[eid] !== UnitType.Overseer;
+    const waiting = mode === CommandMode.Idle && !order && still && !planted && !attacking && !isOverlord(unitType[eid]);
     this.note('forgotten', eid, waiting && this.farFromHome(eid) && !this.atTower(eid), time, facts);
   }
 

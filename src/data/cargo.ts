@@ -2,9 +2,14 @@ import { BuildingType, UnitType } from '../constants';
 
 /** Slots a passenger takes up. Anything missing takes one. */
 const CARGO_SIZE: Partial<Record<number, number>> = {
-  [UnitType.Marauder]: 2, [UnitType.Hellion]: 2, [UnitType.WidowMine]: 2, [UnitType.Cyclone]: 4, [UnitType.SiegeTank]: 4, [UnitType.Thor]: 8,
+  [UnitType.Marauder]: 2, [UnitType.Ghost]: 2, [UnitType.Hellion]: 2, [UnitType.WidowMine]: 2, [UnitType.Cyclone]: 4, [UnitType.SiegeTank]: 4, [UnitType.Thor]: 8,
+  [UnitType.Baneling]: 2, [UnitType.Queen]: 2, [UnitType.Roach]: 2, [UnitType.Ravager]: 4, [UnitType.Hydralisk]: 2, [UnitType.Lurker]: 4, [UnitType.Infestor]: 2,
+  [UnitType.SwarmHost]: 4, [UnitType.Ultralisk]: 8,
 };
 export const cargoSize = (type: number): number => CARGO_SIZE[type] ?? 1;
+
+/** Slots of the units that carry others. */
+export const unitCargo = (type: number): number => (type === UnitType.Medivac || type === UnitType.OverlordTransport ? 8 : 0);
 
 /** Slots a structure offers once it is finished. */
 export const structureCargo = (type: number): number => (type === BuildingType.Bunker ? BUNKER_SLOTS : 0);

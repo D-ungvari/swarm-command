@@ -16,7 +16,7 @@ import {
   siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
   plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt,
   castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, morphTarget, morphProgress, morphTimeTotal, cargoCount, digState,
-  labResearch,
+  labResearch, hellbatMode,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { siteProblem, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -31,7 +31,7 @@ import { riseFrom, sinkInto, siteCentre } from '../map/Footprint';
 import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from '../map/MapData';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
-  UpgradeType, MORPH_DEFS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
+  UpgradeType, MORPH_DEFS, morphsFrom, NEXT_FORMS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
   CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
@@ -39,7 +39,7 @@ import type { CameraView } from '../input/CameraView';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { getUpgradeCost, startResearch } from './UpgradeSystem';
-import { abilityUpgrade } from '../data/upgrades';
+import { abilityStructure, abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
 import { canRepair, gatherFrom, repairable, repairWith } from './QueuedOrders';
@@ -72,15 +72,17 @@ const TARGET_SPELLS: Partial<Record<CommandType, TargetSpell>> = {
 };
 
 /** Leaves out the units whose ability has not been researched. */
-function withoutLocked(command: GameCommand, resources: Record<number, PlayerResources> | undefined): GameCommand {
-  if (!resources || !command.units?.some((eid) => !unlocked(command.type, eid, command.data, resources))) return command;
-  return { ...command, units: command.units.filter((eid) => unlocked(command.type, eid, command.data, resources)) };
+function withoutLocked(world: World, command: GameCommand, resources: Record<number, PlayerResources> | undefined): GameCommand {
+  if (!resources || !command.units?.some((eid) => !unlocked(world, command.type, eid, command.data, resources))) return command;
+  return { ...command, units: command.units.filter((eid) => unlocked(world, command.type, eid, command.data, resources)) };
 }
 
-/** Whether `eid` has what research its ability needs. */
-export function unlocked(type: CommandType, eid: number, data: number | undefined, resources: Record<number, PlayerResources>): boolean {
+/** Whether `eid` has the research and the structure its ability needs. */
+export function unlocked(world: World, type: CommandType, eid: number, data: number | undefined, resources: Record<number, PlayerResources>): boolean {
   const upgrade = abilityUpgrade(type, unitType[eid], data);
-  return upgrade === null || (resources[faction[eid]]?.upgrades[upgrade] ?? 0) > 0;
+  if (upgrade !== null && !resources[faction[eid]]?.upgrades[upgrade]) return false;
+  const structure = abilityStructure(type, unitType[eid], data ?? (hellbatMode[eid] === 1 ? 2 : 1));
+  return structure === null || hasCompletedBuilding(world, faction[eid] as Faction, structure);
 }
 
 /**
@@ -100,7 +102,7 @@ export function commandSystem(
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(command, resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(world, command, resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -322,7 +324,7 @@ export function commandSystem(
         const res = resources[morphFac];
         if (!res) break;
         for (const eid of cmd.units) {
-          if (unitType[eid] !== morphDef.from) continue;
+          if (!morphsFrom(morphDef, unitType[eid]) || cargoCount[eid] > 0) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (morphTarget[eid] !== 0) continue; // already morphing
           if (burrowed[eid] === 1 || digState[eid] !== 0) continue;
@@ -976,9 +978,8 @@ function executeBuildingUpgrade(
   }
   const type = cmd.data as BuildingType;
   const current = buildingType[eid];
-  if (!((current === BuildingType.Hatchery && type === BuildingType.Lair) ||
-    (current === BuildingType.Lair && type === BuildingType.Hive) ||
-    (current === BuildingType.CommandCenter && (type === BuildingType.OrbitalCommand || type === BuildingType.PlanetaryFortress) && queuedCount(eid) === 0))) return effectRejected('invalid-state');
+  // A Hatchery goes on hatching meanwhile; the others have to be idle
+  if (!NEXT_FORMS[current]?.includes(type) || (!isHatchType(current) && queuedCount(eid) > 0)) return effectRejected('invalid-state');
   const res = resources?.[playerFaction];
   const def = BUILDING_DEFS[type];
   if (!res || !def) return effectRejected('unavailable');

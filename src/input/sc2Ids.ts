@@ -16,7 +16,7 @@ export const TRAIN_IDS: Partial<Record<number, string>> = {
 
 export const MORPH_IDS: Partial<Record<number, string>> = {
   [UnitType.Baneling]: 'baneling/zergling', [UnitType.Ravager]: 'ravager/roach', [UnitType.Lurker]: 'lurkermp/hydralisk', [UnitType.BroodLord]: 'broodlord/corruptor',
-  [UnitType.Overseer]: 'morphtooverseer/overlord',
+  [UnitType.Overseer]: 'morphtooverseer/overlord', [UnitType.OverlordTransport]: 'morphtooverlordtransport/overlord',
 };
 
 export const BUILDING_IDS: Partial<Record<number, string>> = {
@@ -27,7 +27,7 @@ export const BUILDING_IDS: Partial<Record<number, string>> = {
   [BuildingType.Hatchery]: 'hatchery/drone', [BuildingType.Extractor]: 'extractor/drone', [BuildingType.SpawningPool]: 'spawningpool/drone', [BuildingType.EvolutionChamber]: 'evolutionchamber/drone',
   [BuildingType.RoachWarren]: 'roachwarren/drone', [BuildingType.BanelingNest]: 'banelingnest/drone', [BuildingType.SpineCrawler]: 'spinecrawler/drone', [BuildingType.SporeCrawler]: 'sporecrawler/drone',
   [BuildingType.HydraliskDen]: 'hydraliskden/drone', [BuildingType.LurkerDen]: 'mutateintolurkerden/drone', [BuildingType.InfestationPit]: 'infestationpit/drone', [BuildingType.Spire]: 'spire/drone',
-  [BuildingType.UltraliskCavern]: 'ultraliskcavern/drone', [BuildingType.Lair]: 'lair/hatchery', [BuildingType.Hive]: 'hive/lair',
+  [BuildingType.UltraliskCavern]: 'ultraliskcavern/drone', [BuildingType.Lair]: 'lair/hatchery', [BuildingType.Hive]: 'hive/lair', [BuildingType.GreaterSpire]: 'greaterspire/spire',
 };
 
 export const UPGRADE_IDS: Partial<Record<number, readonly string[]>> = {
@@ -81,6 +81,8 @@ export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
 };
 /** Where the text alone is not enough. */
 export const LIBERATOR_FIGHTER = ['liberatoraamode/liberator'];
+export const SAC_LOAD = ['overlordtransportload/overlordtransport', 'overlordtransportload/overlord'];
+export const SAC_UNLOAD = ['overlordtransportunload/overlordtransport', 'overlordtransportunload/overlord'];
 export const LURKER_BURROW = ['burrowlurkermp'];
 export const LURKER_UNBURROW = ['lurkerburrowup'];
 export const UPROOT_IDS: Partial<Record<number, readonly string[]>> = {
@@ -102,5 +104,5 @@ export const arePair = (a: readonly string[], b: readonly string[]): boolean =>
 /** Every command id this game has a button for. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set([
   ...[TRAIN_IDS, MORPH_IDS, BUILDING_IDS, LAB_IDS, REACTOR_IDS].flatMap((table) => Object.values(table) as string[]), ...(Object.values(UPGRADE_IDS) as string[][]).flat(), ...Object.values(ORDER_IDS).flat(),
-  ...(Object.values({ ...UPROOT_IDS }) as string[][]).flat(), ...(Object.values(ROOT_IDS) as string[][]).flat(), ...LIBERATOR_FIGHTER, ...LURKER_BURROW, ...LURKER_UNBURROW, ...FORTRESS_STOP,
+  ...(Object.values({ ...UPROOT_IDS }) as string[][]).flat(), ...(Object.values(ROOT_IDS) as string[][]).flat(), ...LIBERATOR_FIGHTER, ...SAC_LOAD, ...SAC_UNLOAD, ...LURKER_BURROW, ...LURKER_UNBURROW, ...FORTRESS_STOP,
 ]);

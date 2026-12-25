@@ -15,6 +15,7 @@ export const UNIT_TECH: Partial<Record<number, BuildingType>> = {
   [UnitType.Lurker]: BuildingType.LurkerDen,
   [UnitType.Mutalisk]: BuildingType.Spire,
   [UnitType.Corruptor]: BuildingType.Spire,
+  [UnitType.BroodLord]: BuildingType.GreaterSpire,
   [UnitType.Infestor]: BuildingType.InfestationPit,
   [UnitType.SwarmHost]: BuildingType.InfestationPit,
   [UnitType.Viper]: BuildingType.Hive,

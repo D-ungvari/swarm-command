@@ -47,7 +47,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { abilityStructure, abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
-import { weaponRange } from './weapons';
+import { callOff, weaponRange } from './weapons';
 import { explode } from './CombatSystem';
 import { bringHome, canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
 import { RALLY_UNITS, RALLY_WORKERS, rallies, setRally } from './Rally';
@@ -767,6 +767,15 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
 
     // Can't interrupt a transition
     if (mode === SiegeMode.Packing || mode === SiegeMode.Unpacking) continue;
+
+    // The order takes the place of whatever the tank was doing, or it would drive on afterwards and never open fire meanwhile
+    unitOrders(world).clear(eid);
+    leavePost(eid);
+    callOff(eid);
+    targetEntity[eid] = -1;
+    commandMode[eid] = CommandMode.Idle;
+    moveTargetX[eid] = moveTargetY[eid] = -1;
+    velX[eid] = velY[eid] = 0;
 
     if (mode === SiegeMode.Mobile) {
       // Start unpacking → will become Sieged

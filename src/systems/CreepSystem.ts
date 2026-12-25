@@ -1,3 +1,4 @@
+import { TILE_SIZE } from '../constants';
 import { type World, hasComponents } from '../ecs/world';
 import { POSITION, BUILDING, posX, posY, faction, buildingType, buildState, hpCurrent, mobility } from '../ecs/components';
 import { BuildingType, Faction, BuildState, MAX_ENTITIES, Mobility, isHatchType } from '../constants';
@@ -83,3 +84,6 @@ function recede(map: MapData): void {
   }
   for (const i of fading) creepMap[i] = 0;
 }
+
+/** Whether a unit stands on creep, as a Queen must to Transfuse. */
+export const onCreep = (map: MapData, eid: number): boolean => map.creepMap[Math.floor(posY[eid] / TILE_SIZE) * map.cols + Math.floor(posX[eid] / TILE_SIZE)] === 1;

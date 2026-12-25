@@ -1,4 +1,5 @@
 import { leavePost } from './Posts';
+import { onCreep } from './CreepSystem';
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
@@ -112,7 +113,7 @@ export function commandSystem(
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid), (eid, type) => type !== CommandType.Transfuse || onCreep(map, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -233,6 +234,8 @@ export function commandSystem(
         const spell = TARGET_SPELLS[cmd.type]!;
         for (const eid of cmd.units ?? []) {
           if (unitType[eid] !== spell.caster || !mayCast(eid, cmd.type, gameTime)) continue;
+          // QueenOnCreep
+          if (cmd.type === CommandType.Transfuse && !onCreep(map, eid)) continue;
           const own = faction[eid];
           const target = pickTarget(world, cmd, eid, POSITION | HEALTH, castRange(cmd.type) * TILE_SIZE, (other) =>
             other !== eid && loadedInto[other] === 0 && (spell.friends ? faction[other] === own : faction[other] !== own && faction[other] !== 0) && spell.fits(world, eid, other));

@@ -380,6 +380,9 @@ export const EXTRA_SUPPLIES_HP = 500;
 
 // Queen Transfuse
 export const TRANSFUSE_HEAL = 75;
+/** And this much more, spread over ten normal seconds. */
+export const TRANSFUSE_OVER = 50;
+export const TRANSFUSE_OVER_TIME = 10 / 1.4;
 export const TRANSFUSE_ENERGY_COST = 50;
 export const TRANSFUSE_RANGE = 7; // tiles
 

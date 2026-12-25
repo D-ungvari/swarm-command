@@ -1,4 +1,5 @@
 import { casting } from '../ecs/casting';
+import { onCreep } from './CreepSystem';
 import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
 import { isLevelled } from '../data/upgrades';
 import { bitesStructures, buildProgress, siegeMode, stimEndTime } from '../ecs/components';
@@ -1856,7 +1857,7 @@ function manageQueens(world: World, map: MapData): void {
 
     if (hasCastOrder(world, eid)) continue;
     const layer = creepLayer(world, eid);
-    const patient = energy[eid] >= TRANSFUSE_ENERGY_COST ? woundedNear(world, eid) : 0;
+    const patient = energy[eid] >= TRANSFUSE_ENERGY_COST && onCreep(map, eid) ? woundedNear(world, eid) : 0;
     if (patient > 0 && spendAPM(APM_COST_MACRO)) {
       order(world, CommandType.Transfuse, [eid], { targetEid: patient });
       if (brain.goals.has(eid)) carryOn(world, eid);

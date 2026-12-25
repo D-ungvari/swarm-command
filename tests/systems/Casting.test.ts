@@ -43,7 +43,7 @@ beforeEach(() => {
   resources = { [Faction.Terran]: player(), [Faction.Zerg]: player() };
   map = {
     tiles: new Uint8Array(SIZE * SIZE), walkable: new Uint8Array(SIZE * SIZE).fill(1), destructibleHP: new Uint16Array(SIZE * SIZE),
-    creepMap: new Uint8Array(SIZE * SIZE), elevation: new Uint8Array(128 * 128), watchtowerPositions: [], cols: SIZE, rows: SIZE,
+    creepMap: new Uint8Array(SIZE * SIZE).fill(1), elevation: new Uint8Array(128 * 128), watchtowerPositions: [], cols: SIZE, rows: SIZE,
   };
 });
 afterEach(() => { for (let eid = 1; eid < world.nextEid; eid++) resetComponents(eid); });
@@ -449,7 +449,8 @@ describe('Transfuse', () => {
       step([cast(CommandType.Transfuse, queen, friend)]);
       step([{ ...move(queen, 10), computer }]);
       run(0.5);
-      expect(hpCurrent[friend], String(computer)).toBe(computer ? 175 : 100);
+      // The healed one goes on healing after the first gulp
+      expect(Math.min(175, hpCurrent[friend]), String(computer)).toBe(computer ? 175 : 100);
       expect(energy[queen] < 160, String(computer)).toBe(computer);
       for (const eid of [queen, friend]) { hpCurrent[eid] = 0; disposeEntity(world, eid); }
     }

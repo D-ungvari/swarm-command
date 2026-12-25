@@ -147,3 +147,23 @@ describe('EMP', () => {
     expect(C.revealed[banshee]).toBe(0);
   });
 });
+
+describe('Transfuse', () => {
+  it('heals at once and then on, and only from creep', () => {
+    bench.dispose();
+    bench = new Bench(Faction.Zerg);
+    const queen = bench.unit(UnitType.Queen, 20, 30);
+    const patient = dummy(UnitType.Ultralisk, 23, 30, Faction.Zerg, 500);
+    C.hpCurrent[patient] = 100;
+    C.energy[queen] = 100;
+    const cast = { type: CommandType.Transfuse, units: [queen], targetEid: patient, wx: C.posX[patient], wy: C.posY[patient] };
+    bench.run(1, cast);
+    expect(C.energy[queen]).toBeGreaterThan(99);
+    bench.map.creepMap.fill(1);
+    bench.run(1, cast);
+    expect(C.hpCurrent[patient]).toBeGreaterThan(175);
+    bench.run(8);
+    expect(C.hpCurrent[patient]).toBeGreaterThan(224);
+    expect(C.hpCurrent[patient]).toBeLessThan(240);
+  });
+});

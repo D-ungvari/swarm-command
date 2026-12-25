@@ -286,6 +286,8 @@ export const jumpToX = new Float32Array(MAX_ENTITIES);
 export const jumpToY = new Float32Array(MAX_ENTITIES);
 /** Fungal Growth eats at the unit until then. */
 export const fungalEnd = new Float32Array(MAX_ENTITIES);
+/** Until when a Transfuse goes on healing. */
+export const transfuseEnd = new Float32Array(MAX_ENTITIES);
 /** Until when an EMP keeps a cloaked unit in view. */
 export const empRevealEnd = new Float32Array(MAX_ENTITIES);
 
@@ -601,6 +603,7 @@ export function resetComponents(eid: number): void {
   jumpTime[eid] = 0; jumpLength[eid] = 0;
   fungalEnd[eid] = 0;
   empRevealEnd[eid] = 0;
+  transfuseEnd[eid] = 0;
   lockOnTarget[eid] = -1;
   lockOnEndTime[eid] = 0;
   thorMode[eid] = 0;

@@ -3,13 +3,13 @@ import { ANTI_ARMOR_AREA, BILE_AREA, CLOUD_AREA, EMP_AREA, FUNGAL_AREA, KD8_AREA
 import { eachInArea } from './Areas';
 import {
   ANTI_ARMOR, ArmorClass, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_TIME, CommandMode, EMP_ENERGY_DRAIN, INJECT_LARVA_TIME, INTERFERENCE, KD8_DAMAGE, KD8_DELAY,
-  PARASITIC_BOMB_DURATION, SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_PSIONIC_BONUS, TILE_SIZE, TRANSFUSE_HEAL, UnitType, VIPER_CONSUME_STEP, YAMATO_DAMAGE,
+  PARASITIC_BOMB_DURATION, SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_PSIONIC_BONUS, TILE_SIZE, TRANSFUSE_HEAL, TRANSFUSE_OVER_TIME, UnitType, VIPER_CONSUME_STEP, YAMATO_DAMAGE,
 } from '../constants';
 import { ABDUCT_PULL, BILE_FLIGHT, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../data/castTimes';
 import {
   abilityReadyAt, armorClass, armorShredEnd, cargoCount, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, burrowed, castAbility, castLength,
   castStage, castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy,
-  empRevealEnd, faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
+  empRevealEnd, transfuseEnd, faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
   jumpTargetX, jumpTargetY, kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime,
   neuralTarget, parasiticBombCasterFaction, parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth,
   snipeTarget, targetEntity, unitType, velX, velY,
@@ -153,6 +153,7 @@ function goOff(world: World, eid: number, ability: CommandType, target: number, 
     }
     case CommandType.Transfuse:
       hpCurrent[target] = Math.min(hpMax[target], hpCurrent[target] + TRANSFUSE_HEAL);
+      transfuseEnd[target] = gameTime + TRANSFUSE_OVER_TIME;
       events?.emit({ type: 'sound', cue: 'transfuse', x: posX[target], y: posY[target] });
       break;
     case CommandType.InjectLarva:

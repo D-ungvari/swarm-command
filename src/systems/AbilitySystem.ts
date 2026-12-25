@@ -24,7 +24,7 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, HEALTH, ABILITY, UNIT_TYPE, BUILDING, posX, posY, hpCurrent, hpMax, faction, unitType, moveSpeed, atkCooldown, atkDamage, atkRange, atkSplash,
   atkMinRange, atkLastTime, stimEndTime, slowEndTime, slowFactor, siegeMode, siegeTransitionEnd, lastCombatTime, energy, cloaked, burrowed, bonusDmg, bonusVsTag,
-  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, parasiticBombEndTime, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
+  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, parasiticBombEndTime, transfuseEnd, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
 } from '../ecs/components';
 import { entityExists } from '../ecs/world';
 import { UNIT_DEFS } from '../data/units';
@@ -33,6 +33,7 @@ import {
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_SEEK_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
   MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_DPS, MINE_RANGE,
+  TRANSFUSE_OVER, TRANSFUSE_OVER_TIME,
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -60,6 +61,7 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
   castSystem(world, dt, gameTime, events, map, plant);
+  processTransfusion(world, dt, gameTime);
   processFungalDamage(world, dt, gameTime);
   processCausticSpray(world, dt, gameTime, events);
   processLockOn(world, dt, gameTime, map, events);
@@ -404,6 +406,15 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
         color: dmgColor,
       });
     }
+  }
+}
+
+/** What a Transfuse goes on giving after its first gulp. */
+function processTransfusion(world: World, dt: number, gameTime: number): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (transfuseEnd[eid] <= 0) continue;
+    if (hpCurrent[eid] > 0) hpCurrent[eid] = Math.min(hpMax[eid], hpCurrent[eid] + (TRANSFUSE_OVER / TRANSFUSE_OVER_TIME) * Math.min(dt, transfuseEnd[eid] - gameTime + dt));
+    if (gameTime >= transfuseEnd[eid] || hpCurrent[eid] <= 0) transfuseEnd[eid] = 0;
   }
 }
 

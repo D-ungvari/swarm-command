@@ -154,7 +154,7 @@ export type Ahead = (eid: number) => readonly CommandType[];
  * Hand each ability to its casters: the best placed unit alone, or each of the group on its own where all answer. The commands stay in their places, those that nobody
  * can serve without units; what the others of a group get follows at the end.
  */
-export function assignCasters(world: World, commands: readonly GameCommand[], gameTime: number, ahead: Ahead): GameCommand[] {
+export function assignCasters(world: World, commands: readonly GameCommand[], gameTime: number, ahead: Ahead, placed: (eid: number, ability: CommandType) => boolean = () => true): GameCommand[] {
   /** Casts given out in this very step: two clicks may arrive together. */
   let given = null as Map<number, CommandType[]> | null;
   const more: GameCommand[] = [];
@@ -176,6 +176,8 @@ export function assignCasters(world: World, commands: readonly GameCommand[], ga
     for (const eid of units) {
       const now = given?.get(eid) ?? [];
       const before = ahead(eid);
+      // Where a unit stands may rule it out
+      if (!placed(eid, type)) continue;
       // Without Shift the new order takes the place of what was waiting
       if (unfit(world, eid, type, at, command.shiftHeld ? [...before, ...now] : now, gameTime) !== null) continue;
       if (casters.all) { able.push(eid); continue; }

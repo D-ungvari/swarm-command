@@ -1993,7 +1993,8 @@ function runRepairs(world: World, resources: Record<number, PlayerResources>, ga
     }
     if (scv === 0) return;
     brain.repairs.set(scv, patient);
-    order(world, CommandType.Move, [scv], { wx: posX[patient], wy: posY[patient], targetEid: patient });
+    // Repair, not a click: a click on a Refinery means mining it, and the order would come back every second
+    order(world, CommandType.Repair, [scv], { targetEid: patient });
   }
 }
 

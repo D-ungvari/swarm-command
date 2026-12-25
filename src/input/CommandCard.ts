@@ -1,3 +1,4 @@
+import { isEgg } from '../systems/Eggs';
 import { AddonType, BuildingType, BuildState, Faction, morphsOf, NEXT_FORMS, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { Autocast, autocastsOf } from '../data/autocast';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -175,7 +176,7 @@ const LAB_RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
 const UPGRADE_GLYPHS: Partial<Record<number, string>> = {
   [UpgradeType.InfantryArmor]: 'shield', [UpgradeType.VehicleArmor]: 'plating', [UpgradeType.ZergCarapace]: 'carapace', [UpgradeType.FlyerCarapace]: 'wingcase', [UpgradeType.CombatShield]: 'shield',
   [UpgradeType.StimPack]: 'stim', [UpgradeType.ConcussiveShells]: 'shell', [UpgradeType.MetabolicBoost]: 'boost',
-  [UpgradeType.MuscularAugments]: 'boost', [UpgradeType.ZergMelee]: 'claw', [UpgradeType.AdrenalGlands]: 'claw', [UpgradeType.GroovedSpines]: 'spines', [UpgradeType.ZergRanged]: 'spit',
+  [UpgradeType.MuscularAugments]: 'boost', [UpgradeType.ZergMelee]: 'claw', [UpgradeType.AdrenalGlands]: 'adrenal', [UpgradeType.GroovedSpines]: 'spines', [UpgradeType.ZergRanged]: 'spit',
   [UpgradeType.VehicleWeapons]: 'barrel', [UpgradeType.ShipWeapons]: 'shipgun', [UpgradeType.HiSecTracking]: 'tracking', [UpgradeType.BuildingArmor]: 'neosteel',
   [UpgradeType.InfernalPreIgniter]: 'flame', [UpgradeType.MagFieldAccelerator]: 'magnet', [UpgradeType.DrillingClaws]: 'drill', [UpgradeType.SmartServos]: 'servo',
   [UpgradeType.BansheeCloak]: 'cloak', [UpgradeType.PersonalCloaking]: 'cloak', [UpgradeType.HyperflightRotors]: 'rotor', [UpgradeType.InterferenceMatrix]: 'jammer',
@@ -222,9 +223,9 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'E', label: 'Fighter Mode', glyph: 'fly', slot: 10, command: CommandType.SiegeToggle, data: 1 }, { key: 'D', label: 'Assault Mode', glyph: 'transform', slot: 11, command: CommandType.SiegeToggle, data: 2 },
   ],
   [UnitType.Thor]: [
-    { key: 'E', label: 'High Impact Payload', glyph: 'shell', slot: 10, command: CommandType.SiegeToggle, data: 2 }, { key: 'D', label: 'Explosive Payload', glyph: 'grenade', slot: 11, command: CommandType.SiegeToggle, data: 1 },
+    { key: 'E', label: 'High Impact Payload', glyph: 'shell', slot: 10, command: CommandType.SiegeToggle, data: 2 }, { key: 'D', label: 'Explosive Payload', glyph: 'payload', slot: 11, command: CommandType.SiegeToggle, data: 1 },
   ],
-  [UnitType.Cyclone]: [{ key: 'C', label: 'Lock On', glyph: 'snipe', slot: 10, target: 'lockOn', auto: Autocast.LockOn }],
+  [UnitType.Cyclone]: [{ key: 'C', label: 'Lock On', glyph: 'lockon', slot: 10, target: 'lockOn', auto: Autocast.LockOn }],
   [UnitType.Medivac]: [
     { key: 'E', label: 'Heal', glyph: 'heal', slot: 10, target: 'heal', auto: Autocast.Heal }, { key: 'B', label: 'Ignite Afterburners', glyph: 'boost', slot: 11, command: CommandType.MedivacBoost },
     { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, target: 'unload' },
@@ -238,7 +239,7 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   [UnitType.Queen]: [
     // Blizzard's places on the Queen's card: Creep Tumor, Spawn Larva, Transfusion
     { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 10, target: 'tumor' }, { key: 'V', label: 'Spawn Larva', glyph: 'larva', slot: 11, target: 'inject' },
-    { key: 'T', label: 'Transfusion', glyph: 'heal', slot: 12, target: 'transfuse' }, ...BURROW,
+    { key: 'T', label: 'Transfusion', glyph: 'transfuse', slot: 12, target: 'transfuse' }, ...BURROW,
   ],
   [UnitType.Drone]: BURROW, [UnitType.Zergling]: BURROW, [UnitType.Baneling]: [
     { key: 'X', label: 'Explode', glyph: 'explode', slot: 10, command: CommandType.Explode },
@@ -257,15 +258,15 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'E', label: 'Defender Mode', glyph: 'zone', slot: 10, target: 'zone' }, { key: 'D', label: 'Fighter Mode', glyph: 'fly', slot: 11, command: CommandType.FighterMode, ids: LIBERATOR_FIGHTER },
   ],
   [UnitType.Raven]: [
-    { key: 'T', label: 'Auto-Turret', glyph: 'turret', slot: 10, target: 'autoTurret' }, { key: 'C', label: 'Interference Matrix', glyph: 'neural', slot: 11, target: 'matrix' },
-    { key: 'R', label: 'Anti-Armor Missile', glyph: 'shell', slot: 12, target: 'antiArmor' },
+    { key: 'T', label: 'Auto-Turret', glyph: 'turret', slot: 10, target: 'autoTurret' }, { key: 'C', label: 'Interference Matrix', glyph: 'matrix', slot: 11, target: 'matrix' },
+    { key: 'R', label: 'Anti-Armor Missile', glyph: 'antiarmor', slot: 12, target: 'antiArmor' },
   ],
   [UnitType.Ravager]: [{ key: 'C', label: 'Corrosive Bile', glyph: 'bile', slot: 10, target: 'corrosiveBile' }, ...BURROW],
-  [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 11, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'neural', slot: 12, target: 'neuralParasite' }, ...BURROW],
-  [UnitType.Corruptor]: [{ key: 'C', label: 'Caustic Spray', glyph: 'bile', slot: 10, target: 'causticSpray' }],
+  [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 11, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'parasite', slot: 12, target: 'neuralParasite' }, ...BURROW],
+  [UnitType.Corruptor]: [{ key: 'C', label: 'Caustic Spray', glyph: 'causticspray', slot: 10, target: 'causticSpray' }],
   [UnitType.Viper]: [
     { key: 'D', label: 'Abduct', glyph: 'abduct', slot: 11, target: 'abduct' }, { key: 'B', label: 'Blinding Cloud', glyph: 'cloud', slot: 12, target: 'blindingCloud' },
-    { key: 'R', label: 'Parasitic Bomb', glyph: 'grenade', slot: 13, target: 'parasiticBomb' }, { key: 'C', label: 'Consume', glyph: 'heal', slot: 10, target: 'consume' },
+    { key: 'R', label: 'Parasitic Bomb', glyph: 'parasitic', slot: 13, target: 'parasiticBomb' }, { key: 'C', label: 'Consume', glyph: 'consume', slot: 10, target: 'consume' },
   ],
 };
 
@@ -438,7 +439,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     );
     if (garrison.length > 0) card.push({ slot: 12, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
   }
-  if (salvageable(group.type)) card.push({ slot: 13, key: key('R'), label: 'Salvage (75% back)', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
+  if (salvageable(group.type)) card.push({ slot: 13, key: key('R'), label: 'Salvage (75% back)', icon: glyph('salvage'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
   if (group.type === BuildingType.SupplyDepot) {
     const lowered = depotLowered[finished[0]] === 1;
     card.push({ slot: 10, key: key('R'), label: lowered ? 'Raise' : 'Lower', icon: glyph(lowered ? 'unburrow' : 'burrow'), action: { kind: 'command', command: CommandType.DepotLower, actors: finished } });
@@ -450,7 +451,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       locked: finished.some((eid) => whyItStays(eid) === null) ? undefined : whyItStays(finished[0])!, action: { kind: 'command', command: CommandType.LeaveGround, actors: finished },
     });
   }
-  if (isHatchType(group.type)) card.push({ slot: 8, key: key('G'), label: 'Set Worker Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rallyWorkers' } });
+  if (isHatchType(group.type)) card.push({ slot: 8, key: key('G'), label: 'Set Worker Rally Point', icon: glyph('rallyworkers'), action: { kind: 'target', target: 'rallyWorkers' } });
   if (rallies(group.type)) card.push({ slot: 9, ...(group.type === BuildingType.Bunker ? { ids: BUNKER_RALLY } : {}), key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
   if (busy) card.push(cancel);
   return card;
@@ -481,7 +482,7 @@ function buildCard(ctx: CardContext, page: 'build' | 'advanced'): CardButton[] {
 /** Units in their cocoons: nothing to do but wait, or to take it back. Those in the air can be sent about. */
 function cocoonCard(group: Subgroup): CardButton[] {
   const cancel: CardButton = {
-    slot: 14, key: 'Escape', label: 'Cancel', text: 'Stop the morph. The old unit comes back out, with 75% of the price.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Cancel, actors: group.ids },
+    slot: 14, key: 'Escape', label: 'Cancel', text: isEgg(group.ids[0]) ? 'Stop the egg. The larva and the full price come back.' : 'Stop the morph. The old unit comes back out, with 75% of the price.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Cancel, actors: group.ids },
   };
   return isAir[group.ids[0]] === 1 ? [...orders(group.ids), cancel] : [cancel];
 }
@@ -516,7 +517,7 @@ function unitCard(ctx: CardContext): CardButton[] {
   if (group.type === UnitType.SCV || group.type === UnitType.Drone || group.type === UnitType.MULE) {
     add({ slot: 5, key: key('G'), label: 'Gather', icon: glyph('gather'), action: { kind: 'target', target: 'gather' } });
     if (group.ids.some((eid) => workerCarrying[eid] > 0)) {
-      add({ slot: 6, key: key('C'), label: 'Return Cargo', icon: glyph('unload'), action: { kind: 'command', command: CommandType.ReturnCargo, actors: group.ids } });
+      add({ slot: 6, key: key('C'), label: 'Return Cargo', icon: glyph('return'), action: { kind: 'command', command: CommandType.ReturnCargo, actors: group.ids } });
     }
     if (ctx.allowBuilding !== false && group.type === (ctx.owner === Faction.Zerg ? UnitType.Drone : UnitType.SCV)) {
       add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });

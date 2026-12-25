@@ -401,3 +401,10 @@ The unfinished patches in `.sdlc/model-wip/` were superseded by the later model 
 - Selection ring is a fine dotted ring.
 - Grid layout: Cancel and Back sit on their own key (B); every card position audited against Blizzard's `CardLayouts` (merged in patch order) and pinned in `tests/input/GridKeys.test.ts`. The data conflicts with itself for Hydralisk → Lurker (X or Z, X kept), the Raven's two missiles (kept X, C) and the Factory Tech Lab (kept Q W E R).
 - Select army leaves out Queens and Broodlings (no `ArmySelect` flag).
+
+## Playtest round: eggs, production, rapid fire, upgrades
+
+- Larva eggs are selectable and join control groups; what hatches takes their place (`systems/Eggs.ts`: ids from `FIRST_EGG`, outside the rules; eggs carry serial numbers in the queue).
+- Holding the key of a targeted order fires it again and again at the cursor; queued shots need the mouse to move.
+- Several producing structures show what is in production, summed and per structure.
+- A selected unit shows its weapon and armour levels and its research.

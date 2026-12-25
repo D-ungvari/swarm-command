@@ -159,6 +159,25 @@ for (const type of INFANTRY) ARMOR[type] = UpgradeType.InfantryArmor;
 for (const type of [...VEHICLES, ...SHIPS]) ARMOR[type] = UpgradeType.VehicleArmor;
 for (const type of FLYERS) ARMOR[type] = UpgradeType.FlyerCarapace;
 /** Which upgrade adds to a unit's armour, one point for each level. Structures and Auto-Turrets have Neosteel Armor instead. */
+/** The research without levels that changes a unit or unlocks something it does, for the panel of a selected one. */
+export const UNIT_UPGRADES: Partial<Record<number, readonly UpgradeType[]>> = {
+  [UnitType.Marine]: [UpgradeType.StimPack, UpgradeType.CombatShield], [UnitType.Marauder]: [UpgradeType.StimPack, UpgradeType.ConcussiveShells],
+  [UnitType.Ghost]: [UpgradeType.PersonalCloaking], [UnitType.Hellion]: [UpgradeType.InfernalPreIgniter, UpgradeType.SmartServos],
+  [UnitType.WidowMine]: [UpgradeType.DrillingClaws], [UnitType.Cyclone]: [UpgradeType.MagFieldAccelerator], [UnitType.Thor]: [UpgradeType.SmartServos],
+  [UnitType.Viking]: [UpgradeType.SmartServos], [UnitType.Medivac]: [UpgradeType.CaduceusReactor], [UnitType.Liberator]: [UpgradeType.AdvancedBallistics],
+  [UnitType.Raven]: [UpgradeType.InterferenceMatrix], [UnitType.Banshee]: [UpgradeType.BansheeCloak, UpgradeType.HyperflightRotors],
+  [UnitType.Battlecruiser]: [UpgradeType.WeaponRefit],
+  [UnitType.Zergling]: [UpgradeType.MetabolicBoost, UpgradeType.AdrenalGlands, UpgradeType.Burrow],
+  [UnitType.Baneling]: [UpgradeType.CentrifugalHooks, UpgradeType.Burrow],
+  [UnitType.Roach]: [UpgradeType.GlialReconstitution, UpgradeType.TunnelingClaws, UpgradeType.Burrow], [UnitType.Ravager]: [UpgradeType.Burrow],
+  [UnitType.Hydralisk]: [UpgradeType.GroovedSpines, UpgradeType.MuscularAugments, UpgradeType.Burrow],
+  [UnitType.Lurker]: [UpgradeType.AdaptiveTalons, UpgradeType.SeismicSpines], [UnitType.Infestor]: [UpgradeType.NeuralParasite, UpgradeType.Burrow],
+  [UnitType.Ultralisk]: [UpgradeType.ChitinousPlating, UpgradeType.AnabolicSynthesis, UpgradeType.Burrow],
+  [UnitType.Queen]: [UpgradeType.Burrow], [UnitType.Drone]: [UpgradeType.Burrow], [UnitType.SwarmHost]: [UpgradeType.Burrow],
+  [UnitType.Overlord]: [UpgradeType.PneumatizedCarapace], [UnitType.Overseer]: [UpgradeType.PneumatizedCarapace], [UnitType.OverlordTransport]: [UpgradeType.PneumatizedCarapace],
+  [UnitType.AutoTurret]: [UpgradeType.HiSecTracking, UpgradeType.BuildingArmor],
+};
+
 export const armorUpgrade = (type: number, zerg: boolean): UpgradeType | null => ARMOR[type] ?? (zerg ? UpgradeType.ZergCarapace : null);
 
 /** What one level adds to one shot: its damage, and its bonus against the weapon's favourite targets. */

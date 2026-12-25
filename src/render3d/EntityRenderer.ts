@@ -29,6 +29,7 @@ import { hasComponentsIncludingDead, type World } from '../ecs/world';
 import { tumorReady } from '../systems/CreepTumorSystem';
 import { inSight, isTileVisible } from '../systems/FogSystem';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
+import { broodSpot } from '../systems/Eggs';
 import { memories, memoryOf, seenAt } from '../systems/Memory';
 import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
@@ -925,10 +926,8 @@ export class EntityRenderer implements Casters {
     const egg = propModel('egg');
     let slot = 0;
     const place = (): { x: number; z: number } => {
-      const row = (slot / 5) | 0;
-      const col = slot % 5;
-      slot++;
-      return { x: x + (col - 2) * 0.85 + (row % 2) * 0.4, z: z + 3.1 + row * 0.7 };
+      const at = broodSpot(slot++);
+      return { x: x + at.x, z: z + at.z };
     };
     if (egg) {
       const count = Math.min(PROD_QUEUE_MAX, prodQueueLen[eid]);

@@ -23,7 +23,7 @@ import {
 import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { untieAddon } from '../ecs/addons';
 import { siteProblem, clearFootprint, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
-import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
+import { cancelEgg, cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
@@ -305,7 +305,12 @@ export function commandSystem(
         break;
 
       case CommandType.Cancel:
-        if (resources && cancelMorphs(world, cmd.units, resources)) effect = { status: 'applied' };
+        // With a number it is one egg of that hatchery
+        if (cmd.data !== undefined) {
+          const home = cmd.units?.[0] ?? 0;
+          effect = resources?.[faction[home]] && cancelEgg(home, cmd.data, resources[faction[home]])
+            ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
+        } else if (resources && cancelMorphs(world, cmd.units, resources)) effect = { status: 'applied' };
         else if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, map, spawnUnit, (eid) => stopRooting(world, eid, map, gameTime))
           ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
         else effect = { status: 'rejected', reason: 'unavailable' };

@@ -19,7 +19,7 @@
 .card-slot.on:hover, .card-slot.on.hover { box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px var(--trim-hot), 0 0 14px var(--glow); }
 .card-slot.on:active, .card-slot.pressed { transform: translateY(1px) scale(.965); filter: brightness(1.5); }
 .card-slot canvas { position: absolute; inset: 4px; width: 54px; height: 56px; object-fit: contain; pointer-events: none; }
-.card-slot svg { position: absolute; left: 12px; top: 14px; width: 38px; height: 38px; color: var(--glyph); filter: drop-shadow(0 0 5px var(--glow)); pointer-events: none; }
+.card-slot svg { position: absolute; left: 7px; top: 9px; width: 48px; height: 48px; color: var(--glyph); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .75)); pointer-events: none; }
 .card-slot.poor { filter: saturate(.4) brightness(.68); }
 .card-slot.locked { filter: grayscale(1) brightness(.5); }
 /* What is left of a cooldown, running out clockwise */
@@ -103,3 +103,24 @@
 .card-tip .bad { color: var(--bad); } .card-tip > .bad { margin-top: 6px; font-weight: 600; }
 .scenario-countdown .console { display: none; }
 @media (max-aspect-ratio: 14/10) { .portrait { display: none; } }
+
+/* Several structures at work */
+.production { display: flex; flex-direction: column; gap: 8px; height: 100%; min-width: 0; flex: 1; }
+.production-sum { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .production-sum b { font-weight: 600; color: #fff; }
+.production-chip { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.production-list { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; overflow-y: auto; min-height: 0; flex: 1; }
+.production-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--trim-dim); cursor: pointer; }
+.production-row.focus { box-shadow: inset 0 0 0 1px var(--trim); }
+.production-items { display: flex; align-items: center; gap: 3px; min-width: 40px; border-left: 1px solid var(--trim-dim); padding-left: 6px; }
+.production-icon { position: relative; display: inline-block; width: 34px; height: 34px; flex: none; }
+.production-icon canvas, .production-icon svg { width: 34px; height: 34px; color: var(--glyph); }
+.production-sum .production-icon, .production-sum .production-icon :is(canvas, svg) { width: 28px; height: 28px; }
+.production-icon em { position: absolute; left: 1px; right: 1px; bottom: 0; height: 4px; background: #000; } .production-icon em i { display: block; height: 100%; background: var(--trim); }
+.production-more, .production-idle { font-size: 14px; color: var(--dim); }
+/* Upgrades of what is selected */
+.sel-about { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.upgrades { display: flex; gap: 5px; flex-wrap: wrap; }
+.upgrade { position: relative; width: 34px; height: 34px; background: var(--tile); box-shadow: inset 0 0 0 1px var(--trim-dim); opacity: .38; }
+.upgrade.on { opacity: 1; box-shadow: inset 0 0 0 1px var(--trim); }
+.upgrade svg { position: absolute; inset: 2px; width: 30px; height: 30px; color: var(--glyph); }
+.upgrade b { position: absolute; right: 2px; bottom: 0; font: 700 13px var(--display); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }

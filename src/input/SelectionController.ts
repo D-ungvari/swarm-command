@@ -112,6 +112,16 @@ export class SelectionController {
     if (by) selected[to] = 1;
   }
 
+  /** An egg is done with: what came out of it takes its place in the selection and in every control group. */
+  hatch(egg: number, into: readonly number[]): void {
+    const born = this.captureRefs(into);
+    const swap = (refs: readonly EntityRef[]): EntityRef[] => refs.flatMap((ref) => (ref.id === egg ? born : [ref]));
+    this.selection = swap(this.selection);
+    for (const group of this.groups) group.splice(0, group.length, ...swap(group));
+    selected[egg] = 0;
+    for (const { id } of born) if (this.selection.some((ref) => ref.id === id)) selected[id] = 1;
+  }
+
   clearSelection(): void {
     this.replaceSelection([]);
   }

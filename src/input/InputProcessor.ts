@@ -19,6 +19,7 @@ import {
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
+import { eggHome, eggSerial, isEgg } from '../systems/Eggs';
 import { isMemory } from '../systems/Memory';
 import { findEntityAt } from '../systems/SelectionSystem';
 import { getSelectionController } from './SelectionController';
@@ -27,12 +28,14 @@ import { InputManager, type InputState } from './InputManager';
 import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
-import { CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
+import { CommandMode, Faction, isHatchType, TILE_SIZE, UnitType } from '../constants';
 import type { CameraView } from './CameraView';
 import { InteractionModeController, TARGET_COMMANDS, type CommandTarget } from './InteractionMode';
 
 const GROUP_DOUBLE_TAP_MS = 400;
 /** Tiles that a click on the minimap may miss a unit by. */
+/** Pixels the mouse must travel before a held key queues another order. */
+const RAPID_FIRE_STEP = 12;
 const MINIMAP_REACH = 1.5;
 
 interface DoubleClickTarget {
@@ -126,6 +129,15 @@ export class InputProcessor {
   }
 
   pushSimulation(cmd: GameCommand): CommandAdmission | undefined {
+    // Eggs are the viewer's own handles on a queue: the rules never hear of them, only of the hatchery and the number
+    if (cmd.units?.some(isEgg)) {
+      const units = cmd.units.filter((eid) => !isEgg(eid));
+      if (cmd.type === CommandType.Cancel) {
+        for (const id of cmd.units.filter(isEgg)) this.pushSimulation({ type: CommandType.Cancel, units: [eggHome[id]], data: eggSerial[id] });
+      }
+      if (units.length === 0) return undefined;
+      cmd = { ...cmd, units };
+    }
     this.lastCommandAdmission = null;
     if (!this.acceptSimulationCommands) {
       this.onSimulationAdmission?.(undefined, cmd);
@@ -211,9 +223,22 @@ export class InputProcessor {
     this.input.clearPendingEvents();
   }
 
+  /** While the larva card is open: the hatcheries it was opened for, and the eggs laid from it. */
+  private larvaSources: number[] = [];
+  private laid: number[] = [];
+
+  /** As in StarCraft II, larvae that were told to hatch are selected as eggs. The card stays with their hatcheries. */
+  eggsLaid(ids: readonly number[]): void {
+    if (this.mode.current.kind !== 'larva') return;
+    const mine = ids.filter((id) => this.larvaSources.includes(eggHome[id]));
+    if (mine.length === 0) return;
+    this.laid.push(...mine);
+    getSelectionController(this.world).replaceSelection(this.laid);
+  }
+
   /** Subgroups of the current selection with the focused one first. */
   private focusedSubgroups(): ReturnType<typeof subgroupsOf> {
-    const groups = subgroupsOf(this.world, this.snapshotSelection());
+    const groups = subgroupsOf(this.world, this.mode.current.kind === 'larva' ? this.larvaSources.filter((eid) => hpCurrent[eid] > 0) : this.snapshotSelection());
     if (groups.length < 2) return groups;
     const focus = getSelectionController(this.world).getActiveSubgroupIndex() % groups.length;
     return [groups[focus], ...groups.slice(0, focus), ...groups.slice(focus + 1)];
@@ -243,7 +268,11 @@ export class InputProcessor {
     switch (action.kind) {
       case 'cancel': this.mode.reset(); break;
       case 'page':
-        if (action.page === 'larva') this.mode.enterLarva(); else this.mode.enterBuildMenu(action.page);
+        if (action.page === 'larva') {
+          this.larvaSources = this.snapshotSelection().filter((eid) => isHatchType(buildingType[eid]));
+          this.laid = [];
+          this.mode.enterLarva();
+        } else this.mode.enterBuildMenu(action.page);
         break;
       case 'place': this.mode.enterBuildPlacement(action.building); break;
       case 'settle': this.mode.enterBuildPlacement(action.building, true); break;
@@ -270,13 +299,20 @@ export class InputProcessor {
     if (hit?.button.custom && key && !key.custom) key = null;
     if (key?.id === 'targetchoose' && this.chooseTarget(press.shift)) return true;
     if (repeat) {
-      if (hit && (hit.button.repeat || this.keymap.global(press)?.id === 'targetchoose')) this.pressKey(hit, press);
+      // Held down, the key that armed an order places it again and again at the cursor, the rapid fire players set up in StarCraft II
+      if (press.code === this.armedBy && this.rapidFire(press.shift)) return true;
+      if (hit && (hit.button.repeat || this.keymap.global(press)?.id === 'targetchoose' || (press.code === this.armedBy && hit.button.action.kind === 'target'))) this.pressKey(hit, press);
       return hit !== null;
     }
+    this.armedBy = '';
     if (key && this.runGlobal(key.id, press, time)) return true;
     // A key of the game itself: Game handles it
     if (key && !['targetchoose', 'targetcancel'].includes(key.id)) return false;
-    if (hit) { this.pressKey(hit, press); return true; }
+    if (hit) {
+      this.pressKey(hit, press);
+      if (this.mode.current.kind === 'command-targeting' || this.mode.current.kind === 'build-placement') { this.armedBy = press.code; this.firedAt = null; }
+      return true;
+    }
     if (press.code === 'Escape' || key?.id === 'targetcancel') this.mode.reset();
     return false;
   }
@@ -290,6 +326,19 @@ export class InputProcessor {
   /** With an order armed the other commands still answer, so a mistyped key costs nothing. */
   private cardButton(press: KeyPress): { button: CardButton; exact: boolean } | null {
     return buttonFor(this.card(), press) ?? (this.mode.current.kind === 'command-targeting' ? buttonFor(this.card('main'), press) : null);
+  }
+
+  /** The key that armed the order now on the cursor, and where it was last fired by being held. */
+  private armedBy = '';
+  private firedAt: { x: number; y: number } | null = null;
+
+  private rapidFire(shift: boolean): boolean {
+    if (this.mode.current.kind !== 'command-targeting' && this.mode.current.kind !== 'build-placement') return false;
+    const { x, y } = this.input.state.mouse;
+    // Queued orders are not stacked on one spot while the mouse rests
+    if (shift && this.firedAt && Math.hypot(x - this.firedAt.x, y - this.firedAt.y) < RAPID_FIRE_STEP) return true;
+    this.firedAt = { x, y };
+    return this.chooseTarget(shift);
   }
 
   /** Use a key as the left button to place an armed order. Held down, it repeats, which is how players fire in quick succession. */

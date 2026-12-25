@@ -436,6 +436,10 @@ export const prodQueueProgress = new Float32Array(MAX_ENTITIES * PROD_QUEUE_MAX)
 export const prodQueueTimeTotal = new Float32Array(MAX_ENTITIES * PROD_QUEUE_MAX);
 /** Number of items currently in the queue for each entity */
 export const prodQueueLen = new Uint8Array(MAX_ENTITIES);
+/** A number of its own for every egg, beside the order it grows from, and kept by what hatches. The rules do not read them. */
+export const prodSerial = new Uint32Array(MAX_ENTITIES);
+export const prodQueueSerial = new Uint32Array(MAX_ENTITIES * PROD_QUEUE_MAX);
+export const hatchedFrom = new Uint32Array(MAX_ENTITIES);
 
 // ── Path storage (per-entity, up to 64 waypoints) ──
 const MAX_PATH_LENGTH = 64;
@@ -513,6 +517,7 @@ export function resetComponents(eid: number): void {
   atkDamage[eid] = 0; atkRange[eid] = 0; atkCooldown[eid] = 0;
   blowTarget[eid] = 0; blowStart[eid] = 0; blowBefore[eid] = 0; aim[eid] = 0; nextHelpCall[eid] = 0;
   atkLastTime[eid] = 0; abilityReadyAt[eid] = 0; atkSplash[eid] = 0; atkMinRange[eid] = 0;
+  prodSerial[eid] = 0; hatchedFrom[eid] = 0; prodQueueSerial.fill(0, eid * PROD_QUEUE_MAX, (eid + 1) * PROD_QUEUE_MAX);
   bonusDmg[eid] = 0; bonusVsTag[eid] = -1; armorClass[eid] = 0; baseArmor[eid] = 0;
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;
   nextAutoAcquireTime[eid] = 0;

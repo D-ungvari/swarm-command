@@ -9,6 +9,7 @@ import { ADDON_OFFSET, takesAddon } from '../data/mobileStructures';
 import { WEAPON_RADII } from '../data/bodies';
 import { siteCentre } from '../map/Footprint';
 import { forEachPlannedSite } from '../systems/Construction';
+import { eggs } from '../systems/Eggs';
 import { memories } from '../systems/Memory';
 import { blips, heard, radars } from '../systems/Radar';
 import { takesMoves } from '../systems/MobileStructures';
@@ -91,6 +92,13 @@ export class WorldMarkers {
       }
       if (buildingType[eid] === 0) this.effects(eid, input);
       if (zoneState[eid] !== 0) this.zone(eid, input);
+    }
+    // Eggs are not among the drawn entities: their rings go by where they lie
+    for (const id of eggs) {
+      const picked = selected[id] === 1;
+      if (picked || input.boxed.has(id) || id === input.hovered) {
+        this.view.decals.add(picked || input.boxed.has(id) ? Decal.Selection : Decal.Hover, posX[id] / TILE_SIZE, posY[id] / TILE_SIZE, 0.42, relation(id, input.playerFaction), 0.9);
+      }
     }
     this.radar(input);
     this.planWorker = 0;

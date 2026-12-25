@@ -2,12 +2,14 @@ import { armorBonus, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, we
 import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal, RESEARCH_WAITING_MAX, researchWaiting, researchWaitingLen } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker, passengersOf } from '../../systems/CargoSystem';
+import { armorUpgrade, HI_SEC_STRUCTURES, UNIT_UPGRADES, WEAPON_STEPS } from '../../data/upgrades';
+import { isEgg } from '../../systems/Eggs';
 import { isMemory, seenAt } from '../../systems/Memory';
 import { adrift, takesMoves } from '../../systems/MobileStructures';
 import { isAddon, MOBILE_FORMS } from '../../data/mobileStructures';
 import { expiresAt, mobility, mobilityUntil, tumorReadyAt } from '../../ecs/components';
 import './console.css';
-import { AddonType, ArmorClass, BuildState, Faction, isHatchType, Mobility, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
+import { AddonType, ArmorClass, BuildState, Faction, isHatchType, Mobility, ResourceType, TILE_SIZE, UnitType, BuildingType, UpgradeType } from '../../constants';
 import { BUILDING_DEFS } from '../../data/buildings';
 import { salvageable } from '../../data/cargo';
 import { COCOONS } from '../../data/cocoons';
@@ -74,6 +76,8 @@ export interface ConsoleState {
   subgroups: readonly Subgroup[];
   focus: number;
   resources: PlayerResources;
+  /** What every side owns and has researched: a selected enemy shows its upgrades too. */
+  sides: Record<number, PlayerResources>;
   groups: ReadonlyArray<{ count: number; eids: readonly number[] }>;
   activeGroup: number;
   idleWorkers: number;
@@ -291,7 +295,8 @@ export class Console {
   private subjectOf(world: World, eid: number): Subject {
     if (hasComponents(world, eid, BUILDING)) return { kind: 'building', type: buildingType[eid] };
     if (hasComponents(world, eid, RESOURCE)) return { kind: 'prop', type: resourceType[eid] === ResourceType.Gas ? 'geyser' : 'minerals' };
-    if (morphTarget[eid] > 0) return { kind: 'prop', type: isAir[eid] === 1 ? 'airCocoon' : 'cocoon' };
+    // An egg shows what is coming out of it
+    if (morphTarget[eid] > 0 && !isEgg(eid)) return { kind: 'prop', type: isAir[eid] === 1 ? 'airCocoon' : 'cocoon' };
     return { kind: 'unit', type: unitType[eid] };
   }
 
@@ -302,7 +307,10 @@ export class Console {
     const lead = focused?.ids[0] ?? ids[0] ?? 0;
     const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
     const inside = ids.length === 1 && faction[lead] === this.owner && mindHome[lead] === 0 ? passengersOf(world, lead) : [];
-    const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${addonHost[lead]}/${mobility[lead]},${unitType[lead]},${morphTarget[lead]}` : ids.map((eid) => unitType[eid] + 256 * morphTarget[eid]).join()}`;
+    // Several structures of the player's own that make things are shown by what they are making
+    const making = ids.length > 1 && ids.every((eid) => hasComponents(world, eid, BUILDING) && faction[eid] === this.owner && buildState[eid] === BuildState.Complete && this.makes(eid));
+    const work = making ? ids.map((eid) => this.queueOf(world, eid).map((entry) => entry.label).join('+')).join('/') : '';
+    const key = `${ids.join()}|${state.focus}|${work}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${addonHost[lead]}/${mobility[lead]},${unitType[lead]},${morphTarget[lead]}` : ids.map((eid) => unitType[eid] + 256 * morphTarget[eid]).join()}`;
     if (key !== this.bodyKey) {
       const sameUnits = this.bodyKey.split('|')[0] === ids.join();
       if (!sameUnits) this.page = 0;
@@ -311,13 +319,15 @@ export class Console {
       this.tiles = [];
       this.live = [];
       if (ids.length === 1) this.buildSingle(world, lead, queue);
+      else if (making) this.buildProduction(world, ids, new Set(focused?.ids ?? ids));
       else if (ids.length > 1) this.buildGrid(world, ids, new Set(focused?.ids ?? ids));
     }
     for (const update of this.live) update(state);
     for (const { eid, bar } of this.tiles) {
-      const fraction = hpMax[eid] > 0 ? Math.max(0, hpCurrent[eid] / hpMax[eid]) : 1;
+      // An egg's bar is how far it is along
+      const fraction = isEgg(eid) ? Math.max(0, 1 - prodProgress[eid] / (prodTimeTotal[eid] || 1)) : hpMax[eid] > 0 ? Math.max(0, hpCurrent[eid] / hpMax[eid]) : 1;
       bar.style.width = `${fraction * 100}%`;
-      bar.style.background = hpColor(fraction);
+      bar.style.background = isEgg(eid) ? 'var(--trim)' : hpColor(fraction);
     }
     if (lead === 0 || (hpCurrent[lead] <= 0 && !hasComponents(world, lead, RESOURCE))) { this.studio.clearPortrait(this.portrait); return; }
     const period = Math.max(0.2, atkCooldown[lead] / 1000);
@@ -349,6 +359,85 @@ export class Console {
     return out;
   }
 
+  private makes(eid: number): boolean {
+    return (BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0) > 0 || labResearch[eid] > 0 || prodUnitType[eid] > 0;
+  }
+
+  /** What several structures are making: the sum of it all, and each one with its own queue. */
+  private buildProduction(world: World, ids: readonly number[], focused: ReadonlySet<number>): void {
+    const queues = ids.map((eid) => this.queueOf(world, eid));
+    const totals = new Map<string, { entry: QueueEntry; count: number }>();
+    for (const entry of queues.flat()) {
+      const known = totals.get(entry.label);
+      if (known) known.count++; else totals.set(entry.label, { entry, count: 1 });
+    }
+    const picture = (parent: HTMLElement, entry: QueueEntry): void => {
+      if (entry.subject) this.icon(parent, entry.subject, this.owner); else parent.innerHTML = glyphSvg(entry.glyph ?? 'weapon');
+    };
+    const box = el('div', 'production', this.body);
+    const sum = el('div', 'production-sum', box);
+    el('b', '', sum).textContent = totals.size > 0 ? 'In production' : 'Nothing in production';
+    for (const { entry, count } of totals.values()) {
+      const chip = el('div', 'production-chip', sum);
+      chip.title = entry.label;
+      picture(el('span', 'production-icon', chip), entry);
+      el('span', '', chip).textContent = `×${count}`;
+    }
+    const list = el('div', 'production-list', box);
+    ids.forEach((eid, i) => {
+      const row = el('div', focused.has(eid) ? 'production-row focus' : 'production-row', list);
+      this.icon(el('span', 'production-icon', row), this.subjectOf(world, eid), faction[eid]);
+      const items = el('div', 'production-items', row);
+      // Eggs all grow at once and a Reactor makes two, so several bars can run side by side
+      queues[i].slice(0, 4).forEach((entry, n) => {
+        const item = el('span', 'production-icon', items);
+        item.title = entry.label;
+        picture(item, entry);
+        const fill = el('i', '', el('em', '', item));
+        this.live.push((state) => { fill.style.width = `${(this.queueOf(state.world, eid)[n]?.fraction ?? 0) * 100}%`; });
+      });
+      if (queues[i].length > 4) el('span', 'production-more', items).textContent = `+${queues[i].length - 4}`;
+      if (queues[i].length === 0) el('span', 'production-idle', items).textContent = 'Idle';
+      row.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        const wide = event.ctrlKey || event.metaKey;
+        this.hooks.onTile(eid, event.shiftKey ? (wide ? 'remove-type' : 'remove') : wide ? 'select-type' : 'select');
+      });
+    });
+  }
+
+  /** The levels of weapon and armour and the research that bears on what is selected, lit where its owner has it. */
+  private upgradeRow(eid: number, parent: HTMLElement): void {
+    const structure = buildingType[eid] > 0;
+    const type = unitType[eid];
+    const zerg = (mindHome[eid] || faction[eid]) === Faction.Zerg;
+    const levelled: UpgradeType[] = [];
+    const once: UpgradeType[] = [];
+    if (structure) {
+      if (faction[eid] !== Faction.Terran) return;
+      once.push(UpgradeType.BuildingArmor, ...(HI_SEC_STRUCTURES.has(buildingType[eid]) ? [UpgradeType.HiSecTracking] : []));
+    } else {
+      const weapon = WEAPON_STEPS[type]?.by;
+      const armor = armorUpgrade(type, zerg);
+      levelled.push(...[weapon, armor].filter((upgrade): upgrade is UpgradeType => upgrade !== undefined && upgrade !== null));
+      once.push(...UNIT_UPGRADES[type] ?? []);
+    }
+    if (levelled.length + once.length === 0) return;
+    const row = el('div', 'upgrades', parent);
+    for (const upgrade of [...levelled, ...once]) {
+      const levels = levelled.includes(upgrade);
+      const badge = el('div', 'upgrade', row);
+      badge.innerHTML = glyphSvg(upgradeGlyph(upgrade));
+      const level = el('b', '', badge);
+      this.live.push((state) => {
+        const have = state.sides[faction[eid]]?.upgrades[upgrade] ?? 0;
+        badge.classList.toggle('on', have > 0);
+        if (levels && level.textContent !== String(have)) level.textContent = String(have);
+        badge.title = levels ? `${UPGRADE_NAMES[upgrade]}: level ${have} of 3` : `${UPGRADE_NAMES[upgrade]}${have > 0 ? '' : ' (not researched)'}`;
+      });
+    }
+  }
+
   private buildSingle(world: World, eid: number, queue: readonly QueueEntry[]): void {
     const structure = hasComponents(world, eid, BUILDING);
     const resource = !structure && hasComponents(world, eid, RESOURCE);
@@ -356,7 +445,7 @@ export class Console {
     const main = el('div', 'sel-main', row);
     const def = structure ? undefined : UNIT_DEFS[unitType[eid]];
     const name = structure ? BUILDING_DEFS[buildingType[eid]]?.name ?? 'Structure' : resource ? (resourceType[eid] === ResourceType.Gas ? 'Geyser' : 'Mineral Field') : def?.name ?? 'Unit';
-    el('div', 'sel-name', main).textContent = COCOONS[morphTarget[eid]]?.name ?? name;
+    el('div', 'sel-name', main).textContent = isEgg(eid) ? `Egg: ${name}` : COCOONS[morphTarget[eid]]?.name ?? name;
     const sub = el('div', 'sel-sub', main);
     if (resource) {
       const text = el('div', 'bar-text', main);
@@ -416,6 +505,7 @@ export class Console {
       this.weaponLines(eid, line);
       line('Armor', () => num(baseArmor[eid]));
       line('Kills', () => String(killCount[eid]));
+      this.upgradeRow(eid, el('div', 'sel-about', row));
       return;
     }
     if (!own || (!BUILDING_DEFS[buildingType[eid]]?.produces.length && queue.length === 0)) {
@@ -479,6 +569,7 @@ export class Console {
 
   private unitDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
     const type = unitType[eid];
+    if (isEgg(eid)) { this.eggDetails(eid, sub, row); return; }
     if (morphTarget[eid] > 0) { this.cocoonDetails(eid, sub, row); return; }
     const line = this.statLines(row);
     this.live.push(() => {
@@ -493,7 +584,24 @@ export class Console {
     line('Speed', () => num(moveSpeed[eid] / TILE_SIZE));
     if (cargoCapacity[eid] > 0 && faction[eid] === this.owner) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
     line('Kills', () => String(killCount[eid]));
-    el('p', 'sel-text', row).textContent = UNIT_TEXT[type] ?? '';
+    const about = el('div', 'sel-about', row);
+    this.upgradeRow(eid, about);
+    el('p', 'sel-text', about).textContent = UNIT_TEXT[type] ?? '';
+  }
+
+  private eggDetails(eid: number, sub: HTMLElement, row: HTMLElement): void {
+    sub.textContent = 'Hatching';
+    const box = el('div', 'work', row);
+    const now = el('div', 'work-now', box);
+    el('b', '', now).textContent = UNIT_DEFS[unitType[eid]]?.name ?? '';
+    const left = el('span', '', now);
+    const progress = el('i', '', el('div', 'bar work-bar', box));
+    el('p', 'sel-text', box).textContent = 'Put it in a control group: what hatches takes its place there.';
+    this.live.push(() => {
+      const seconds = `${Math.max(0, Math.ceil(prodProgress[eid]))} s`;
+      if (left.textContent !== seconds) left.textContent = seconds;
+      progress.style.width = `${prodTimeTotal[eid] > 0 ? Math.max(0, Math.min(1, 1 - prodProgress[eid] / prodTimeTotal[eid])) * 100 : 0}%`;
+    });
   }
 
   /** A morph under way, shown like something in production. */
@@ -549,7 +657,7 @@ export class Console {
       const tile = el('div', focused.has(eid) ? 'unit-tile focus' : 'unit-tile', grid);
       this.icon(tile, this.subjectOf(world, eid), faction[eid]);
       const bar = el('i', '', el('em', '', tile));
-      if (hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) this.tiles.push({ eid, bar });
+      if (isEgg(eid) || hasComponents(world, eid, UNIT_TYPE) || hasComponents(world, eid, BUILDING)) this.tiles.push({ eid, bar });
       tile.addEventListener('pointerdown', (event) => {
         if (event.button !== 0) return;
         const wide = event.ctrlKey || event.metaKey;

@@ -12,6 +12,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { kindOf } from '../input/Subgroups';
 import { getSelectionController, type SelectionController } from '../input/SelectionController';
 import { isTileVisible } from './FogSystem';
+import { eggs, isEgg } from './Eggs';
 import { isMemory } from './Memory';
 
 // Session state lives in the world-owned SelectionController.
@@ -149,7 +150,9 @@ function recalled(world: World, controller: SelectionController, events?: Simula
 }
 
 function announce(world: World, eid: number, own: boolean, events?: SimulationEventSink): void {
-  if (own && hasComponents(world, eid, UNIT_TYPE) && unitType[eid] > 0) {
+  if (isEgg(eid)) {
+    events?.emit({ type: 'sound', cue: 'select' });
+  } else if (own && hasComponents(world, eid, UNIT_TYPE) && unitType[eid] > 0) {
     events?.emit({ type: 'sound', cue: 'select-unit', unitType: unitType[eid] });
   } else if (hasComponents(world, eid, BUILDING)) {
     events?.emit({ type: 'sound', cue: 'select', structureType: buildingType[eid], faction: faction[eid] });
@@ -196,7 +199,25 @@ export function findEntitiesInBox(
     if (at.x + halfWidth < left || at.x - halfWidth > right || at.y + halfHeight < top || at.y - halfHeight > bottom) continue;
     (hasComponents(world, eid, BUILDING) ? structures : units).push(eid);
   }
+  // Eggs come with the box only when it holds no unit, and before any structure
+  if (units.length === 0) {
+    for (const id of eggs) {
+      const at = view.toScreen(posX[id], posY[id]);
+      if (faction[id] === playerFaction && at.x >= left && at.x <= right && at.y >= top && at.y <= bottom) units.push(id);
+    }
+  }
   return units.length > 0 ? units : structures;
+}
+
+function eggAt(view: CameraView, screenX: number, screenY: number, reach: number): number {
+  let best = 0;
+  let nearest = reach;
+  for (const id of eggs) {
+    const at = view.toScreen(posX[id], posY[id]);
+    const distance = Math.hypot(at.x - screenX, at.y - screenY);
+    if (distance < nearest) { best = id; nearest = distance; }
+  }
+  return best;
 }
 
 /** Selectable, visible entity under a screen point, or 0. */
@@ -205,7 +226,14 @@ export function findEntityAt(
 ): number {
   const allowed = (eid: number): boolean => hasComponents(world, eid, POSITION | SELECTABLE | RENDERABLE)
     && (faction[eid] === playerFaction || faction[eid] === Faction.None || isMemory(eid) || isTileVisible(posX[eid], posY[eid]));
-  if (view.pickEntity) return view.pickEntity(screenX, screenY, 5 + extraTolerance, allowed);
+  if (view.pickEntity) {
+    const hit = view.pickEntity(screenX, screenY, 5 + extraTolerance, allowed);
+    // An egg lies small beside its hatchery: a press on it beats the structure behind, never a unit
+    if (hit > 0 && !hasComponents(world, hit, BUILDING)) return hit;
+    return eggAt(view, screenX, screenY, 16 + extraTolerance) || hit;
+  }
+  const egg = eggAt(view, screenX, screenY, 16 + extraTolerance);
+  if (egg > 0) return egg;
   const at = view.toWorld(screenX, screenY);
   // Without a renderer: nearest footprint on the ground, units before structures
   for (const structures of [false, true]) {

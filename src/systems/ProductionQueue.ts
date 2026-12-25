@@ -2,7 +2,7 @@ import { AddonType, Faction, isHatchType, LARVA_MAX, LARVA_REGEN_TIME, UnitType 
 import { productionOrder } from '../data/techTree';
 import {
   addonType, BUILDING, buildingType, faction, hpCurrent, larvaCount, larvaRegenTimer, prodProgress, prodQueue, prodQueueLen, prodQueueProgress,
-  prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, PROD_QUEUE_MAX,
+  prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, PROD_QUEUE_MAX, prodSerial, prodQueueSerial,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import type { PlayerResources } from '../types';
@@ -11,6 +11,8 @@ import { cancelResearch, UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
 export const SUPPLY_CAP = 200;
 const TRAINING_QUEUE = 5;
 const REACTOR_QUEUE = 8;
+
+let nextSerial = 1;
 
 const needsLarva = (eid: number, type: number): boolean => isHatchType(buildingType[eid]) && type !== UnitType.Queen;
 
@@ -45,7 +47,9 @@ export function enqueueProduction(eid: number, type: number): void {
     larvaCount[eid]--;
     if (larvaRegenTimer[eid] <= 0 && larvaCount[eid] < LARVA_MAX) larvaRegenTimer[eid] = LARVA_REGEN_TIME;
   }
+  const serial = needsLarva(eid, type) ? nextSerial++ : 0;
   if (prodUnitType[eid] === 0) {
+    prodSerial[eid] = serial;
     prodUnitType[eid] = type;
     prodProgress[eid] = prodTimeTotal[eid] = time;
   } else if (addonType[eid] === AddonType.Reactor && prodSlot2UnitType[eid] === 0) {
@@ -54,6 +58,7 @@ export function enqueueProduction(eid: number, type: number): void {
   } else {
     const slot = eid * PROD_QUEUE_MAX + prodQueueLen[eid];
     prodQueue[slot] = type;
+    prodQueueSerial[slot] = serial;
     prodQueueProgress[slot] = prodQueueTimeTotal[slot] = time;
     prodQueueLen[eid]++;
   }
@@ -66,8 +71,10 @@ export function removeQueued(eid: number, index: number): void {
     prodQueue[base + i] = prodQueue[base + i + 1];
     prodQueueProgress[base + i] = prodQueueProgress[base + i + 1];
     prodQueueTimeTotal[base + i] = prodQueueTimeTotal[base + i + 1];
+    prodQueueSerial[base + i] = prodQueueSerial[base + i + 1];
   }
   prodQueue[base + last] = 0;
+  prodQueueSerial[base + last] = 0;
   prodQueueProgress[base + last] = prodQueueTimeTotal[base + last] = 0;
   prodQueueLen[eid] = last;
 }
@@ -91,6 +98,28 @@ export function cancelLastProduction(eid: number, res: PlayerResources): boolean
   }
   if (type === 0) return cancelResearch(eid, res);
   if (needsLarva(eid, type)) larvaCount[eid]++;
+  const order = productionOrder(type);
+  res.minerals += order.minerals;
+  res.gas += order.gas;
+  return true;
+}
+
+/** Take back one egg. It becomes a larva again, with a full refund. */
+export function cancelEgg(eid: number, serial: number, res: PlayerResources): boolean {
+  if (serial === 0 || !isHatchType(buildingType[eid])) return false;
+  let type = 0;
+  if (prodUnitType[eid] > 0 && prodSerial[eid] === serial) {
+    type = prodUnitType[eid];
+    prodUnitType[eid] = 0;
+    prodProgress[eid] = prodTimeTotal[eid] = 0;
+  }
+  for (let i = 0; type === 0 && i < prodQueueLen[eid]; i++) {
+    if (prodQueueSerial[eid * PROD_QUEUE_MAX + i] !== serial) continue;
+    type = prodQueue[eid * PROD_QUEUE_MAX + i];
+    removeQueued(eid, i);
+  }
+  if (type === 0) return false;
+  larvaCount[eid]++;
   const order = productionOrder(type);
   res.minerals += order.minerals;
   res.gas += order.gas;

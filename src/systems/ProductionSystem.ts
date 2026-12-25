@@ -6,7 +6,7 @@ import {
   buildState, buildingType,
   prodUnitType, prodProgress, prodTimeTotal,
   prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal,
-  prodQueue, prodQueueLen, prodQueueProgress, PROD_QUEUE_MAX,
+  prodQueue, prodQueueLen, prodQueueProgress, PROD_QUEUE_MAX, prodSerial, prodQueueSerial, hatchedFrom,
   posX, posY, faction, hpCurrent, hpMax,
   commandMode,
   workerState, workerTargetEid, workerBaseX, workerBaseY,
@@ -97,7 +97,7 @@ export function productionSystem(
   }
 
   // Helper: spawn a completed unit, rally, and auto-gather
-  function spawnCompleted(eid: number, uType: number): void {
+  function spawnCompleted(eid: number, uType: number, egg = 0): void {
     const fac = faction[eid];
     const bDef = BUILDING_DEFS[buildingType[eid]];
     const bTile = worldToTile(posX[eid], posY[eid]);
@@ -115,6 +115,7 @@ export function productionSystem(
     }
 
     const newEid = spawnFn(uType, fac, sx, sy);
+    if (newEid > 0) hatchedFrom[newEid] = egg;
     events?.emit({ type: 'sound', cue: 'production-complete', unitType: uType, faction: fac });
 
     if (newEid <= 0 || sendToRally(world, eid, newEid, map) || !hasComponents(world, newEid, WORKER)) return;
@@ -145,8 +146,8 @@ export function productionSystem(
     return { type, buildTime: productionOrder(type).time };
   }
 
-  function finish(eid: number, type: number): void {
-    for (let i = 0; i < productionOrder(type).units; i++) spawnCompleted(eid, type);
+  function finish(eid: number, type: number, egg = 0): void {
+    for (let i = 0; i < productionOrder(type).units; i++) spawnCompleted(eid, type, egg);
   }
 
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -211,7 +212,7 @@ export function productionSystem(
         const done = prodUnitType[eid];
         prodUnitType[eid] = 0;
         prodProgress[eid] = prodTimeTotal[eid] = 0;
-        finish(eid, done);
+        finish(eid, done, prodSerial[eid]);
       }
     }
     for (let i = 0; i < prodQueueLen[eid]; i++) {
@@ -222,9 +223,10 @@ export function productionSystem(
       }
       prodQueueProgress[base + i] -= dt;
       if (prodQueueProgress[base + i] > 0) continue;
+      const egg = prodQueueSerial[base + i];
       removeQueued(eid, i);
       i--;
-      finish(eid, type);
+      finish(eid, type, egg);
     }
   }
 }

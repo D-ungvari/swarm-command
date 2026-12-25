@@ -297,8 +297,6 @@ export function clearFootprint(world: World, worker: number, type: number, col: 
       if (!sendTo(eid, x, y, map)) movePathIndex[eid] = -1;
       continue;
     }
-    // The enemy is not shoved aside
-    if (faction[eid] !== faction[worker] && faction[eid] !== Faction.None) continue;
     const tile = worldToTile(posX[eid], posY[eid]);
     const exit = findNearestWalkableTile(map, tile.col, tile.row);
     if (!exit) continue;

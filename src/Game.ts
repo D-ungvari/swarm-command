@@ -17,7 +17,7 @@ import { answerTo } from './data/openingAnswers';
 import { BALLISTICS_RANGE } from './data/upgrades';
 import { siteAt, siteCentre } from './map/Footprint';
 import { homeOf } from './systems/MindControl';
-import { addonProblem, isGasBuilding, overlapsPlannedSite, siteProblem, tileProblem, type SiteProblem } from './systems/Construction';
+import { addonProblem, isGasBuilding, overlapsPlannedSite, siteOccupant, siteProblem, tileProblem, type SiteProblem } from './systems/Construction';
 import { adrift, waitingAddon } from './systems/MobileStructures';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
@@ -1537,6 +1537,7 @@ export class Game {
   /** Sites lined up with Shift may not lie on top of each other. */
   private problemAt(type: number, tile: { col: number; row: number }, queued: boolean): SiteProblem | null {
     return siteProblem(this.knownGround, this.playerFaction, type, tile.col, tile.row)
+      ?? (siteOccupant(this.world, 0, this.playerFaction, type, tile.col, tile.row, true) > 0 ? 'invalid-location' : null)
       ?? (queued && overlapsPlannedSite(this.world, this.playerFaction, type, tile.col, tile.row) ? 'invalid-location' : null);
   }
 

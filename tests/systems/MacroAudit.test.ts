@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildState, BuildingType, CommandMode, Faction, UnitType, WorkerState } from '../../src/constants';
+import { AddonType, BuildState, BuildingType, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../../src/constants';
 import {
-  addonType, builderEid, buildingType, buildProgress, buildState, burrowed, commandMode, creepGen, faction, rallyX, unitType, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
+  addonType, builderEid, buildingType, buildProgress, buildState, burrowed, commandMode, creepGen, depotLowered, faction, rallyX, unitType, hpCurrent, hpMax, larvaCount, posX, posY, prodUnitType, resourceRemaining, upgradingTo, workerCarrying, workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { CommandType, GameCommandQueue, type GameCommand } from '../../src/input/CommandQueue';
 import type { CameraView } from '../../src/input/CameraView';
@@ -276,5 +276,18 @@ describe('Generate Creep', () => {
     bench.map.walkable[30 * bench.map.cols + 30] = 0;
     bench.run(10, { type: CommandType.GenerateCreep, units: [overlord], data: 1 });
     expect(bench.map.creepMap[30 * bench.map.cols + 32]).toBe(0);
+  });
+});
+
+describe('a Supply Depot that comes up', () => {
+  it('pushes an enemy standing on it out, onto open ground', () => {
+    bench = new Bench();
+    const depot = bench.structure(BuildingType.SupplyDepot, 20, 20);
+    bench.run(3, { type: CommandType.DepotLower, units: [depot] });
+    const ling = bench.unit(UnitType.Zergling, 20, 20, Faction.Zerg);
+    bench.run(3, { type: CommandType.DepotLower, units: [depot] });
+    const col = Math.floor(posX[ling] / TILE_SIZE), row = Math.floor(posY[ling] / TILE_SIZE);
+    expect(depotLowered[depot]).toBe(0);
+    expect(bench.map.walkable[row * bench.map.cols + col]).toBe(1);
   });
 });

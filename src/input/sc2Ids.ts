@@ -100,6 +100,7 @@ export const FORTRESS_STOP = ['stopplanetaryfortress/planetaryfortress', 'stop']
 const PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['siegemode', 'unsiege'], ['cloakonbanshee', 'cloakoff'], ['morphtohelliontank/hellion', 'morphtohellion/hellion'], ['fightermode', 'assaultmode'], ['armorpiercingmode', 'explosivemode'],
   ['widowmineburrow/widowmine', 'widowmineunburrow/widowmine'], ['liberatoragmode/liberator', 'liberatoraamode/liberator'], ['burrowdown', 'burrowup'], ['burrowlurkermp', 'lurkerburrowup'],
+  ['generatecreep/overlord', 'stopgeneratecreep/overlord'],
 ];
 export const arePair = (a: readonly string[], b: readonly string[]): boolean =>
   PAIRS.some(([on, off]) => (a.includes(on) && b.includes(off)) || (a.includes(off) && b.includes(on)));

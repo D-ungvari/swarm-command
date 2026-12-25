@@ -28,6 +28,7 @@ import { BattlefieldOverlay } from './rendering/BattlefieldOverlay';
 import { CAMERA_SLOTS, CameraSlotsRenderer } from './rendering/CameraSlotsRenderer';
 import { WorldMarkers, type AreaPreview, type PlacementPreview, type RangePreview } from './rendering/WorldMarkers';
 import { WorldView } from './render3d/WorldView';
+import { CursorCapture } from './input/CursorCapture';
 import { CameraGestures, type WorldCamera } from './render3d/WorldCamera';
 import { HudRenderer } from './rendering/HudRenderer';
 import { ModeIndicatorRenderer } from './rendering/ModeIndicatorRenderer';
@@ -154,6 +155,8 @@ export class Game {
   view!: WorldView;
   viewport!: WorldCamera;
   private gestures!: CameraGestures;
+  private capture?: CursorCapture;
+  private lostMouseAt = Number.NEGATIVE_INFINITY;
   private animationFrame = 0;
   private cameraController?: CameraController;
   private forgetCameraOptions?: () => void;
@@ -417,6 +420,13 @@ export class Game {
     container.appendChild(canvas);
     this.view.stage.resize(window.innerWidth, window.innerHeight);
     this.gestures = new CameraGestures(this.viewport, canvas);
+    // Watching two computers is done with the panel beside it, and fingers have nothing to hold
+    if (!this.observer && !isTouchDevice) {
+      this.capture = new CursorCapture(container, {
+        wanted: () => !this.paused && !this.hotkeyHelp?.open && !this.gameOverRenderer?.isShown && !this.scenarioResult?.isVisible,
+        onLost: () => { this.lostMouseAt = performance.now(); this.setPaused(true); },
+      });
+    }
     this.overlay = new BattlefieldOverlay(container);
     this.overlay.resize(window.innerWidth, window.innerHeight);
     this.markers = new WorldMarkers(this.view);
@@ -711,7 +721,8 @@ export class Game {
     // Escape backs out of targeting, build pages and queues. It never pauses by accident; it only ends a pause.
     const pressed = this.input.state.keysJustPressed;
     if (pressed.has('Escape') && this.hotkeyHelp.open) this.hotkeyHelp.toggle();
-    else if (this.globalPressed('menugame', 'pausegame') || (pressed.has('Escape') && this.paused)) this.setPaused(!this.paused);
+    else if (this.globalPressed('menugame', 'pausegame') || (pressed.has('Escape') && this.paused && performance.now() - this.lostMouseAt > 250)) this.setPaused(!this.paused);
+    this.capture?.update();
 
     this.handleMinimapClick();         // runs first — consumes minimap clicks
     this.cameraController?.update(
@@ -1722,6 +1733,7 @@ export class Game {
     this.input?.destroy();
     cancelAnimationFrame(this.animationFrame);
     this.gestures?.destroy();
+    this.capture?.destroy();
     this.overlay?.destroy();
     this.minimapRenderer?.destroy();
     this.console?.destroy();

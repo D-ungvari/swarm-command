@@ -158,7 +158,8 @@ export class InputManager {
     this.on(el, 'pointerdown', (e) => {
       const pe = e as PointerEvent;
       if (pe.pointerType !== 'mouse') return;
-      el.setPointerCapture?.(pe.pointerId);
+      // Refused while the mouse is held by CursorCapture, which keeps a drag with the canvas itself
+      try { el.setPointerCapture?.(pe.pointerId); } catch { /* not needed then */ }
       const modifiers = { shift: pe.shiftKey, ctrl: pe.ctrlKey, alt: pe.altKey };
       if (pe.button === 0) {
         this.rawLeftDown = true;

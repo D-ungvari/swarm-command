@@ -1,15 +1,17 @@
 import { clamp01, Detail, ModelBuilder, noise3, S, sphere, TAU, tint, type Model, type Sculpt, type Surface, type Vec3 } from '../../kit';
-import { eggOpen, eggWithered } from '../../growth';
+import { caulDrawn, caulTorn, eggOpen, eggWithered } from '../../growth';
 import { along, cord, drum, glowPair, loft, mix, polar, sac, scale, sheathed, spikePaint, step, turnAbout, tusk, Z } from '../structures/zerg/shared';
+import { patch } from '../structures/zerg/denKit';
 import { FlyerBuilder, mixSurface } from './flyerKit';
 import { heart } from './hatchlings';
 
-const HIDE = tint(Z.hide, 0x6a3040);
-const HIDE_DARK = tint(Z.hideDark, 0x250c16);
-/** Skin stretched so thin that the heat inside shows through. */
-const THIN: Surface = { color: 0x8c4638, metal: 0, rough: 0.34, glow: 0.05, detail: Detail.Flesh };
-/** Inside of the shell. */
-const LINING = tint(Z.hideWet, 0x5c343c, { rough: 0.4 });
+/** The shell is the largest face of a young base, so it takes the owner's colour: red flesh of its own would pass for a red owner. */
+const HIDE = tint(Z.hide, 0x7c5050, { team: 0.7 });
+const HIDE_DARK = tint(Z.hideDark, 0x2a181c, { team: 0.4 });
+/** Skin stretched so thin that the light inside shows through. */
+const THIN: Surface = { color: 0xa8746a, metal: 0, rough: 0.34, team: 0.85, glow: 0.05, detail: Detail.Flesh };
+/** Inside of the shell. Chitin, since light turns red in flesh, whoever owns it. */
+const LINING = tint(S.chitinTeam, 0x80584f, { rough: 0.34, team: 0.85 });
 const EMBER = glowPair(0x7a2010, 0xffa040, 1);
 
 const LOBES = 7;
@@ -45,11 +47,45 @@ function lobe(a: number): Sculpt {
   });
 }
 
-/** Egg that a structure grows in: a swollen cup clasped by banded ribs, closed by seven lobes that part and wither. 3 x 3 tiles; `build` drives it. */
+/** Wet skin torn open by what grows under it: pale where it is stretched, dark and thick where it holds on. */
+const CAUL: Surface = { color: 0xd0ac98, metal: 0, rough: 0.16, glow: 0.05, detail: Detail.Membrane };
+const CAUL_THICK: Surface = { color: 0x80584e, metal: 0, rough: 0.22, detail: Detail.Membrane };
+/** Dome of height 1 that the caul follows; `t` 0..1 from the ground to the top. */
+const caulAt = (a: number, t: number): Vec3 => polar(a, 1.24 * Math.cos(t * Math.PI * 0.5) ** 0.75, Math.sin(t * Math.PI * 0.5));
+/** Bearing of a strand at `t`: none runs straight. */
+const strandAt = (i: number, t: number): number => lobeAt(i) + 0.17 * Math.sin(i * 2.4) * Math.sin(t * Math.PI) + 0.06 * Math.sin(t * 7 + i * 2);
+
+/** Caul over what grows out of the egg: skin in rags from the ground up and round the top, held together by a few strands. */
+function addCaul(b: ModelBuilder): void {
+  for (let i = 0; i < LOBES; i++) {
+    const thick = 0.75 + 0.45 * noise3(i * 3.7, 2, 5);
+    // One strand has snapped already and hangs from the top
+    const from = i === 4 ? 0.52 : 0;
+    b.addSculpt('caul', tusk([0, 0.25, 0.5, 0.75, 1].map((q) => { const t = from + (1 - from) * q; return caulAt(strandAt(i, t), t); }),
+      [from ? 0.004 : 0.1, 0.05 * thick, 0.024 * thick, 0.036 * thick, 0.06], { segments: 5, steps: 10, paint: (u) => mix(CAUL_THICK, CAUL, 1 - Math.abs(u * 2 - 1)) }));
+    // Between two strands the skin has shrunk back into bows, below from the ground and above from the top
+    const rag = (low: number, high: number, sag: number, at: number): void => {
+      b.addSculpt('caul', patch(7, 3, (u, v) => {
+        const bow = Math.sin(u * Math.PI) ** 0.7;
+        const t = low + (high - low) * v + (low === 0 ? -v : 1 - v) * sag * bow;
+        return caulAt(strandAt(i, t) * (1 - u) + (strandAt((i + 1) % LOBES, t) + (i === LOBES - 1 ? TAU : 0)) * u, t);
+      }, (u, v, q) => mix(CAUL_THICK, CAUL, Math.sin(u * Math.PI) * 0.8 + noise3(q[0] * 6, q[1] * 6, q[2] * 6 + at) * 0.5 - (low === 0 ? 1 - v : v) * 0.4), 0.02));
+    };
+    if (i !== 3 && i !== 4) rag(0, 0.3 + 0.16 * Math.abs(Math.sin(i * 1.9)), 0.2, i);
+    // Open to the camera, like a hood
+    if (i > 0 && i < LOBES - 1) rag(0.84 - 0.2 * Math.abs(Math.sin(i * 2.7)), 1, 0.1, i + 9);
+  }
+}
+
+/**
+ * Egg that a structure grows in: a swollen cup clasped by banded ribs, closed by seven lobes that part and wither. The caul stays over
+ * the young structure until the last second. 3 x 3 tiles; `build` drives it, `alt` is the height of what grows in it.
+ */
 export function buildCocoon(): Model {
   const b = new ModelBuilder();
-  b.part('base').part('cup', [0, 0, 0], 'base').part('ribs', [0, 0, 0], 'base');
+  b.part('base').part('cup', [0, 0, 0], 'base').part('ribs', [0, 0, 0], 'base').part('caul', [0, 0, 0], 'base');
   for (let i = 0; i < LOBES; i++) b.part(LOBE_NAMES[i], polar(lobeAt(i), LIP, LIP_HEIGHT), 'cup');
+  addCaul(b);
   let vein = 0;
   let fold = 0;
   // From the bottom of the bowl over the lip and down the outside
@@ -108,6 +144,13 @@ export function buildCocoon(): Model {
     p.cup.sx = p.cup.sz = 1 + thump * 0.014;
     p.ribs.sx = p.ribs.sz = 1 - thump * 0.014 + flat * 0.12 + withered * 0.03;
     p.ribs.sy = (1 + thump * 0.025) * (1 - 0.72 * withered) * (1 - flat * 0.75);
+    // The body draws the caul out of the shell as it rises; at the end it bursts and drops to the ground
+    const drawn = caulDrawn(s.build);
+    const torn = caulTorn(s.build);
+    const show = drawn > 0 && torn < 1 ? 1 : 0.001;
+    p.caul.sx = p.caul.sz = show * (0.86 + 0.14 * drawn + thump * 0.012 + torn * 0.16);
+    p.caul.sy = show * Math.max(0.05, s.alt * (1 + thump * 0.02) * (1 - 0.92 * torn) * (1 - flat * 0.8));
+    p.caul.ry = torn * 0.3;
     for (let i = 0; i < LOBES; i++) {
       const part = p[LOBE_NAMES[i]];
       const a = lobeAt(i);

@@ -25,10 +25,10 @@ const WART: Surface = { color: 0xc08cb0, metal: 0, rough: 0.34, team: 0.75, glow
 const SPORE: Surface = { color: 0xc8f050, metal: 0, rough: 0.2, glow: 1.2, detail: Detail.Light };
 
 /** Hatchling skin in the owner's colour, darker shell down the middle and pale horns: a crescent that opens to the rear. */
-const HATCH: Surface = { color: 0xc48a7c, metal: 0, rough: 0.46, team: 0.93, detail: Detail.Flesh };
-const HATCH_DARK: Surface = { color: 0x5c3030, metal: 0, rough: 0.5, team: 0.85, detail: Detail.Flesh };
-const HATCH_SPOT: Surface = { color: 0xe8b8a4, metal: 0, rough: 0.36, team: 0.75, glow: 0.1, detail: Detail.Membrane };
-const HATCH_SHELL = tint(S.chitin, 0x3a2822);
+const HATCH: Surface = { color: 0xe6a896, metal: 0, rough: 0.46, team: 0.93, detail: Detail.Flesh };
+const HATCH_DARK: Surface = { color: 0x8a4a48, metal: 0, rough: 0.5, team: 0.85, detail: Detail.Flesh };
+const HATCH_SPOT: Surface = { color: 0xffd0b8, metal: 0, rough: 0.36, team: 0.6, glow: 0.25, detail: Detail.Membrane };
+const HATCH_SHELL = tint(S.chitin, 0x6a4a3a);
 const BROOD_PIVOT: Vec3 = [0, 0.14, 0];
 const ARM_KNEE = [0.125, 0.045] as const;
 const ARM_TIP = [0.185, -0.138] as const;

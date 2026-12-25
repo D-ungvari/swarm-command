@@ -360,7 +360,7 @@ export function medivac(): Model {
   b.add('beam', sphere(0.058, 10), BEAT, { at: [0, -0.13, 0.85], scale: [1, 1, 0.6] });
 
   return b.build({
-    height: 0.45, radius: 0.76, hover: 2.6, muzzles: [{ part: 'beam', at: [0, -0.13, 0.9] }],
+    height: 0.45, radius: 0.76, hover: 2.5, muzzles: [{ part: 'beam', at: [0, -0.13, 0.9] }],
     exhausts: [
       { part: 'podL', at: [px, py, pz - 0.32] }, { part: 'podR', at: [-px, py, pz - 0.32] },
       { part: 'body', at: [KEG[0], KEG[1], KEG[2] - 0.22] }, { part: 'body', at: [-KEG[0], KEG[1], KEG[2] - 0.22] },

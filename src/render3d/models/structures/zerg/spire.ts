@@ -5,17 +5,17 @@ import { along, growBody, grown, mix, muscle, polar, scale, shell, squarish, ste
 
 // ---- Colours ----
 
-export const HORNSHELL = tint(S.chitin, 0x57402c, { rough: 0.44 });
+export const HORNSHELL = tint(S.chitin, 0x7e6044, { rough: 0.44 });
 export const HORNEDGE = tint(S.chitin, 0xa07c50, { rough: 0.42 });
-export const SKIN = tint(S.flesh, 0x5a2f56, { rough: 0.42 });
-export const SKIN_DARK = tint(S.fleshDark, 0x241022, { rough: 0.45 });
-const STRIPE = tint(S.flesh, 0xb07a86, { rough: 0.45 });
+export const SKIN = tint(S.flesh, 0x9c527e, { rough: 0.42 });
+export const SKIN_DARK = tint(S.fleshDark, 0x6a3260, { rough: 0.45 });
+const STRIPE: Surface = { ...S.chitinTeam, color: 0xe0a0a8, team: 0.45, rough: 0.45, detail: Detail.Flesh };
 const WEB: Surface = { ...S.membrane, color: 0xa04c88, team: 0.55 };
 /** Lips of plates carry the owner's colour, for they are what is left of them in the distance. */
 export const LIPS: Surface = { ...S.chitinTeam, color: 0xc08aa0, team: 0.6, rough: 0.42 };
 export const LEAF: Surface = { ...S.chitinTeam, color: 0x966084 };
 const WEB_DEEP: Surface = { ...S.membrane, color: 0x4a1f48, team: 0.3 };
-export const EMBER: Surface = { color: 0x6d1064, metal: 0, rough: 0.3, glow: 0.35, detail: Detail.Flesh };
+export const EMBER: Surface = { color: 0xb4249a, metal: 0, rough: 0.3, glow: 1.1, detail: Detail.Flesh };
 export const GLOW: Surface = { color: 0xe23cc0, metal: 0, rough: 0.3, glow: 0.85, detail: Detail.Flesh };
 export const HOT: Surface = { color: 0xff8ae0, metal: 0, rough: 0.3, glow: 1.25, detail: Detail.Flesh };
 /** What sits in the sac glows a little, or the closed space would swallow it. */
@@ -138,7 +138,7 @@ function addCore(b: ModelBuilder): void {
   const pieces = mantle({
     profile, segments: 26, rows: 28,
     relief: (a, v) => (muscle(a - v * 5, 10) - 0.6) * 0.03,
-    paint: (a, v, x, y, z) => mix(EMBER, SKIN_DARK, step(0.35, 0.8, muscle(a - v * 5, 10) + noise3(x * 6, y * 6, z * 6) * 0.3)),
+    paint: (a, v, x, y, z) => mix(mix(GLOW, EMBER, 0.6), SKIN_DARK, step(0.45, 0.95, muscle(a - v * 5, 10) + noise3(x * 6, y * 6, z * 6) * 0.3)),
   }, [0.42, 0.86]);
   const parts = [['upper', 'crown', 1.75, 2.05], ['lower', 'upper', 1.18, 1.44], ['root', 'lower', 0.24, 0.5]] as const;
   pieces.forEach((piece, k) => {

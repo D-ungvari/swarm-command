@@ -350,7 +350,8 @@ function animate(p: Poses, s: AnimState): void {
     const calm = during(frac(clock / CALM - k / CELLS), 0, 0.3);
     const chase = during(frac(clock / CHASE - k / 4.5), 0, 0.62);
     // At rest only a glimmer goes round; work fills two chambers at a time
-    const lit = Math.max(calm * 0.3 * (1 - busy), chase * busy) * alive * step(0.9, 1, g);
+    // In the egg all of them glow, for there the gold is its sign
+    const lit = Math.max(calm * 0.3 * (1 - busy), chase * busy, s.build < 1 ? 0.72 + 0.2 * wave : 0) * alive * step(0.75, 1, g);
     const cell = p[cellNames[k]];
     // The coil grows from its middle: the outer chambers come last
     scale(cell, Math.max(0.001, g * (1 + wave * 0.012 + lit * (0.035 + busy * 0.1) - hurt)));

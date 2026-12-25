@@ -51,10 +51,24 @@ import { type AnimState, blow, coil, type Model, smooth, transformPoint } from '
 import { type InstanceLook, type ModelField, RIPPLE } from './ModelField';
 import { teamColor } from './TeamColors';
 import { ended } from './production';
+import { FLYER_LAYER } from './UnitMaterial';
 import type { WorldCamera } from './WorldCamera';
 import type { TerrainField } from './world/TerrainField';
 
 const DEFAULT_HOVER = 2.6;
+/**
+ * `meta.hover` of the flyers goes by kind, heavy ones low and light ones high, and each keeps a little above or below its kind. So those in
+ * a heap never cut through each other, and the upper ones throw their shadows on the lower. Tiles.
+ */
+const OWN_HEIGHT = 0.22;
+/** Height from which the falls in the death poses were measured, if not from the usual one. */
+const FALLS_FROM: Partial<Record<number, number>> = { [UnitType.Battlecruiser]: 3, [UnitType.BroodLord]: 2.7, [UnitType.Liberator]: 2.7, [UnitType.Raven]: 2.7 };
+/** Share of the death by which a flyer has struck the ground. */
+const FALLEN = 0.72;
+/** Height over the ground at which flyers are in full light; those under it are darker. */
+const LIT_FROM = 3.7;
+/** Tiles per second at which a flyer of a new kind climbs or sinks to its height. */
+const CLIMB = 0.5;
 const TELEPORT_TILES = 2.5;
 const CORPSE_SECONDS = 1.1;
 const CORPSE_SINK_SECONDS = 1.2;
@@ -191,6 +205,8 @@ interface Corpse {
   model: Model; x: number; y: number; z: number; yaw: number; start: number; faction: number; seed: number; air: boolean; alt: number; stride: number;
   /** Seconds in which it sinks: among many dead less, or they would lie in heaps between the living. */
   sinks: number;
+  /** How much higher it flew than its death pose falls. */
+  over: number;
 }
 
 export interface FrameContext {
@@ -314,6 +330,7 @@ export class EntityRenderer implements Casters {
   /** Shift towards the target when a blow lands. */
   private readonly lungeX = new Float32Array(MAX_ENTITIES);
   private readonly veil = new Float32Array(MAX_ENTITIES);
+  private readonly hover = new Float32Array(MAX_ENTITIES);
   /** Frame in which `veil` was last kept up. */
   private readonly veiledAt = new Int32Array(MAX_ENTITIES);
   private readonly lungeZ = new Float32Array(MAX_ENTITIES);
@@ -698,8 +715,10 @@ export class EntityRenderer implements Casters {
         const h = this.resetState(ctx.time, eid);
         h.busy = 1;
         h.build = progress;
+        const room = size / 3;
+        h.alt = zerg ? (beddedAt(progress, size) + model.meta.height * (model.meta.fit ?? 1) * (buildingType[eid] === BuildingType.SpineCrawler ? 0.66 : 1) * sizeOf(progress) * 1.03) / room : 0;
         // What is left of the shell slips under the finished structure
-        this.models.add(helper, h, x, y, z, 0, this.resetLook(faction[eid]), (size / 3) * (zerg ? Math.min(1, (1 - progress) * 8 + 0.02) : 1));
+        this.models.add(helper, h, x, y, z, 0, this.resetLook(faction[eid]), room * (zerg ? Math.min(1, (1 - progress) * 40 + 0.02) : 1));
       }
       if (!zerg && Math.random() < ctx.dt * 7) {
         const a = Math.random() * 4 | 0;
@@ -1050,7 +1069,14 @@ export class EntityRenderer implements Casters {
   /** Height of its feet, or of its keel. Whatever lands in its other form comes down with the transformation, not with the rules. */
   private elevation(eid: number, hover: number | undefined, ground: number): number {
     const share = LANDS_WHEN_ALTERNATE.has(unitType[eid]) ? 1 - this.alt[eid] : isAir[eid];
-    return ground + (Math.max(ground, 0.4) + (hover ?? DEFAULT_HOVER) - ground) * share;
+    return ground + (Math.max(ground, 0.4) + (hover ?? DEFAULT_HOVER) + (seedOf(eid) - 0.5) * OWN_HEIGHT - ground) * share;
+  }
+
+  /** The same for what is drawn: whoever has become another kind of flyer climbs or sinks to its new height. */
+  private flies(eid: number, hover: number | undefined, ground: number, dt: number): number {
+    const wanted = hover ?? DEFAULT_HOVER;
+    this.hover[eid] = this.lastFrame[eid] < this.frame - 1 ? wanted : approach(this.hover[eid], wanted, dt * CLIMB);
+    return this.elevation(eid, this.hover[eid], ground);
   }
 
   /** Where a weapon or an emitter of a unit is in this very frame. False when the unit was not drawn. */
@@ -1157,7 +1183,7 @@ export class EntityRenderer implements Casters {
     }
 
     const ground = this.field.heightAt(x, z);
-    const y = this.elevation(eid, model.meta.hover, ground) + (dragged > 0 && isAir[eid] === 0 ? Math.sin(dragged * Math.PI) * DRAG_HEIGHT : 0) + this.hopOf(eid, ground);
+    const y = this.flies(eid, model.meta.hover, ground, dt) + (dragged > 0 && isAir[eid] === 0 ? Math.sin(dragged * Math.PI) * DRAG_HEIGHT : 0) + this.hopOf(eid, ground);
     this.remember(eid, model, y);
     // Workers vanish inside the refinery while they collect gas
     if (workerState[eid] === WorkerState.Mining && workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas) {
@@ -1228,6 +1254,7 @@ export class EntityRenderer implements Casters {
     this.applyFlash(eid, look);
     // A burrowed unit is a disturbed patch of ground, not a ghost
     look.veil = this.veilOf(eid, dt);
+    if (isAir[eid] === 1) look.clipY = FLYER_LAYER + ground + LIT_FROM;
     if (jammedUntil[eid] > ctx.time) look.shimmer = 0.8;
     const dark = this.spells.dark(eid, ctx.time);
     if (dark > 0) look.shimmer = -0.85 * dark;
@@ -1738,11 +1765,13 @@ export class EntityRenderer implements Casters {
     if (!model) return;
     const y = this.y[eid] || this.field.heightAt(this.x[eid], this.z[eid]);
     if (structure) { this.collapse(ctx, eid, model, y); return; }
+    const ground = this.field.heightAt(this.x[eid], this.z[eid]);
     this.effects.unitDeath(this.x[eid], y, this.z[eid], model.meta.radius, faction[eid], type, this.substance(eid));
     if (this.corpses.length > 80) this.corpses.shift();
     this.corpses.push({
       model, x: this.x[eid], y, z: this.z[eid], yaw: this.yaw[eid], start: ctx.time - (type === UnitType.Baneling ? SKIN_TEARS : 0), faction: faction[eid], seed: this.state.seed,
       air: isAir[eid] === 1, alt: this.alt[eid], stride: this.stride[eid], sinks: CORPSE_SINK_SECONDS * Math.max(0.5, this.effects.crowd.room(this.x[eid], this.z[eid])),
+      over: isAir[eid] === 1 ? y - Math.max(ground, 0.4) - (FALLS_FROM[type] ?? DEFAULT_HOVER) : 0,
     });
   }
 
@@ -1800,7 +1829,7 @@ export class EntityRenderer implements Casters {
       look.fade = Math.max(0, sink - 0.75) * 4;
       // The dead darken, so that the living stand out
       look.shimmer = -1 - Math.min(1, age / 0.35);
-      const y = c.y - sink * sink * Math.max(0.35, c.model.meta.radius * 1.1);
+      const y = c.y - c.over * Math.min(1, s.death / FALLEN) ** 2 - sink * sink * Math.max(0.35, c.model.meta.radius * 1.1);
       // Flyers tumble inside their own death pose; mark the crash. What has engines burns, whoever owned it, and flesh bursts
       if (c.air && age >= 0.8 && age - ctx.dt < 0.8) {
         this.effects.explosion({ x: c.x, y: this.field.heightAt(c.x, c.z) + 0.4, z: c.z }, c.model.meta.radius, !c.model.meta.exhausts);

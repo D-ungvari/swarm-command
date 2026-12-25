@@ -314,7 +314,7 @@ export function broodLord(): Model {
     b.addSculpt(wing, hollow, { at: floor, rot });
   });
 
-  return b.build({ height: 0.6, radius: 1.12, hover: 2.7, muzzles: [{ part: 'broodL', at: [NEST[0], NEST[1] + 0.03 + SITS, NEST[2]] }, { part: 'broodR', at: [-NEST[0], NEST[1] + 0.03 + SITS, NEST[2]] }] }, (p, s) => {
+  return b.build({ height: 0.6, radius: 1.12, hover: 2.3, muzzles: [{ part: 'broodL', at: [NEST[0], NEST[1] + 0.03 + SITS, NEST[2]] }, { part: 'broodR', at: [-NEST[0], NEST[1] + 0.03 + SITS, NEST[2]] }] }, (p, s) => {
     const dying = smooth(s.death * 3);
     // On the ground after this share of its death; then the wings fall open
     const flat = smooth((s.death - 0.7) / 0.14);

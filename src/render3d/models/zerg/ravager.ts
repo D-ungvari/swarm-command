@@ -87,12 +87,14 @@ const FRONT_LANDS = 0;
 const WEAPON_PERIOD = 1.1;
 /** How far the hooves are stamped apart to fight. */
 const BRACE = 0.085;
+/** How far the front hooves slide apart when the recoil breaks them. */
+const SLIDE = 0.3;
 
 /**
  * Six hooves on the ground. Planted ones stay where they are while the body moves over them; one that swings is carried high and
- * comes down hard. `stance` plants them wide for the shot.
+ * comes down hard. `stance` plants them wide for the shot; `slump` lets the forelegs slide out from under the chest.
  */
-function march(p: Poses, legs: ReadonlyArray<LegRig>, s: AnimState, going: number, stance: number): void {
+function march(p: Poses, legs: ReadonlyArray<LegRig>, s: AnimState, going: number, stance: number, slump: number): void {
   const turning = Math.max(-1, Math.min(1, s.turn * 0.8)) * (1 - going);
   const slack = smooth(s.death * 2.6);
   const dug = smooth(s.alt);
@@ -108,8 +110,9 @@ function march(p: Poses, legs: ReadonlyArray<LegRig>, s: AnimState, going: numbe
     const angle = (footAhead(s.stride, STEP, leg.phase, STANCE) * turning) / 0.6;
     const curl = slack > 0 ? slack * (0.3 + 0.3 * Math.sin(i * 2.4) + Math.sin(s.death * 30 + i) * 0.1 * (1 - s.death)) : 0;
     const wide = stance * BRACE + slack * 0.1;
-    stand(p, leg, (1 - slack) * (1 - dug), leg.sin * wide + angle * leg.foot[2], swing * 0.15 * Math.max(going, Math.abs(turning)) + stamp,
-      ahead * going + leg.cos * wide - angle * leg.foot[0], curl + dug * 0.9);
+    const slide = leg.foot[2] > 0.2 ? slump * SLIDE : 0;
+    stand(p, leg, (1 - slack) * (1 - dug), leg.sin * wide + Math.sign(leg.foot[0]) * slide + angle * leg.foot[2], swing * 0.15 * Math.max(going, Math.abs(turning)) + stamp,
+      ahead * going + leg.cos * wide - slide * 0.35 - angle * leg.foot[0], curl + dug * 0.9);
   }
 }
 
@@ -240,13 +243,16 @@ export function ravager(): Model {
     const sag = smooth(beat / 0.22) * (1 - smooth((beat - 0.22) / 0.7));
     const late = Math.sin(c - 0.6);
     const breathe = Math.sin(s.time * 1.9 + s.seed * 6);
-    // Shot: hooves stamped apart, chest pressed to the ground, crater drawn wide and deep into the shell; it springs shut
-    // round the shot, and the recoil shoves the beast back on its haunches while the forelegs give way
+    // Shot: it sits back on its haunches with the crater drawn wide and deep into the shell. That springs shut round the shot, and the
+    // blow goes down through the front: the forelegs slide apart, the chest strikes the ground, and it gets up one side after the other
     const heavy = s.attackPeriod < WEAPON_PERIOD ? 1 : 0.7;
     const gather = coil(s, 0.4) * heavy;
     const hurl = blow(s, 0.36) * heavy;
     const after = recoil(s, 0.95) * heavy;
     const jolt = after * Math.sin((s.sinceAttack - s.contactAt) * 17);
+    const since = s.sinceAttack - s.contactAt;
+    const slump = after > 0 ? smooth(since / 0.09) * smooth((after / heavy) * 1.8) * (0.5 + 0.5 * heavy) : 0;
+    const getUp = slump * (1 - slump) * 4 * smooth(since * 3 - 0.3);
     const stance = s.combat * (1 - going) * awake;
     const idle = (1 - going) * (1 - s.combat) * awake;
     // Habit: the full crater gulps, swells and burps up its bile, and the head flinches
@@ -255,18 +261,18 @@ export function ravager(): Model {
     const swell = idle * smooth(gulp * 9) * smooth((0.2 - gulp) * 16);
     const burp = idle * smooth((gulp - 0.17) * 34) * smooth((0.34 - gulp) * 8);
 
-    p.body.y = 0.012 * going - sag * 0.042 * going + breathe * 0.007 * awake - stance * 0.045 - gather * 0.15 + hurl * 0.085 - after * 0.08 - swell * 0.02 + (s.seed - 0.5) * 0.02 * idle;
+    p.body.y = 0.012 * going - sag * 0.042 * going + breathe * 0.007 * awake - stance * 0.045 - gather * 0.1 + hurl * 0.04 - slump * 0.13 - swell * 0.02 + (s.seed - 0.5) * 0.02 * idle;
     p.body.x = roll * 0.03 * going + Math.sin(s.time * 0.5 + s.seed * 7) * 0.012 * idle;
-    p.body.z = gather * 0.1 - after * 0.36;
-    p.body.rx = gather * 0.22 - hurl * 0.14 - after * 0.1 + jolt * 0.14 + (sag - 0.4) * 0.05 * going;
+    p.body.z = gather * -0.07 - after * 0.3;
+    p.body.rx = gather * -0.13 - hurl * 0.05 + slump * 0.32 + jolt * 0.1 + (sag - 0.4) * 0.05 * going;
     p.body.ry = late * 0.045 * going + (s.seed - 0.5) * 0.14 * idle;
-    p.body.rz = -roll * 0.055 * going - s.turn * 0.03 + Math.sin(s.time * 0.6 + s.seed * 3) * 0.014 * idle;
+    p.body.rz = -roll * 0.055 * going - s.turn * 0.03 + getUp * (s.seed < 0.5 ? 0.11 : -0.11) + Math.sin(s.time * 0.6 + s.seed * 3) * 0.014 * idle;
 
     p.rear.ry = -Math.sin(c - 1) * 0.13 * going - s.turn * 0.07 + Math.sin(s.time * 0.9) * 0.03 * awake;
     p.rear.rx = breathe * 0.025 - gather * 0.2 + after * 0.3 + sag * 0.07 * going;
     p.rear.y = -gather * 0.05;
-    p.head.rx = -gather * 0.24 - hurl * 0.08 + after * 0.14 + breathe * 0.02 + (sag - 0.4) * 0.09 * going + burp * 0.2;
-    p.head.y = -gather * 0.02;
+    p.head.rx = -gather * 0.24 - hurl * 0.08 - slump * 0.44 + breathe * 0.02 + (sag - 0.4) * 0.09 * going + burp * 0.2;
+    p.head.y = -gather * 0.02 + slump * 0.05;
     p.head.z = -gather * 0.05 + hurl * 0.02;
     p.head.rz = roll * 0.04 * going;
     p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle * (1 - burp) - p.body.ry * 1.3;
@@ -309,7 +315,7 @@ export function ravager(): Model {
       p.rear.y = -0.04 * t; p.rear.rx = 0.1 * t;
     }
     standOn(p.body, BODY);
-    march(p, legs, s, going, stance);
+    march(p, legs, s, going, stance, slump);
     // Folded knees must not come up through the crater
     const sunk = Math.max(smooth(s.alt) * 0.22, smooth(s.death * 2) * 0.1);
     if (sunk > 0) for (const leg of legs) p[leg.upper].y -= sunk;

@@ -284,7 +284,7 @@ function airship(carrier: boolean): Model {
     b.add('finL', ray, v ? MEAT_DARK : CREST).add('finR', ray, v ? MEAT_DARK : CREST, { scale: [-1, 1, 1] });
   }
 
-  return b.build({ height: 0.95 * SIZE, radius: 0.95 * SIZE, hover: 2.6 }, (p, s) => {
+  return b.build({ height: 0.95 * SIZE, radius: 0.95 * SIZE, hover: 2.4 }, (p, s) => {
     const t = s.time + s.seed * 40;
     const still = (1 - s.move) * (s.death > 0 ? 0 : 1);
     // Breath runs from nose to stern; under way the same wave pushes it along. Stride keeps it from jumping when speed changes
@@ -301,15 +301,15 @@ function airship(carrier: boolean): Model {
 
     const full = Math.sin(wave - 1.6);
     p.body.sx = p.body.sy = p.body.sz = SIZE;
-    p.body.y = Math.sin(t * 0.8) * 0.05 + full * 0.035;
+    p.body.y = Math.sin(t * 0.8) * 0.05 + full * (0.035 + 0.03 * s.move);
     p.body.z = Math.sin(wave) * 0.035 * s.move;
-    p.body.rx = 0.07 * s.move + Math.sin(t * 0.55) * 0.03 + peer * 0.07 - yawn * 0.05;
+    p.body.rx = (0.07 + Math.sin(wave - 0.4) * 0.05) * s.move + Math.sin(t * 0.55) * 0.03 + peer * 0.07 - yawn * 0.05;
     p.body.rz = bank(s.turn, 0.1) + Math.sin(t * 0.47) * 0.035 + scratch * (scratcher & 1 ? 0.06 : -0.06) * (1 + Math.sin(t * 15) * 0.12);
     // The head turns first, the hull swings after it
     p.body.ry = -lead * 0.34;
     p.bag.sx = 1 + full * 0.012; p.bag.sy = 1 + Math.sin(wave - 0.9) * 0.016;
     for (let i = 0; i < 5; i++) {
-      const puff = Math.sin(wave - i * 0.85) * (0.045 + 0.025 * s.move) + yawn * 0.03;
+      const puff = Math.sin(wave - i * 0.85) * (0.06 + 0.05 * s.move) + yawn * 0.03;
       const q = p[SWELLS[i]];
       q.sx = 1 + puff; q.sy = 1 + puff * 0.7; q.sz = 1;
     }
@@ -347,7 +347,7 @@ function airship(carrier: boolean): Model {
       const lower = p[LEG_NAMES[i][1]];
       // Hangs from the hull, so it answers late, the claws later still
       const phase = wave - 1.4 - (i >> 1) * 0.7 + (i % 2) * 0.5;
-      upper.rx = Math.sin(phase) * 0.1 + (0.32 + (i >> 1) * 0.06) * s.move - p.body.rx * 0.5;
+      upper.rx = Math.sin(phase) * (0.1 + 0.12 * s.move) + (0.32 + (i >> 1) * 0.06) * s.move - p.body.rx * 0.5;
       upper.rz = m * Math.sin(phase * 0.8) * 0.06 - p.body.rz * 0.7;
       upper.ry = -lead * 0.18;
       lower.rx = Math.sin(phase - 1.1) * 0.16 + 0.3 * s.move;
@@ -366,9 +366,11 @@ function airship(carrier: boolean): Model {
       p[tip].rx = Math.sin(wave - 3.7 + k) * 0.28 + 0.3 * s.move;
       p[tip].ry = Math.cos(t - 1 + k * 2) * 0.18 - lead * 0.45;
     }
-    const paddle = Math.sin(wave * 1.1) * (0.14 + 0.1 * s.move);
+    // Under way they row: a hard stroke down, then slowly up again, turned out of the wind
+    const paddle = Math.sin(wave * 1.1 + Math.sin(wave * 1.1) * 0.6) * (0.16 + 0.34 * s.move);
     p.finL.rz = paddle; p.finR.rz = -paddle;
-    p.finL.rx = Math.cos(wave * 1.1) * 0.12 - lead * 0.2; p.finR.rx = Math.cos(wave * 1.1) * 0.12 + lead * 0.2;
+    const feather = Math.cos(wave * 1.1) * (0.12 + 0.16 * s.move);
+    p.finL.rx = feather - lead * 0.2; p.finR.rx = feather + lead * 0.2;
 
     if (s.death > 0) {
       const d = s.death;

@@ -276,7 +276,7 @@ export function overseer(): Model {
     });
   });
 
-  return b.build({ height: 0.75, radius: 0.85, hover: 2.6 }, (p, s) => {
+  return b.build({ height: 0.75, radius: 0.85, hover: 3.05 }, (p, s) => {
     const t = s.time + s.seed * 40;
     const still = (1 - s.move) * (s.death > 0 ? 0 : 1);
     // Quicker breath than the overlord's; stride keeps it from jumping when speed changes
@@ -288,13 +288,15 @@ export function overseer(): Model {
     const alarm = spell(f, 0.55, 0.78, 0.025) * still;
     const where = Math.sin(Math.floor(cycle) * 2.4) * 0.45;
 
-    p.body.y = Math.sin(t * 1.1) * 0.05 + Math.sin(t * 2.3) * 0.015 + alarm * 0.07;
-    p.body.z = Math.sin(wave) * 0.03 * s.move - alarm * 0.05;
-    p.body.rx = 0.16 * s.move + Math.sin(t * 0.7) * 0.04 - alarm * 0.16;
+    // It swims in thrusts: fins and stalks beat down, the body shoots up and on, then glides
+    const thrust = Math.sin(wave * 1.3 + Math.sin(wave * 1.3) * 0.6);
+    p.body.y = Math.sin(t * 1.1) * 0.05 + Math.sin(t * 2.3) * 0.015 + alarm * 0.07 - Math.cos(wave * 1.3 - 0.3) * 0.055 * s.move;
+    p.body.z = Math.sin(wave * 1.3 - 0.9) * 0.05 * s.move - alarm * 0.05;
+    p.body.rx = (0.16 + thrust * 0.07) * s.move + Math.sin(t * 0.7) * 0.04 - alarm * 0.16;
     p.body.rz = bank(s.turn, 0.18) + Math.sin(t * 0.6) * 0.05;
     p.body.ry = -lead * 0.26 + alarm * where * 0.5;
     for (let i = 0; i < 4; i++) {
-      const puff = Math.sin(wave - i * 0.9) * (0.03 + 0.025 * s.move);
+      const puff = Math.sin(wave - i * 0.9) * (0.04 + 0.05 * s.move);
       const q = p[SWELLS[i]];
       q.sx = 1 + puff; q.sy = 1 + puff * 0.7;
     }
@@ -327,14 +329,14 @@ export function overseer(): Model {
       const [root, tip] = STALKS[i];
       const sway = wave * 0.7 + i * 1.9;
       // Swept back by the wind of its own speed, tips fluttering a moment behind the roots
-      p[root].rx = Math.sin(sway) * 0.1 - (0.3 + back * 0.12) * s.move - alarm * 0.28;
+      p[root].rx = Math.sin(sway) * 0.1 - (0.3 + back * 0.12 - thrust * 0.13) * s.move - alarm * 0.28;
       p[root].rz = m * (Math.sin(sway * 0.8) * 0.08 - 0.12 * s.move);
       p[root].ry = Math.sin(t * 0.8 + i) * 0.12 - lead * 0.25;
       p[tip].rx = Math.sin(sway - 1.1) * 0.16 - 0.25 * s.move + alarm * 0.3;
       p[tip].rz = m * Math.sin(sway - 0.9) * 0.1;
       p[tip].ry = Math.sin(t * 0.8 + i - 1) * 0.16 - lead * 0.35;
     }
-    const paddle = Math.sin(wave * 1.3) * (0.14 + 0.12 * s.move);
+    const paddle = thrust * (0.14 + 0.38 * s.move);
     p.finL.rz = paddle; p.finR.rz = -paddle;
     p.finL.rx = Math.cos(wave * 1.3) * 0.1 - lead * 0.2; p.finR.rx = Math.cos(wave * 1.3) * 0.1 + lead * 0.2;
     p.clawL.rx = Math.sin(t * 1.2) * 0.12 + 0.55 * s.move; p.clawR.rx = Math.sin(t * 1.2 + 1) * 0.12 + 0.5 * s.move;

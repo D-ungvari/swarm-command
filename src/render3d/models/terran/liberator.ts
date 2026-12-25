@@ -74,7 +74,7 @@ export function liberator(): Model {
   longGun(b);
 
   return b.build({
-    height: 0.42, radius: 0.75, hover: 2.7,
+    height: 0.42, radius: 0.75, hover: 2.75,
     muzzles: [
       { part: 'rails', at: [0, BORE, MUZZLE + 0.03] },
       { part: 'podL', at: [POD[0], POD[1] + 0.02, POD[2] + 0.28] },

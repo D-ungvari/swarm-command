@@ -294,7 +294,7 @@ export function corruptor(): Model {
     });
   });
 
-  return b.build({ height: 0.6, radius: 0.72, hover: 2.6, muzzles: [{ part: 'spit', at: MOUTH }] }, (p, s) => {
+  return b.build({ height: 0.6, radius: 0.72, hover: 2.65, muzzles: [{ part: 'spit', at: MOUTH }] }, (p, s) => {
     const dying = smooth(s.death * 3);
     const alive = 1 - dying;
     const t = s.time + s.seed * 30;

@@ -516,7 +516,10 @@ function animate(p: Poses, s: AnimState): void {
   const down = smooth(s.alt);
   if (down > 0) {
     p.torso.rx += down * 0.9;
-    p.head.rx -= down * 0.5;
+    p.head.rx -= down * 0.72;
+    // Only the crown stays above, in the middle of the broken ground, and stirs with her breath
+    const held = down * down * (1 + Math.sin(s.time * 1.2 + s.seed * 5) * 0.015);
+    p.head.y += held * 0.34; p.head.z -= held * 0.9;
     p.wingL.rz -= down * 0.5; p.wingR.rz += down * 0.5;
     p.wingMidL.rz -= down * 0.7; p.wingMidR.rz += down * 0.7;
     p.wingL.rx += down * 0.9; p.wingR.rx += down * 0.9;

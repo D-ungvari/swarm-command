@@ -16,6 +16,8 @@ const HORN = tint(S.bone, 0x7a603c);
 const HORN_DARK = tint(S.bone, 0x33261d);
 const SPUR = tint(S.bone, 0xdccfae);
 const TEAM = tint(S.chitinTeam, 0x74564e, { team: 0.86, rough: 0.58 });
+/** Rim of the nest: the widest line of it from above, so the owner's colour runs all round there. */
+const RIM_TEAM = tint(S.chitinTeam, 0xb8786c, { team: 0.92, rough: 0.5 });
 const FLESH = tint(S.flesh, 0x6e4468);
 const FLESH_DARK = tint(S.fleshDark, 0x2c1828);
 const MAW = tint(S.flesh, 0x8a2c44);
@@ -178,9 +180,9 @@ function skirt(): Sculpt {
   const worn = (k: number): number => noise3(k * 0.7, 4, 9) * 0.3 + (k % 3 === 0 ? -0.22 : 0.08);
   const top = [
     row(() => 0.9, (_k, r) => dome(r) + 0.004, (k) => mix(SHELL_DARK, SHELL, 0.7 + worn(k))),
-    row(() => 0.955, (_k, r) => dome(r) + 0.022, (k) => mix(mix(SHELL, SHELL_EDGE, 0.25 + worn(k)), TEAM, 0.55 + worn(k))),
-    row((k) => 1.01 + tooth(k) * 0.05, (k) => dome(1) - 0.012 - tooth(k) * 0.012, (k) => mix(mix(SHELL_DARK, SHELL, 0.45 + worn(k) * 1.6), TEAM, 0.75 + worn(k))),
-    row((k) => 1.02 + tooth(k) * 0.22, (k) => dome(1) - 0.058 - tooth(k) * 0.08, (k) => mix(mix(SHELL_DARK, SHELL, 0.9 + worn(k)), SHELL_EDGE, tooth(k) * 1.1 - 0.1 + worn(k))),
+    row(() => 0.955, (_k, r) => dome(r) + 0.022, (k) => mix(mix(SHELL, SHELL_EDGE, 0.25 + worn(k)), RIM_TEAM, 0.85 + worn(k))),
+    row((k) => 1.01 + tooth(k) * 0.05, (k) => dome(1) - 0.012 - tooth(k) * 0.012, (k) => mix(mix(SHELL_DARK, SHELL, 0.45 + worn(k) * 1.6), RIM_TEAM, 1 + worn(k))),
+    row((k) => 1.02 + tooth(k) * 0.22, (k) => dome(1) - 0.058 - tooth(k) * 0.08, (k) => mix(mix(RIM_TEAM, SHELL, 0.25 + worn(k)), SHELL_EDGE, tooth(k) * 1.1 - 0.1 + worn(k))),
   ];
   for (let r = 0; r < top.length - 1; r++) work.strip(top[r + 1], top[r], true);
   const flute = (k: number): number => k % 2;

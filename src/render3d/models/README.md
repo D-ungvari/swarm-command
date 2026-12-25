@@ -19,7 +19,7 @@ match their density of detail and finish.
 
 ## Conventions
 - 1 unit = 1 tile, +Y up, **+Z forward**, ground at y = 0. Air units: body centred near y = 0 and `meta.hover`
-  about 2.6 (big ships 3).
+  from 2.3 (heavy) to 3.05 (light), by kind, so that those in a heap lie in layers.
 - Structures: footprint W x H tiles centred on the origin, W along X and H along Z, front facing +Z (toward the
   player). Fill about 92% of the footprint and stay inside it at ground level. `meta.fit` draws a finished model larger or
   smaller, for one whose footprint has changed; everything else in `meta` stays as built.
@@ -30,6 +30,7 @@ match their density of detail and finish.
   slide. Use `sinceAttack` with `kick` (recoil) or `strike` (melee). `alt` blends between two forms (siege, burrow).
 - `growth.ts` rules over Zerg structures under construction: after a fifth of the time the whole young structure sits in the open egg
   (`buildCocoon`), so `s.build` passes 0.93 early and the rest is size. The sign of a structure must be there by then.
+  The caul over it is as high as `meta.height`, so that should be what one sees of the model at rest.
 - Animators run for every visible unit every frame: no allocation-heavy work, no closures or arrays per bone beyond
   small constant tuples.
 - `meta.muzzles` marks where shots leave, `meta.exhausts` where engines glow.

@@ -99,7 +99,7 @@ export function battlecruiser(): Model {
   lights(b);
 
   return b.build({
-    height: 0.95, radius: 1.35, hover: 3,
+    height: 0.95, radius: 1.35, hover: 2.4,
     // Six batteries in the order of the salvo, then the beam cannon
     muzzles: [
       { part: 'tipL', at: [1.02, -0.1, 1.62] }, { part: 'armR', at: [-0.62, -0.1, 1.75] }, { part: 'gunsL', at: [x, y + 0.045, z + 0.24] },

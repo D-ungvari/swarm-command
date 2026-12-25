@@ -87,7 +87,7 @@ export function mutalisk(): Model {
   buildTail(b);
   buildWings(b);
 
-  return b.build({ height: 0.48, radius: 0.6, hover: 2.6, muzzles: [{ part: 'glaive', at: [0, -0.49, -0.1] }] }, animate);
+  return b.build({ height: 0.48, radius: 0.6, hover: 2.9, muzzles: [{ part: 'glaive', at: [0, -0.49, -0.1] }] }, animate);
 }
 
 /** Seconds the tail takes to whip forward. */

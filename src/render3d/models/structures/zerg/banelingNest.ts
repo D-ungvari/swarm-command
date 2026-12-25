@@ -8,20 +8,20 @@ const skin = (color: number, glow = 0, rough = 0.4): Surface => ({ color, metal:
 const thin = (color: number, glow = 0, rough = 0.16): Surface => ({ color, metal: 0, rough, glow, detail: Detail.Membrane });
 
 // The Baneling's own colours: brown shell, bile under a thin green skin
-const HIDE = { fold: skin(0x17170a), side: skin(0x33330f), bulge: skin(0x4c5216), hot: skin(0x7d8f22, 0.06) };
+const HIDE = { fold: skin(0x2c2c12), side: skin(0x565820), bulge: skin(0x788430), hot: skin(0xa8bc38, 0.18) };
 const ACID: BladderPaint = {
   liquid: thin(0x4c880a, 0.75), hot: thin(0xb4d81c, 1.7), film: thin(0x5a7a1c, 0.28), vein: thin(0x1f3808, 0.12), neck: thin(0x2c3410, 0.05, 0.3),
 };
 const GLOW: Surface = { color: 0x8fc814, metal: 0, rough: 0.3, glow: 1.5, detail: Detail.Light };
-const VEIN = tint(S.flesh, 0x36400f, { rough: 0.3 });
+const VEIN = tint(S.flesh, 0x5c6c1c, { rough: 0.3 });
 const EGG: PodPaint = { rim: thin(0x1c2c08, 0.05), body: thin(0x4c7a10, 0.4), core: thin(0x86b81c, 0.8), embryo: thin(0x243c0a, 0.12) };
 const TRAY = {
-  deep: tint(S.fleshDark, 0x241316, { rough: 0.85 }), low: tint(S.flesh, 0x4a2a30, { rough: 0.7 }),
-  rim: tint(S.flesh, 0x7d4a4a, { rough: 0.4 }), lit: skin(0x4f6414, 0.08),
+  deep: tint(S.fleshDark, 0x3a2024, { rough: 0.85 }), low: tint(S.flesh, 0x6e4044, { rough: 0.7 }),
+  rim: tint(S.flesh, 0xa06460, { rough: 0.4 }), lit: skin(0x6e8c1c, 0.25),
 };
-const TEAM = tint(S.chitinTeam, 0x9a6a80);
-const THIGH = tint(S.flesh, 0x4a3020, { rough: 0.42 });
-const SHELL = { base: tint(S.chitin, 0x3b2c22), rim: tint(S.chitinTeam, 0xb08a78, { rough: 0.45, team: 0.55 }) } as const;
+const TEAM = tint(S.chitinTeam, 0xc48a90);
+const THIGH = tint(S.flesh, 0x7a5236, { rough: 0.42 });
+const SHELL = { base: tint(S.chitin, 0x5e4636), rim: tint(S.chitinTeam, 0xd0a890, { rough: 0.45, team: 0.6 }) } as const;
 const SLIME = { strand: thin(0x8a9450, 0.1, 0.3), skin: thin(0x44521e, 0.05, 0.3) };
 
 /** Eggs in the tray: x, z, radius. The biggest ripen under the sac's right end. */

@@ -152,6 +152,16 @@ if (vFx.y < 0.0) {
 }
 `;
 
+/** `clipY` of a flyer: this and the height over which it catches the full light. */
+export const FLYER_LAYER = 2000;
+/** Flyers lie over each other in heaps: whatever is lower is a little darker, and every contour turns dark, so that each stands out from the next. */
+const FLYER_LOOK = /* glsl */`
+if (vFx.x > ${FLYER_LAYER - 500}.0) {
+  float layer = clamp((vWorld.y - vFx.x + ${FLYER_LAYER}.0) * 0.6 + 1.0, 0.0, 1.0);
+  outgoingLight *= mix(0.74, 1.06, layer) * (1.0 - 0.6 * smoothstep(0.55, 0.12, facing));
+}
+`;
+
 /** What a material is for: solid bodies, or the two steps in which glass is drawn. */
 export const enum Pass { Solid = 0, GlassDepth = 1, Glass = 2 }
 
@@ -234,7 +244,7 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
           totalEmissiveRadiance += vTeam.rgb * smoothstep(0.12, 0.0, edge) * mix(2.2, 0.12, smoothstep(0.35, 0.85, level));
         }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <opaque_fragment>', `${GLASS_LOOK}\n${options.fogOfWar ? 'outgoingLight *= fogOfWar(vWorld.xz);' : ''}\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `${FLYER_LOOK}\n${GLASS_LOOK}\n${options.fogOfWar ? 'outgoingLight *= fogOfWar(vWorld.xz);' : ''}\n#include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => `swarm-unit-${shading}${options.fogOfWar ? '-fog' : ''}`;
   return material;

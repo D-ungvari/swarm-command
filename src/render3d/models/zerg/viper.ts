@@ -138,7 +138,7 @@ export function viper(): Model {
     b.addSculpt('barb', spike([[0, TONGUE[1], z - 0.02], [x * 0.03, TONGUE[1] + y * 0.03, z + 0.035], [x * 0.045, TONGUE[1] + y * 0.045, z], [x * 0.05, TONGUE[1] + y * 0.05, z - 0.045]], 0.015, { around: 5, steps: 4 }));
   }
 
-  return b.build({ height: 0.6, radius: 0.78, hover: 2.6, muzzles: [{ part: 'head', at: [0, -0.21, 0.93] }] }, (p, s) => {
+  return b.build({ height: 0.6, radius: 0.78, hover: 3, muzzles: [{ part: 'head', at: [0, -0.21, 0.93] }] }, (p, s) => {
     const dying = smooth(s.death * 3);
     const fallen = Math.min(1, s.death * 1.15);
     // The air holds the wings up while it falls

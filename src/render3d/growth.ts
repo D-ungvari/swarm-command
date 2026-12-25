@@ -25,3 +25,9 @@ export const eggOpen = (build: number): number => smooth((build - 0.09) / 0.12);
 
 /** 0..1: the shell sinks and withers round what grows out of it. */
 export const eggWithered = (build: number): number => smooth((build - 0.33) / 0.62);
+
+/** 0..1: the body draws a caul out of the shell and over itself; before that the open egg shows it bare. */
+export const caulDrawn = (build: number): number => smooth((build - 0.36) / 0.2);
+
+/** 0..1: the caul over it tears. Until then nobody takes the structure for finished. */
+export const caulTorn = (build: number): number => smooth((build - 0.965) / 0.03);

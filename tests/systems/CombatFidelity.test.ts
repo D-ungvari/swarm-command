@@ -117,3 +117,18 @@ describe('Cloak', () => {
     expect(C.energy[banshee]).toBeCloseTo(35, 0);
   });
 });
+
+describe('Fungal Growth', () => {
+  it('shows whoever it holds and keeps them out of transports', () => {
+    const banshee = bench.unit(UnitType.Banshee, 20, 30);
+    const marine = bench.unit(UnitType.Marine, 22, 30);
+    const medivac = bench.unit(UnitType.Medivac, 23, 30);
+    C.cloaked[banshee] = 1;
+    C.fungalEnd[banshee] = C.fungalEnd[marine] = 3;
+    bench.run(1, { type: CommandType.LoadTransport, units: [medivac], data: marine });
+    expect(C.revealed[banshee]).toBe(1);
+    expect(C.loadedInto[marine]).toBe(0);
+    bench.run(2.5);
+    expect(C.revealed[banshee]).toBe(0);
+  });
+});

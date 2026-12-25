@@ -3,7 +3,7 @@ import {
   POSITION, HEALTH,
   posX, posY, faction, hpCurrent,
   cloaked, burrowed, revealed,
-  isDetector, detectionRange, atkLastTime, blowTarget, unitType,
+  isDetector, detectionRange, atkLastTime, blowTarget, unitType, fungalEnd,
 } from '../ecs/components';
 import { MINE_COOLDOWN, SCAN_RADIUS, TILE_SIZE, UnitType } from '../constants';
 import { Trait } from '../data/upgrades';
@@ -23,6 +23,9 @@ export function detectionSystem(world: World, gameTime = 0): void {
     revealed[eid] = unitType[eid] === UnitType.WidowMine && burrowed[eid] === 1 && blowTarget[eid] === 0 && atkLastTime[eid] > 0
       && gameTime - atkLastTime[eid] < MINE_COOLDOWN && !hasTrait(eid, Trait.DrillingClaws) ? 1 : 0;
   }
+
+  // Fungal Growth shows up whoever it holds
+  for (let eid = 1; eid < world.nextEid; eid++) if (fungalEnd[eid] > gameTime) revealed[eid] = 1;
 
   const scans = activeScans(world);
   if (scans.length > 0) {

@@ -1,6 +1,5 @@
 import type { TerrainField } from '../world/TerrainField';
 import { Decal, type GroundDecals } from './GroundDecals';
-import { Tint } from './HitFlash';
 import { Matter, type Substance } from './matter';
 import { Sprite, type Particles } from './Particles';
 import type { WeaponLook } from './weapons';
@@ -47,8 +46,8 @@ export class Bursts {
 
   get now(): number { return this.particles.now; }
 
-  /** `count` thinned by the density; the remainder is left to chance, so small numbers still show up now and then. */
-  some(count: number): number { return Math.floor(count * this.density + random()); }
+  /** `count` thinned by the density and by the room there is; the remainder is left to chance, so small numbers still show up now and then. */
+  some(count: number): number { return Math.floor(count * this.density * this.particles.room + random()); }
 
   groundAt(x: number, z: number): number { return this.field.heightAt(x, z) + 0.03; }
 
@@ -269,15 +268,14 @@ export class Bursts {
         break;
       case 'spore':
         // A small cloud that is gone at once: what stays is the stain
-        p.spawn(Sprite.Glow, { x, y, z, life: 0.12, size: 0.6, color: look.color, gain: 1.1 });
+        p.spawn(Sprite.Glow, { x, y, z, life: 0.17, size: 0.5 + power * 0.7, color: look.color, gain: 1.2 });
+        p.spawn(Sprite.Star, { x, y, z, life: 0.08, size: 0.4 + power * 0.6, color: look.color, gain: 1.4 });
         for (let i = this.some(3); i > 0; i--) p.spawn(Sprite.Smoke, { x, y, z, vx: spread(0.7), vy: spread(0.5), vz: spread(0.7), life: 0.22 + random() * 0.16, size: 0.12, endSize: 0.3, color: look.color, alpha: 0.4, additive: 0.2, drag: 2.4, spin: spread(1) });
         this.spray(look.color, x, y, z, dx, 0, dz, 3 + power * 4, 0.07, floor, 0.3);
         break;
       case 'crater':
         if (low) this.scorch(x, z, 0.4 + look.blast * 0.75, 12);
         break;
-      default:
-        if (look.tint === Tint.Acid && look.solid) p.spawn(Sprite.Glow, { x, y, z, life: 0.1, size: 0.34, color: look.color, gain: 0.9 });
     }
   }
 
@@ -337,7 +335,11 @@ export class Bursts {
   }
 
   /** A mark is a flat sheet, which a slope or the foot of a cliff would cut off in a straight line: there a big one is laid in patches. */
-  private mark(kind: Decal, x: number, z: number, radius: number, color: number, life: number): void {
+  private mark(kind: Decal, x: number, z: number, wide: number, color: number, long: number): void {
+    // Where many fall the pools would run together into a lake
+    const share = 0.45 + this.particles.room * 0.55;
+    const radius = wide * share;
+    const life = long * share;
     if (radius < 0.5 || this.lies(x, z, radius)) { this.lay(kind, x, z, radius, color, life); return; }
     const patch = Math.max(0.24, radius * 0.42);
     const level = this.field.heightAt(x, z);

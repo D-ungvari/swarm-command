@@ -2,6 +2,7 @@ import { Faction, UnitType } from '../../constants';
 import type { TerrainField } from '../world/TerrainField';
 import { flightTime, frontSpeed, volleyGap } from './attackTiming';
 import { Bursts, spread, type Point3 } from './Bursts';
+import { Crowd } from './Crowd';
 import type { GroundDecals } from './GroundDecals';
 import { Tint } from './HitFlash';
 import { Matter, type Substance } from './matter';
@@ -118,14 +119,24 @@ export class CombatEffects {
   private frame = 0;
   private readonly spare: Flight[] = [];
   readonly bursts: Bursts;
+  readonly crowd = new Crowd();
   private bodies: Bodies | null = null;
   private attackRate = 0;
+  /** Bodies that the glaive now landing has cut before, see `bite`. */
+  private hop = 0;
   private lastUpdate = 0;
   private readonly aim: Point3 = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly particles: Particles, decals: GroundDecals, private readonly field: TerrainField, private readonly quality = 1) {
     this.bursts = new Bursts(particles, decals, field);
     this.bursts.density = quality;
+  }
+
+  /** What `covers` so many square tiles at full size gets only the room that is left here. Set `particles.room` back to what this returns when done. */
+  private squeeze(x: number, z: number, covers: number): number {
+    const before = this.particles.room;
+    this.particles.room = this.crowd.enter(x, z, covers);
+    return before;
   }
 
   attach(bodies: Bodies): void { this.bodies = bodies; }
@@ -251,6 +262,7 @@ export class CombatEffects {
   /** The flash, smoke or spray of a weapon as it goes off; (ux, uy, uz) is the way of the shot. */
   muzzle(look: WeaponLook, x: number, y: number, z: number, ux: number, uy: number, uz: number, delay: number, index: number, slender = 1): void {
     const p = this.particles;
+    const before = this.squeeze(x, z, look.flash * look.flash * slender * (look.muzzle === 'cannon' ? 1.2 : 0.3));
     const size = look.flash * slender * (index === 0 ? 1 : 0.75) * (0.85 + random() * 0.3);
     switch (look.muzzle) {
       case 'star':
@@ -293,6 +305,7 @@ export class CombatEffects {
         break;
       case 'none':
     }
+    p.room = before;
   }
 
   private wisp(x: number, y: number, z: number, ux: number, uy: number, uz: number, size: number, delay: number): void {
@@ -321,6 +334,7 @@ export class CombatEffects {
     const uz = dz / away;
     const reach = wide ? Math.max(2.1, Math.min(away + 0.4, shot.range + shot.radius + 0.5)) : shot.range + shot.radius;
     const barrels = Math.max(1, shot.muzzleCount);
+    const before = this.squeeze(shot.x + ux * reach * 0.6, shot.z + uz * reach * 0.6, 2.2);
     // The front reaches the target with the damage
     const front = Math.max(frontSpeed(look.speed, reach), shot.due > 0 ? (away - bodies.radius[target] * 0.7) / shot.due : 0);
     for (let b = 0; b < Math.min(2, barrels); b++) {
@@ -358,6 +372,7 @@ export class CombatEffects {
       p.spawn(Sprite.Flame, { x, y: y + 0.1, z, vy: 0.7, life: 0.45 + random() * 0.4, delay: at, size: 0.2 + random() * 0.2, endSize: 0.1, color: 0xffa838, endColor: 0xa82006, gain: 1.5, additive: 0.7, spin: spread(1.5) });
       if (k % 3 === 0) p.spawn(Sprite.Smoke, { x, y: y + 0.3, z, vy: 0.9, life: 0.8, delay: at + 0.15, size: 0.2, endSize: 0.7, color: 0x2a2624, alpha: 0.22, additive: 0, spin: spread(1) });
     }
+    p.room = before;
     this.bursts.scorch(shot.x + ux * reach * 0.7, shot.z + uz * reach * 0.7, wide ? 0.8 : 0.5, 4);
     this.hitAlong(shot, ux, uz, reach, wide ? 0.75 : 0.25, front);
   }
@@ -698,6 +713,7 @@ export class CombatEffects {
     const distance = Math.max(0.05, Math.hypot(at.x - x, at.y - y, at.z - z));
     const f = this.flight(look, shot.attacker, target, x, y, z, at, launched, flight, shot.damage);
     f.rule = id;
+    f.hidden = shot.veiled;
     f.turned = look.path ? 0 : 1;
     // Away from the body, to the side on which its tube is
     const across = (f.tx - x) * (z - shot.z) - (f.tz - z) * (x - shot.x);
@@ -705,7 +721,17 @@ export class CombatEffects {
     f.hop = glaive ? index : 0;
     f.arc = f.hop > 0 ? 0.22 + distance * 0.12 : (look.arc ?? 0) * distance * (look.delivery === 'missile' ? 0.6 + random() * 0.8 : 1);
     this.ruled.set(id, f);
-    if (shot.veiled || f.hop > 0) return;
+    if (shot.veiled) return;
+    if (f.hop > 0) {
+      // Off the body it has cut and on to the next: a tongue of light shows which way, in front of whoever stands between
+      const reach = Math.min(1, 0.95 / distance);
+      const over = 0.45;
+      this.particles.spawn(Sprite.Tongue, {
+        x, y: y + over * 0.83, z: z + over * 0.56, toX: x + (f.tx + f.ox - x) * reach, toY: y + (f.ty + f.oy - y) * reach + over * 0.83, toZ: z + (f.tz + f.oz - z) * reach + over * 0.56,
+        life: 0.12, size: look.size * 0.85, color: look.color, gain: 0.75 * GLAIVE_SHRINKS ** f.hop,
+      });
+      return;
+    }
     this.muzzle(look, x, y, z, (f.tx + f.ox - x) / distance, (f.ty + f.oy - y) / distance, (f.tz + f.oz - z) / distance, 0, index, shot.slender);
     // These two are drawn by the graphics card from here to there
     const span = Math.max(0.03, flight);
@@ -727,12 +753,23 @@ export class CombatEffects {
     if (come !== f.come) { f.before = f.come; f.come = Math.max(f.come, Math.min(1, come)); }
     const { path } = f.look;
     if (path) f.turned = Math.max(0, Math.min(1, (this.now - f.start) / path.turns));
-    f.hidden = hidden;
     const t = f.before + (f.come - f.before) * alpha;
+    if (f.hidden && !hidden) this.appear(f, t);
+    f.hidden = hidden;
     if (!hidden) { this.fly(f, t); return; }
     this.place(f, t, f.turned);
     f.px = f.x; f.py = f.y; f.pz = f.z;
     f.threaded = t; f.bent = f.turned; f.trailed = 0;
+  }
+
+  /** A streak or beam out of the dark was not drawn at the gun: it begins where it comes into sight, for the rest of its way. */
+  private appear(f: Flight, t: number): void {
+    const { look } = f;
+    if (look.delivery !== 'streak' && look.delivery !== 'laser') return;
+    this.place(f, t, f.turned);
+    const left = Math.max(0.03, f.duration * (1 - t));
+    if (look.delivery === 'streak') this.streak(look, f.x, f.y, f.z, f.tx + f.ox, f.ty + f.oy, f.tz + f.oz, left, 0);
+    else this.beams(look, 0, f.x, f.y, f.z, f.tx + f.ox, f.ty + f.oy, f.tz + f.oz, left);
   }
 
   /** After the last shot of a frame: those that the rules no longer know have arrived. */
@@ -757,6 +794,7 @@ export class CombatEffects {
     const dt = Math.max(0, Math.min(0.25, now - this.lastUpdate));
     this.lastUpdate = now;
     this.attackRate *= Math.exp(-dt);
+    this.crowd.fade(dt);
     this.bursts.density = this.quality * Math.max(0.2, Math.min(1, BUSY / Math.max(1, this.attackRate)));
     const { bodies } = this;
     for (let i = this.flights.length - 1; i >= 0; i--) {
@@ -891,12 +929,13 @@ export class CombatEffects {
     const pieces = Math.min(8, Math.round(Math.hypot(f.x - f.px, f.y - f.py, f.z - f.pz) / piece));
     if (pieces === 0) return;
     const from = f.threaded;
+    const room = this.crowd.room(f.x, f.z);
     const { bent } = f;
     for (let i = 1; i <= pieces; i++) {
       this.place(f, from + ((t - from) * i) / pieces, bent + ((turned - bent) * i) / pieces);
       const o = p.draft();
       o.x = f.px; o.y = f.py; o.z = f.pz; o.toX = f.x; o.toY = f.y; o.toZ = f.z; o.life = missile ? 0.5 : 0.28; o.size = size * 0.6;
-      o.endSize = size * (missile ? 2.4 : 1.6); o.color = 0xa8a298; o.gain = 0.45; o.alpha = missile ? 0.34 : 0.24; o.additive = 0;
+      o.endSize = size * (missile ? 2.4 : 1.6); o.color = 0xa8a298; o.gain = 0.45; o.alpha = (missile ? 0.34 : 0.24) * room; o.additive = 0;
       // The older end of it is wider already
       o.delay = -(1 - i / pieces) * Math.min(0.05, (t - from) * f.duration);
       p.emit(Sprite.Beam);
@@ -947,17 +986,15 @@ export class CombatEffects {
       this.bursts.puff(0x9a8a70, x, floor + 0.08, z, 0.2, 0.42);
       return;
     }
-    if (f.look.delivery === 'glaive') {
-      const size = 0.52 * GLAIVE_SHRINKS ** f.hop;
-      p.spawn(Sprite.Cuts, { x, y: y + 0.2, z: z + 0.12, life: 0.14, size, endSize: size * 1.15, angle: f.seed * TAU, strokes: 2, color: 0xe4ff9a, gain: 1.2, alpha: 0.9 });
-    }
     const slope = f.arc > 0 ? -f.arc * 2 : 0;
+    this.hop = f.hop;
     this.land(f.look, f.attacker, f.target, x, y, z, x - f.fx, y - f.fy + slope, z - f.fz, f.damage);
   }
 
   /** The end of every shot and blow: what the weapon does there, what the body sheds, and the flash on it. */
   private land(look: WeaponLook, attacker: number, target: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, damage: number): void {
     const { bodies, bursts, particles: p } = this;
+    const before = this.squeeze(x, z, look.blast * look.blast * 3 + 0.06 + look.weight * (look.mark ? 0.7 : 0.3));
     const length = Math.max(0.01, Math.hypot(dx, dy, dz));
     const ux = dx / length;
     const uy = dy / length;
@@ -972,8 +1009,13 @@ export class CombatEffects {
     const at = this.aim;
     at.x = x; at.y = y; at.z = z;
     const organic = look.tint === Tint.Acid;
-    if (look.blast > 0) bursts.explosion(at, look.blast, organic || look.tint === Tint.Cold || look.mark === 'plasma' || look.mark === 'spore', look.color, ux, uz);
-    else if (look.delivery === 'streak' && !look.solid) {
+    if (look.delivery === 'glaive') this.bite(look, x, y, z, ux, uz, target > 0 && bodies ? bodies.radius[target] : 0.4);
+    else if (look.solid) {
+      // A needle has no fire: it splinters, and a wet flash says where
+      p.spawn(Sprite.Star, { x: x - ux * 0.05, y, z: z - uz * 0.05, life: 0.09, size: 0.34 + look.weight * 0.6, color: look.color, gain: 1.5 });
+      bursts.spray(look.color, x, y, z, ux, uy, uz, 2 + look.weight * 6, 0.05, bursts.groundAt(x, z), 0.2);
+    } else if (look.blast > 0) bursts.explosion(at, look.blast, organic || look.tint === Tint.Cold || look.mark === 'plasma' || look.mark === 'spore', look.color, ux, uz);
+    else if (look.delivery === 'streak') {
       p.spawn(Sprite.Star, { x: x - ux * 0.05, y, z: z - uz * 0.05, life: 0.07, size: 0.24 + look.weight * 0.55, color: look.color, gain: 1.9 });
     } else if (look.delivery === 'laser') {
       p.spawn(Sprite.Star, { x, y, z, life: 0.1, size: 0.6, color: look.color, gain: 2 });
@@ -983,7 +1025,7 @@ export class CombatEffects {
     }
     if (look.mark) bursts.strikeMark(look, x, y, z, ux, uz, look.weight);
     if (look.mark === 'spore' && bodies && target > 0) bursts.stain(look.color, x, y, z, bodies.velocityX[target], bodies.velocityZ[target], Math.min(0.42, bodies.radius[target] * 0.5));
-    if (!bodies) return;
+    if (!bodies) { p.room = before; return; }
     if (target > 0 && bodies.height[target] > 0) {
       const body = bodies.substance(target);
       // A small body gives way more easily than a big one
@@ -1001,6 +1043,18 @@ export class CombatEffects {
         bodies.struck(eid, damage * 0.4, look.tint, from.x, from.y, from.z);
       }
     }
+    p.room = before;
+  }
+
+  /** A glaive cuts through the body: two bright strokes across it, a flash of its own light and what it tears loose. Weaker from body to body, like its damage. */
+  private bite(look: WeaponLook, x: number, y: number, z: number, ux: number, uz: number, radius: number): void {
+    const { bursts, particles: p } = this;
+    const power = GLAIVE_SHRINKS ** this.hop;
+    const size = (0.42 + Math.min(0.4, radius * 0.4)) * power;
+    p.spawn(Sprite.Glow, { x, y, z, life: 0.15, size: size * 1.3, endSize: size * 0.6, color: look.color, gain: 0.7 * power });
+    p.spawn(Sprite.Star, { x, y, z, life: 0.08, size: size * 1.1, color: 0xf0ffc0, gain: 1.4 * power });
+    p.spawn(Sprite.Cuts, { x, y, z, life: 0.17, size, endSize: size * 1.2, angle: random() * TAU, strokes: 2, color: 0xe4ff9a, gain: 1.7, alpha: 1 });
+    bursts.spray(look.color, x, y, z, ux, 0, uz, 7 * power, 0.07, bursts.groundAt(x, z), 0.5);
   }
 
   // ---- The rest ----
@@ -1042,6 +1096,12 @@ export class CombatEffects {
   }
 
   unitDeath(x: number, y: number, z: number, size: number, faction: number, unitType: number, body: Substance | null = null): void {
+    const before = this.squeeze(x, z, unitType === UnitType.Baneling ? 4 : size * size * (faction === Faction.Terran ? 4 : 2));
+    this.dies(x, y, z, size, faction, unitType, body);
+    this.particles.room = before;
+  }
+
+  private dies(x: number, y: number, z: number, size: number, faction: number, unitType: number, body: Substance | null): void {
     const at = { x, y: y + size * 0.5, z };
     const onGround = y - this.field.heightAt(x, z) < 1;
     const terran = faction === Faction.Terran;

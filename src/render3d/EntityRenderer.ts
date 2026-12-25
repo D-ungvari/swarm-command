@@ -1,7 +1,7 @@
 import { CLIFF_JUMP } from '../data/cliffJump';
 import { castProgress, CastStage, inTransit, unfolding } from '../ecs/casting';
 import { jumping } from '../ecs/jumping';
-import { castAbility, castStage, castTarget, digState, draggedSince, draggedUntil, jammedUntil, jumpFromX, jumpFromY, jumpLength, jumpTime, jumpToX, jumpToY, zoneState } from '../ecs/components';
+import { castAbility, castStage, castTarget, digState, draggedSince, draggedUntil, jammedUntil, jumpFromX, jumpFromY, jumpLength, jumpTime, jumpToX, jumpToY, zoneState, zoneX, zoneY } from '../ecs/components';
 import { BILE_FLIGHT, faster } from '../data/castTimes';
 import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
@@ -189,6 +189,8 @@ const enum Attack { None, Started, Swinging }
 
 interface Corpse {
   model: Model; x: number; y: number; z: number; yaw: number; start: number; faction: number; seed: number; air: boolean; alt: number; stride: number;
+  /** Seconds in which it sinks: among many dead less, or they would lie in heaps between the living. */
+  sinks: number;
 }
 
 export interface FrameContext {
@@ -1125,6 +1127,8 @@ export class EntityRenderer implements Casters {
     if (travelling) desired = Math.atan2(vx, vz);
     else if (casting || ability !== 0) desired = this.castYaw(eid);
     else if (fighting && !TURRETED.has(type)) desired = targetYaw;
+    // Over its zone a Liberator looks at it before anybody walks in, or its first shot would leave the gun sideways
+    else if (zoneState[eid] > 0) desired = Math.atan2(zoneX[eid] / TILE_SIZE - x, zoneY[eid] / TILE_SIZE - z);
     else if (this.careFor[eid] > 0 && this.careUntil[eid] > ctx.time) desired = Math.atan2(this.x[this.careFor[eid]] - x, this.z[this.careFor[eid]] - z);
     else if (hasWork(eid, this.constructing[eid]) && workerTargetEid[eid] > 0) desired = Math.atan2(this.x[workerTargetEid[eid]] - x, this.z[workerTargetEid[eid]] - z);
     if (dt > 0) {
@@ -1751,7 +1755,7 @@ export class EntityRenderer implements Casters {
     if (this.corpses.length > 80) this.corpses.shift();
     this.corpses.push({
       model, x: this.x[eid], y, z: this.z[eid], yaw: this.yaw[eid], start: ctx.time - (type === UnitType.Baneling ? SKIN_TEARS : 0), faction: faction[eid], seed: this.state.seed,
-      air: isAir[eid] === 1, alt: this.alt[eid], stride: this.stride[eid],
+      air: isAir[eid] === 1, alt: this.alt[eid], stride: this.stride[eid], sinks: CORPSE_SINK_SECONDS * Math.max(0.5, this.effects.crowd.room(this.x[eid], this.z[eid])),
     });
   }
 
@@ -1805,7 +1809,7 @@ export class EntityRenderer implements Casters {
     const burst = unitModel(UnitType.Baneling);
     for (const c of this.corpses) {
       const age = ctx.time - c.start;
-      if (age > CORPSE_SECONDS + CORPSE_SINK_SECONDS || age < 0 || (age > SKIN_TEARS * 2 && c.model === burst)) continue;
+      if (age > CORPSE_SECONDS + c.sinks || age < 0 || (age > SKIN_TEARS * 2 && c.model === burst)) continue;
       this.corpses[kept++] = c;
       const s = this.resetState(ctx.time, 1);
       s.seed = c.seed;
@@ -1813,11 +1817,11 @@ export class EntityRenderer implements Casters {
       s.alt = c.alt;
       s.death = Math.min(1, age / CORPSE_SECONDS);
       const look = this.resetLook(c.faction);
-      const sink = Math.max(0, (age - CORPSE_SECONDS) / CORPSE_SINK_SECONDS);
+      const sink = Math.max(0, (age - CORPSE_SECONDS) / c.sinks);
       // They sink into the ground whole; only the last remains dissolve, since that shows as a pattern of dots
       look.fade = Math.max(0, sink - 0.75) * 4;
       // The dead darken, so that the living stand out
-      look.shimmer = -0.7 * Math.min(1, age / 0.45);
+      look.shimmer = -1 - Math.min(1, age / 0.35);
       const y = c.y - sink * sink * Math.max(0.35, c.model.meta.radius * 1.1);
       // Flyers tumble inside their own death pose; mark the crash. What has engines burns, whoever owned it, and flesh bursts
       if (c.air && age >= 0.8 && age - ctx.dt < 0.8) {

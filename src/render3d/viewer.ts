@@ -8,6 +8,7 @@
  *   duel    unit:11,unit:2: two units fight by the real rules with the real effects; see viewer/duel.ts
  *   spell   yamato,emp,... or all: spells by the real rules at the size of the game, one row each; tools/spell-sheet.mjs, viewer/spell.ts
  *   clip    unit:2*8,unit:11*16: two armies attack each other; tools/film-clip.mjs makes a video of it, see viewer/clip.ts
+ *   battle  bio | mech: 60 against 60 with their spells at the camera of the game, photographed by tools/battle-shot.mjs; see viewer/battle.ts
  *   match   0:21: a computer match, photographed at chosen moments by tools/match-shot.mjs; see viewer/match.ts
  *   tour    0: a map at the start of a match, photographed by tools/world-tour.mjs; see viewer/tour.ts
  *   frames  number of pictures in a strip or duel (default 10)
@@ -31,6 +32,7 @@ async function open(): Promise<void> {
   if (params.has('spell')) await import('./viewer/spell');
   else if (params.has('duel')) await import('./viewer/duel');
   else if (params.has('clip')) await import('./viewer/clip');
+  else if (params.has('battle')) await import('./viewer/battle');
   else if (params.has('tour')) await import('./viewer/tour');
   else if (params.has('match')) await import('./viewer/match');
   else await import('./viewer/models');

@@ -51,6 +51,8 @@ export interface MarkerInput {
 
 /** Pulses of a healing stream per second, as the emitter of the Medivac beats. */
 const HEAL_BEAT = 1.05;
+/** Square tiles of light that one stream adds in a second, see `Crowd`. */
+const HEAL_LIGHT = 1.4;
 const OWN = 0x35ff4a;
 const ENEMY = 0xff3a2a;
 const NEUTRAL = 0xffe14a;
@@ -226,21 +228,32 @@ export class WorldMarkers {
     const toY = entities.y[patient] + entities.height[patient] * 0.55;
     const toZ = entities.z[patient];
     const beat = Math.sin(((time * HEAL_BEAT + medivac * 0.37) % 1) * Math.PI) ** 2;
-    const line = (size: number, gain: number, alpha: number): void => { particles.spawn(Sprite.Beam, { x: muzzle.x, y: muzzle.y, z: muzzle.z, toX, toY, toZ, life: 0.025, size, color: 0x58e89a, gain, alpha }); };
-    line(0.13 + beat * 0.05, 0.22, 0.3);
-    line(0.028 + beat * 0.014, 0.75, 0.55 + beat * 0.3);
+    const { crowd } = this.view.effects;
+    // Several of them over one crowd would drown it in green light
+    const room = crowd.enter(toX, toZ, dt * HEAL_LIGHT);
+    const r = entities.radius[patient];
+    const o = particles.draft();
+    o.x = muzzle.x; o.y = muzzle.y; o.z = muzzle.z; o.toX = toX; o.toY = toY; o.toZ = toZ; o.color = 0x58e89a; o.angle = 0;
+    o.size = (0.13 + beat * 0.05) * room; o.gain = 0.22; o.alpha = 0.3 * room;
+    particles.show(Sprite.Beam);
+    o.size = 0.028 + beat * 0.014; o.gain = 0.75; o.alpha = 0.55 + beat * 0.3;
+    particles.show(Sprite.Beam);
+    o.color = 0x9affc8; o.gain = 0.9; o.alpha = room;
     for (let i = 0; i < 3; i++) {
       const u = (time * 1.5 + medivac * 0.37 + i / 3) % 1;
-      particles.spawn(Sprite.Glow, {
-        x: muzzle.x + (toX - muzzle.x) * u, y: muzzle.y + (toY - muzzle.y) * u, z: muzzle.z + (toZ - muzzle.z) * u, life: 0.025, size: 0.13 + 0.09 * Math.sin(u * Math.PI), color: 0x9affc8, gain: 0.9,
-      });
+      o.x = muzzle.x + (toX - muzzle.x) * u; o.y = muzzle.y + (toY - muzzle.y) * u; o.z = muzzle.z + (toZ - muzzle.z) * u;
+      o.size = (0.13 + 0.09 * Math.sin(u * Math.PI)) * (0.4 + room * 0.6);
+      particles.show(Sprite.Glow);
     }
-    const r = entities.radius[patient];
-    if (Math.random() < dt * 9) {
+    o.x = toX; o.y = entities.y[patient] + 0.05; o.z = toZ; o.size = r * 3; o.color = 0x3ad080; o.gain = 0.1 + beat * 0.08; o.alpha = room;
+    particles.show(Sprite.Pool);
+    if (Math.random() < dt * 9 * room) {
       const a = Math.random() * Math.PI * 2;
-      particles.spawn(Sprite.Glow, { x: toX + Math.cos(a) * r * 0.9, y: entities.y[patient] + 0.15, z: toZ + Math.sin(a) * r * 0.9, vy: 0.9, life: 0.75, size: 0.13, color: 0x7dffc0, gain: 1.2 });
+      const mote = particles.draft();
+      mote.x = toX + Math.cos(a) * r * 0.9; mote.y = entities.y[patient] + 0.15; mote.z = toZ + Math.sin(a) * r * 0.9; mote.vy = 0.9; mote.life = 0.75;
+      mote.size = 0.13; mote.color = 0x7dffc0; mote.gain = 1.2;
+      particles.emit(Sprite.Glow);
     }
-    particles.spawn(Sprite.Pool, { x: toX, y: entities.y[patient] + 0.05, z: toZ, life: 0.025, size: r * 3, color: 0x3ad080, gain: 0.1 + beat * 0.08 });
   }
 
   /**

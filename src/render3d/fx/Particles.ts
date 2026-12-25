@@ -38,6 +38,9 @@ export const enum Sprite {
   Shell = 18,
 }
 
+/** What covers a body when there is much of it. The rest is small, or a sign of its own such as a shot or a cut. */
+const COVERS = 1 << Sprite.Glow | 1 << Sprite.Smoke | 1 << Sprite.Ring | 1 << Sprite.Flame | 1 << Sprite.Star | 1 << Sprite.Pool | 1 << Sprite.Shell | 1 << Sprite.Tongue;
+
 const isRibbon = (sprite: Sprite): boolean => sprite === Sprite.Beam || (sprite >= Sprite.Lightning && sprite <= Sprite.Thorn);
 
 export interface ParticleOptions {
@@ -148,6 +151,8 @@ export class Particles {
   private moments = 0;
   private lastMoments = 0;
   private time = 0;
+  /** Share of its size that whatever covers bodies gets where a battle is dense, see `Crowd`. Whoever sets it sets it back to 1. */
+  room = 1;
   private readonly clock: IUniform<number> = { value: 0 };
   private readonly geometry: InstancedBufferGeometry;
 
@@ -476,6 +481,15 @@ export class Particles {
       forceX = d.spin < 0 ? -1 : 1;
       forceY = d.span;
     } else if (sprite === Sprite.Cuts) forceX = d.strokes;
+    let { size, alpha } = d;
+    let endSize = Number.isNaN(d.endSize) ? size : d.endSize;
+    if (this.room < 1 && (COVERS >> sprite & 1) === 1) {
+      const { room } = this;
+      size *= room;
+      endSize *= room;
+      life *= 0.4 + room * 0.6;
+      alpha *= 0.55 + room * 0.45;
+    }
     this.deaths[i] = birth + life;
     const ribbon = isRibbon(sprite);
     const a = linear(d.color);
@@ -483,9 +497,9 @@ export class Particles {
     const { gain } = d;
     aStart[k] = d.x; aStart[k + 1] = d.y; aStart[k + 2] = d.z; aStart[k + 3] = birth;
     aMotion[k] = ribbon ? d.toX : d.vx; aMotion[k + 1] = ribbon ? d.toY : d.vy; aMotion[k + 2] = ribbon ? d.toZ : d.vz; aMotion[k + 3] = life;
-    aColorA[k] = a.r * gain; aColorA[k + 1] = a.g * gain; aColorA[k + 2] = a.b * gain; aColorA[k + 3] = d.alpha;
+    aColorA[k] = a.r * gain; aColorA[k + 1] = a.g * gain; aColorA[k + 2] = a.b * gain; aColorA[k + 3] = alpha;
     aColorB[k] = b.r * gain; aColorB[k + 1] = b.g * gain; aColorB[k + 2] = b.b * gain; aColorB[k + 3] = d.floor;
-    aShape[k] = d.size; aShape[k + 1] = Number.isNaN(d.endSize) ? d.size : d.endSize; aShape[k + 2] = sprite; aShape[k + 3] = Number.isNaN(d.angle) ? Math.random() * 6.283 : d.angle;
+    aShape[k] = size; aShape[k + 1] = endSize; aShape[k + 2] = sprite; aShape[k + 3] = Number.isNaN(d.angle) ? Math.random() * 6.283 : d.angle;
     aForce[k] = forceX; aForce[k + 1] = forceY; aForce[k + 2] = d.spin; aForce[k + 3] = d.additive;
   }
 

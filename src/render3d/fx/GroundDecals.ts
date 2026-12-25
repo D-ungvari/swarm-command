@@ -17,7 +17,7 @@ export const enum Decal {
   Splat = 3,
   /** Expanding order marker with arrows. */
   Order = 4,
-  /** Filled disc with rotating dashes, for ability areas. */
+  /** Filled disc with rotating dashes, for ability areas. `param` 1 takes most of the filling out, for one that lies over units. */
   Area = 5,
   /** Square tile for building placement. */
   Tile = 6,
@@ -83,7 +83,7 @@ export class GroundDecals {
           vec4 view = viewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * view;
           // Between its corners the ground may still rise above a large one: tested as if it were a little nearer
-          vec4 nearer = projectionMatrix * vec4(view.xy, view.z + min(0.12, aPlace.w * 0.05), 1.0);
+          vec4 nearer = projectionMatrix * vec4(view.xy, view.z + max(aKind.z, min(0.12, aPlace.w * 0.05)), 1.0);
           gl_Position.z = nearer.z / nearer.w * gl_Position.w;
         }`,
       fragmentShader: /* glsl */`
@@ -150,7 +150,7 @@ export class GroundDecals {
           } else if (vKind < 5.5) {
             float edge = smoothstep(0.03 + px, 0.03 - px, abs(r - 0.96));
             float dash = step(0.35, fract(atan(vQ.y, vQ.x) * 3.8197 + uClock * 0.35));
-            a = step(r, 0.97) * (0.1 + 0.12 * smoothstep(0.4, 0.97, r)) + edge * (0.35 + 0.65 * dash);
+            a = step(r, 0.97) * (0.1 + 0.12 * smoothstep(0.4, 0.97, r)) * (1.0 - 0.6 * vParam) + edge * (0.35 + 0.65 * dash);
           } else if (vKind < 6.5) {
             vec2 e = 1.0 - abs(vQ); float border = min(e.x, e.y);
             a = 0.3 + smoothstep(0.1, 0.04, border) * 0.5;
@@ -204,14 +204,14 @@ export class GroundDecals {
 
   begin(time: number): void { this.count = 0; this.clock.value = time; }
 
-  /** Position and radius in tiles. */
-  add(kind: Decal, x: number, z: number, radius: number, color: number, alpha = 1, param = 0): void {
+  /** Position and radius in tiles. `over`: shows through whatever stands on it up to this height, for signs that an army must not hide. */
+  add(kind: Decal, x: number, z: number, radius: number, color: number, alpha = 1, param = 0, over = 0): void {
     if (this.count >= this.capacity) return;
     const i = this.count++ * 4;
     const p = this.place.array as Float32Array;
     p[i] = x; p[i + 2] = z; p[i + 3] = radius;
     const t = this.kind.array as Float32Array;
-    t[i] = kind; t[i + 1] = param;
+    t[i] = kind; t[i + 1] = param; t[i + 2] = over;
     let c = this.cache.get(color);
     if (!c) { c = new Color(color); this.cache.set(color, c); }
     const k = this.color.array as Float32Array;
@@ -225,6 +225,7 @@ export class GroundDecals {
     const place = this.place.array;
     place[i] = x; place[i + 2] = z; place[i + 3] = radius;
     this.kind.array[i] = Decal.Contact;
+    this.kind.array[i + 2] = 0;
     this.color.array[i + 3] = alpha;
   }
 

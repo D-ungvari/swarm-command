@@ -8,6 +8,7 @@ import type { CombatEffects } from '../../src/render3d/fx/CombatEffects';
 import { Decal, type GroundDecals } from '../../src/render3d/fx/GroundDecals';
 import type { GroundLines } from '../../src/render3d/fx/GroundLines';
 import { Draft, type Particles } from '../../src/render3d/fx/Particles';
+import { Crowd } from '../../src/render3d/fx/Crowd';
 import { type Casters, Spells } from '../../src/render3d/fx/Spells';
 import type { TerrainField } from '../../src/render3d/world/TerrainField';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
@@ -42,7 +43,7 @@ beforeEach(() => {
   const bursts = { density: 1, some: (n: number) => n, groundAt: () => 0, sparks: vi.fn(), explosion: vi.fn(), spray: vi.fn(), strikeMark: vi.fn(), scorch: vi.fn(), dust: vi.fn(), fumes: vi.fn(), chips: vi.fn() };
   spells = new Spells(
     particles as unknown as Particles, decals as unknown as GroundDecals, { circle: vi.fn() } as unknown as GroundLines, { heightAt: () => 0 } as unknown as TerrainField,
-    { bursts, strike, muzzle: vi.fn(), gather: vi.fn(), warp: vi.fn() } as unknown as CombatEffects, bodies as unknown as Casters,
+    { bursts, crowd: new Crowd(), strike, muzzle: vi.fn(), gather: vi.fn(), warp: vi.fn() } as unknown as CombatEffects, bodies as unknown as Casters,
   );
 });
 afterEach(() => { for (let eid = 1; eid < world.nextEid; eid++) resetComponents(eid); });

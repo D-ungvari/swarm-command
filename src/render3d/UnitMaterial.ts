@@ -188,7 +188,11 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         // A stir in the air hides nothing behind it
         if (uPass == 1.0 && vFx.y < -1.5) discard;
         readSurface();
-        diffuseColor.rgb = vFx.w > 1.5 ? vec3(0.0) : surface.paint * (1.0 + min(vFx.w, 0.0));`)
+        // The dead lose their colours with their light, so that no body passes for one of the living; an EMP only puts the lights out
+        float dead = vFx.w > -1.0 ? 0.0 : min(1.0, -1.0 - vFx.w);
+        float dim = vFx.w > -1.0 ? min(vFx.w, 0.0) : -0.74 * dead;
+        vec3 paint = mix(surface.paint, vec3(1.0, 0.92, 0.84) * dot(surface.paint, vec3(0.3, 0.59, 0.11)), dead * 0.82);
+        diffuseColor.rgb = vFx.w > 1.5 ? vec3(0.0) : paint * (1.0 + dim);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(surface.rough, 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = clamp(surface.metal, 0.0, 1.0);')
       .replace('#include <normal_fragment_maps>', /* glsl */`
@@ -205,8 +209,8 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
       .replace('#include <emissivemap_fragment>', /* glsl */`
         float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
         float rim = pow(1.0 - facing, 3.0);
-        totalEmissiveRadiance = surfaceGlow(facing) * max(0.0, 1.0 + min(vFx.w, 0.0) * 1.25);
-        totalEmissiveRadiance += vTeam.rgb * rim * 0.1 * surface.light;
+        totalEmissiveRadiance = surfaceGlow(facing) * max(0.0, 1.0 + dim * 1.35);
+        totalEmissiveRadiance += vTeam.rgb * rim * 0.1 * surface.light * (1.0 - dead);
         // Hit flash, coloured by the weapon: plain, hot, acid, cold
         if (vRestN.w > 0.003) {
           vec3 hitColor = vTeam.w < 1.0 ? vec3(1.0, 0.8, 0.62) : vTeam.w < 2.0 ? vec3(1.0, 0.45, 0.14) : vTeam.w < 3.0 ? vec3(0.5, 1.0, 0.16) : vec3(0.42, 0.72, 1.0);

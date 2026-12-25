@@ -6,11 +6,13 @@ import { Draft, type Particles } from '../../src/render3d/fx/Particles';
 import { weaponLook } from '../../src/render3d/fx/weapons';
 import type { TerrainField } from '../../src/render3d/world/TerrainField';
 
-interface Stage { effects: CombatEffects; particles: { now: number }; struck: Array<[target: number, at: number]> }
+interface Spawned { x: number; life: number }
+interface Stage { effects: CombatEffects; particles: { now: number }; spawned: Spawned[]; struck: Array<[target: number, at: number]> }
 
 function stage(): Stage {
   const sheet = new Draft();
-  const particles = { now: 1, spawn: vi.fn(() => 0), respawn: vi.fn(), still: vi.fn(), link: vi.fn(), sheet, draft: () => sheet.reset(), emit: vi.fn(() => 0), move: vi.fn(), show: vi.fn() };
+  const spawned: Spawned[] = [];
+  const particles = { now: 1, spawn: (_sprite: number, made: Spawned) => spawned.push(made), respawn: vi.fn(), still: vi.fn(), link: vi.fn(), sheet, draft: () => sheet.reset(), emit: vi.fn(() => 0), move: vi.fn(), show: vi.fn() };
   const struck: Array<[target: number, at: number]> = [];
   const xs = [0, 0, 3, 4.2, 5.4];
   const bodies = {
@@ -24,7 +26,7 @@ function stage(): Stage {
   const effects = new CombatEffects(particles as unknown as Particles, { add: vi.fn() } as unknown as GroundDecals, { heightAt: () => 0 } as unknown as TerrainField);
   effects.attach(bodies as unknown as Bodies);
   effects.update();
-  return { effects, particles, struck };
+  return { effects, particles, spawned, struck };
 }
 
 it('lets a glaive go from body to body, each blow at the end of its own flight', () => {
@@ -75,4 +77,23 @@ it('does not land a shot that arrives in the fog, and flies on to the spot when 
   effects.settle();
   expect(struck).toEqual([]);
   expect(effects.knows(2)).toBe(false);
+});
+
+it('shows a streak out of the fog from where it comes into sight', () => {
+  const { effects, particles, spawned } = stage();
+  const shot: AttackShot = {
+    look: weaponLook(UnitType.Hydralisk, 0, false), attacker: 1, target: 2, muzzles: new Float32Array([0, 1, 0]), muzzleCount: 1, count: 0, veiled: true, airborne: false, due: 0, damage: 12, range: 5,
+    x: 0, y: 1, z: 0, radius: 0.4, slender: 1,
+  };
+  effects.fire(1, shot, 0, particles.now, 0.3, 3, 0);
+  effects.guide(1, 2, 3, 0, 0.2, 1, true);
+  expect(spawned).toEqual([]);
+  effects.guide(1, 2, 3, 0, 0.5, 1, false);
+  const drawn = spawned.length;
+  expect(drawn).toBeGreaterThan(0);
+  expect(spawned[0].x).toBeGreaterThan(0.5);
+  expect(spawned[0].life).toBeCloseTo(0.15);
+  // Once only
+  effects.guide(1, 2, 3, 0, 0.7, 1, false);
+  expect(spawned.length).toBe(drawn);
 });

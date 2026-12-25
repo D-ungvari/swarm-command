@@ -129,7 +129,7 @@ export class Ruins {
       const look = dress(r.faction);
       if (r.clip > 0) look.clipY = r.y + r.clip;
       // Its lights go out and it chars while it burns
-      look.shimmer = (r.stuff === Stuff.Growth ? -0.8 : -0.9) * smooth(u * 1.4);
+      look.shimmer = -1 - smooth(u * 1.4);
       const gone = Math.max(0, (age - r.fall) / (GONE - r.fall));
       look.fade = smooth((gone - 0.2) / 0.8);
       // What the pose leaves standing breaks through into the cellar

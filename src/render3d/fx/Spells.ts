@@ -100,6 +100,8 @@ const SPILL: Partial<Record<number, number>> = {
   [CommandType.NeuralParasite]: 0x40ffd0, [CommandType.Transfuse]: 0xa8e83a,
 };
 
+/** Signs on the ground that an army standing on them must not hide show through bodies of this height, in tiles. */
+const OVER_UNITS = 2.2;
 const clamp01 = (u: number): number => Math.max(0, Math.min(1, u));
 const smooth = (u: number): number => { const v = clamp01(u); return v * v * (3 - 2 * v); };
 
@@ -554,8 +556,10 @@ export class Spells {
     const x = flight.toX * TILE;
     const z = flight.toY * TILE;
     const left = clamp01((flight.at - this.time) / 1.6);
-    this.decals.add(Decal.Area, x, z, radius, color, 0.9);
-    this.lines.circle(x, z, radius * (1 + left * 1.3), color, 0.75 * (1 - left * 0.7), 0.06);
+    this.decals.add(Decal.Area, x, z, radius, color, 0.9, 1, OVER_UNITS);
+    // Whoever stands there has to see it: smoke and flashes keep small
+    this.effects.crowd.claim(x, z);
+    this.decals.add(Decal.Selection, x, z, radius * (1 + left * 1.3), color, 0.9 * (1 - left * 0.6), 0, OVER_UNITS);
   }
 
   // ---- Where they land ----
@@ -687,6 +691,7 @@ export class Spells {
     for (let i = 0; i < webs.length; i += 3) {
       const age = time - webs[i + 2];
       if (age < 0 || age > WEB_STAYS + 0.8) continue;
+      if (age < WEB_STAYS) this.effects.crowd.claim(webs[i], webs[i + 1]);
       decals.add(Decal.Web, webs[i], webs[i + 1], FUNGAL_RADIUS * 1.06, 0xe4dca8, Math.min(1, (WEB_STAYS + 0.8 - age) / 0.8), i + Math.min(0.998, 0.2 + age * 3.4));
     }
     const clouds = activeClouds(world);
@@ -700,6 +705,7 @@ export class Spells {
       const left = cloud.end - time;
       const there = smooth(age / 0.3) * smooth(left / 0.6);
       decals.add(Decal.Cloud, x, z, (BLINDING_CLOUD_RADIUS / CLOUD_RIM) * (0.55 + 0.45 * smooth(age / 0.35)), 0x3c3050, there, (cloud.start * 0.37) % 1);
+      if (left > 0) this.effects.crowd.claim(x, z);
       if (left > 0.7 && this.often(26)) this.billow(x, z);
     }
     this.lastCloud = newest;
@@ -1164,9 +1170,10 @@ export class Spells {
     const x = bodies.x[eid];
     const z = bodies.z[eid];
     const r = bodies.radius[eid];
-    const alpha = Math.min(1, left / 0.8) * 0.75;
-    if (isAir[eid] === 1) this.lines.circle(x, z, r * 1.05, 0xff5a30, alpha, 0.06, 0.4, bodies.y[eid] - 0.15);
-    else this.decals.add(Decal.Hover, x, z, r * 1.2 + 0.06, 0xff5a30, alpha);
+    // Quieter than the mark of a bile: it lasts long, and there is nothing to run from
+    const alpha = Math.min(1, left / 0.8) * 0.42;
+    if (isAir[eid] === 1) this.lines.circle(x, z, r * 1.05, 0xd84030, alpha, 0.06, 0.4, bodies.y[eid] - 0.15);
+    else this.decals.add(Decal.Hover, x, z, r * 1.2 + 0.06, 0xd84030, alpha);
     if (!this.often(2.2)) return;
     const y = this.middle(eid);
     const a = random() * TAU;

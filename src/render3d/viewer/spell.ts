@@ -1,7 +1,8 @@
 import type { BufferAttribute, InstancedBufferAttribute } from 'three';
 import { BuildingType, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, TileType, UnitType, UpgradeType } from '../../constants';
-import { atkDamage, atkLastTime, burrowed, thorMode, cloaked, commandMode, energy, hpCurrent, hpMax, injectTimer, larvaCount, moveSpeed, posX, posY, resetComponents, targetEntity, tumorReadyAt, vanished } from '../../ecs/components';
+import { atkDamage, atkLastTime, burrowed, thorMode, cloaked, commandMode, energy, hpCurrent, hpMax, injectTimer, jumpFromX, jumpFromY, jumpToX, jumpToY, larvaCount, posX, posY, resetComponents, targetEntity, tumorReadyAt, vanished, zoneState } from '../../ecs/components';
 import { disposeEntity } from '../../ecs/EntityLifecycle';
+import { jumping } from '../../ecs/jumping';
 import { createWorld } from '../../ecs/world';
 import type { CameraView } from '../../input/CameraView';
 import { CommandType } from '../../input/CommandQueue';
@@ -12,9 +13,11 @@ import { SimulationEventQueue } from '../../simulation/SimulationEvents';
 import { Simulation } from '../../simulation/Simulation';
 import { Spawner } from '../../simulation/Spawner';
 import { beginCast, breakOff } from '../../systems/CastSystem';
+import { board } from '../../systems/CargoSystem';
+import { FOG_EXPLORED, FOG_VISIBLE, fogGrid } from '../../systems/FogSystem';
 import { toggleSiegeMode } from '../../systems/CommandSystem';
 import { plantTumor } from '../../systems/CreepTumorSystem';
-import { dropAutoTurret, spawnLocusts } from '../../systems/SpecialistSystem';
+import { deployZone, dropAutoTurret, spawnLocusts, Zone } from '../../systems/SpecialistSystem';
 import type { PlayerResources } from '../../types';
 import { seedRng } from '../../utils/SeededRng';
 import { modelPool } from '../modelPool';
@@ -68,8 +71,14 @@ interface Scene {
   payload?: boolean;
   /** No spell: structures that are left with these shares of their health at a blow; times count from there. */
   bleed?: readonly number[];
-  /** No spell: they are led east over the nearest cliff, for the rules send nobody that way yet. */
+  /** No spell: they are sent east over the nearest cliff; times count from the jump. */
   cliff?: boolean;
+  /** Of a duel: the first fires out of the last, a Bunker. */
+  within?: boolean;
+  /** Of a duel: a Liberator over its zone, which covers the target. */
+  zone?: boolean;
+  /** Of a duel: the half of the picture that the player cannot see, everything else is in sight. */
+  dark?: 'east' | 'west';
 }
 const B = (type: BuildingType): number => -type;
 const marines = (x: number, z: number): Actor[] => [[0, 0], [0.9, 0.5], [0.8, -0.7], [-0.7, 0.7], [-0.6, -0.8]].map(([dx, dz]) => [UnitType.Marine, Terran, x + dx, z + dz] as const);
@@ -124,6 +133,13 @@ const SCENES: Record<string, Scene> = {
   seed: { title: 'Creep seed', ability: CommandType.PlantTumor, actors: [[B(BuildingType.CreepTumor), Zerg, -3, 0]], spot: [3, 0.6], times: [0.06, 0.25, 0.5, 0.75, 0.98, 1.08, 1.25, 2.4] },
   turret: { title: 'Auto-Turret', ability: CommandType.AutoTurret, actors: [[UnitType.Raven, Terran, -1.2, 0.8]], spot: [0.8, 0.8], times: [0.03, 0.06, 0.09, 0.12, 0.16, 0.3, 0.5, 0.8] },
   locusts: { title: 'Locusts', ability: CommandType.SpawnLocusts, actors: [[UnitType.SwarmHost, Zerg, -1.6, 0.4]], spot: [5, 0.4], times: [0.2, 0.4, 0.7, 0.95, 1.1, 1.4, 1.7, 2] },
+  bunker: { title: 'Marauder in a Bunker', ability: CommandType.Move, duel: true, within: true, actors: [[UnitType.Marauder, Terran, -2.6, 1.6], [UnitType.Roach, Zerg, 2.4, 0], [B(BuildingType.Bunker), Terran, -2.6, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  zoneGun: { title: 'Liberator, zone', ability: CommandType.Move, duel: true, zone: true, actors: [[UnitType.Liberator, Terran, -3.2, 1.2], [UnitType.Roach, Zerg, 2.2, 0.2]], times: [0.02, 0.05, 0.08, 0.12, 0.17, 0.24, 0.4, 0.8] },
+  ravager: { title: 'Ravager', ability: CommandType.Move, duel: true, actors: [[UnitType.Ravager, Zerg, -2.4, 0.2], [UnitType.Marauder, Terran, 2.2, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  locust: { title: 'Locust', ability: CommandType.Move, duel: true, actors: [[UnitType.Locust, Zerg, -1.2, 0.2], [UnitType.Marauder, Terran, 1.4, 0]], times: [0.03, 0.07, 0.11, 0.15, 0.2, 0.27, 0.36, 0.5] },
+  fogOut: { title: 'Into the fog', ability: CommandType.Move, duel: true, dark: 'east', actors: [[UnitType.Viking, Terran, -3, 1], [UnitType.Corruptor, Zerg, 2.6, 1.4]], times: [0.05, 0.12, 0.2, 0.28, 0.36, 0.45, 0.55, 0.8] },
+  fogIn: { title: 'Out of the fog', ability: CommandType.Move, duel: true, dark: 'east', actors: [[UnitType.Hydralisk, Zerg, 2.4, 0.2], [UnitType.Marauder, Terran, -2, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  fogInAir: { title: 'Out of the fog', ability: CommandType.Move, duel: true, dark: 'east', actors: [[B(BuildingType.SporeCrawler), Zerg, 3, 0], [UnitType.Viking, Terran, -2.6, 1.4]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
   pistols: { title: 'P-45 pistols', ability: CommandType.Move, duel: true, actors: [[UnitType.Reaper, Terran, -2, 0.4], [UnitType.Roach, Zerg, 1.6, 0.2]], times: [0.01, 0.03, 0.05, 0.08, 0.11, 0.15, 0.2, 0.3] },
   siege: { title: 'Siege and back', ability: CommandType.SiegeToggle, actors: [[UnitType.SiegeTank, Terran, 0, 0.2]], broken: 3.4, times: [0.3, 0.8, 1.3, 1.9, 2.4, 2.8, 3.8, 4.6, 5.4, 6.2] },
   cliff: { title: 'Over the cliff', ability: CommandType.Move, cliff: true, actors: [[UnitType.Reaper, Terran, -2.4, 0], [UnitType.Reaper, Terran, -3.4, 0.8]], times: [0.3, 0.45, 0.6, 0.7, 0.8, 0.9, 1.05, 1.3] },
@@ -186,21 +202,23 @@ view.stage.render = (ms) => {
   drawStage(ms);
 };
 
-/** Units that go straight on, whatever is in their way. */
-const led = new Map<number, { x: number; y: number }>();
+let dark: Scene['dark'];
+function veil(): void {
+  for (let i = 0; i < fogGrid.length; i++) fogGrid[i] = (i % map.cols > col) === (dark === 'east') ? FOG_EXPLORED : FOG_VISIBLE;
+}
 
 function step(kept: boolean): void {
   view.entities.capturePositions(world);
   time += STEP;
   const spawnUnit = (type: number, owner: number, x: number, y: number): number => spawner.spawnUnitAt(type, owner, x, y);
   simulation.step({
-    dt: STEP, gameTime: time, commands: [], viewport: {} as CameraView, playerFaction: Terran, fogEnabled: false,
+    dt: STEP, gameTime: time, commands: [], viewport: {} as CameraView, playerFaction: Terran, fogEnabled: dark !== undefined, fogViewer: Terran,
     spawnUnit, spawnProducedUnit: spawnUnit, clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
   });
-  for (const [eid, at] of led) { at.x += moveSpeed[eid] * STEP; posX[eid] = at.x; posY[eid] = at.y; }
+  if (dark) veil();
   (simulation.events as SimulationEventQueue).drain();
   keep = kept;
-  view.render({ world, playerFaction: Terran, time, alpha: 1, dt: STEP, fogEnabled: false }, 16);
+  view.render({ world, playerFaction: Terran, time, alpha: 1, dt: STEP, fogEnabled: dark !== undefined }, 16);
 }
 
 const made: ReadonlySet<number> = new Set([CommandType.PlantTumor, CommandType.AutoTurret, CommandType.SpawnLocusts]);
@@ -245,16 +263,27 @@ scenes.forEach((scene, line) => {
   });
   const [caster, target = 0] = cast;
   if (scene.hurt) hpCurrent[target] = hpMax[target] - scene.hurt;
+  dark = scene.dark;
   if (scene.base) spawner.sendWorkersToMine(scene.actors[0][1]);
   else for (let i = 0; i < 40; i++) step(false);
   if (scene.payload) thorMode[caster] = 1;
+  if (scene.within && !board(world, cast[cast.length - 1], caster)) throw new Error('The Bunker takes nobody in');
+  if (scene.zone) {
+    deployZone(world, caster, posX[target], posY[target], time);
+    for (let i = 0; i < 400 && zoneState[caster] !== Zone.Active; i++) step(false);
+  }
   if (scene.duel) {
     for (const eid of cast.slice(1)) atkDamage[eid] = 0;
     hpCurrent[target] = hpMax[target] = 200;
     if (scene.actors[0][0] === UnitType.WidowMine) burrowed[caster] = 1;
-    else { commandMode[caster] = CommandMode.AttackTarget; targetEntity[caster] = target; }
+    else if (!scene.within && !scene.zone) { commandMode[caster] = CommandMode.AttackTarget; targetEntity[caster] = target; }
     const before = atkLastTime[caster];
     for (let i = 0; i < 240 && atkLastTime[caster] === before; i++) step(false);
+  }
+  if (scene.cliff) {
+    for (const eid of cast) { commandMode[eid] = CommandMode.Move; sendTo(eid, posX[eid] + 9 * TILE_SIZE, posY[eid], map); }
+    for (let i = 0; i < 400 && !jumping(caster); i++) step(false);
+    view.camera.snapTo((jumpFromX[caster] + jumpToX[caster]) / 2, (jumpFromY[caster] + jumpToY[caster]) / 2);
   }
   const start = time;
   const [x, y] = scene.spot ? place(...scene.spot) : [posX[target], posY[target]];
@@ -264,7 +293,6 @@ scenes.forEach((scene, line) => {
   let ripens = scene.ripens ? 1.8 : Infinity;
   let leaves = scene.leave ?? Infinity;
   if (scene.back) send(9);
-  else if (scene.cliff) for (const eid of cast) led.set(eid, { x: posX[eid], y: posY[eid] });
   else if (scene.ability === CommandType.PlantTumor) {
     map.creepMap.fill(1);
     tumorReadyAt[caster] = 0.01;
@@ -273,7 +301,7 @@ scenes.forEach((scene, line) => {
   } else if (scene.ability === CommandType.AutoTurret) dropAutoTurret(world, caster, x, y, map, time);
   else if (scene.ability === CommandType.SpawnLocusts) spawnLocusts(world, caster, x, y, time);
   else if (scene.ability === CommandType.SiegeToggle) toggleSiegeMode(world, [caster], time);
-  else if (!scene.base && !scene.hide && !scene.duel && !scene.bleed) beginCast(world, caster, scene.ability, scene.spot ? 0 : target, x, y, time + STEP);
+  else if (!scene.base && !scene.hide && !scene.duel && !scene.bleed && !scene.cliff) beginCast(world, caster, scene.ability, scene.spot ? 0 : target, x, y, time + STEP);
   scene.bleed?.forEach((share, i) => { hpCurrent[cast[i]] = hpMax[cast[i]] * share; });
   let broken = scene.broken ?? Infinity;
   let turned = scene.back ?? Infinity;
@@ -293,7 +321,7 @@ scenes.forEach((scene, line) => {
   });
   if (scene.base) for (let eid = 1; eid < world.nextEid; eid++) { if (world.generation[eid] > 0) disposeEntity(world, eid); }
   for (const eid of cast) if (world.generation[eid] > 0) disposeEntity(world, eid);
-  led.clear();
+  dark = undefined;
   // And whatever they have made
   for (let eid = 1; eid < world.nextEid; eid++) if (made.has(scene.ability) && world.generation[eid] > 0 && hpCurrent[eid] > 0) disposeEntity(world, eid);
   if (scene.base || scene.cliff) view.camera.snapTo(middle.x, middle.y - (0.9 / Math.sin(GAME_PITCH)) * TILE_SIZE);

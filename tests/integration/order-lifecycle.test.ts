@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addBuildingComponents, addResourceComponents, builderEid, buildProgress, buildState,
-  cargoCount, faction, neuralStunEndTime, posX, resourceRemaining, workerBaseX, workerBaseY,
+  cargoCount, faction, neuralTarget, posX, resourceRemaining, workerBaseX, workerBaseY,
   workerCarrying, workerCountOnResource, workerMineTimer, workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { BuildState, CommandMode, WorkerState } from '../../src/constants';
@@ -136,15 +136,14 @@ describe('revival integration: order lifecycle', () => {
     expect(cargoCount[transport]).toBe(0);
   });
 
-  it('ends a neural stun immediately when its caster leaves play', () => {
+  it('frees a mind as soon as its caster leaves play', () => {
     const world = createWorld();
     const caster = addEntity(world);
     const victim = addEntity(world);
     setOrderRelationship(world, 'neural', caster, victim);
-    neuralStunEndTime[victim] = 30;
 
     disposeEntity(world, caster);
 
-    expect(neuralStunEndTime[victim]).toBe(0);
+    expect(neuralTarget[caster]).toBe(-1);
   });
 });

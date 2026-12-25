@@ -1,6 +1,6 @@
 import { ArmorClass, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
-  armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
+  armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, mindHome, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
   unitType, velX, velY, workerState,
 } from '../ecs/components';
 import type { GameCommand } from '../input/CommandQueue';
@@ -60,7 +60,7 @@ export function repairWith(world: World, worker: number, target: number, map: Ma
 export function unload(world: World, { units, data, wx, wy, targetEid, shiftHeld }: GameCommand, map: MapData): boolean {
   let fits = true;
   for (const eid of units ?? []) {
-    if (hpCurrent[eid] <= 0 || cargoCount[eid] === 0) continue;
+    if (hpCurrent[eid] <= 0 || cargoCount[eid] === 0 || mindHome[eid] !== 0) continue;
     if (data !== undefined) { if (loadedInto[data] === eid) steppingOut[data] = 1; continue; }
     const itself = targetEid === eid;
     if (wx === undefined || wy === undefined || hasComponents(world, eid, BUILDING) || (itself && !shiftHeld)) {

@@ -11,7 +11,7 @@ import {
   slowFactor, siegeMode, faction, hpCurrent, bodyRadius, burrowed,
   patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
-  loadedInto,
+  loadedInto, mindHome,
   boostEndTime, draggedUntil, jumpLength, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
@@ -335,7 +335,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
 
     // Creep bonus: Zerg units on creep move 30% faster
     // SC2 excludes air units and Drones from the creep bonus.
-    if (map && faction[eid] === Faction.Zerg && isAir[eid] === 0 && unitType[eid] !== UnitType.Drone) {
+    if (map && (mindHome[eid] || faction[eid]) === Faction.Zerg && isAir[eid] === 0 && unitType[eid] !== UnitType.Drone) {
       const col = Math.floor(posX[eid] / TILE_SIZE);
       const row = Math.floor(posY[eid] / TILE_SIZE);
       if (col >= 0 && col < map.cols && row >= 0 && row < map.rows) {

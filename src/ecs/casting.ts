@@ -1,5 +1,5 @@
 import { UnitType } from '../constants';
-import { castAbility, castLength, castStage, castStart, draggedUntil, loadedInto, neuralStunEndTime, unitType } from './components';
+import { castAbility, castLength, castStage, castStart, draggedUntil, loadedInto, unitType } from './components';
 
 /** Stages of a cast; the table of times is data/castTimes.ts, the rules are systems/CastSystem.ts. */
 export const enum CastStage {
@@ -21,8 +21,8 @@ export function castProgress(eid: number, gameTime: number): number {
   return castLength[eid] <= 0 ? 1 : Math.max(0, Math.min(1, (gameTime - castStart[eid]) / castLength[eid]));
 }
 
-/** Under a Neural Parasite, or on the tongue of a Viper. */
-export const stunned = (eid: number, gameTime: number): boolean => neuralStunEndTime[eid] > gameTime || draggedUntil[eid] > gameTime;
+/** On the tongue of a Viper. */
+export const stunned = (eid: number, gameTime: number): boolean => draggedUntil[eid] > gameTime;
 
 /** On a tactical jump: neither here nor there. Such a ship is carried by itself, so whatever leaves passengers alone leaves it alone too. */
 export const inTransit = (eid: number): boolean => loadedInto[eid] === eid && eid > 0;

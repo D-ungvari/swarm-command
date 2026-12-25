@@ -1,7 +1,12 @@
+import { Faction } from '../constants';
+
 export interface GameStatsSnapshot {
   duration: number;          // seconds
   unitsProduced: number;
   unitsLost: number;
+  unitsKilled: number;
+  structuresLost: number;
+  structuresRazed: number;
   resourcesGathered: number; // total minerals + gas
   damageDealt: number;
   damageTaken: number;
@@ -12,6 +17,9 @@ export interface GameStatsSnapshot {
 export class GameStats {
   private unitsProduced = 0;
   private unitsLost = 0;
+  private unitsKilled = 0;
+  private structuresLost = 0;
+  private structuresRazed = 0;
   private resourcesGathered = 0;
   private damageDealt = 0;
   private damageTaken = 0;
@@ -23,7 +31,12 @@ export class GameStats {
   }
 
   recordUnitProduced(): void { this.unitsProduced++; }
-  recordUnitLost(): void { this.unitsLost++; }
+  /** Something died: a loss for its own side, a kill for the other. Rocks belong to nobody. */
+  recordDeath({ faction, unitType, noLoss }: { readonly faction: number; readonly unitType: number; readonly noLoss?: boolean }, player: Faction): void {
+    if (noLoss || faction === Faction.None) return;
+    if (faction === player) { if (unitType > 0) this.unitsLost++; else this.structuresLost++; }
+    else if (unitType > 0) this.unitsKilled++; else this.structuresRazed++;
+  }
   recordResourceGathered(amount: number): void { this.resourcesGathered += amount; }
   recordDamageDealt(amount: number): void { this.damageDealt += amount; }
   recordDamageTaken(amount: number): void { this.damageTaken += amount; }
@@ -40,6 +53,9 @@ export class GameStats {
       duration: gameTime,
       unitsProduced: this.unitsProduced,
       unitsLost: this.unitsLost,
+      unitsKilled: this.unitsKilled,
+      structuresLost: this.structuresLost,
+      structuresRazed: this.structuresRazed,
       resourcesGathered: this.resourcesGathered,
       damageDealt: this.damageDealt,
       damageTaken: this.damageTaken,
@@ -50,7 +66,7 @@ export class GameStats {
 
   reset(): void {
     this.unitsProduced = 0;
-    this.unitsLost = 0;
+    this.unitsLost = this.unitsKilled = this.structuresLost = this.structuresRazed = 0;
     this.resourcesGathered = 0;
     this.damageDealt = 0;
     this.damageTaken = 0;

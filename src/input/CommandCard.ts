@@ -5,7 +5,7 @@ import { MOBILE_FORMS } from '../data/mobileStructures';
 import { abilityStructure, abilityUpgrade, isLevelled } from '../data/upgrades';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, burrowed, cargoCount, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { addonPending, addonType, buildState, burrowed, cargoCount, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { standing, type Standing } from '../systems/CasterChoice';
@@ -393,7 +393,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     for (let eid = 1; eid < ctx.world.nextEid; eid++) if (loadedInto[eid] > 0 && finished.includes(loadedInto[eid])) garrison.push(eid);
     const stimmed = garrison.filter((eid) => unitType[eid] === UnitType.Marine || unitType[eid] === UnitType.Marauder);
     if (stimmed.length > 0) {
-      card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: abilityLock(ctx, UnitType.Marine, UNIT_ABILITIES[UnitType.Marine]![0]), action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
+      card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: abilityLock(ctx, { building: false, type: UnitType.Marine, ids: [] }, UNIT_ABILITIES[UnitType.Marine]![0]), action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
     }
     card.push({ slot: 10, key: key('L'), label: 'Load', icon: glyph('load'), action: { kind: 'target', target: 'load' } });
     if (garrison.length > 0) card.push({ slot: 11, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
@@ -465,7 +465,7 @@ function unitCard(ctx: CardContext): CardButton[] {
     if (group.ids.some((eid) => workerCarrying[eid] > 0)) {
       add({ slot: 6, key: key('C'), label: 'Return Cargo', icon: glyph('unload'), action: { kind: 'command', command: CommandType.ReturnCargo, actors: group.ids } });
     }
-    if (ctx.allowBuilding !== false && group.type !== UnitType.MULE) {
+    if (ctx.allowBuilding !== false && group.type === (ctx.owner === Faction.Zerg ? UnitType.Drone : UnitType.SCV)) {
       add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });
       add({ slot: 11, key: key('V'), label: 'Build Advanced Structure', icon: glyph('advanced'), action: { kind: 'page', page: 'advanced' } });
     }
@@ -474,7 +474,7 @@ function unitCard(ctx: CardContext): CardButton[] {
   for (const ability of UNIT_ABILITIES[group.type] ?? []) {
     const actors = units.filter((other) => UNIT_ABILITIES[other.type]?.some((a) => a.label === ability.label && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
     add({
-      slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group.type, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
+      slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
       ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
       action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
     });
@@ -509,7 +509,8 @@ function describe({ action, icon, label }: CardButton): string | undefined {
 /** Aimed abilities that wait for research. */
 const LOCKED_SPELLS: Partial<Record<CommandTarget, CommandType>> = { yamato: CommandType.Yamato, matrix: CommandType.InterferenceMatrix, neuralParasite: CommandType.NeuralParasite };
 
-function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): string | undefined {
+function abilityLock(ctx: CardContext, { type, ids }: Subgroup, ability: AbilityDef): string | undefined {
+  if ((ability.target === 'load' || ability.target === 'unload') && ids.length > 0 && ids.every((eid) => mindHome[eid] !== 0)) return 'Not under Neural Parasite';
   const command = ability.command ?? (ability.target && LOCKED_SPELLS[ability.target]);
   const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type, ability.data));
   if (missing || !ctx.resources) return missing ?? undefined;

@@ -3,7 +3,7 @@ import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
 import {
-  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, movePathIndex, nextUnloadAt,
+  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, mindHome, movePathIndex, nextUnloadAt,
   posX, posY, steppingOut, targetEntity, UNIT_TYPE, unitType, vanished, velX, velY,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
@@ -17,7 +17,7 @@ const carries = (eid: number): boolean => unitCargo(unitType[eid]) > 0 || (isBun
 
 export function canBoard(world: World, transport: number, passenger: number): boolean {
   return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 && burrowed[passenger] === 0 &&
-    faction[passenger] === faction[transport] && hasComponents(world, passenger, UNIT_TYPE) && !hasComponents(world, passenger, BUILDING) &&
+    mindHome[passenger] === 0 && mindHome[transport] === 0 && faction[passenger] === faction[transport] && hasComponents(world, passenger, UNIT_TYPE) && !hasComponents(world, passenger, BUILDING) &&
     (!isBunker(transport) || fitsBunker(unitType[passenger])) && cargoCount[transport] + cargoSize(unitType[passenger]) <= cargoCapacity[transport];
 }
 
@@ -85,6 +85,7 @@ export function unloadAll(world: World, transport: number, map: MapData): void {
 
 /** Let the next one out if it is time. False when nobody can get out here. */
 export function unloadNext(world: World, transport: number, map: MapData, gameTime: number): boolean {
+  if (mindHome[transport] !== 0) return false;
   if (gameTime < nextUnloadAt[transport]) return true;
   const eid = passengersOf(world, transport)[0];
   if (eid === undefined || !letOut(world, transport, eid, map, cargoCount[transport])) return false;
@@ -98,7 +99,7 @@ export function unloadSystem(world: World, map: MapData, gameTime: number): void
     if (steppingOut[eid] === 0) continue;
     const transport = loadedInto[eid];
     if (transport <= 0 || hpCurrent[eid] <= 0) { steppingOut[eid] = 0; continue; }
-    if (hpCurrent[transport] <= 0 || gameTime < nextUnloadAt[transport]) continue;
+    if (hpCurrent[transport] <= 0 || mindHome[transport] !== 0 || gameTime < nextUnloadAt[transport]) continue;
     if (letOut(world, transport, eid, map, cargoCount[transport]) && !isBunker(transport)) nextUnloadAt[transport] = gameTime + UNLOAD_PERIOD;
   }
 }

@@ -115,10 +115,10 @@ export class GameOverRenderer {
     const rows: Array<[string, string | number]> = [
       ['Match length', duration],
       ['Units produced', stats.unitsProduced],
-      ['Units lost', stats.unitsLost],
+      ['Units killed / lost', `${stats.unitsKilled} / ${stats.unitsLost}`],
+      ['Structures destroyed / lost', `${stats.structuresRazed} / ${stats.structuresLost}`],
       ['Resources gathered', Math.floor(stats.resourcesGathered)],
-      ['Damage dealt', Math.floor(stats.damageDealt)],
-      ['Damage taken', Math.floor(stats.damageTaken)],
+      ['Damage dealt / taken', `${Math.floor(stats.damageDealt)} / ${Math.floor(stats.damageTaken)}`],
       ['Actions per minute', stats.apm],
     ];
     if (enemyBuild) rows.push(['Enemy build', enemyBuild]);

@@ -157,7 +157,7 @@ export const ORDER_TEXT: Record<string, string> = {
   'Anti-Armor Missile': 'Lowers the armor of every unit near the target for 21 seconds, your own included.',
   'Corrosive Bile': 'Lobs acid that lands after a delay for 60 damage, on your own units too.',
   'Fungal Growth': 'Damages everything in the area and holds it in place for about 3 seconds.',
-  'Neural Parasite': 'Take control of an enemy unit for 7 seconds.',
+  'Neural Parasite': 'Take command of an enemy unit for 10.7 seconds.',
   'Caustic Spray': 'Steady damage to a structure while the Corruptor stays on it.',
   Abduct: 'Pull a unit to the Viper.',
   'Blinding Cloud': 'Ground units and structures inside can hardly reach out, your own included.',

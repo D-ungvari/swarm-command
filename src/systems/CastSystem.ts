@@ -10,7 +10,7 @@ import {
   castStage, castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy,
   faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
   jumpTargetX, jumpTargetY, kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime,
-  neuralStunEndTime, neuralTarget, parasiticBombCasterFaction, parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth,
+  neuralTarget, parasiticBombCasterFaction, parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth,
   snipeTarget, targetEntity, unitType, velX, velY,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
@@ -160,7 +160,7 @@ function goOff(world: World, eid: number, ability: CommandType, target: number, 
     case CommandType.Abduct: catchPrey(world, eid, target, gameTime); break;
     case CommandType.NeuralParasite:
       setOrderRelationship(world, 'neural', eid, target);
-      neuralEndTime[eid] = neuralStunEndTime[target] = gameTime + faster(times.channel!);
+      neuralEndTime[eid] = gameTime + faster(times.channel!);
       break;
     case CommandType.Snipe:
       snipeTarget[eid] = target;

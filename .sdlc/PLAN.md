@@ -234,6 +234,9 @@ src/
 | Card of the focused subgroup only | Done |
 | Repair button | Done (autocast: with the other autocasts) |
 | Creep as last seen | Open |
+| Cancelled Zerg structure gives the Drone back | Done |
+| Neural Parasite hands the unit over | Done |
+| Losses, kills and achievements on the end screen | Done |
 | Reapers jump up and down cliffs by themselves | Done |
 | Info panel at 1280x720 | Done |
 | A right click on an own unit follows it, Medivacs take it in | Done |

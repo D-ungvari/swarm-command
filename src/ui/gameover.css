@@ -3,7 +3,9 @@
 .over-box { width: min(980px, 94vw); max-height: 96vh; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 10px; }
 .over-title { font: 700 84px/1 var(--display); color: #a9defe; text-shadow: 0 0 60px rgba(90, 180, 255, .55); } .lost .over-title { color: #ff8f7c; text-shadow: 0 0 60px rgba(255, 70, 40, .5); }
 .over-subtitle { margin: 8px 0 26px; font-size: 19px; color: var(--ink); }
-.over-stats { align-self: stretch; display: grid; grid-template-columns: 1fr 1.25fr; gap: 0 44px; padding: 24px 32px 26px; font-variant-numeric: tabular-nums; }
+/* The table scrolls when it is long, never the buttons below it */
+.over-title, .over-subtitle, .over-buttons { flex: none; }
+.over-stats { flex: 0 1 auto; min-height: 0; overflow-y: auto; align-self: stretch; display: grid; grid-template-columns: 1fr 1.25fr; gap: 0 44px; padding: 24px 32px 26px; font-variant-numeric: tabular-nums; }
 .over-stats h3 { font: 600 18px var(--display); color: var(--trim-hot); padding-bottom: 5px; margin-bottom: 6px; border-bottom: 1px solid var(--trim-dim); }
 .over-stats > div:only-child { grid-column: 1 / -1; }
 .over-row { display: flex; justify-content: space-between; gap: 20px; padding: 4px 0; } .over-row span { color: var(--dim); } .over-row b { font-weight: 600; text-align: right; }

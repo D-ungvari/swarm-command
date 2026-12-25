@@ -3,7 +3,7 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_BUILDING, ADDON_OFFSET } from '../data/mobileStructures';
 import { ADDON_DEFS } from '../data/techTree';
 import {
-  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, droneInside, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
@@ -90,7 +90,8 @@ export function startConstruction(
   movePathIndex[worker] = -1;
   velX[worker] = velY[worker] = 0;
   if (owner === Faction.Zerg) {
-    // The Drone becomes the structure
+    // The Drone goes into the structure and is used up when that is finished
+    droneInside[building] = hpCurrent[worker];
     vanished[worker] = 1;
     hpCurrent[worker] = 0;
     return { status: 'applied' };

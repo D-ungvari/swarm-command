@@ -27,6 +27,7 @@ import { combatSystem } from '../systems/CombatSystem';
 import { abilitySystem } from '../systems/AbilitySystem';
 import { plantTumor } from '../systems/CreepTumorSystem';
 import { siegedGroundSystem } from '../systems/SiegedGround';
+import { mindControlSystem } from '../systems/MindControl';
 import { morphSystem } from '../systems/MorphSystem';
 import { orbitalSystem } from '../systems/OrbitalSystem';
 import { gatherSystem } from '../systems/GatherSystem';
@@ -118,7 +119,7 @@ export class Simulation {
     this.tick = executionTick;
     const effects = commandSystem(
       world, [...commandBatch.commands, ...takeOrders(world)], input.viewport, map, gameTime, resources, input.playerFaction,
-      tickEvents, input.spawnBuilding,
+      tickEvents, input.spawnBuilding, input.spawnUnit,
     );
     let dispatchedIndex = 0;
     this.lastCommandResults = commandBatch.results.map((result) => {
@@ -153,6 +154,7 @@ export class Simulation {
     // Make combat deaths logically dead before later ability, morph, or worker phases.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     abilitySystem(world, dt, gameTime, tickEvents, map, input.spawnBuilding && ((queen, x, y) => { plantTumor(world, queen, x, y, map, gameTime, input.spawnBuilding!); }));
+    mindControlSystem(world, gameTime, resources, tickEvents);
     lap?.('abilities');
     siegedGroundSystem(world, map);
     lap?.('tank ground');

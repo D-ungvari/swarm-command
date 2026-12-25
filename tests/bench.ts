@@ -1,4 +1,4 @@
-import { BuildingType, Faction, TILE_SIZE, type UnitType } from '../src/constants';
+import { BuildingType, Faction, TILE_SIZE, type UnitType, UpgradeType } from '../src/constants';
 import { posX, posY, resetComponents } from '../src/ecs/components';
 import { createWorld, type World } from '../src/ecs/world';
 import type { GameCommand } from '../src/input/CommandQueue';
@@ -28,7 +28,7 @@ export class Bench {
       tiles: new Uint8Array(area), walkable: new Uint8Array(area).fill(1), destructibleHP: new Uint16Array(area),
       creepMap: new Uint8Array(area), elevation: new Uint8Array(area), watchtowerPositions: [], cols: size, rows: size,
     };
-    const purse = (): PlayerResources => ({ minerals: 5000, gas: 5000, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(32) });
+    const purse = (): PlayerResources => ({ minerals: 5000, gas: 5000, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(UpgradeType.COUNT) });
     this.resources = { [Faction.Terran]: purse(), [Faction.Zerg]: purse() };
     this.simulation = new Simulation({ world: this.world, map: this.map, resources: this.resources });
     this.spawner = new Spawner(this.world, this.map, this.resources);

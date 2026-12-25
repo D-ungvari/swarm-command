@@ -16,7 +16,7 @@ import {
   siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
   plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt, castAbility,
   draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, morphTarget, morphProgress, morphTimeTotal, cargoCount, digState, labResearch,
-  hellbatMode, bodyRadius,
+  hellbatMode, bodyRadius, calledOff, droneInside,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { siteProblem, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -99,6 +99,7 @@ export function commandSystem(
   activeFaction: Faction = Faction.Terran,
   allEvents?: SimulationEventSink,
   createBuilding?: (type: BuildingType, factionId: Faction, col: number, row: number) => number,
+  spawnUnit?: (type: UnitType, factionId: Faction, x: number, y: number) => number,
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
@@ -279,7 +280,7 @@ export function commandSystem(
         break;
 
       case CommandType.Cancel:
-        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, map, (eid) => stopRooting(world, eid, map, gameTime))
+        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, map, spawnUnit, (eid) => stopRooting(world, eid, map, gameTime))
           ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
         else effect = { status: 'rejected', reason: 'unavailable' };
         break;
@@ -1131,7 +1132,21 @@ function cancelWork(eid: number, res: PlayerResources, map: MapData): boolean {
   return cancelLastProduction(eid, res);
 }
 
-function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors: readonly number[] | undefined, map: MapData, stopRooting: (eid: number) => boolean): boolean {
+/** The Drone in a cancelled structure climbs out as it went in. A geyser stays closed, so there it comes out beside. */
+function releaseDrone(site: number, map: MapData, spawnUnit: (type: UnitType, side: Faction, x: number, y: number) => number): void {
+  let x = posX[site];
+  let y = posY[site];
+  if (isGasBuilding(buildingType[site])) {
+    const { col, row } = worldToTile(x, y);
+    const beside = findNearestWalkableTile(map, col, row);
+    if (beside) ({ x, y } = tileToWorld(beside.col, beside.row));
+  }
+  const drone = spawnUnit(UnitType.Drone, faction[site] as Faction, x, y);
+  if (drone > 0) hpCurrent[drone] = Math.min(hpMax[drone], droneInside[site]);
+  droneInside[site] = 0;
+}
+
+function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors: readonly number[] | undefined, map: MapData, spawnUnit: ((type: UnitType, side: Faction, x: number, y: number) => number) | undefined, stopRooting: (eid: number) => boolean): boolean {
   let canceled = false;
   const bits = SELECTABLE | POSITION | BUILDING;
   const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
@@ -1157,7 +1172,9 @@ function cancelSelectedBuildings(world: World, resources: Record<number, PlayerR
 
     // Kill the building (DeathSystem will clean up tiles, release builder)
     hpCurrent[eid] = 0;
+    calledOff[eid] = 1;
     canceled = true;
+    if (droneInside[eid] > 0 && spawnUnit) releaseDrone(eid, map, spawnUnit);
   }
   return canceled;
 }

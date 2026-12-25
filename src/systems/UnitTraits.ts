@@ -3,7 +3,7 @@ import { structureCargo } from '../data/cargo';
 import { HI_SEC_RANGE, HI_SEC_STRUCTURES, NEOSTEEL, PRE_IGNITER, Trait, TUNNEL_SPEED, UNIT_BOOSTS, type Boost } from '../data/upgrades';
 import { UNIT_DEFS } from '../data/units';
 import {
-  atkCooldown, atkRange, baseArmor, bonusDmg, bonusVsTag, BUILDING, buildingType, buildState, burrowed, cargoCapacity, faction, hellbatMode, hpCurrent, hpMax, moveSpeed, traits,
+  atkCooldown, atkRange, baseArmor, bonusDmg, bonusVsTag, BUILDING, buildingType, buildState, burrowed, cargoCapacity, faction, hellbatMode, hpCurrent, hpMax, mindHome, moveSpeed, traits,
   UNIT_TYPE, unitType,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
@@ -64,7 +64,8 @@ export function upgradeNewUnit(eid: number, upgrades: Uint8Array): void {
 /** Research is done: everyone it concerns gets it. Weapon and armour levels are read by the combat rules instead. */
 export function upgradeEveryone(world: World, owner: number, type: UpgradeType): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (faction[eid] !== owner || hpCurrent[eid] <= 0) continue;
+    // One under a Neural Parasite gets what its own side has found out, to have it when it comes back
+    if ((mindHome[eid] || faction[eid]) !== owner || hpCurrent[eid] <= 0) continue;
     if (!hasComponents(world, eid, BUILDING)) { if (hasComponents(world, eid, UNIT_TYPE)) upgradeUnit(eid, type); continue; }
     if (type === UpgradeType.HiSecTracking && HI_SEC_STRUCTURES.has(buildingType[eid]) && atkRange[eid] > 0) atkRange[eid] += HI_SEC_RANGE * TILE_SIZE;
     if (type === UpgradeType.BuildingArmor && buildingType[eid] === BuildingType.Bunker && cargoCapacity[eid] > 0) cargoCapacity[eid] += NEOSTEEL.bunkerSlots;

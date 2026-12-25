@@ -6,7 +6,7 @@ import { flightOver, volleyOf } from '../../src/data/missiles';
 import { UNIT_DEFS } from '../../src/data/units';
 import { bodyGap } from '../../src/ecs/bodies';
 import { shotCount } from '../../src/systems/Shots';
-import { atkLastTime, blowTarget, bodyRadius, burrowed, commandMode, hpCurrent, killCount, neuralStunEndTime, posX, resetComponents, targetEntity } from '../../src/ecs/components';
+import { atkLastTime, blowTarget, bodyRadius, burrowed, commandMode, hpCurrent, killCount, draggedUntil, posX, resetComponents, targetEntity } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import type { MapData } from '../../src/map/MapData';
@@ -189,7 +189,7 @@ describe('a blow called off', () => {
     const tank = unit(UnitType.SiegeTank, Faction.Terran, at(20), at(20));
     const target = dummy(at(25));
     untilSwing(tank);
-    neuralStunEndTime[tank] = time + 1;
+    draggedUntil[tank] = time + 1;
     step(0.5);
     expect(hpCurrent[target]).toBe(1000);
   });

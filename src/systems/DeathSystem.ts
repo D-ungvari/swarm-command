@@ -6,7 +6,7 @@ import {
   POSITION, HEALTH, BUILDING, UNIT_TYPE,
   posX, posY, faction, hpCurrent, hpMax,
   unitType,
-  addonPending, addonType, buildingType, buildState, builderEid, RESOURCE, resourceRemaining, supplyProvided, supplyCost, vanished,
+  addonPending, addonType, buildingType, buildState, builderEid, RESOURCE, resourceRemaining, supplyProvided, supplyCost, vanished, calledOff, expiresAt, mindHome,
   commandMode, workerState, workerTargetEid,
   deathTime, renderWidth, renderHeight,
   cargoCount, loadedInto,
@@ -38,6 +38,20 @@ export const deathEvents: DeathEvent[] = [];
 
 export const DEATH_EVENT_LIFETIME = 0.8; // seconds
 const DEATH_ANIM_DURATION = 0.3; // seconds — shrink/fade before removal
+
+/** The ground under a structure is free the moment it dies, before the ruin has gone. */
+function giveBackGround(world: World, eid: number, map: MapData): void {
+  const type = buildingType[eid];
+  if (!BUILDING_DEFS[type]) return;
+  // One that dies in the air or on foot has given its ground back already,
+  // and an add-on that a structure took over goes on standing there as part of it
+  if (!takesMoves(eid) && !(vanished[eid] === 1 && isAddon(type))) {
+    const tile = worldToTile(posX[eid], posY[eid]);
+    vacateGround(map, type, tile.col, tile.row);
+  }
+  const geyser = isGasBuilding(type) ? geyserUnder(world, posX[eid], posY[eid]) : 0;
+  if (geyser > 0) resourceRemaining[geyser] = resourceRemaining[eid];
+}
 
 /**
  * Removes entities with HP <= 0 and records death events.
@@ -77,6 +91,7 @@ export function deathSystem(
     // --- Pass 1: Start death animation for newly-dead entities ---
     if (deathTime[eid] === 0) {
       deathTime[eid] = gameTime;
+      if (map && hasComponentsIncludingDead(world, eid, BUILDING)) giveBackGround(world, eid, map);
 
       // A bunker falls apart around its garrison, which walks away
       if (isBunker(eid) && cargoCount[eid] > 0 && map) unloadAll(world, eid, map);
@@ -101,10 +116,12 @@ export function deathSystem(
         type: 'death',
         x: posX[eid],
         y: posY[eid],
-        faction: faction[eid],
+        // A unit under a Neural Parasite dies for the side it came from
+        faction: mindHome[eid] || faction[eid],
         time: gameTime,
         size: Math.max(renderWidth[eid] || 12, renderHeight[eid] || 12),
         unitType: hasComponentsIncludingDead(world, eid, UNIT_TYPE) ? unitType[eid] : 0,
+        ...(calledOff[eid] === 1 || expiresAt[eid] > 0 ? { noLoss: true as const } : {}),
       });
       events?.emit({ type: 'sound', cue: 'death' });
 
@@ -131,12 +148,7 @@ export function deathSystem(
           const idx = tile.row * map.cols + tile.col;
           map.destructibleHP[idx] = 0;
         }
-        // One that dies in the air or on foot has given its ground back already
-        // and an add-on that a structure took over goes on standing there as part of it
-        if (!takesMoves(eid) && !(vanished[eid] === 1 && isAddon(bType))) vacateGround(map, bType, tile.col, tile.row);
         if (addonType[eid] > 0 || addonPending[eid] > 0) dropAddon(eid, map);
-        const geyser = isGasBuilding(bType) ? geyserUnder(world, posX[eid], posY[eid]) : 0;
-        if (geyser > 0) resourceRemaining[geyser] = resourceRemaining[eid];
       }
       // Zerg building destroyed — mark creep for re-spread
       // Release supply

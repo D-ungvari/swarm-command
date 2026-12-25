@@ -12,7 +12,7 @@ import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
 import {
   addonPending, addonProgress, addonTimeTotal, addonType, armorClass, atkCooldown, atkDamage, atkLastTime, baseArmor, canTargetAir, canTargetGround, BUILDING, buildingType, buildProgress, buildState, burrowed,
-  cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, moveSpeed, prodProgress, prodQueue,
+  cargoCapacity, cargoCount, energy, faction, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, killCount, larvaCount, mindHome, moveSpeed, prodProgress, prodQueue,
   PROD_QUEUE_MAX, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal, prodUnitType, RESOURCE,
   resourceRemaining, resourceType, siegeMode, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
 } from '../../ecs/components';
@@ -291,7 +291,7 @@ export class Console {
     const focused = state.subgroups[state.focus % Math.max(1, state.subgroups.length)];
     const lead = focused?.ids[0] ?? ids[0] ?? 0;
     const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
-    const inside = ids.length === 1 && faction[lead] === this.owner ? passengersOf(world, lead) : [];
+    const inside = ids.length === 1 && faction[lead] === this.owner && mindHome[lead] === 0 ? passengersOf(world, lead) : [];
     const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]}` : ''}`;
     if (key !== this.bodyKey) {
       const sameUnits = this.bodyKey.split('|')[0] === ids.join();

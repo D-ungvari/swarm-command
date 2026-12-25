@@ -1,7 +1,7 @@
 import { cargoSize } from '../data/cargo';
 import {
   builderEid, causticTarget, cargoCount, loadedInto, lockOnEndTime, lockOnTarget,
-  neuralEndTime, neuralStunEndTime, neuralTarget, rallyTargetEid, targetEntity,
+  neuralEndTime, neuralTarget, rallyTargetEid, targetEntity,
   workerCarrying, workerCountOnResource, workerState, workerTargetEid, unitType,
 } from '../ecs/components';
 import { entityRef, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
@@ -158,8 +158,6 @@ export function releaseBuilderAssignment(world: World, worker: number): void {
 
 /** Break channel relationships and their mirrored expiry state for one actor. */
 export function cancelChannels(world: World, owner: number): void {
-  const neuralVictim = resolveOrderRelationship(world, 'neural', owner);
-  if (neuralVictim !== null) neuralStunEndTime[neuralVictim] = 0;
   setOrderRelationship(world, 'caustic', owner, -1);
   setOrderRelationship(world, 'lock-on', owner, -1);
   setOrderRelationship(world, 'neural', owner, -1);
@@ -176,7 +174,6 @@ export function clearOrderRelationships(world: World, eid: number): void {
     state.refs.delete(relationKey);
     const linked = field(kind, eid);
     if (kind === 'cargo' && linked > 0) cargoCount[linked] = Math.max(0, cargoCount[linked] - cargoSize(unitType[eid]));
-    if (kind === 'neural' && linked > 0) neuralStunEndTime[linked] = 0;
     if (linked > 0) writeField(kind, eid, kind === 'cargo' || kind === 'rally' ? 0 : -1);
   }
   lockOnEndTime[eid] = 0;

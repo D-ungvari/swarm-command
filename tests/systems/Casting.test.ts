@@ -3,7 +3,7 @@ import { ArmorClass, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, 
 import { isLevelled } from '../../src/data/upgrades';
 import {
   atkDamage, abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, bodyRadius, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
-  jumpCooldownEnd, loadedInto, neuralStunEndTime, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
+  jumpCooldownEnd, loadedInto, mindHome, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
 } from '../../src/ecs/components';
 import { castProgress, inTransit } from '../../src/ecs/casting';
 import { disposeEntity } from '../../src/ecs/EntityLifecycle';
@@ -17,6 +17,7 @@ import { activeClouds } from '../../src/systems/CastSystem';
 import { combatSystem } from '../../src/systems/CombatSystem';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import { movementSystem } from '../../src/systems/MovementSystem';
+import { mindControlSystem } from '../../src/systems/MindControl';
 import { inFlight } from '../../src/systems/Projectiles';
 import { specialistSystem } from '../../src/systems/SpecialistSystem';
 import type { PlayerResources } from '../../src/types';
@@ -54,6 +55,7 @@ function step(commands: GameCommand[] = []): void {
   movementSystem(world, STEP, map, time);
   combatSystem(world, STEP, time, map, resources, sink);
   abilitySystem(world, STEP, time, sink, map);
+  mindControlSystem(world, time, resources, sink);
   specialistSystem(world, STEP, time, map, () => 0, () => {});
 }
 /** Seconds until something is so, to the tick; Infinity if it never is. */
@@ -135,7 +137,7 @@ describe('Yamato Cannon', () => {
   });
 
   it.each([
-    ['a stun', (ship: number) => { neuralStunEndTime[ship] = time + 1; }],
+    ['a stun', (ship: number) => { draggedUntil[ship] = time + 1; }],
     ['an Interference Matrix', (ship: number) => { jammedUntil[ship] = time + 1; }],
     ['the death of its target', (_: number, prey: number) => { hpCurrent[prey] = 0; }],
     ['a target that hides', (_: number, prey: number) => { burrowed[prey] = 1; }],
@@ -154,9 +156,9 @@ describe('Yamato Cannon', () => {
 
   it('does not begin, and costs nothing, under a stun or a matrix', () => {
     const [ship, prey] = duel();
-    neuralStunEndTime[ship] = time + 1;
+    draggedUntil[ship] = time + 1;
     step([cast(CommandType.Yamato, ship, prey)]);
-    neuralStunEndTime[ship] = 0;
+    draggedUntil[ship] = 0;
     jammedUntil[ship] = time + 1;
     step([{ type: CommandType.TacticalJump, units: [ship], wx: at(50), wy: at(40) }]);
     expect([castAbility[ship], abilityReadyAt[ship], jumpCooldownEnd[ship]]).toEqual([0, 0, 0]);
@@ -363,13 +365,13 @@ describe('Neural Parasite', () => {
     const prey = dummy(27);
     step([cast(CommandType.NeuralParasite, infestor, prey)]);
     until(() => neuralTarget[infestor] === prey);
-    expect(neuralStunEndTime[prey]).toBeCloseTo(time + 10.71, 1);
+    expect(mindHome[prey]).toBeGreaterThan(0);
     step([move(infestor, 10)]);
     run(5);
     expect(posX[infestor]).toBe(at(20));
-    expect(neuralStunEndTime[prey]).toBeGreaterThan(time);
+    expect(mindHome[prey]).toBeGreaterThan(0);
     step([{ type: CommandType.Stop, units: [infestor] }]);
-    expect(neuralStunEndTime[prey]).toBeLessThanOrEqual(time);
+    expect(mindHome[prey]).toBe(0);
     expect(neuralTarget[infestor]).toBe(-1);
   });
 
@@ -378,7 +380,7 @@ describe('Neural Parasite', () => {
     const prey = dummy(27);
     step([cast(CommandType.NeuralParasite, infestor, prey)]);
     until(() => neuralTarget[infestor] === prey);
-    expect(until(() => neuralStunEndTime[prey] <= time)).toBeCloseTo(10.71, 1);
+    expect(until(() => mindHome[prey] === 0)).toBeCloseTo(10.71, 1);
     expect(castAbility[infestor]).toBe(0);
   });
 });

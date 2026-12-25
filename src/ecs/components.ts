@@ -302,8 +302,8 @@ export const parasiticBombCasterFaction = new Uint8Array(MAX_ENTITIES);
 export const neuralTarget = new Int16Array(MAX_ENTITIES);
 /** gameTime when the channel ends (on Infestor) */
 export const neuralEndTime = new Float32Array(MAX_ENTITIES);
-/** gameTime when the stun ends (on victim). While > gameTime, victim is stunned. */
-export const neuralStunEndTime = new Float32Array(MAX_ENTITIES);
+/** The side a unit under a Neural Parasite came from and goes back to; 0 = it is its own master. */
+export const mindHome = new Uint8Array(MAX_ENTITIES);
 
 // ── Supply Depot lowered state ──
 /** 0 = raised (default), 1 = lowered (walkable) */
@@ -331,6 +331,10 @@ export const addonProgress = new Float32Array(MAX_ENTITIES);
 export const addonTimeTotal = new Float32Array(MAX_ENTITIES);
 /** 1 when the entity turned into something else and leaves no corpse. */
 export const vanished = new Uint8Array(MAX_ENTITIES);
+/** 1 when a structure under construction was cancelled by its owner: it falls apart, but nobody has lost it. */
+export const calledOff = new Uint8Array(MAX_ENTITIES);
+/** Health of the Drone that went into an unfinished structure and comes out again when that is cancelled. */
+export const droneInside = new Float32Array(MAX_ENTITIES);
 /** Structure a worker is walking to place (BuildingType, 0 = none) and its tile. */
 export const plannedBuilding = new Uint8Array(MAX_ENTITIES);
 export const plannedCol = new Uint16Array(MAX_ENTITIES);
@@ -582,7 +586,7 @@ export function resetComponents(eid: number): void {
   parasiticBombCasterFaction[eid] = 0;
   neuralTarget[eid] = -1;
   neuralEndTime[eid] = 0;
-  neuralStunEndTime[eid] = 0;
+  mindHome[eid] = 0;
   depotLowered[eid] = 0;
   mobility[eid] = 0;
   mobilityUntil[eid] = 0;
@@ -594,7 +598,7 @@ export function resetComponents(eid: number): void {
   addonTimeTotal[eid] = 0;
   plannedBuilding[eid] = 0;
   plannedPatience[eid] = 0;
-  vanished[eid] = 0;
+  vanished[eid] = 0; droneInside[eid] = calledOff[eid] = 0;
   buildingType[eid] = 0;
   buildState[eid] = 0;
   buildProgress[eid] = 0;

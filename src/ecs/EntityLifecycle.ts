@@ -15,6 +15,12 @@ export function registerEntityLifecycleCleanup(cleanup: EntityLifecycleCleanup):
   return () => cleanupHooks.delete(cleanup);
 }
 
+/** A unit goes over to another side: whoever keeps lists of units strikes it off, as if it had died. */
+export function announceNewOwner(world: World, eid: number): void {
+  selected[eid] = 0;
+  for (const cleanup of [...cleanupHooks]) cleanup(world, eid);
+}
+
 /** Mark logical death once while preserving component data for death presentation. */
 export function markEntityDead(world: World, eid: number): boolean {
   if (!entityIsAlive(world, eid)) return false;

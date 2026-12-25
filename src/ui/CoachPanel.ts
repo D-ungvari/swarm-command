@@ -64,9 +64,11 @@ export function macroReportHtml(report: MacroReport, zerg: boolean): string {
   ];
   if (report.workersByMinute.length > 0) rows.push(row('Workers each minute', report.workersByMinute.slice(0, 10).join(', ')));
   const steps = report.steps.filter((step) => step.done !== null);
-  if (report.steps.length > 0) {
+  // Only what was due while there was a base to build it
+  const due = report.steps.filter((step) => step.done !== null || step.target + ON_TIME_MARGIN <= report.standing);
+  if (due.length > 0) {
     const onTime = steps.filter((step) => step.done! - step.target <= ON_TIME_MARGIN).length;
-    rows.push(row('Build steps on time', `${onTime} of ${report.steps.length}`));
+    rows.push(row('Build steps on time', `${onTime} of ${due.length}`));
     const worst = steps.reduce<(typeof steps)[number] | null>((a, b) => (!a || b.done! - b.target > a.done! - a.target ? b : a), null);
     if (worst && worst.done! - worst.target > ON_TIME_MARGIN) rows.push(row('Latest step', `${worst.label}, ${signed(worst.done! - worst.target)}`));
   }

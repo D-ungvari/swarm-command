@@ -38,12 +38,14 @@ export type SimulationEvent =
   | { readonly type: 'drop-pod'; readonly x: number; readonly y: number; readonly time: number; readonly delay: number }
   /** A ship goes off on its tactical jump, or arrives. */
   | { readonly type: 'warp'; readonly x: number; readonly y: number; readonly leaves: boolean }
+  /** A unit went over to this side: taken by a caster, or 0 when it is back with its own. */
+  | { readonly type: 'new-owner'; readonly eid: number; readonly faction: number; readonly caster: number }
   /** A side is told of a danger it can see before anyone is hurt. */
   | { readonly type: 'warning'; readonly x: number; readonly y: number; readonly faction: number }
   | { readonly type: 'camera-shake'; readonly amount: number }
   | { readonly type: 'command-ping'; readonly x: number; readonly y: number; readonly color: number; readonly time: number }
   | { readonly type: 'damage-indicator'; readonly damage: DamageIndicatorEvent }
-  | { readonly type: 'death'; readonly x: number; readonly y: number; readonly faction: number; readonly time: number; readonly size: number; readonly unitType: number };
+  | { readonly type: 'death'; readonly x: number; readonly y: number; readonly faction: number; readonly time: number; readonly size: number; readonly unitType: number; /** Not a loss: called off by its owner, or one of those that only live for a while. */ readonly noLoss?: true };
 
 export interface SimulationEventSink {
   emit(event: SimulationEvent): void;

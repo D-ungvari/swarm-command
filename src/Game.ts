@@ -16,6 +16,7 @@ import { MOBILE_FORMS } from './data/mobileStructures';
 import { answerTo } from './data/openingAnswers';
 import { BALLISTICS_RANGE } from './data/upgrades';
 import { siteAt, siteCentre } from './map/Footprint';
+import { homeOf } from './systems/MindControl';
 import { addonProblem, isGasBuilding, overlapsPlannedSite, siteProblem, tileProblem, type SiteProblem } from './systems/Construction';
 import { adrift, waitingAddon } from './systems/MobileStructures';
 import { BUILD_ORDERS } from './training/buildOrders';
@@ -61,18 +62,18 @@ import { soundManager } from './audio/SoundManager';
 import type { LineKind, Notice } from './audio/Speech';
 import { WorldEars } from './audio/WorldEars';
 import { Subtitles } from './rendering/Subtitles';
-import { GameStats } from './stats/GameStats';
+import { GameStats, type GameStatsSnapshot } from './stats/GameStats';
 import { consumeCameraShake, triggerCameraShake } from './rendering/CameraShake';
 import { seedRng } from './utils/SeededRng';
 import { CommandRecorder, type ReplayFrame } from './replay/CommandRecorder';
 import { isTouchDevice } from './utils/DeviceDetect';
 import { ScenarioManager } from './scenarios/ScenarioManager';
-import type { Scenario } from './scenarios/ScenarioTypes';
+import { gradeFromScore, type Scenario } from './scenarios/ScenarioTypes';
 import { ScenarioResultRenderer } from './rendering/ScenarioResultRenderer';
 import { ScenarioHudRenderer } from './rendering/ScenarioHudRenderer';
 import { PauseMenu } from './ui/PauseMenu';
 import { applyUiScale } from './ui/scale';
-import { checkAchievements, showAchievementToast } from './stats/Achievements';
+import { checkAchievements, showAchievementToast, type Outcome } from './stats/Achievements';
 import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from './simulation/Orders';
@@ -524,13 +525,6 @@ export class Game {
     this.scenarioResult = new ScenarioResultRenderer(container);
     if (this.scenarioManager) {
       this.scenarioHud = new ScenarioHudRenderer(container);
-      // Panel shows after countdown ends; countdown overlay shows during countdown
-      if (this.scenarioCountdown <= 0) {
-        this.scenarioHud.show();
-      } else {
-        // Hide game UI during countdown
-        container.classList.add('scenario-countdown');
-      }
     }
     this.alertRenderer = new AlertRenderer(container);
     const subtitles = new Subtitles(container);
@@ -574,6 +568,9 @@ export class Game {
         tileToWorld,
         (eid, val) => { energy[eid] = val; },
       );
+      // A drill without a base has no supply of its own; its limit is the one of a match
+      const purse = this.resources[this.playerFaction];
+      if (purse.supplyProvided < purse.supplyUsed) purse.supplyProvided = 200;
       this.setUpDrill(this.scenarioManager);
       // Countdown phase: freeze simulation, lock camera, start time set when countdown ends
       // Scale countdown by difficulty if not explicitly set: 1★=5s, 2★=7s, 3★=10s
@@ -781,6 +778,8 @@ export class Game {
   private beginScenarioCountdown(durationSeconds: number): void {
     this.scenarioCountdown = durationSeconds;
     this.paused = true;
+    // Nothing but the briefing until it is over
+    this.containerEl?.classList.toggle('scenario-countdown', durationSeconds > 0);
     this.setSimulationCommandsEnabled(false);
   }
 
@@ -891,6 +890,12 @@ export class Game {
     this.drillPanel = new DrillPanel(this.containerEl!, this.drill, this.keymap);
   }
 
+  /** Achievements are for playing, not for watching a recording. */
+  private award(stats: GameStatsSnapshot, outcome: Outcome): void {
+    if (this.replayMode) return;
+    for (const title of checkAchievements(stats, outcome)) showAchievementToast(title);
+  }
+
   private updateDrill(): void {
     if (!this.drill || !this.scenarioManager || this.scenarioCountdown > 0) return;
     // Real seconds, whatever the game speed; a pause does not count
@@ -905,6 +910,7 @@ export class Game {
       scenarioId: scenario.id, scenarioTitle: scenario.title, won: true, score, maxScore: 100, timeElapsed: this.gameTime, unitsLost: 0, tips: scenario.tips,
       detail: `${average.toFixed(2)} s per key · ${misses} wrong ${misses === 1 ? 'key' : 'keys'} · Score: ${score}/100`,
     });
+    this.award(this.stats.getSnapshot(this.gameTime), { won: true, grade: gradeFromScore(score, 100) });
     this.paused = true;
   }
 
@@ -1004,6 +1010,12 @@ export class Game {
         // Read from the shots, the spells in flight and the state of the ship
         case 'projectile':
         case 'warp': break;
+        case 'new-owner': {
+          // As in StarCraft II (SelectTransferUnit, SingleOnly) the unit takes the place of an Infestor selected alone
+          const held = this.selectionController.getSelectedEntityIds();
+          if (event.caster > 0 && event.faction === this.playerFaction && held.length === 1 && held[0] === event.caster) this.selectionController.replaceSelection([event.eid]);
+          break;
+        }
         case 'warning':
           if (event.faction === this.playerFaction) this.hear('army-attacked', event.x, event.y);
           break;
@@ -1022,8 +1034,9 @@ export class Game {
           damageEvents.push(event.damage);
           break;
         case 'death':
+          this.stats.recordDeath(event, this.playerFaction);
           soundManager.playSimulationEvent(event);
-          if (event.unitType === 0 && event.faction === this.playerFaction) this.hear('structure-lost', event.x, event.y);
+          if (event.unitType === 0 && event.faction === this.playerFaction && !event.noLoss) this.hear('structure-lost', event.x, event.y);
           while (deathEvents.length >= MAX_DEATH_EVENTS) deathEvents.shift();
           deathEvents.push({
             x: event.x, y: event.y, faction: event.faction, time: event.time,
@@ -1122,8 +1135,9 @@ export class Game {
       for (let eid = 1; eid < this.world.nextEid; eid++) {
         if (!hasComponents(this.world, eid, POSITION | HEALTH)) continue;
         if (hpCurrent[eid] > 0) {
-          if (faction[eid] === playerFac) playerAlive++;
-          else if (faction[eid] === enemyFac) enemyAlive++;
+          // One under a Neural Parasite still counts for its own side
+          if (homeOf(eid) === playerFac) playerAlive++;
+          else if (homeOf(eid) === enemyFac) enemyAlive++;
         }
       }
       const playerLost = Math.max(0, this.initialPlayerUnitCount - playerAlive);
@@ -1145,6 +1159,7 @@ export class Game {
           objectiveType: scenario.objective.type,
           totalPlayerUnits: this.initialPlayerUnitCount,
         });
+        this.award(this.stats.getSnapshot(this.gameTime), { won: result.won, grade: gradeFromScore(result.score, result.maxScore) });
         // Pause the game when result shows
         this.paused = true;
       }
@@ -1342,7 +1357,7 @@ export class Game {
       this.gasPrev = this.gathered.gas;
       this.lastIncomeCheck = this.gameTime;
     }
-    this.macro.update(this.world, res, this.gameTime);
+    if (!this.gameEnded) this.macro.update(this.world, res, this.gameTime);
     this.coachPanel?.update(this.gameTime);
     const macro = this.countMacro();
     this.hudRenderer.update({
@@ -1396,11 +1411,7 @@ export class Game {
       this.recorder.stopRecording();
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
 
-      // Check achievements
-      const newAchievements = this.gameOverRenderer.won ? checkAchievements(snapshot) : [];
-      for (const title of newAchievements) {
-        showAchievementToast(title);
-      }
+      this.award(snapshot, { won: this.gameOverRenderer.won, difficulty: this.difficulty });
     }
 
     // AI attack warning — jump camera to base on attack

@@ -402,6 +402,13 @@ function crash(p: Poses, death: number, seed: number): void {
   p.outerL.rz = 0.25 * down + (side > 0 ? 0.3 : 0.15) * hit; p.outerR.rz = -0.25 * down - (side > 0 ? 0.15 : 0.9) * hit;
   p.thighL.rx = p.thighR.rx = -0.1 * down;
   p.nose.rx = -0.32 * hit;
+  p.nose.ry = side * 0.55 * hit;
+  // The wing it lands on is torn off at the root
+  const torn = side > 0 ? p.wingR : p.wingL;
+  torn.x = -side * 0.2 * hit;
+  torn.ry = -side * 0.7 * hit;
+  torn.rz = -side * 0.35 * hit;
+  frame.sy = 1 - 0.15 * hit;
   p.gunL.rx = 0.12 * hit; p.gunR.rx = -0.2 * hit;
 }
 

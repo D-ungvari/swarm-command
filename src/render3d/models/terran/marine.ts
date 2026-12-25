@@ -269,9 +269,9 @@ function die(p: Record<string, PartPose>, s: AnimState): number {
     return fall;
   }
   if (way < 0.72) {
-    const knees = 1 - (1 - clamp01(s.death / 0.24)) ** 2;
-    const over = clamp01((s.death - 0.24) * 2.6) ** 2;
-    const slam = pulse(s.death * 2.6 - 1.62, 0.12, 0.35);
+    const knees = 1 - (1 - clamp01(s.death / 0.16)) ** 2;
+    const over = clamp01((s.death - 0.16) * 3.4) ** 2;
+    const slam = pulse((s.death - 0.454) * 2.6, 0.12, 0.35);
     hips.rx = 1.42 * over;
     hips.y = -0.2 * knees - 0.01 * over + slam * 0.02;
     hips.z = 0.12 * over;
@@ -293,11 +293,11 @@ function die(p: Record<string, PartPose>, s: AnimState): number {
     return over;
   }
   hips.ry = 1.3 * smooth(fall);
-  hips.rz = 1.18 * t;
+  hips.rz = 1.4 * t;
   thighL.rz = -0.4 * fall;
   thighR.rz = 0.2 * fall;
-  hips.rx = 0.62 * t;
-  hips.y = -0.1 * t * t - 0.115 * give + thud * 0.018;
+  hips.rx = 0.3 * t;
+  hips.y = -0.17 * t * t - 0.115 * give + thud * 0.018;
   thighL.rx = -0.75 * fall - 0.85 * give;
   thighR.rx = 0.2 * fall - 0.95 * give;
   shinL.rx = 1.1 * fall + 1.6 * give;

@@ -90,7 +90,7 @@ export function lurker(): Model {
     const pulse = Math.cos(cycle * 2 + 0.5);
     // The legs give way at once, then it settles over on one side
     const dead = smooth(s.death * 9);
-    const slump = smooth((s.death - 0.08) * 2);
+    const slump = smooth((s.death - 0.06) * 2.8);
     const own = calm * (1 - s.combat) * (s.death > 0 ? 0 : 1);
     const slant = s.seed * 5.3 - Math.floor(s.seed * 5.3) - 0.5;
     const low = s.seed * 11.9 - Math.floor(s.seed * 11.9) - 0.5;
@@ -146,13 +146,14 @@ export function lurker(): Model {
       const way = low > 0 ? 1 : -1;
       p.body.x = p.body.z = 0;
       p.body.y = -0.17 * dead - 0.14 * slump;
+      p.body.sy = 1 - 0.32 * slump;
       p.body.rz = way * (0.08 * dead + 0.26 * slump);
       p.body.rx = 0.16 * dead - 0.08 * slump; p.body.ry = way * 0.12 * slump;
       p.head.rx = 0.3 * dead; p.head.ry = -0.5 * slump; p.head.rz = 0;
       p.jaw.rx = 0.5 * dead;
       p.rear.rx = -0.12 * dead + 0.3 * slump; p.rear.ry = way * 0.2 * slump;
       // The crown falls flat
-      p.crownA.rx = -0.85 * slump; p.crownB.rx = -0.75 * slump;
+      p.crownA.rx = -1.1 * slump; p.crownB.rx = -0.95 * slump;
     }
 
     carry(p.body, BODY);
@@ -183,8 +184,8 @@ export function lurker(): Model {
       tx *= tuck * (1 + hack * 0.12); tz *= tuck * (1 + hack * 0.12);
       if (dead > 0) {
         // The legs slide apart under the body; those on the high side draw up one after another, then fall open and lie flat
-        const limp = smooth(s.death * 2.8 - 1.5 - offset * 0.3);
-        const curl = smooth(s.death * 3 - 0.35 - offset * 0.7) * (side > 0 ? 1 : 0.15) * (1 - limp);
+        const limp = smooth(s.death * 3.6 - 1.4 - offset * 0.3);
+        const curl = smooth(s.death * 4 - 0.35 - offset * 0.7) * (side > 0 ? 1 : 0.15) * (1 - limp);
         const splay = 1 + dead * 0.2 + slump * 0.32 + limp * 0.16 - curl * 0.5;
         tx = x * splay; tz = z * splay;
         ty = curl * 0.3;

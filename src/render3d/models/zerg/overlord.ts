@@ -30,7 +30,7 @@ const HOOPS = [0.6, 0.2, -0.2, -0.58] as const;
 const BLADDERS = [0.84, 0.41, 0, -0.39, -0.8] as const;
 const SWELLS = ['swell0', 'swell1', 'swell2', 'swell3', 'swell4'] as const;
 /** Share of the death at which each bladder bursts. */
-const BURSTS = [0.04, 0.3, 0.16, 0.42, 0.53] as const;
+const BURSTS = [0.02, 0.2, 0.1, 0.3, 0.4] as const;
 const CENTRE = [0, 0.12] as const;
 /** Drawn smaller than modelled: at full size a few of them hide a whole base. */
 const SIZE = 0.85;
@@ -336,12 +336,15 @@ export function overlord(): Model {
         q.sx = size; q.sy = size * (1 - gone * 0.12);
         if (since > 0) jolt += Math.exp(-since * 14) * (i & 1 ? 1 : -1);
       }
-      const drop = Math.max(0, (d - 0.25) / 0.75);
-      p.body.y = -0.22 * d - 1.95 * drop * drop;
-      p.body.rx = 0.4 * smooth(d * 3) * (1 - 0.7 * smooth(d * 1.6 - 0.5));
-      p.body.rz = jolt * 0.22 + 0.55 * smooth(d * 1.3 - 0.2);
+      // Nothing holds it up any more: it drops like a sack, rolls over and lies there half empty
+      const drop = clamp01((d - 0.03) / 0.69);
+      const flat = smooth((d - 0.7) / 0.12);
+      const way = s.seed < 0.5 ? 1 : -1;
+      p.body.y = -2.28 * drop * drop * (0.7 + 0.3 * drop) - 0.12 * flat;
+      p.body.rx = 0.4 * smooth(d * 3) * (1 - 0.8 * flat);
+      p.body.rz = jolt * 0.22 + way * (0.5 * drop + 0.55 * flat);
       p.body.ry = 0.5 * d;
-      p.bag.sy = 1 - lost * 0.22;
+      p.bag.sy = 1 - lost * 0.22 - 0.3 * flat; p.bag.sx = 1 + 0.08 * flat;
       p.jaw.rx = 0.55 * smooth(d * 5);
       p.head.rx = -0.35 * smooth(d * 4) + 0.7 * drop;
       p.drool.sx = p.drool.sz = 0.001;

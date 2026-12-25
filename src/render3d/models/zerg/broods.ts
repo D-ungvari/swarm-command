@@ -192,6 +192,7 @@ export function broodling(): Model {
       const curl = smooth((s.death - 0.3) * 2.6);
       const twitch = Math.sin(s.death * 46) * 0.22 * (1 - s.death);
       p.body.rz = 2.95 * k; p.body.ry = 0.5 * k; p.body.rx = 0.12 * k;
+      p.body.sy = 1 - 0.3 * curl;
       p.body.y = 0.075 * Math.sin(k * Math.PI) - 0.035 * smooth(s.death * 12) * (1 - k) - 0.012 * k; p.body.z = 0;
       p.tail.rx = 0.5 * k;
       for (const [arm, blade, , limb] of BROOD_ARMS) { p[arm].rx *= 1 - k; p[arm].ry *= 1 - k; p[blade].rx *= 1 - k; p[blade].ry *= 1 - k; p[arm].rz = limb.side * (0.2 * k + 0.35 * curl + twitch); p[blade].rz = limb.side * (0.55 * curl - 0.4 * k * (1 - curl)); }
@@ -371,7 +372,7 @@ export function locust(): Model {
       const k = 1 - (1 - Math.min(1, s.death * 2.2)) ** 2;
       const way = s.seed < 0.5 ? 1 : -1;
       // Drops on its belly, the cell runs out, wings and legs fall flat
-      p.body.y = -0.1 * k; p.body.sy = 1 - 0.3 * k; p.body.rx = 0.05 * k; p.body.rz = way * 0.3 * k; p.body.ry += way * 0.4 * k; p.body.z = 0;
+      p.body.y = -0.1 * k; p.body.sy = 1 - 0.5 * k; p.body.rx = 0.05 * k; p.body.rz = way * 0.3 * k; p.body.ry += way * 0.4 * k; p.body.z = 0;
       p.head.rx = 0.25 * k; p.head.ry = -way * 0.5 * k; p.head.z = 0; p.jaw.rx = 0.4 * k;
       const burst = Math.sin(Math.min(1, s.death * 5) * Math.PI);
       p.egg.sx = p.egg.sz = 1 + 0.12 * burst - 0.45 * k; p.egg.sy = 1 - 0.94 * k;

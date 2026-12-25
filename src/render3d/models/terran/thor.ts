@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import {
-  block, clamp01, coil, cylinder, horn, ModelBuilder, S, smooth, TAU, tint,
+  block, clamp01, coil, cylinder, horn, lerp, ModelBuilder, S, smooth, TAU, tint,
   type AnimState, type Model, type PartPose, type Poses, type Surface, type Vec3,
 } from '../../kit';
 import { Detail, Pattern } from '../../kit/surfaces';
@@ -558,45 +558,60 @@ function die(p: Poses, s: AnimState): void {
   const { death } = s;
   const { hips, torso, bridge: head } = p;
   const side = fraction(s.seed * 23) < 0.5 ? 1 : -1;
-  const buckle = 1 - (1 - clamp01(death / 0.2)) ** 2;
-  const f = clamp01((death - 0.1) / 0.4);
-  const fall = f * f;
-  const bounce = Math.sin(clamp01((death - 0.5) / 0.2) * Math.PI);
-  const settle = smooth((death - 0.5) / 0.3);
+  const buckle = 1 - (1 - clamp01(death / 0.12)) ** 2;
+  // Hangs on its broken knees for a moment, then goes over on its face like a tower
+  const f = clamp01((death - 0.06) / 0.36);
+  const fall = f * f * (0.6 + 0.4 * f);
+  const bounce = Math.sin(clamp01((death - 0.42) / 0.18) * Math.PI);
+  const settle = smooth((death - 0.4) / 0.2);
   hips.x = side * 0.08 * fall;
-  hips.y = -0.2 * buckle - 0.41 * fall + 0.04 * bounce;
-  hips.z = -0.05 * buckle + 0.2 * fall;
-  hips.rx = -0.08 * buckle * (1 - f) + 0.14 * fall;
-  hips.rz = side * (0.07 * buckle + 0.02 * fall);
-  hips.ry = side * 0.12 * fall;
-  legL.place(p, hips, ANKLE[0] + 0.08 * buckle + 0.14 * fall, ANKLE[2] + 0.06 * buckle - 0.6 * fall, 0, 0.12 * buckle + 0.3 * fall, 0.2 * buckle + 0.75 * fall);
-  legR.place(p, hips, -ANKLE[0] - 0.08 * buckle - 0.18 * fall, ANKLE[2] - 0.14 * buckle - 0.42 * fall, 0, -0.12 * buckle - 0.36 * fall, 0.3 * buckle + 0.65 * fall);
-  torso.y = -0.05 * buckle - 0.27 * fall + 0.03 * bounce;
-  torso.z = 0.04 * fall;
-  torso.rx = -0.06 * buckle * (1 - f) + 0.16 * fall - 0.05 * bounce;
-  torso.ry = side * (0.1 * buckle + 0.06 * fall);
-  torso.rz = side * 0.08 * fall;
-  head.rx = -0.12 * buckle * (1 - f) - 0.12 * fall + 0.26 * settle;
-  head.rz = side * 0.14 * settle;
+  hips.y = -0.24 * buckle * (1 - fall) - 0.62 * fall + 0.05 * bounce;
+  hips.z = -0.05 * buckle - 0.3 * fall;
+  hips.rx = -0.08 * buckle * (1 - f) + 1.42 * fall - 0.05 * bounce;
+  hips.rz = side * (0.07 * buckle * (1 - fall) + 0.02 * fall);
+  hips.ry = side * 0.16 * fall;
+  legL.place(p, hips, ANKLE[0] + 0.08 * buckle, ANKLE[2] + 0.1 * buckle, 0, 0.12 * buckle, 0.2 * buckle);
+  legR.place(p, hips, -ANKLE[0] - 0.08 * buckle, ANKLE[2] - 0.14 * buckle, 0, -0.12 * buckle, 0.3 * buckle);
+  torso.y = -0.05 * buckle;
+  torso.z = 0;
+  torso.rx = -0.06 * buckle * (1 - f) + 0.1 * fall;
+  torso.ry = side * (0.1 * buckle * (1 - fall) - 0.1 * fall);
+  torso.rz = side * 0.05 * fall;
+  // The armour caves in under its own weight
+  hips.sz = 1 - 0.26 * settle;
+  head.rx = -0.12 * buckle * (1 - f) - 0.25 * fall;
+  head.rz = side * 0.2 * settle;
+  // As it goes over, the legs come off the ground and trail behind it, one of them bent
+  const loose = smooth((f - 0.25) / 0.6);
   for (let k = 0; k < 2; k++) {
     const own = k === 0 ? 1 : -1;
     const under = own === side ? 1 : 0;
+    limp(p[k === 0 ? 'thighL' : 'thighR'], 0.12 - 0.3 * under, own * 0.12, loose);
+    limp(p[k === 0 ? 'shinL' : 'shinR'], 0.1 + 0.5 * under, 0, loose);
+    limp(p[k === 0 ? 'footL' : 'footR'], 0.85, 0, loose);
     const arm = k === 0 ? p.armL : p.armR;
     const fore = k === 0 ? p.foreL : p.foreR;
     const pad = k === 0 ? p.padL : p.padR;
     const lid = k === 0 ? p.lidL : p.lidR;
     const flak = k === 0 ? p.flakL : p.flakR;
-    arm.rx = 0.2 * buckle * (1 - f) - 0.2 * fall;
-    arm.rz = own * (0.06 * buckle + 0.1 * fall);
-    arm.y = (under ? -0.02 : -0.2) * fall;
-    fore.rx = 0.24 * buckle * (1 - f) - 0.1 * fall + 0.06 * bounce;
+    arm.rx = 0.2 * buckle * (1 - f) - (under ? 0.9 : 1.5) * fall;
+    arm.rz = own * (0.06 * buckle + 0.22 * fall);
+    arm.y = 0;
+    fore.rx = 0.24 * buckle * (1 - f) + 0.1 * fall;
     fore.ry = own * (0.12 + 0.3 * under) * fall;
-    pad.rz = own * (-0.1 * fall + 0.05 * bounce - 0.08 * settle * under);
-    pad.y = -0.2 * fall;
+    pad.rz = own * (0.05 * bounce - 0.3 * settle * under);
+    pad.y = -0.08 * fall;
     lid.z = -0.62 * s.alt - 0.1 * settle * under;
-    flak.y = -0.16 * fall;
-    flak.rx = -0.1 * buckle + 0.14 * fall + 0.05 * bounce;
+    flak.y = -0.12 * fall;
+    flak.rx = -0.1 * buckle * (1 - fall) + (under ? 0.35 : -0.12) * fall + 0.05 * bounce;
     const cartridge = k === 0 ? p.caseL : p.caseR;
     cartridge.sx = cartridge.sy = cartridge.sz = 0.0001;
   }
+}
+
+/** Lets a joint go from wherever it was into a slack position. */
+function limp(joint: PartPose, rx: number, rz: number, loose: number): void {
+  joint.rx = lerp(joint.rx, rx, loose);
+  joint.ry = lerp(joint.ry, 0, loose);
+  joint.rz = lerp(joint.rz, rz, loose);
 }

@@ -32,7 +32,7 @@ const JOINTS = [0, 0.27, 0.53, 0.77, 1];
 const PINCHES = [0.045, -0.275, -0.58] as const;
 const FLOATS = [0.24, -0.12, -0.42, -0.78] as const;
 const SWELLS = ['swell0', 'swell1', 'swell2', 'swell3'] as const;
-const BURSTS = [0.05, 0.32, 0.18, 0.45] as const;
+const BURSTS = [0.03, 0.22, 0.12, 0.33] as const;
 const BALLS = ['ball', 'ballUL', 'ballUR', 'ballDL', 'ballDR'] as const;
 /** Radius of the eyes on the stalks. */
 const CROWN = 0.09;
@@ -359,10 +359,12 @@ export function overseer(): Model {
         q.sx = size; q.sy = size * (1 - gone * 0.1);
         if (since > 0) jolt += Math.exp(-since * 14) * (i & 1 ? 1 : -1);
       }
-      const drop = Math.max(0, (d - 0.22) / 0.78);
-      p.body.y = -0.2 * d - 1.95 * drop * drop;
-      p.body.rx = 0.5 * smooth(d * 2.5) * (1 - 0.6 * smooth(d * 1.6 - 0.5));
-      p.body.rz = jolt * 0.3 + 0.8 * smooth(d * 1.3 - 0.2);
+      const drop = clamp01((d - 0.03) / 0.69);
+      const flat = smooth((d - 0.7) / 0.12);
+      p.body.y = -2.33 * drop * drop * (0.7 + 0.3 * drop) - 0.08 * flat;
+      p.body.sy = 1 - 0.3 * flat;
+      p.body.rx = 0.5 * smooth(d * 2.5) * (1 - 0.85 * flat);
+      p.body.rz = jolt * 0.3 + 0.7 * drop + 0.35 * flat;
       p.body.ry = 0.9 * d;
       p.lid.rx = 0.85 * smooth(d * 2 - 0.8);
       for (let i = 0; i < 5; i++) { p[BALLS[i]].rx = -0.5 * smooth(d * 3); p[BALLS[i]].ry = Math.sin(i * 2.3) * 0.5; }

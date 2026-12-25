@@ -217,9 +217,9 @@ function die(p: Poses, s: AnimState): void {
   const side = fraction(s.seed * 23) < 0.5 ? 1 : -1;
   // 80 % of the way down after a tenth of a second
   const buckle = 1 - (1 - clamp01(death / 0.17)) ** 2;
-  const t = clamp01((death - 0.07) / 0.37);
+  const t = clamp01((death - 0.05) / 0.3);
   const fall = t * t;
-  const bounce = Math.sin(clamp01((death - 0.46) / 0.2) * Math.PI) * 0.022;
+  const bounce = Math.sin(clamp01((death - 0.35) / 0.2) * Math.PI) * 0.022;
   const { hips, torso, head, pack } = p;
   if (backward) {
     hips.rx = 0.12 * buckle * (1 - fall) - 1.42 * fall + bounce;
@@ -232,6 +232,8 @@ function die(p: Poses, s: AnimState): void {
   }
   // The feet drag on the ground while the body tips over them
   hips.y += Math.sin(fall * Math.PI) * 0.1;
+  // The heavy suit settles into the ground
+  hips.sz = 1 - 0.2 * smooth((death - 0.3) / 0.2);
   hips.rz = side * (0.07 * buckle * (1 - fall) + 0.035 * fall);
   hips.ry = side * 0.16 * fall;
   torso.rx = (backward ? -0.1 : 0.42) * buckle * (1 - fall) + (backward ? 0.1 : -0.04) * fall;

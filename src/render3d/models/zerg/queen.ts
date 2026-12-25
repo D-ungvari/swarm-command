@@ -545,7 +545,7 @@ function standOn(p: Poses, s: AnimState, gait: number, down: number, draw: numbe
   const spin = Math.min(1, Math.abs(s.turn) * 1.5) * (1 - gait) * (1 - down);
   const spun = (s.turn < 0 ? -1 : 1) * spin * 1.2;
   const settle = gait * (1 - gait) * 0.16;
-  const fall = smooth(s.death * 2.1);
+  const fall = smooth(s.death * 2.6);
   const thrash = Math.sin(Math.min(1, s.alt) * Math.PI);
   for (let i = 0; i < LEGS.length; i++) {
     const { upper, lower, place, side, offset, leg } = LEGS[i];
@@ -574,8 +574,8 @@ function standOn(p: Poses, s: AnimState, gait: number, down: number, draw: numbe
 /** The legs give way at once; the head is flung up, strikes the ground and lies with the crown to one side. */
 function collapse(p: Poses, death: number): void {
   const reel = Math.sin(clamp01(death * 3.2) * Math.PI);
-  const fall = smooth(death * 2.1);
-  const curl = smooth(death * 1.9 - 0.35);
+  const fall = smooth(death * 2.6);
+  const curl = smooth(death * 2.4 - 0.35);
   p.torso.rx = -0.3 * reel + 0.95 * fall;
   p.torso.rz = 0.25 * fall;
   p.body.y = -0.4 * fall;
@@ -585,6 +585,9 @@ function collapse(p: Poses, death: number): void {
   p.cords.rx = -0.4 * reel + 0.2 * fall;
   p.jaw.rx = 0.5 * reel + 0.4 * fall;
   p.abdomen.rx = 0.1 * fall;
+  // The eggs run dry
+  p.sacsA.sx = p.sacsA.sy = p.sacsA.sz = p.sacsB.sx = p.sacsB.sy = p.sacsB.sz = 1 - 0.55 * curl;
+  p.body.sy = 1 - 0.15 * curl;
   // The spine limbs fly up and drop to both sides
   p.wingL.rx = p.wingR.rx = -0.4 * reel - 0.35 * fall;
   p.wingL.rz = -1.05 * curl; p.wingR.rz = 0.95 * curl;

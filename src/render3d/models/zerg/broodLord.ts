@@ -315,7 +315,9 @@ export function broodLord(): Model {
   });
 
   return b.build({ height: 0.6, radius: 1.12, hover: 2.7, muzzles: [{ part: 'broodL', at: [NEST[0], NEST[1] + 0.03 + SITS, NEST[2]] }, { part: 'broodR', at: [-NEST[0], NEST[1] + 0.03 + SITS, NEST[2]] }] }, (p, s) => {
-    const dying = smooth(s.death * 1.4);
+    const dying = smooth(s.death * 3);
+    // On the ground after this share of its death; then the wings fall open
+    const flat = smooth((s.death - 0.7) / 0.14);
     const alive = 1 - dying;
     const t = s.time + s.seed * 50;
     const still = 1 - s.move;
@@ -347,8 +349,8 @@ export function broodLord(): Model {
     p.jawL.rx = p.jawR.rx = scoop;
     p.jawL.ry = scoop * 0.4; p.jawR.ry = -scoop * 0.4;
     // Manta wave: the hand trails the shoulder, the claws trail the hand
-    const root = stroke(0) * 0.3 * depth - draw * 0.24 + jerk * 0.42 + drift * 0.3 + dying * 0.4;
-    const tip = stroke(1.1) * 0.42 * depth - draw * 0.2 + jerk * 0.34 + settle(s.move, 0.12, 2.7) * 0.4 + dying * 0.55;
+    const root = stroke(0) * 0.3 * depth - draw * 0.24 + jerk * 0.42 + drift * 0.3 + dying * 0.75 * (1 - flat) + 0.1 * flat;
+    const tip = stroke(1.1) * 0.42 * depth - draw * 0.2 + jerk * 0.34 + settle(s.move, 0.12, 2.7) * 0.4 + dying * 0.6 * (1 - flat) + 0.12 * flat;
     const twist = stroke(-1.5) * 0.09 * depth - drift * 0.25;
     for (let i = 0; i < 2; i++) {
       const m = i ? -1 : 1;
@@ -397,11 +399,16 @@ export function broodLord(): Model {
       p[blades].rx = -wake * 0.8 - fit * 0.2 * (1 + Math.sin(t * 17 + i)) + draw * 0.12;
     }
     if (s.death > 0) {
-      // Folds its wings over its back and rolls out of the sky, tail last
-      p.body.y -= s.death * s.death * 2.2;
-      p.body.rx += s.death * 0.45;
-      p.body.rz += s.death * 0.9;
-      p.body.ry = s.death * 0.7;
+      // The wings are blown up over its back; it rolls out of the sky, strikes on its back and lies belly up with them spread flat
+      const way = s.seed < 0.5 ? 1 : -1;
+      const drop = Math.min(1, s.death / 0.72);
+      p.body.y -= 2.46 * drop * drop * (0.7 + 0.3 * drop);
+      p.body.rx += 0.5 * dying * (1 - flat);
+      p.body.rz += way * (1.6 * drop + 1.25 * flat);
+      p.body.ry = way * 0.9 * drop;
+      p.body.sy = 1 - 0.25 * flat;
+      p[WING[way > 0 ? 0 : 1][1]].ry = way * 0.7 * flat;
+      p.head.rz = way * 0.5 * flat; p.head.rx = 0.2 * flat; p.head.ry = way * 0.35 * flat;
       p.sacs.sy *= 1 - dying * 0.6;
       p.tail0.rx += dying * 0.35; p.tail1.rx += dying * 0.35;
     }

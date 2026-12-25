@@ -295,21 +295,22 @@ export function roach(): Model {
 
     burrow(p, p.body, s.alt, s.time, 0.4);
     if (s.death > 0) {
-      // Legs give way at once and it slams down, sags onto one flank, and the head drops last
-      const drop = smooth(s.death / 0.1);
-      const t = smooth((s.death - 0.05) / 0.36);
-      const last = smooth((s.death - 0.22) / 0.4);
+      // Legs give way at once and it slams down, then the shock rolls it over its flank onto the back, legs drawn up
+      const drop = smooth(s.death / 0.08);
+      const roll = smooth((s.death - 0.04) / 0.34);
+      const last = smooth((s.death - 0.3) / 0.25);
       const way = slant > 0 ? 1 : -1;
-      p.body.y = -0.125 * drop + Math.sin(Math.min(1, Math.max(0, s.death - 0.1) * 6) * Math.PI) * 0.02;
-      p.body.rz = way * 0.2 * t;
-      p.body.rx = 0.12 * drop - 0.08 * t;
-      p.head.rx = -0.34 * drop * (1 - last) + 0.3 * last;
+      p.body.y = -0.125 * drop * (1 - roll) + 0.16 * Math.sin(roll * Math.PI) - 0.05 * roll;
+      p.body.rz = way * 2.85 * roll;
+      p.body.rx = 0.12 * drop * (1 - roll);
+      p.body.sy = 1 - 0.3 * last;
+      p.head.rx = -0.34 * drop * (1 - last) - 0.3 * last;
       p.head.ry = way * 0.45 * last;
-      p.jaw.rx = 0.75 * drop - 0.3 * last;
-      p.rear.ry = -way * 0.3 * t; p.rear.rx = 0.1 * drop;
-      p.throat.sx = p.throat.sy = 0.72 - 0.2 * drop;
-      p.armL.rz = -0.45 * drop - (way > 0 ? 0.4 : 0.1) * t; p.armR.rz = 0.45 * drop + (way > 0 ? 0.1 : 0.4) * t;
-      p.bladeL.rx = 0.25 * t; p.bladeR.rx = 0.25 * t;
+      p.jaw.rx = 0.75 * drop - 0.2 * last;
+      p.rear.ry = -way * 0.3 * roll; p.rear.rx = 0.1 * drop;
+      p.throat.sx = p.throat.sy = 0.72 - 0.3 * drop;
+      p.armL.rz = -0.45 * drop - 0.3 * roll; p.armR.rz = 0.45 * drop + 0.3 * roll;
+      p.bladeL.rx = 0.25 * roll; p.bladeR.rx = 0.25 * roll;
     }
     standOn(p.body, BODY);
     walk(p, legs, s, STEP, 0.085, 1, 0.58);

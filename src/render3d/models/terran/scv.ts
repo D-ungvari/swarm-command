@@ -229,12 +229,14 @@ function die(p: Poses, s: AnimState): void {
   const fall = clamp01(s.death * 3.4);
   const t = fall * fall;
   const bump = pulse(s.death * 3.4 - 1, 0.12, 0.6);
-  const tip = smooth((s.death - 0.36) * 2.6);
-  const rest = pulse(s.death - 0.74, 0.03, 0.2);
+  const tip = clamp01((s.death - 0.22) / 0.26) ** 2;
+  const rest = pulse(s.death - 0.48, 0.03, 0.2);
   p.hips.x = p.hips.z = 0;
-  p.hips.y = -0.21 * t + 0.035 * bump - 0.05 * tip;
+  p.hips.y = -0.21 * t + 0.035 * bump + 0.03 * tip;
+  // The cage is dented where it struck
+  p.hips.sx = 1 - 0.14 * smooth((s.death - 0.46) / 0.12);
   p.hips.rx = -0.16 * t + 0.22 * bump + 0.18 * tip;
-  p.hips.rz = 0.52 * tip - 0.05 * rest;
+  p.hips.rz = 1.42 * tip - 0.07 * rest;
   p.hips.ry = 0.25 * tip;
   p.body.rx = 0.1 * bump + 0.1 * tip;
   p.body.ry = p.body.rz = 0;
@@ -248,9 +250,9 @@ function die(p: Poses, s: AnimState): void {
   p.footL.rx = 0.2 * t;
   p.footR.rx = 0.3 * t;
   p.footL.rz = p.footR.rz = p.footL.ry = p.footR.ry = 0;
-  p.armL.rx = -0.7 * t * (1 - tip) - 0.35 * tip;
+  p.armL.rx = -0.7 * t * (1 - tip) - 1.15 * tip;
   p.armR.rx = -0.6 * t * (1 - tip) + 0.1 * tip;
-  p.armL.rz = 0.35 * t;
+  p.armL.rz = 0.35 * t * (1 - tip) - 0.5 * tip;
   p.armR.rz = -0.45 * t - 1.3 * tip;
   p.foreL.rx = 0.25 * t + 0.2 * bump;
   p.foreR.rx = 0.3 * t - 0.42 * tip;
@@ -265,7 +267,7 @@ function die(p: Poses, s: AnimState): void {
   p.driver.y = -0.025 * tip;
   p.jets.rx = 0.2 * t;
   hide(p, 'spark', 0);
-  const cough = s.death < 0.3 ? Math.max(0, Math.sin(s.death * 70)) : 0;
+  const cough = s.death < 0.2 ? Math.max(0, Math.sin(s.death * 70)) : 0;
   p.flame.sy = Math.max(0.0001, 0.8 * cough);
   p.flame.sz = Math.max(0.0001, cough);
 }

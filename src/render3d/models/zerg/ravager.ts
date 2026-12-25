@@ -290,19 +290,21 @@ export function ravager(): Model {
     burrow(p, p.body, s.alt, s.time, 0.44);
     if (s.death > 0) {
       // The legs give way under the load, the crater bursts open along its seams and the bile runs out
-      const t = smooth(s.death * 2.8);
-      const cave = smooth((s.death - 0.12) * 2.2);
-      const gush = Math.sin(Math.min(1, s.death * 2.4) * Math.PI);
+      const t = smooth(s.death * 4);
+      const way = s.seed < 0.5 ? 1 : -1;
+      const cave = smooth((s.death - 0.08) * 3);
+      const gush = Math.sin(Math.min(1, s.death * 3) * Math.PI);
       p.body.x = p.body.z = p.body.ry = 0;
       p.body.y = -0.2 * t + Math.max(0, Math.sin(s.death * 9 - 3)) * 0.02 * (1 - s.death);
-      p.body.rz = 0.2 * t; p.body.rx = 0.12 * gush - 0.02 * cave;
-      p.head.rx = 0.12 * t; p.head.ry = 0.42 * t; p.head.y = 0; p.head.z = 0;
+      p.body.rz = way * (0.2 * t + 0.28 * cave); p.body.rx = 0.12 * gush - 0.02 * cave;
+      p.body.sy = 1 - 0.36 * cave; p.body.sx = 1 + 0.08 * cave;
+      p.head.rx = 0.2 * t; p.head.ry = way * 0.55 * t; p.head.y = 0; p.head.z = 0;
       p.jaw.rx = 0.4 * t;
       p.mortar.y = 0; p.mortar.rx = -0.05 * t; p.mortar.rz = 0.1 * cave;
       p.mortar.sx = p.mortar.sz = 1 + 0.1 * gush + 0.16 * cave;
       p.mortar.sy = 1 + 0.08 * gush - 0.52 * cave;
-      p.bile.y = 0.05 * gush - 0.15 * cave; p.bile.sy = 1 + 0.6 * gush - 0.5 * cave;
-      p.bile.sx = p.bile.sz = 1 - 0.3 * cave;
+      p.bile.y = 0.05 * gush - 0.15 * cave; p.bile.sy = 1 + 0.6 * gush - 0.92 * cave;
+      p.bile.sx = p.bile.sz = 1 - 0.75 * cave;
       p.rear.y = -0.04 * t; p.rear.rx = 0.1 * t;
     }
     standOn(p.body, BODY);

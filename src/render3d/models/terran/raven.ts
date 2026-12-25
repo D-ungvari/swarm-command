@@ -258,13 +258,13 @@ function sputter(p: Poses, s: AnimState): void {
   const lurch = bump(d, 0, 0.17) - bump(d, 0.13, 0.33) * 0.8;
   body.y = -bump(d, 0, 0.18) * 0.3 - bump(d, 0.17, DEAD_STICK + 0.04) * 0.22 - fall * 2.6 + Math.max(0, slam) * 0.09;
   body.x = Math.sin(d * 30) * 0.03 * (1 - down);
-  body.rz = lurch * 0.35 + air * 0.55 + down * 0.26 + slam * 0.1;
+  body.rz = lurch * 0.35 + air * 0.55 + down * 0.5 + slam * 0.1;
   body.rx = lurch * 0.18 + fall * 0.5 * (1 - down) + down * 0.12;
   body.ry = smooth((d - 0.2) / 0.5) * 0.9;
   podL.rx = -0.22 + Math.sin(d * 60) * 0.25 * (1 - down) + down * 0.3;
   podR.rx = -0.22 - Math.sin(d * 52) * 0.25 * (1 - down) - down * 0.2;
   podL.rz = -down * 0.3;
-  podR.rz = down * 0.45;
+  podR.rz = down * 0.75;
   p.wingL.rz = air * 0.8 - down * 0.25;
   p.wingR.rz = -air * 0.8 + down * 0.5;
   // The radar loses its yoke on the ground, the head hangs, the lens goes out

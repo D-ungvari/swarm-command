@@ -474,20 +474,31 @@ export function swarmhost(): Model {
     }
     burrow(p, p.body, s.alt, s.time, 0.94);
     if (s.death > 0) {
-      const d = smooth(s.death * 1.8);
-      const swell = Math.sin(Math.min(1, s.death * 3.5) * Math.PI);
-      p.body.x = 0; p.body.y = 0.05 * swell - 0.24 * d; p.body.rz = 0.1 * d; p.body.rx = 0.08 * d - 0.1 * swell; p.body.ry = 0;
-      p.rump.rx = 0; p.rump.ry = 0.3 * d;
-      p.cap.rz = 0.42 * d; p.cap.rx = 0.18 * d; p.cap.y = -0.06 * d; p.cap.sy = 1 + swell * 0.12 - 0.22 * d; p.cap.sx = p.cap.sz = 1;
-      p.lidL.rz = swell * 0.7 + 0.35 * d; p.lidR.rz = -swell * 0.6 - 0.12 * d; p.lidF.rx = swell * 0.7 + 0.2 * d;
-      p.eggsC.y = swell * 0.05 - 0.08 * d; p.eggsL.y = swell * 0.04 - 0.1 * d; p.eggsR.y = swell * 0.04 - 0.09 * d;
+      // The nest is torn open, and its weight pulls the body over on its side; the brood in it is dead and dark
+      const d = smooth(s.death * 2.4);
+      const over = smooth((s.death - 0.06) / 0.34);
+      const swell = Math.sin(Math.min(1, s.death * 4) * Math.PI);
+      const way = s.seed < 0.5 ? 1 : -1;
+      p.body.x = 0; p.body.y = 0.05 * swell - 0.12 * d; p.body.rz = way * 1.25 * over; p.body.rx = 0.08 * d - 0.1 * swell; p.body.ry = 0;
+      p.body.sy = 1 - 0.2 * d; p.body.sx = 1 - 0.24 * over;
+      p.rump.rx = 0; p.rump.ry = way * 0.3 * d;
+      p.cap.rz = way * 0.22 * d; p.cap.rx = 0.18 * d; p.cap.y = -0.06 * d; p.cap.sy = 1 + swell * 0.12 - 0.3 * d; p.cap.sx = p.cap.sz = 1;
+      p.lidL.rz = swell * 0.7 + 0.35 * d; p.lidR.rz = -swell * 0.6 - 0.35 * d; p.lidF.rx = swell * 0.7 + 0.2 * d;
+      for (let i = 0; i < 3; i++) {
+        const egg = i === 0 ? p.eggsC : i === 1 ? p.eggsL : p.eggsR;
+        egg.y = swell * 0.045 - 0.16 * d; egg.sy = 1 - 0.7 * d; egg.sx = egg.sz = 1 - 0.35 * d;
+      }
       p.broodL.sx = p.broodL.sy = p.broodL.sz = p.broodR.sx = p.broodR.sy = p.broodR.sz = 0.001;
-      p.head.rx = 0.2 * d; p.head.ry = -0.4 * d; p.head.rz = 0;
+      p.head.rx = 0.2 * d; p.head.ry = -way * 0.4 * d; p.head.rz = 0;
       p.jaw.rx = 0.45 * d;
       for (let i = 0; i < LEGS.length; i++) {
-        const [upper, lower, paw, side, , front] = LEGS[i];
-        plant(p[upper], p[lower], REST[i], (front ? 0.08 : -0.08) * d, 0, side * 0.06 * d, p.body, PIVOT);
-        level(p[paw], p.body, p[upper], p[lower]);
+        const [upper, lower, paw, side, offset, front] = LEGS[i];
+        const curl = smooth((s.death - 0.12 - offset * 0.1) / 0.3);
+        // Those on top draw up, those below are pinned under the body
+        const high = side === way ? 1 : 0;
+        p[upper].rx = (front ? -0.35 : 0.35) * d; p[upper].ry = 0; p[upper].rz = side * (0.25 - 1.5 * high * curl);
+        p[lower].rx = 0; p[lower].ry = 0; p[lower].rz = -side * 0.7 * curl;
+        p[paw].rx = 0.5 * d; p[paw].ry = 0; p[paw].rz = 0;
       }
     }
   });

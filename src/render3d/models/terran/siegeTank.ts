@@ -1,5 +1,5 @@
 import { BoxGeometry, type BufferGeometry } from 'three';
-import { block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, plate, S, smooth, tint, type Model, type Placement, type Vec3 } from '../../kit';
+import { block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, plate, S, smooth, tint, type Model, type Placement, type Poses, type Vec3 } from '../../kit';
 import { skeleton, stubShape } from '../../kit/skeleton';
 import { beam, DARK, fuse, HALF_PI, hull, MECH, PALE, piston, rod, stage, turned } from './parts';
 import { bump, drive, rock, scan, sinceShot, slide } from './tankMotion';
@@ -510,31 +510,54 @@ export function siegeTank(): Model {
     const puff = rev * 0.8 + Math.max(0, t > 0 ? Math.exp(-t * 6) : 0) + s.move * armed * 0.8 + bump(a, 0.36, 0.52) + Math.max(0, -d.pitch) * 8;
     p.flaps.rx = 0.12 + Math.min(1.1, puff) * 0.75 + Math.sin(s.time * 37) * 0.05 * (0.4 + puff);
 
-    if (s.death > 0) {
-      const u = clamp01(s.death * 2.5);
-      const hop = Math.sin(u * Math.PI);
-      // The turret is thrown, one track unit breaks loose and the hull slumps onto that corner
-      p.hull.rz = -0.12 * u;
-      p.hull.rx = 0.09 * u;
-      p.hull.y -= 0.06 * u;
-      p.podFL.rz = -0.2 * u;
-      p.podFL.ry += 0.3 * u;
-      p.podFL.x += 0.12 * u;
-      p.podFL.y = hop * 0.1;
-      p.podBR.rz = 0.1 * u;
-      p.turret.y = hop * 0.3 + 0.03 * u;
-      p.turret.x = 0.12 * u;
-      p.turret.rz = -0.17 * u;
-      p.turret.ry += 0.5 * u;
-      p.cradle.rx += 0.04 * u;
-      p.railL.x += 0.03 * u;
-      p.railL.ry = 0.1 * u;
-      p.antenna.rz = 0.5 * u;
-      p.flaps.rx = 1.2 * u;
-      p.lamp.sx = p.lamp.sy = p.lamp.sz = 0.01;
-    }
+    if (s.death > 0) wreck(p, s.death, s.seed);
   });
 }
+
+/** The suspension breaks, the turret is blown off and lies upside down beside the hull, the track units fall away to all sides. */
+function wreck(p: Poses, death: number, seed: number): void {
+  const side = seed < 0.5 ? 1 : -1;
+  const drop = clamp01(death / 0.09) ** 2;
+  const t = smooth(death / 0.3);
+  const fly = clamp01(death / 0.38);
+  const hop = Math.sin(fly * Math.PI);
+  const { hull, turret } = p;
+  hull.y = -0.15 * drop - 0.04 * t;
+  hull.rz = side * (0.05 * drop + 0.17 * t);
+  hull.rx = 0.05 * drop + 0.05 * t;
+  hull.sy = 1 - 0.18 * t;
+  for (let i = 0; i < 4; i++) {
+    const [name, own, end] = UNITS[i];
+    const pod = p[name];
+    const near = own === side ? 1 : 0;
+    // Each one breaks away by itself: the pair under the falling turret is pressed flat, one of the others rolls off
+    pod.rz = own * (near ? 0.55 : end > 0 ? 0.95 : 0.2) * t;
+    pod.x += own * (near ? 0.07 : end > 0 ? 0.16 : 0.03) * t;
+    pod.y = -(near ? 0.07 : end > 0 ? 0.05 : 0.02) * t;
+    pod.ry += own * end * (near ? 0.14 : 0.32) * t;
+    pod.rx = 0;
+  }
+  turret.x = side * 0.6 * fly;
+  turret.y = 0.42 * hop - 0.24 * fly * fly;
+  turret.z = -0.06 * fly;
+  turret.rz = -side * 2.5 * fly;
+  turret.rx = 0.12 * fly;
+  turret.ry = turret.ry * (1 - fly) + side * 0.55 * fly;
+  p.cradle.rx = p.cradle.rx * (1 - t) - 0.1 * t;
+  p.cradle.y *= 1 - t;
+  p.railL.x += 0.03 * t;
+  p.railL.ry = 0.1 * t;
+  p.antenna.rz = 0.9 * t;
+  p.flaps.rx = 1.2 * t;
+  for (const [own, leg, shin, foot] of LEG_PARTS) {
+    p[leg].rz += own * 0.24 * t;
+    p[shin].rz += own * 0.1 * t;
+    p[foot].rz += own * 0.2 * t;
+  }
+  p.lamp.sx = p.lamp.sy = p.lamp.sz = p.core.sx = p.core.sy = 0.01;
+}
+
+const UNITS = [['podFL', 1, 1], ['podFR', -1, 1], ['podBL', 1, -1], ['podBR', -1, -1]] as const;
 
 /** Bearing of the turret while nothing is to be shot at, -1..1: from one side to the other, never twice the same. */
 function lookout(time: number): number {

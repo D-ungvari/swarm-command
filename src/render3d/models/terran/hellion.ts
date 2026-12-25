@@ -308,25 +308,29 @@ export function hellion(): Model {
         p.turret.ry = 0.7 * t;
         p.turret.y -= 0.04 * t;
       } else {
-        p.torso.rz = 0.24 * t;
-        p.torso.rx = -0.07 * t;
-        p.torso.y = up * 0.15 - 0.03 * t;
-        p.nose.rx = 0.2 * t;
-        p.mount.y = up * 0.3 - 0.06 * t;
-        p.mount.x = -0.1 * t;
-        p.mount.rz = 0.7 * t;
-        p.mount.ry = 0.8 * t;
-        p.knuckleL.rz = -1.1 * t;
-        p.knuckleL.x = 0.13 * t;
-        p.knuckleL.y = up * 0.12 - 0.05 * t;
-        p.knuckleR.rz = 0.3 * t;
-        p.rearR.rz = 0.66 * t;
-        p.rearR.x = 0.06 * t;
-        p.rearR.y = up * 0.13 - 0.01 * t;
-        p.gunL.y += up * 0.15 + 0.02 * t;
-        p.gunR.y += up * 0.15 - 0.12 * t;
-        p.gunR.rx -= 0.3 * t;
-        p.gunR.ry += 0.5 * t;
+        // Thrown over its side onto the roof, wheels in the air, the flame turret torn off beside it
+        const over = s.seed < 0.5 ? 1 : -1;
+        const roll = clamp01(s.death / 0.34);
+        const air = Math.sin(roll * Math.PI);
+        const rest = smooth((s.death - 0.3) / 0.14);
+        p.root.rz = -over * 2.86 * roll;
+        p.root.y = 0.4 * smooth(roll * 1.3) + 0.12 * air;
+        p.root.x = -over * 0.1 * roll;
+        p.root.ry = over * 0.35 * roll;
+        p.torso.sy = 1 - 0.2 * rest;
+        p.nose.rx = 0.16 * rest;
+        p.mount.x = over * 0.62 * roll;
+        p.mount.y = -0.14 * roll;
+        p.mount.rz = over * 0.9 * roll;
+        p.mount.ry = 0.8 * roll;
+        // Two wheels hang bent, one lies beside it
+        p.knuckleL.rz = -0.5 * rest;
+        p.knuckleR.rz = 0.22 * rest;
+        p.rearL.rz = 0.12 * rest;
+        p.rearR.rz = 0.75 * rest;
+        p.rearR.x = -0.05 * rest;
+        p.gunR.rx -= 0.3 * rest;
+        p.gunR.ry += 0.5 * rest;
       }
     }
   });

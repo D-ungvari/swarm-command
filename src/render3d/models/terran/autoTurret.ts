@@ -137,15 +137,17 @@ function animate(p: Poses, s: AnimState): void {
   if (out > 0.02 && out < 0.25) crackle(sparks, s.time, 0.4);
 
   if (s.death > 0) {
-    // Two feet give way, one shield drops off its arm, the gun sags and swings
-    const t = clamp01(s.death * 2.2);
+    // The feet give way on one side and it falls over that way, a shield torn off and the gun swinging
+    const t = clamp01(s.death * 3);
     const fall = t * t;
     const sway = Math.exp(-s.death * 5) * Math.sin(s.death * 26) * t;
-    base.rz = 0.13 * fall;
-    base.rx = 0.07 * fall;
-    base.y = 0.07 * Math.sin(t * Math.PI) - 0.05 * fall;
-    swing(p[FEET[2]], DIAGONALS[2], -0.42 * fall);
-    swing(p[FEET[3]], DIAGONALS[3], -0.3 * fall);
+    base.rz = 1.32 * fall;
+    base.rx = 0.1 * fall;
+    base.y = 0.05 * Math.sin(t * Math.PI) + 0.05 * fall;
+    base.x = 0.2 * fall;
+    for (let i = 0; i < 2; i++) swing(p[FEET[i]], DIAGONALS[i], -0.8 * fall);
+    swing(p[FEET[2]], DIAGONALS[2], -1.3 * fall);
+    swing(p[FEET[3]], DIAGONALS[3], -0.9 * fall);
     head.rz = 0.2 * fall;
     head.rx = 0.1 * fall;
     head.y = -0.1 * fall;

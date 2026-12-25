@@ -295,7 +295,7 @@ export function corruptor(): Model {
   });
 
   return b.build({ height: 0.6, radius: 0.72, hover: 2.6, muzzles: [{ part: 'spit', at: MOUTH }] }, (p, s) => {
-    const dying = smooth(s.death * 1.5);
+    const dying = smooth(s.death * 3);
     const alive = 1 - dying;
     const t = s.time + s.seed * 30;
     // Caustic Spray is the only thing it casts; the renderer holds the clock of the attack still meanwhile, so that is left out
@@ -386,9 +386,15 @@ export function corruptor(): Model {
       }
     }
     if (s.death > 0) {
-      p.body.y -= s.death * s.death * 2.25;
-      p.body.rx += s.death * 1.1;
-      p.body.rz += s.death * 1.7;
+      // Tumbles head first with streaming arms and is splashed out flat on the ground
+      const way = s.seed < 0.5 ? 1 : -1;
+      const drop = Math.min(1, s.death / 0.72);
+      const flat = smooth((s.death - 0.7) / 0.12);
+      p.body.y -= 2.42 * drop * drop * (0.7 + 0.3 * drop);
+      p.body.rx += 1.1 * drop * (1 - flat) + 0.1 * flat;
+      p.body.rz += way * (0.9 * drop * (1 - flat) + 0.3 * flat);
+      p.body.ry = way * 1.2 * drop;
+      p.body.sy = 1 - 0.42 * flat; p.body.sx = 1 + 0.12 * flat;
       // The dome bursts and goes slack
       p.dome.sy *= 1 - dying * 0.45; p.dome.sx *= 1 + dying * 0.08; p.dome.sz *= 1 + dying * 0.08;
     }

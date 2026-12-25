@@ -98,6 +98,8 @@ const HIPS: Vec3 = [0, 1.1, -0.25];
 const FRONT = { hip: [0.48, 1.1, 0.42], knee: [0.7, 0.66, 0.65], ankle: [0.73, 0.17, 0.43] } as const;
 const BACK = { hip: [0.46, 1.04, -0.5], knee: [0.74, 0.64, -0.27], ankle: [0.77, 0.17, -0.6] } as const;
 // Diagonal pairs with the hind foot landing just before the front one: ba-DUM
+/** How far the scythe arms turn about the shoulder when it lies on its right flank. */
+const LIE = { upper: -1.15, under: 0.55 };
 const LEGS = [
   { side: 'FL', rear: false, offset: 0, rig: legRig(FRONT.hip, FRONT.knee, FRONT.ankle, 1) }, { side: 'FR', rear: false, offset: 0.5, rig: legRig(FRONT.hip, FRONT.knee, FRONT.ankle, -1) },
   { side: 'BL', rear: true, offset: 0.62, rig: legRig(BACK.hip, BACK.knee, BACK.ankle, 1) }, { side: 'BR', rear: true, offset: 0.12, rig: legRig(BACK.hip, BACK.knee, BACK.ankle, -1) },
@@ -459,26 +461,30 @@ export function ultralisk(): Model {
     if (s.death > 0) {
       // A last heave, the front knees give, the chin hits the ground, then the haunches follow and it topples onto its flank
       const heave = Math.sin(clamp01(s.death * 8) * Math.PI) * 0.5;
-      const front = smooth((s.death + 0.02) / 0.2);
-      const back = smooth((s.death - 0.24) / 0.24);
-      const roll = clamp01((s.death - 0.36) / 0.36) ** 2;
-      const thud = rattle((s.death - 0.24) * 2.4) + rattle((s.death - 0.72) * 4) * 1.4;
-      limp = smooth((s.death - 0.3) / 0.3);
+      const front = smooth((s.death + 0.02) / 0.16);
+      const back = smooth((s.death - 0.14) / 0.2);
+      const roll = clamp01((s.death - 0.2) / 0.34) ** 2;
+      const thud = rattle((s.death - 0.14) * 2.4) * (1 - roll) + rattle((s.death - 0.54) * 4) * 1.4;
+      const spent = smooth((s.death - 0.54) / 0.2);
+      limp = smooth((s.death - 0.18) / 0.26);
       p.body.y = 0.05 * heave - 0.26 * front - 0.3 * back - 0.06 * roll + thud * 0.02;
       p.body.x = 0; p.body.z = 0.12 * front;
-      p.body.rx = -0.1 * heave + 0.34 * front - 0.28 * back;
-      p.body.ry = 0.12 * roll; p.body.rz = 0.5 * roll;
-      p.hips.rz = -0.08 * back; p.hips.ry = 0;
+      p.body.rx = -0.1 * heave + 0.34 * front - 0.32 * back;
+      p.body.ry = 0.16 * roll; p.body.rz = 1.42 * roll;
+      p.body.sx = 1 - 0.24 * spent;
+      p.hips.rz = -0.08 * back + 0.1 * roll; p.hips.ry = 0;
       p.shellF.y = thud * 0.05; p.shellM.y = thud * 0.045; p.shellR.y = thud * 0.04;
       p.shellF.rx = p.shellM.rx = 0; p.shellR.rx = thud * 0.05;
-      p.head.rx = -0.4 * heave + 0.12 * front - 0.1 * roll; p.head.ry = -0.2 * roll; p.head.rz = 0.25 * roll;
+      p.head.rx = -0.4 * heave + 0.12 * front + 0.1 * roll; p.head.ry = -0.35 * roll; p.head.rz = 0.2 * roll;
       p.jaw.rx = 0.5 * Math.max(heave, 0.8 * front);
-      p.armL.ry = 0.5 * heave + 0.25 * front; p.armR.ry = -0.5 * heave - 0.25 * front;
-      p.armL.rx = -0.2 * front; p.armR.rx = -0.2 * front + 0.1 * roll;
-      p.armL.rz = 0.25 * heave + 0.2 * front - 1.0 * roll; p.armR.rz = -0.25 * heave - 0.2 * front - 0.75 * roll;
-      p.lowL.rx = p.lowR.rx = -0.3 * front;
-      p.lowL.rz = 0.15 * front - 0.8 * roll; p.lowR.rz = -0.15 * front - 0.75 * roll;
+      // The scythes of the upper side fall across the body and hang to the ground, those below are buried under it
+      p.armL.ry = 0.5 * heave + 0.25 * front; p.armR.ry = -0.5 * heave - 0.25 * front + 0.2 * roll;
+      p.armL.rx = -0.2 * front; p.armR.rx = -0.2 * front;
+      p.armL.rz = 0.25 * heave + 0.2 * front + LIE.upper * roll; p.armR.rz = -0.25 * heave - 0.2 * front + LIE.under * roll;
+      p.lowL.rx = p.lowR.rx = -0.3 * front * (1 - roll);
+      p.lowL.rz = 0.15 * front + LIE.upper * 0.9 * roll; p.lowR.rz = -0.15 * front + LIE.under * roll;
       p.bladeL.ry = p.bladeR.ry = p.scytheL.ry = p.scytheR.ry = 0;
+      p.bladeL.rz = p.scytheL.rz = -0.35 * roll;
       p.tail.ry = 0.5 * roll; p.tail.rx = 0.25 * heave;
     }
 
@@ -510,7 +516,7 @@ export function ultralisk(): Model {
       if (limp > 0) {
         const near = rig.side < 0 ? 1 : 0;
         thigh.rx += ((rear ? -0.35 : -0.5) - thigh.rx) * limp;
-        thigh.rz += ((near ? 0.3 : 0.2) - thigh.rz) * limp;
+        thigh.rz += ((near ? 0.3 : -0.35) - thigh.rz) * limp;
         shin.rx += ((rear ? 0.9 : 1.15) - shin.rx) * limp;
         foot.rx += ((rear ? 0.1 : 0.45) - foot.rx) * limp;
         foot.ry *= 1 - limp;

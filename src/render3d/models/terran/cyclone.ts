@@ -1,4 +1,4 @@
-import { block, clamp01, coil, cylinder, horn, lerp, ModelBuilder, recoil, S, smooth, tint, type Model, type PartPose, type Vec3 } from '../../kit';
+import { block, clamp01, coil, cylinder, horn, lerp, ModelBuilder, recoil, S, smooth, tint, type Model, type PartPose, type Poses, type Vec3 } from '../../kit';
 import { beam, bolts, box, DARK, fuse, HALF_PI, hull, louvres, MECH, PALE, rod, turned } from './parts';
 import { bump, Ride } from './ride';
 import { bezel, coilSpring, framework, guard, loft, lug, mudTyre, rim } from './wheels';
@@ -118,30 +118,47 @@ export function cyclone(): Model {
     corner(p.legBL, p.wheelBL, p.armBL, s.stride, steer * -0.24, bl, float, pitch, roll, 1, BACK_Z);
     corner(p.legBR, p.wheelBR, p.armBR, s.stride, steer * -0.24, br, float, pitch, roll, -1, BACK_Z);
 
-    if (s.death > 0) {
-      const t = clamp01(s.death * 2.4);
-      const fall = t * t;
-      const hop = Math.sin(t * Math.PI);
-      p.chassis.y = hop * 0.13 - 0.055 * fall;
-      p.chassis.rz = -0.17 * fall;
-      p.chassis.rx = 0.045 * fall;
-      p.turret.y = SEAT + hop * 0.12 - 0.01 * fall;
-      p.turret.rx = 0.12 * fall;
-      p.turret.ry += 0.4 * fall;
-      p.podL.rz = -0.8 * fall;
-      p.podL.y = hop * 0.1 - 0.2 * fall;
-      p.podL.x = 0.1 * fall;
-      p.podR.rx = -0.6 * fall;
-      p.aerial.rx = -1.1 * fall;
-      p.legFL.rz = -1.0 * fall;
-      p.legFL.x = 0.15 * fall;
-      p.legFL.y = hop * 0.1 - 0.05 * fall;
-      p.legBR.rz = 0.6 * fall;
-      p.legBR.x = -0.08 * fall;
-      p.legFR.ry = -0.4 * fall;
-    }
+    if (s.death > 0) wreck(p, s.death, s.seed);
   });
 }
+
+/** The axles break and the wheels fall flat; the launcher is blown over the back and lies on its head behind the hull. */
+function wreck(p: Poses, death: number, seed: number): void {
+  const side = seed < 0.5 ? 1 : -1;
+  const drop = clamp01(death / 0.09) ** 2;
+  const t = smooth((death - 0.02) / 0.28);
+  const fly = clamp01(death / 0.36);
+  const hop = Math.sin(fly * Math.PI);
+  const { chassis, turret } = p;
+  chassis.y = -0.13 * drop;
+  chassis.rz = side * 0.16 * t;
+  chassis.rx = -0.03 * t;
+  turret.x = side * 0.1 * fly;
+  turret.y = SEAT + 0.4 * hop - (SEAT + 0.17) * fly;
+  turret.z = -0.5 * fly;
+  turret.rx = -2.75 * fly;
+  turret.ry *= 1 - fly;
+  turret.rz = side * 0.2 * fly;
+  p.podL.rx = p.podR.rx = 0;
+  p.podL.rz = 0.35 * fly;
+  p.podR.rz = -0.12 * fly;
+  p.podL.x = 0.05 * fly;
+  p.podL.z = 0.12 * fly;
+  p.aerial.rx = -1.3 * t;
+  for (let i = 0; i < 4; i++) {
+    const [name, own] = CORNERS[i];
+    const flat = i === 0 || i === 3 ? 1 : 0.45;
+    const leg = p[name];
+    leg.x += own * 0.13 * flat * t;
+    leg.y = -0.09 * flat * t + 0.12 * hop * flat;
+    leg.z += (i < 2 ? 0.06 : -0.05) * flat * t;
+    leg.rx = 0;
+    leg.ry *= 1 - t;
+    leg.rz = own * 1.35 * flat * t;
+  }
+}
+
+const CORNERS = [['legFL', 1], ['legFR', -1], ['legBL', 1], ['legBR', -1]] as const;
 
 /** A launcher leans in before its shot, jumps back on its slide and settles. */
 function pod(pose: PartPose, firing: number, draw: number, push: number, tilt: number, roll: number): void {

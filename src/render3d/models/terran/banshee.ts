@@ -191,7 +191,7 @@ function crash(p: Poses, s: AnimState): void {
   body.y = jolt * 0.12 - fall * 2.5 + Math.max(0, slam) * 0.07;
   body.x = Math.sin(whirl * 12) * 0.14 * (1 - down);
   body.ry = whirl * 13.5;
-  body.rz = -jolt * 0.35 - smooth(d / 0.4) * 0.5 * (1 - down) - down * 0.2 + slam * 0.08;
+  body.rz = -jolt * 0.35 - smooth(d / 0.4) * 0.5 * (1 - down) - down * 0.36 + slam * 0.08;
   body.rx = smooth(d / 0.5) * 0.4 * (1 - down) + down * 0.09;
   // The broken rotor flies off spinning on edge, its fan folds up and is torn askew
   // It keeps its own way through the air: take out what the whirling body does
@@ -206,15 +206,18 @@ function crash(p: Poses, s: AnimState): void {
   rotorL.ry = d * 17;
   rotorL.sx = rotorL.sy = rotorL.sz = 1 - smooth((d - 0.45) / 0.2);
   ductL.rx = -0.5 * smooth(d / 0.2) * (1 - down * 0.6) + Math.sin(d * 45) * 0.12 * (1 - down);
-  ductL.rz = -0.3 * jolt - 0.06 * down;
-  ductL.y = 0.07 * down;
+  ductL.rz = -0.3 * jolt + 0.3 * down;
+  ductL.ry = 0.5 * down;
+  ductL.y = 0.05 * down;
   ductR.rx = 0.45 * smooth(d / 0.3) * (1 - down) + down * 0.15;
-  ductR.rz = 0.35 * down;
+  ductR.rz = 0.75 * down;
+  ductR.x = -0.12 * down;
+  ductR.y = 0.03 * down;
   // The live rotor winds down once it is on the ground
   p.rotorR.ry = -d * 26 * (1 - 0.25 * d);
   // The boom breaks its back on the ground
   p.tail.rx = -0.12 * (1 - down) * smooth(d / 0.3) - down * 0.2;
-  p.tail.ry = down * 0.35;
+  p.tail.ry = down * 0.75;
   p.tailRotor.rx = d * 14;
   p.fireL.sz *= 1 - down;
   p.fireR.sz *= 1 - down;

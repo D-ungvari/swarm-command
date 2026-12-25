@@ -181,7 +181,7 @@ function unfold(p: Poses, t: number): void {
   if (t < 0.7 && !(t > 0.6 && Math.sin(t * 160) > 0)) hide(p, 'lamps', 0);
 }
 
-/** The ring gives way at once: the hull drops between the tracks, slides off over its nose and the arms fall flat. */
+/** The ring gives way at once and the hull drops between the tracks; top-heavy as it is, it rolls over onto its roof, crushed, with the tracks in the air. */
 function die(p: Poses, s: AnimState): void {
   const { base, body } = p;
   const drop = clamp01(s.death / 0.1) ** 2;
@@ -190,9 +190,13 @@ function die(p: Poses, s: AnimState): void {
   hide(p, 'spark', 0);
   hide(p, 'lamps', s.death < 0.1 && Math.sin(s.death * 150) > 0 ? 1 : 0);
   base.z = 0;
-  base.y = -0.03 * drop - 0.03 * settle;
-  base.sy = SIZE * (1 - 0.22 * settle);
-  base.rz = 0.05 * settle;
+  const side = s.seed < 0.5 ? 1 : -1;
+  const over = clamp01((s.death - 0.05) / 0.33) ** 1.5;
+  const jar = pulse(s.death - 0.38, 0.03, 0.16);
+  base.x = side * 0.1 * over;
+  base.y = -0.03 * drop + 0.56 * smooth(over * 1.2) - 0.04 * settle;
+  base.sy = SIZE * (1 - 0.28 * settle);
+  base.rz = side * (0.06 * jar - 2.8 * over);
   body.x = 0.05 * settle;
   body.z = 0.12 * settle;
   body.y = -0.1 * drop + 0.03 * bump - 0.02 * settle;

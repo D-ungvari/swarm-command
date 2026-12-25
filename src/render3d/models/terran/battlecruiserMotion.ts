@@ -1,4 +1,5 @@
 import { clamp01, kick, lerp, smooth, type AnimState, type PartPose, type Poses } from '../../kit';
+import { plunge } from './flightMotion';
 
 /**
  * The heaviest thing in the sky: everything it does starts late and ends late. `alt` is the charge of the beam cannon (an attack that
@@ -114,7 +115,7 @@ export function sail(p: Poses, s: AnimState): void {
   p.blaze.sx = p.blaze.sz = Math.max(0.001, blaze);
   p.blaze.sy = Math.max(0.001, blaze * (1 + Math.sin(t * 23) * 0.18 + Math.sin(t * 37 + 1) * 0.12));
 
-  if (s.death > 0) founder(p, s.death);
+  if (s.death > 0) founder(p, s.death, s.seed < 0.5 ? 1 : -1);
 }
 
 function lamp(beat: number, at: number): number { return beat > at && beat < at + 0.17 ? 1 : 0; }
@@ -174,24 +175,43 @@ function beamCannon(p: Poses, s: AnimState, charge: number, slam: number): void 
   p.halo.z = charge * 0.14;
 }
 
-/** Fires break out, the back breaks at the reactor, the bow drops away and pulls the rest after it. */
-function founder(p: Poses, death: number): void {
+/** One jolt of `width` from 0 on. */
+function pulseAt(t: number, width: number): number { return t <= 0 || t >= width * 2 ? 0 : Math.sin((t / (width * 2)) * Math.PI); }
+
+/** Share of the death after which the wreck strikes the ground; the effects set off the crash just after it. */
+const IMPACT = 0.7;
+
+/** Fires break out, the back breaks at the reactor and it goes down in two halves, which strike one after the other and lie rolled apart. */
+function founder(p: Poses, death: number, side: number): void {
   const { body, fore } = p;
-  const list = smooth(clamp01(death * 2));
-  const broken = clamp01((death - 0.22) / 0.78);
-  const fall = death * death;
-  body.y -= fall * 1.75;
-  body.rx = list * 0.07 + broken * broken * 0.42;
-  body.rz = -list * 0.14 - fall * 0.32;
-  body.ry = fall * 0.22;
-  fore.rx = broken * 0.5;
-  fore.rz = broken * broken * 0.4;
-  fore.ry = -broken * 0.16;
-  fore.z = smooth(broken * 2) * 0.13;
-  fore.y = -broken * broken * 0.24;
-  p.armL.rx = p.armR.rx = p.tipL.rx = p.tipR.rx = list * 0.4;
-  p.gunsL.rx = p.gunsR.rx = list * 0.3;
-  p.wingL.rz = -broken * 0.26;
-  p.wingR.rz = -broken * 0.07;
+  const list = smooth(clamp01(death / 0.14));
+  const broken = smooth((death - 0.1) / 0.4);
+  const fall = plunge(death - 0.03, IMPACT - 0.03);
+  const hit = smooth((death - IMPACT) / 0.1);
+  // The stern comes down a moment after the bow
+  const slam = pulseAt(death - IMPACT, 0.07) * 0.1;
+  body.y = -2.74 * fall + slam;
+  body.x = side * 0.25 * fall;
+  body.z = -0.1 * fall;
+  body.rx = 0.05 * list + 0.32 * broken * (1 - hit) - 0.07 * hit;
+  body.rz = -side * (0.14 * list + 0.3 * fall * (1 - hit) + 0.3 * hit);
+  body.ry = side * 0.35 * fall;
+  fore.rx = 0.3 * broken * (1 - hit) + 0.12 * hit;
+  fore.rz = side * (0.35 * broken + 0.5 * hit);
+  fore.ry = -side * (0.12 * broken + 0.24 * hit);
+  fore.x = -side * 0.12 * hit;
+  fore.z = 0.12 * broken + 0.16 * hit;
+  fore.y = -0.14 * broken + 0.04 * hit;
+  p.armL.rx = p.armR.rx = p.tipL.rx = p.tipR.rx = 0.4 * list;
+  p.gunsL.rx = p.gunsR.rx = 0.3 * list;
+  p.turretL.y = 0.16 * slam; p.turretR.rz = 0.5 * hit; p.turretR.y = -0.04 * hit;
+  // The stern wings snap at the root
+  p.wingL.rz = -0.12 * broken + (side > 0 ? 0.35 : -0.55) * hit;
+  p.wingR.rz = 0.12 * broken + (side > 0 ? 0.55 : -0.35) * hit;
+  p.wingL.x = 0.1 * hit; p.wingR.x = -0.1 * hit;
+  p.wingL.ry = 0.2 * hit; p.wingR.ry = 0.3 * hit;
+  p.radar.rx = 1.3 * hit;
+  p.blaze.sx = p.blaze.sz = p.blaze.sx * (1 - 0.5 * hit);
+  p.blaze.sy *= 1 - 0.6 * hit;
   light(p.core, 1 - list);
 }

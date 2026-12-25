@@ -482,7 +482,12 @@ function die(p: Poses, s: AnimState, flicker: number): void {
   const deadFire = side > 0 ? p.fireL : p.fireR;
   const liveFire = side > 0 ? p.fireR : p.fireL;
   dead.rx = -1.18 + down * 1.75 + Math.sin(d * 26) * 0.16 * (1 - after);
-  dead.rz = side * -down * 0.3;
+  // It is torn off when the wreck strikes and lies beside the hull
+  const torn = smooth((d - CRASH) / 0.09);
+  dead.x = side * 0.17 * torn;
+  dead.y = -0.05 * torn;
+  dead.ry = side * 0.7 * torn;
+  dead.rz = side * -down * 0.3 - side * 0.5 * torn;
   live.rx = -1.18 - down * 0.35 + Math.sin(d * 41) * 0.12 * (1 - after) + after * 0.5;
   (side > 0 ? p.fanL : p.fanR).rz = Math.min(d, 0.35) * 9;
   // The failing engine coughs twice and goes out
@@ -490,7 +495,8 @@ function die(p: Poses, s: AnimState, flicker: number): void {
   flame(liveFire, d < CRASH ? 0.6 + down * 0.75 : 0, flicker * 2);
   flame(p.boostL, 0, 0);
   flame(p.boostR, 0, 0);
-  p.tail.ry = side * down * 0.12;
+  p.body.sy = 1 - 0.16 * torn;
+  p.tail.ry = side * (down * 0.12 + 0.55 * torn);
   p.tail.rx = smooth((d - CRASH) / 0.08) * 0.42;
   p.boom.rx = 0.5 * down;
   p.fore.rx = 2.62 - down * 1.2;

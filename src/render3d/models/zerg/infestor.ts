@@ -359,10 +359,11 @@ export function infestor(): Model {
       p.mound.rx = Math.sin(a - 0.8) * 0.05 * s.move * under;
     }
     if (s.death > 0) {
-      const d = 1 - (1 - Math.min(1, s.death * 1.9)) ** 2;
+      const d = 1 - (1 - Math.min(1, s.death * 2.4)) ** 2;
       const burst = Math.sin(Math.min(1, s.death * 4) * Math.PI);
-      // The legs give way at once, the sac bursts, and the rest runs out flat over one side
-      p.body.y = -0.14 * d; p.body.rx = -0.16 * burst + 0.03 * d; p.body.rz = 0.3 * d; p.body.sy = 1 - 0.28 * d;
+      // The legs give way at once, the sac bursts, and the slug rolls onto its side, belly and limp legs to the light
+      const way = s.seed < 0.5 ? 1 : -1;
+      p.body.y = -0.14 * d; p.body.rx = -0.16 * burst + 0.03 * d; p.body.rz = way * 1.25 * d; p.body.sy = 1 - 0.3 * d; p.body.sx = 1 - 0.28 * d;
       p.mid.rx = 0.1 * burst; p.rear.ry += 0.25 * d; p.tail.ry = 0.5 * d; p.tail.rx = -0.4 * burst + 0.12 * d;
       const flat = 1 + burst * 0.22;
       p.sac.sx = flat - 0.42 * d; p.sac.sz = flat - 0.36 * d; p.sac.sy = flat - 0.93 * d;

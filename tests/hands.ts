@@ -7,6 +7,7 @@ import { GameCommandQueue } from '../src/input/CommandQueue';
 import type { OrderedInputEvent } from '../src/input/InputEvents';
 import type { InputManager } from '../src/input/InputManager';
 import { InputProcessor } from '../src/input/InputProcessor';
+import { selectionSystem } from '../src/systems/SelectionSystem';
 import { at, type Bench } from './bench';
 
 /** Keys and clicks of a player on a bench, through the same input processor as in the game. A tile of the map is a tile of the screen. */
@@ -15,6 +16,8 @@ export class Hands {
   readonly processor: InputProcessor;
   private readonly events: OrderedInputEvent[] = [];
   private readonly orders: GameCommandQueue;
+  private readonly selecting = new GameCommandQueue();
+  private readonly view: CameraView;
   private sequence = 0;
 
   constructor(readonly bench: Bench, public selection: number[]) {
@@ -34,8 +37,9 @@ export class Hands {
         return best;
       },
     } as unknown as CameraView;
+    this.view = view;
     this.orders = new GameCommandQueue();
-    this.processor = new InputProcessor(input, new GameCommandQueue(), this.orders, view, world, bench.player, undefined, undefined, undefined, () => this.selection);
+    this.processor = new InputProcessor(input, this.selecting, this.orders, view, world, bench.player, undefined, undefined, undefined, () => this.selection);
     this.processor.cardSettings = () => ({ resources: bench.resources[bench.player], gameTime: bench.time });
     this.processor.onRefused = (reason, detail) => this.refused.push(detail ?? reason);
   }
@@ -54,6 +58,16 @@ export class Hands {
       this.events.push({ kind: 'pointer', type, x: at(col), y: at(row), time: this.sequence, sequence: this.sequence, source: 'mouse', pointerId: 'mouse:1', repeat: false, shift, ctrl: false, alt: false });
     }
     this.act();
+  }
+
+  /** The left button dragged from one place to another, with the box that the game would draw carried out. */
+  drag(fromCol: number, fromRow: number, col: number, row: number): void {
+    for (const [type, x, y] of [['leftdown', fromCol, fromRow], ['leftup', col, row]] as const) {
+      this.sequence++;
+      this.events.push({ kind: 'pointer', type, x: at(x), y: at(y), time: this.sequence, sequence: this.sequence, source: 'mouse', pointerId: 'mouse:1', repeat: false, shift: false, ctrl: false, alt: false });
+    }
+    this.act();
+    selectionSystem(this.bench.world, this.selecting.flush(), this.view, this.bench.player);
   }
 
   get armed(): string | null { const mode = this.processor.interactionMode.current; return mode.kind === 'command-targeting' ? mode.command : null; }

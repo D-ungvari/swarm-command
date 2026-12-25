@@ -412,3 +412,8 @@ The unfinished patches in `.sdlc/model-wip/` were superseded by the later model 
 ## Harvester counts
 
 - Own town halls show workers on their mineral line against two per field with minerals left; gas buildings against three (`systems/Saturation.ts`, drawn by `BattlefieldOverlay`). Red when over. MULEs, idle and building workers are not counted; a spectator sees every side.
+
+## Fidelity audit
+
+- A Shift-queued cast from out of range no longer vanishes on arrival.
+- Dragging a box over own units drops an armed order and selects them.

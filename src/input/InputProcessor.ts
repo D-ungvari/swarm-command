@@ -21,7 +21,7 @@ import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
 import { eggHome, eggSerial, isEgg } from '../systems/Eggs';
 import { isMemory } from '../systems/Memory';
-import { findEntityAt } from '../systems/SelectionSystem';
+import { findEntitiesInBox, findEntityAt } from '../systems/SelectionSystem';
 import { getSelectionController } from './SelectionController';
 import { kindOf, subgroupsOf } from './Subgroups';
 import { InputManager, type InputState } from './InputManager';
@@ -34,6 +34,8 @@ import { InteractionModeController, TARGET_COMMANDS, type CommandTarget } from '
 
 const GROUP_DOUBLE_TAP_MS = 400;
 /** Tiles that a click on the minimap may miss a unit by. */
+/** Pixels the mouse must be dragged over an armed order to draw a box instead. */
+const ARMED_DRAG = 20;
 /** Pixels the mouse must travel before a held key queues another order. */
 const RAPID_FIRE_STEP = 12;
 const MINIMAP_REACH = 1.5;
@@ -54,7 +56,8 @@ export interface CardSettings {
 }
 
 export class InputProcessor {
-  private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; target: DoubleClickTarget | null }>();
+  /** A button held down: where, on what, and the order that was armed then. */
+  private readonly pointerGestures = new Map<string, { x: number; y: number; source: 'mouse' | 'touch'; target: DoubleClickTarget | null; armed: CommandTarget | null }>();
   private readonly mode: InteractionModeController;
   private lastRecalledGroup = -1;
   private lastRecalledTime = 0;
@@ -517,14 +520,14 @@ export class InputProcessor {
 
   private processPointerEvent(evt: PointerInputEvent, state: InputState): void {
     if (evt.type === 'leftdown') {
-      // Orders go out on the press; waiting for the release feels late. A finger may still turn into a pan.
-      if (evt.source === 'mouse' && this.mode.current.kind === 'command-targeting') { this.issueTargetedOrder(evt, state.shiftHeld); return; }
+      // A structure goes down on the press. An armed order waits for the release: the press may be the start of a box, which goes before it
       if (evt.source === 'mouse' && this.mode.current.kind === 'build-placement') { this.placeStructure(evt, state.shiftHeld); return; }
       this.pointerGestures.set(evt.pointerId, {
         x: evt.x,
         y: evt.y,
         source: evt.source,
         target: this.findDoubleClickTarget(evt.x, evt.y),
+        armed: this.mode.current.kind === 'command-targeting' ? this.mode.current.command : null,
       });
       if (evt.isDouble) {
         this.pendingDoubleClick = true;
@@ -544,9 +547,24 @@ export class InputProcessor {
         const dragStartY = gesture.y;
         const dx = evt.x - dragStartX;
         const dy = evt.y - dragStartY;
-        const isDrag = dx * dx + dy * dy > 100; // 10px threshold
+        // 10px, and more over an armed order: a quick cast on a unit must not turn into selecting it
+        const isDrag = dx * dx + dy * dy > (gesture.armed === null ? 100 : ARMED_DRAG ** 2);
         // A click elsewhere closes an open build or larva page
         if (this.mode.current.kind === 'build-menu' || this.mode.current.kind === 'larva') this.mode.reset();
+
+        if (gesture.armed !== null) {
+          const mode = this.mode.current;
+          // Called off or changed while the button was down
+          if (mode.kind !== 'command-targeting' || mode.command !== gesture.armed) return;
+          const boxed = isDrag && gesture.source !== 'touch' && findEntitiesInBox(this.world, this.viewport, dragStartX, dragStartY, evt.x, evt.y, this.playerFaction).length > 0;
+          // A box with nobody in it was a click by an unsteady hand, and goes where the button went down
+          if (!boxed) {
+            if (!isDrag) this.issueTargetedOrder(evt, state.shiftHeld);
+            else if (gesture.source !== 'touch') this.issueTargetedOrder({ ...evt, x: dragStartX, y: dragStartY }, state.shiftHeld);
+            return;
+          }
+          this.mode.reset();
+        }
 
         if (isDrag && gesture.source !== 'touch') {
           // Box select — coordinates stay in screen space; SelectionSystem converts
@@ -561,8 +579,6 @@ export class InputProcessor {
         } else if (isDrag && gesture.source === 'touch') {
           // Touch drag = pan (handled by viewport). No-op here.
           this.lastCompletedClickTarget = null;
-        } else if (this.mode.current.kind === 'command-targeting') {
-          this.issueTargetedOrder(evt, state.shiftHeld);
         } else if (this.mode.current.kind === 'build-placement') {
           this.placeStructure(evt, state.shiftHeld);
         } else {

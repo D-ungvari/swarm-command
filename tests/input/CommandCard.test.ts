@@ -363,10 +363,12 @@ describe('command card', () => {
       selection = ghosts;
       press('E');
       click('leftdown', 600, 100);
+      click('leftup', 600, 100);
       expect(orders.flush()).toEqual([{ type: CommandType.EMP, wx: 600, wy: 100, units: [ghosts[0], ghosts[1]] }]);
       energy[ghosts[0]] = energy[ghosts[1]] = 0;
       press('E');
       click('leftdown', 600, 100);
+      click('leftup', 600, 100);
       expect(orders.length).toBe(0);
       expect(refused).toEqual([['insufficient-energy', undefined]]);
     });

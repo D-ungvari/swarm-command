@@ -94,7 +94,7 @@ export function buildSystem(
 
       // Orbit SCV around building during construction
       const angle = (gameTime * 1.0) + eid * 0.5; // slow rotation, unique per building
-      const orbitRadius = 40; // px from building center
+      const orbitRadius = (BUILDING_DEFS[buildingType[eid]]!.tileWidth * TILE_SIZE) / 2 + 8; // px from the centre: right at the wall
       posX[builder] = posX[eid] + Math.cos(angle) * orbitRadius;
       posY[builder] = posY[eid] + Math.sin(angle) * orbitRadius;
       movePathIndex[builder] = -1; // Clear any stale path

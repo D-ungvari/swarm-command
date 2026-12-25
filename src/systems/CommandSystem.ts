@@ -18,7 +18,7 @@ import {
   lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, morphTarget, morphProgress, morphTimeTotal, cargoCount,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
-import { canPlace, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { canPlace, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -26,7 +26,8 @@ import { MOBILE_FORMS } from '../data/mobileStructures';
 import { findEnemyAt, findResourceAt, findBuildingAt, findFriendlyAt, findFriendlyBuildingAt, hasCompletedBuilding, findNearbyMinerals } from '../ecs/queries';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
-import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, snapToGeyser } from '../map/MapData';
+import { riseFrom, sinkInto, siteCentre } from '../map/Footprint';
+import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from '../map/MapData';
 import { sendTo } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
@@ -304,16 +305,10 @@ export function commandSystem(
           if (buildingType[eid] !== BuildingType.SupplyDepot) continue;
           if (buildState[eid] !== BuildState.Complete) continue;
           const tile = worldToTile(posX[eid], posY[eid]);
-          const def = BUILDING_DEFS[BuildingType.SupplyDepot];
-          if (depotLowered[eid] === 0) {
-            // Lower the depot — make tiles walkable
-            depotLowered[eid] = 1;
-            clearBuildingTiles(map, tile.col, tile.row, def.tileWidth, def.tileHeight);
-          } else {
-            // Raise the depot — make tiles unwalkable
-            depotLowered[eid] = 0;
-            markBuildingTiles(map, tile.col, tile.row, def.tileWidth, def.tileHeight);
-          }
+          depotLowered[eid] ^= 1;
+          if (depotLowered[eid] === 1) { sinkInto(map, BuildingType.SupplyDepot, tile.col, tile.row); continue; }
+          riseFrom(map, BuildingType.SupplyDepot, tile.col, tile.row);
+          clearFootprint(world, eid, BuildingType.SupplyDepot, tile.col, tile.row, map);
         }
         break;
       }
@@ -328,7 +323,7 @@ export function commandSystem(
         break;
 
       case CommandType.Cancel:
-        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, (eid) => stopRooting(world, eid, map, gameTime))
+        if (resources) effect = cancelSelectedBuildings(world, resources, cmd.units, map, (eid) => stopRooting(world, eid, map, gameTime))
           ? { status: 'applied' } : { status: 'rejected', reason: 'invalid-state' };
         else effect = { status: 'rejected', reason: 'unavailable' };
         break;
@@ -348,7 +343,7 @@ export function commandSystem(
         break;
 
       case CommandType.Addon:
-        effect = executeAddon(world, cmd, resources, playerFaction);
+        effect = executeAddon(world, cmd, resources, playerFaction, map);
         break;
 
       case CommandType.BuildingUpgrade:
@@ -981,7 +976,7 @@ function executeBuildPlacement(
   }
 
   walkToSite(world, builder, type, tile.col, tile.row, map, cmd.shiftHeld ?? false);
-  const site = tileToWorld(tile.col, tile.row);
+  const site = siteCentre(type, tile.col, tile.row);
   emitCommandPing(events, site.x, site.y, 0x44ff44, gameTime);
   return { status: 'applied' };
 }
@@ -1081,6 +1076,7 @@ function executeAddon(
   cmd: GameCommand,
   resources: Record<number, PlayerResources> | undefined,
   playerFaction: Faction,
+  map: MapData,
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
   if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
@@ -1092,7 +1088,7 @@ function executeAddon(
   if (!res) return effectRejected('unavailable');
   if (addonType[eid] !== AddonType.None) return effectRejected('invalid-state');
   if (addonPending[eid] !== AddonType.None || queuedCount(eid) > 0) return effectRejected('invalid-state');
-  return startAddon(eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res) ? { status: 'applied' } : effectRejected(shortOf(res, ADDON_DEFS[cmd.data as AddonType.TechLab | AddonType.Reactor].minerals));
+  return startAddon(world, eid, cmd.data as AddonType.TechLab | AddonType.Reactor, res, map);
 }
 
 function executeBuildingUpgrade(
@@ -1150,7 +1146,7 @@ function executeSettle(world: World, cmd: GameCommand, map: MapData): CommandEff
   }
   if (best === 0) return effectRejected('invalid-state');
   if (!canPlace(map, faction[best] as Faction, buildingType[best], tile.col, tile.row)) return effectRejected('invalid-location');
-  const at = tileToWorld(tile.col, tile.row);
+  const at = siteCentre(buildingType[best], tile.col, tile.row);
   const queued = issueSemanticOrder(world, best, 'Settle', at.x, at.y, cmd.shiftHeld ?? false);
   if (!queued.accepted) return effectRejected('queue-full');
   if (queued.activated) activateUnitOrder(world, best, map);
@@ -1229,12 +1225,13 @@ function handleProductionCommand(
 }
 
 /** Escape on a structure: stop construction (75% back), the add-on, or the last thing it was told to make. */
-function cancelWork(eid: number, res: PlayerResources): boolean {
+function cancelWork(eid: number, res: PlayerResources, map: MapData): boolean {
   if (addonPending[eid] > 0) {
     const def = ADDON_DEFS[addonPending[eid] as AddonType.TechLab | AddonType.Reactor];
     res.minerals += def.minerals;
     res.gas += def.gas;
     addonPending[eid] = 0;
+    dropAddon(eid, map);
     return true;
   }
   if (upgradingTo[eid] > 0) {
@@ -1247,7 +1244,7 @@ function cancelWork(eid: number, res: PlayerResources): boolean {
   return cancelLastProduction(eid, res);
 }
 
-function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors: readonly number[] | undefined, stopRooting: (eid: number) => boolean): boolean {
+function cancelSelectedBuildings(world: World, resources: Record<number, PlayerResources>, capturedActors: readonly number[] | undefined, map: MapData, stopRooting: (eid: number) => boolean): boolean {
   let canceled = false;
   const bits = SELECTABLE | POSITION | BUILDING;
   const candidates = capturedActors ?? Array.from({ length: Math.max(0, world.nextEid - 1) }, (_, i) => i + 1);
@@ -1255,7 +1252,7 @@ function cancelSelectedBuildings(world: World, resources: Record<number, PlayerR
     if (!hasComponents(world, eid, bits)) continue;
     if (capturedActors === undefined && selected[eid] !== 1) continue;
     if (hpCurrent[eid] > 0 && buildState[eid] === BuildState.Complete && resources[faction[eid]] && !canceled) {
-      canceled = adrift(eid) ? stopRooting(eid) : cancelWork(eid, resources[faction[eid]]);
+      canceled = adrift(eid) ? stopRooting(eid) : cancelWork(eid, resources[faction[eid]], map);
       continue;
     }
     if (buildState[eid] !== BuildState.UnderConstruction) continue;

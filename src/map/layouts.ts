@@ -32,7 +32,8 @@ export function mirrorTile(tile: TilePos): TilePos {
 const PATCHES: ReadonlyArray<readonly [number, number]> = [
   [-7, 2], [-7, 0], [-7, -2], [-6, -4], [-4, -6], [-2, -7], [0, -7], [2, -7],
 ];
-const GEYSERS: ReadonlyArray<readonly [number, number]> = [[-8, 4], [4, -8]];
+/** Middles of the 3x3 geysers: seven tiles out like in StarCraft II, which leaves its three free tiles before the hall. */
+const GEYSERS: ReadonlyArray<readonly [number, number]> = [[-7, 5], [5, -7]];
 /** Tiles around a town hall that must stay flat and open. */
 const BASE_CLEARANCE = 8;
 
@@ -168,7 +169,7 @@ class LayoutBuilder {
       this.both(col - dc * sx, row - dr * sy, (i) => { this.tiles[i] = type; this.elevation[i] = level; });
     for (const [dc, dr] of PATCHES) place(dc, dr, TileType.Minerals);
     for (const [dc, dr] of GEYSERS) {
-      for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) place(dc + c, dr + r, TileType.Gas);
+      for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) place(dc + c, dr + r, TileType.Gas);
     }
     return this;
   }

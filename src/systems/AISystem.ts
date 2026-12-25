@@ -13,7 +13,7 @@ import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { giveOrder } from '../simulation/AiOrders';
 import { hasCastOrder } from './CastOrders';
 import { unitOrders } from '../simulation/Orders';
-import { ADDON_OFFSET, isAddon, MOBILE_FORMS } from '../data/mobileStructures';
+import { ADDON_OFFSET, isAddon, MOBILE_FORMS, takesAddon } from '../data/mobileStructures';
 import { adrift, takesMoves, whyItStays } from './MobileStructures';
 import { cloaked, lastCombatTime, revealed } from '../ecs/components';
 import { type World, entityExists, hasComponents } from '../ecs/world';
@@ -27,12 +27,12 @@ import { findNearbyMinerals, findNearestMineral, hasCompletedBuilding } from '..
 import {
   Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, BuildingType, BuildState, MAP_COLS, MAP_ROWS, UpgradeType, Difficulty,
   DIFFICULTY_CONFIGS, INJECT_LARVA_COST, WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS, isCommandCenter, isTownHall,
-  ORBITAL_CALL_COST,
+  ORBITAL_CALL_COST, TileType,
 } from '../constants';
 import { findPath } from '../map/Pathfinder';
 import { spatialHash } from '../ecs/SpatialHash';
 import {
-  worldToTile, tileToWorld, findNearestWalkableTile, isBuildable, isNearResource, snapToGeyser,
+  worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser,
   playerStart, enemyStart, expansionSites, type MapData,
 } from '../map/MapData';
 import type { TilePos } from '../map/layouts';
@@ -233,12 +233,23 @@ function sitesOf(type: BuildingType): number {
   return brain.sites.reduce((count, site) => count + (site.type === type ? 1 : 0), 0);
 }
 
-function crossesSite(col: number, row: number, width: number, height: number): boolean {
-  return brain.sites.some((site) => {
-    const def = BUILDING_DEFS[site.type]!;
-    return Math.abs(site.col - col) < (def.tileWidth + width) / 2 + 1 && Math.abs(site.row - row) < (def.tileHeight + height) / 2 + 1;
-  });
+/** Ground a structure takes, with the place for its add-on. Bounds are inclusive. */
+interface Plot { left: number; top: number; right: number; bottom: number }
+
+function plotOf(type: number, col: number, row: number): Plot {
+  const { tileWidth, tileHeight } = BUILDING_DEFS[type]!;
+  const left = col - (tileWidth >> 1);
+  const top = row - (tileHeight >> 1);
+  const plot = { left, top, right: left + tileWidth - 1, bottom: top + tileHeight - 1 };
+  if (takesAddon(type)) plot.right = col + ADDON_OFFSET.col;
+  return plot;
 }
+
+/** Whether two plots come closer than `lane` free tiles to each other. */
+const tooClose = (a: Plot, b: Plot, lane: number): boolean =>
+  a.left - lane <= b.right && b.left - lane <= a.right && a.top - lane <= b.bottom && b.top - lane <= a.bottom;
+
+const crossesSite = (plot: Plot, lane: number): boolean => brain.sites.some((site) => tooClose(plot, plotOf(site.type, site.col, site.row), lane));
 
 // ─────────────────────────────────────────
 // Fair-play production: queue units through buildings
@@ -565,32 +576,76 @@ function findTerranCC(world: World): number {
 }
 
 const BUILD_SEARCH_RADIUS = 14;
-const MINERAL_LINE_CLEARANCE = 4;
+/** Free tiles between a structure and the next one, so that the widest units pass. */
+const LANE = 2;
+/** Free tiles between a structure and minerals, geysers or a ramp. */
+const KEEP_CLEAR = 3;
 
-/** Nearest open footprint to the wanted tile that still leaves a walking lane around the building. */
-function findOpenSite(map: MapData, col: number, row: number, width: number, height: number): TilePos | null {
-  for (let radius = 0; radius <= BUILD_SEARCH_RADIUS; radius++) {
-    for (let dr = -radius; dr <= radius; dr++) {
-      for (let dc = -radius; dc <= radius; dc++) {
-        if (Math.max(Math.abs(dr), Math.abs(dc)) !== radius) continue;
-        if (isNearResource(map, col + dc, row + dr, MINERAL_LINE_CLEARANCE)) continue;
-        if (!isBuildable(map, col + dc, row + dr, width + 2, height + 2) || crossesSite(col + dc, row + dr, width, height)) continue;
-        if (brain.currentAIFaction !== Faction.Zerg || map.creepMap[(row + dr) * map.cols + col + dc] === 1) return { col: col + dc, row: row + dr };
+/** Whether a structure can stand here without shutting anybody in: open ground all around it, away from mining and ramps. */
+function leavesRoom(map: MapData, plot: Plot, lane: number, kept: readonly Plot[]): boolean {
+  const { cols, rows } = map;
+  for (let row = plot.top - KEEP_CLEAR; row <= plot.bottom + KEEP_CLEAR; row++) {
+    for (let col = plot.left - KEEP_CLEAR; col <= plot.right + KEEP_CLEAR; col++) {
+      const away = Math.max(plot.left - col, col - plot.right, plot.top - row, row - plot.bottom);
+      const tile = row * cols + col;
+      if (col < 0 || row < 0 || col >= cols || row >= rows) { if (away <= 1) return false; continue; }
+      const kind = map.tiles[tile];
+      if (kind === TileType.Minerals || kind === TileType.Gas || kind === TileType.Ramp) return false;
+      const open = kind === TileType.Ground && map.walkable[tile] === 1 && !map.taken?.has(tile);
+      // The next step may hit a cliff, but not another structure
+      if (!open && (away <= 1 || (away <= lane && kind === TileType.Ground))) return false;
+    }
+  }
+  return !kept.some((other) => tooClose(plot, other, lane));
+}
+
+/** Ground that is spoken for although nothing stands there yet: sites under way, town halls to come and room for add-ons. */
+function keptGround(world: World): Plot[] {
+  const kept = brain.sites.map((site) => plotOf(site.type, site.col, site.row));
+  for (const { col, row } of brain.expansionLocations) kept.push(plotOf(BuildingType.CommandCenter, col, row));
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!takesAddon(buildingType[eid]) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || adrift(eid) || !hasComponents(world, eid, BUILDING)) continue;
+    const at = worldToTile(posX[eid], posY[eid]);
+    kept.push(plotOf(buildingType[eid], at.col, at.row));
+  }
+  return kept;
+}
+
+/** Nearest site for a structure to the wanted tile. Lanes get narrower only where a base is full. */
+function findOpenSite(world: World, map: MapData, type: number, col: number, row: number): TilePos | null {
+  const kept = keptGround(world);
+  for (let lane = LANE; lane > 0; lane--) {
+    for (let radius = 0; radius <= BUILD_SEARCH_RADIUS; radius++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        for (let dc = -radius; dc <= radius; dc += Math.abs(dr) === radius ? 1 : Math.max(1, radius * 2)) {
+          const c = col + dc;
+          const r = row + dr;
+          if (canPlace(map, brain.currentAIFaction, type, c, r) && leavesRoom(map, plotOf(type, c, r), lane, kept)) return { col: c, row: r };
+        }
       }
     }
   }
   return null;
 }
 
-function hasGasBuildingAt(world: World, col: number, row: number): boolean {
-  if (crossesSite(col, row, 1, 1)) return true;
+/** A site at the wanted place, or where that base is full, beside the nearest other one. */
+function findSiteAtBases(world: World, map: MapData, type: number, col: number, row: number): TilePos | null {
+  if ((brain.noRoomUntil.get(type) ?? 0) > brain.cachedGameTime) return null;
+  const spot = findOpenSite(world, map, type, col, row);
+  if (spot) return spot;
+  const bases: TilePos[] = [];
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, BUILDING | POSITION)) continue;
-    if (buildingType[eid] !== BuildingType.Refinery && buildingType[eid] !== BuildingType.Extractor) continue;
-    const tile = worldToTile(posX[eid], posY[eid]);
-    if (Math.abs(tile.col - col) < 2 && Math.abs(tile.row - row) < 2) return true;
+    if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || !isTownHall(buildingType[eid]) || hpCurrent[eid] <= 0 || buildState[eid] !== BuildState.Complete || adrift(eid)) continue;
+    bases.push(worldToTile(posX[eid], posY[eid]));
   }
-  return false;
+  const away = (at: TilePos): number => Math.hypot(at.col - col, at.row - row);
+  for (const base of bases.sort((a, b) => away(a) - away(b))) {
+    const other = findOpenSite(world, map, type, base.col, base.row);
+    if (other) return other;
+  }
+  // Looking everywhere takes a while, and room does not appear at once
+  brain.noRoomUntil.set(type, brain.cachedGameTime + 5);
+  return null;
 }
 
 function aiBuildBuilding(
@@ -613,12 +668,13 @@ function aiBuildBuilding(
   let placeCol = col;
   let placeRow = row;
   if (bType === BuildingType.Refinery || bType === BuildingType.Extractor) {
-    const spot = snapToGeyser(map, col, row, 12, (c, r) => hasGasBuildingAt(world, c, r));
+    const spot = snapToGeyser(map, col, row, 12, (c, r) => brain.sites.some((site) => site.col === c && site.row === r));
     if (!spot) return false;
     placeCol = spot.col;
     placeRow = spot.row;
   } else {
-    const spot = findOpenSite(map, col, row, bDef.tileWidth, bDef.tileHeight);
+    // A Bunker guards one base and is of no use at another
+    const spot = (bType === BuildingType.Bunker ? findOpenSite : findSiteAtBases)(world, map, bType, col, row);
     if (!spot) return false;
     placeCol = spot.col;
     placeRow = spot.row;
@@ -923,7 +979,7 @@ function runMacroManagement(
       // Tech Labs for Marauders and Siege Tanks, Reactors elsewhere
       const addon = bt === BuildingType.Factory || (bt === BuildingType.Starport && wantsStarportLab()) || (bt === BuildingType.Barracks && firstBarracks) ? AddonType.TechLab : AddonType.Reactor;
       // Wait for a gap in training, as a player would
-      if (queuedCount(eid) === 0) startAddon(eid, addon, res);
+      if (queuedCount(eid) === 0) startAddon(world, eid, addon, res, map);
       if (bt === BuildingType.Barracks) firstBarracks = false;
     }
   }
@@ -1142,6 +1198,8 @@ class Brain {
   shouldAttackWhenReady = false;
   /** One bunker in front of each outer base, kept full of Marines. */
   readonly bunkerSites = new Set<number>();
+  /** Kind of structure -> time until which there is no use in looking for a site. */
+  readonly noRoomUntil = new Map<number, number>();
   readonly garrisonEids = new Set<number>();
   /** Units that must dig in, deploy or call help to be worth anything. */
   nextSpecialists = 0;
@@ -1804,7 +1862,7 @@ function nextHallSite(world: World, map: MapData, hall: number): TilePos | null 
   for (const site of [brain.aiBaseTile, ...brain.expansionLocations.slice(0, brain.expansionCount + 1)]) {
     const at = tileToWorld(site.col, site.row);
     const away = Math.hypot(at.x - posX[hall], at.y - posY[hall]);
-    if (away >= distance || !canPlace(map, brain.currentAIFaction, buildingType[hall], site.col, site.row) || crossesSite(site.col, site.row, 5, 5)) continue;
+    if (away >= distance || !canPlace(map, brain.currentAIFaction, buildingType[hall], site.col, site.row) || crossesSite(plotOf(buildingType[hall], site.col, site.row), 1)) continue;
     if (threatened(world, at.x, at.y) || goesDownAt(world, hall, at.x, at.y) || findNearbyMinerals(world, at.x, at.y, BASE_MINERAL_RANGE).length < 3) continue;
     best = site;
     distance = away;
@@ -1829,8 +1887,7 @@ function bringDown(world: World, map: MapData, eid: number, hall: boolean): void
     site = hall ? null : freeAddon(world, map, eid);
     const near = findTerranCC(world);
     const from = worldToTile(posX[near > 0 && !threatened(world, posX[near], posY[near]) ? near : eid], posY[near > 0 && !threatened(world, posX[near], posY[near]) ? near : eid]);
-    const { tileWidth, tileHeight } = BUILDING_DEFS[buildingType[eid]]!;
-    site ??= findOpenSite(map, from.col + (near > 0 ? 7 : 0), from.row, tileWidth, tileHeight);
+    site ??= findOpenSite(world, map, buildingType[eid], from.col + (near > 0 ? 7 : 0), from.row);
   }
   if (site) {
     const at = tileToWorld(site.col, site.row);
@@ -2962,7 +3019,7 @@ function attemptExpansion(
 
   const loc = brain.expansionLocations[brain.expansionCount];
   if (!brain.currentMap) return false;
-  if (!isBuildable(brain.currentMap, loc.col, loc.row, 5, 5)) { brain.expansionCount++; return false; }
+  if (!canPlace(brain.currentMap, brain.currentAIFaction, base, loc.col, loc.row)) { brain.expansionCount++; return false; }
   const site = tileToWorld(loc.col, loc.row);
   const worker = findAIBuilder(world, site.x, site.y);
   if (worker === 0) return false;

@@ -176,7 +176,7 @@ export function spineCrawler(): Model {
     b.addSculpt('spear', thorn(q, [0, g[1] - q[1], g[2] - q[2]], l * 0.75, 0.026));
   }
 
-  return b.build({ height: 1.45, radius: 0.55, muzzles: [{ part: 'spear', at: S3(0.7, -0.045) }] }, animate);
+  return b.build({ fit: 1.65, height: 1.45, radius: 0.55, muzzles: [{ part: 'spear', at: S3(0.7, -0.045) }] }, animate);
 }
 
 /** Sideways bends of the dead arm: a slack curve over the ground. */

@@ -46,7 +46,7 @@ function structure(type: BuildingType, faction: Faction, col: number, row: numbe
   const eid = spawnBuilding(world, { factionId: faction, buildingTypeId: type, x: at(col), y: at(row), hp: def.hp, buildStateId: state, width: def.tileWidth * TILE_SIZE, height: def.tileHeight * TILE_SIZE });
   buildTimeTotal[eid] = def.buildTime;
   bodyRadius[eid] = (def.tileWidth * TILE_SIZE) / 2;
-  if (type === BuildingType.CreepTumor) (map.tumors ??= new Set()).add(row * SIZE + col);
+  if (type === BuildingType.CreepTumor) (map.taken ??= new Set()).add(row * SIZE + col);
   else markBuildingTiles(map, col, row, def.tileWidth, def.tileHeight);
   return eid;
 }
@@ -89,8 +89,8 @@ describe('Bunker', () => {
   it('shoots one tile further from inside, and the garrison cannot be hit', () => {
     const post = bunker();
     const shooter = marine(18, 20);
-    // Edge of the body 5.8 tiles from the bunker wall: out of a Marine's reach, inside a bunker's
-    const roach = spawnUnit(world, { x: at(20) + (1.5 + 5.8) * TILE_SIZE, y: at(20), unitTypeId: UnitType.Roach, factionId: Faction.Zerg, hp: 145, damage: 16, range: 9 * TILE_SIZE, cooldown: 1430 });
+    // 5.7 tiles from the wall: out of a Marine's reach, inside a bunker's, whose 6 count from a quarter of a tile inside the wall
+    const roach = spawnUnit(world, { x: at(20) + (1.5 + 5.7) * TILE_SIZE, y: at(20), unitTypeId: UnitType.Roach, factionId: Faction.Zerg, hp: 145, damage: 16, range: 9 * TILE_SIZE, cooldown: 1430 });
     commandMode[roach] = CommandMode.HoldPosition;
     step(3, [load(post, shooter)]);
     expect(loadedInto[shooter]).toBe(post);

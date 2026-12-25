@@ -15,6 +15,7 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 
 - Audio upgrade: effects, unit voices and announcers are in the game, with volume groups and subtitles. Evidence: typecheck PASS; `vitest` 641 passed; a 14-minute computer match asked for no sound that doesn't exist; Chromium played the greeting, selection and order lines for both races. Not verified by ear in a match.
 - Lift-off, landing, add-ons that stay behind and change hands, crawlers that uproot and root; the computer Terran saves falling and mined-out buildings. Evidence: typecheck PASS; `vitest` 785 passed; four 12-minute computer matches show the same kinds of confusion as before, and in 19-minute ones buildings lift off and land again. Not done: a Command Center that carries SCVs, an add-on ordered from the air, computer Zerg that moves its crawlers.
+- Structure footprints as in StarCraft II, with solid add-ons, 3x3 geysers, room round minerals and gas, lanes in the computer's bases and models that fill their ground. Evidence: typecheck PASS; `vitest` 880 passed; `test:integration` 97 passed; 12 computer matches of 12 minutes before and after, both with the movement fixes: supply at 5:00 Terran 51.2 and 50.7, Zerg 56.9 and 57.9; at 10:00 Terran 97.2 and 106.3, Zerg 117.9 and 115.7; 20 and 14 confused units, none stuck. Open: see the plan.
 - Model rework paused; see `.sdlc/model-wip/README.md`.
 
 ## Current Phase

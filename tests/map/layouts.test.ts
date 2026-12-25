@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { enemyStart, generateMap, playerStart, SKIRMISH_MAPS, type MapData, type MapType } from '../../src/map/MapData';
+import { BuildingType, Faction, TileType } from '../../src/constants';
+import { enemyStart, generateMap, isGeyserMiddle, isOpenGeyser, markBuildingTiles, playerStart, SKIRMISH_MAPS, type MapData, type MapType } from '../../src/map/MapData';
 import { mirrorTile } from '../../src/map/layouts';
+import { canPlace } from '../../src/systems/Construction';
 
 const GROUND = 0;
 const MINERALS = 1;
@@ -41,16 +43,25 @@ describe.each(SKIRMISH_MAPS.map((entry) => [entry.name, entry.type] as const))('
     for (const { col, row } of sites) {
       let minerals = 0;
       let gas = 0;
+      const geysers: string[] = [];
       for (let r = row - 9; r <= row + 9; r++) {
         for (let c = col - 9; c <= col + 9; c++) {
           const tile = map.tiles[r * map.cols + c];
           if (tile === MINERALS) minerals++;
           if (tile === GAS) gas++;
+          if (isGeyserMiddle(map, c, r)) {
+            geysers.push(`${c},${r}`);
+            expect(isOpenGeyser(map, c, r)).toBe(true);
+            // The nearest a hall may stand to a geyser in StarCraft II, and every base uses it
+            expect(Math.max(Math.abs(c - col), Math.abs(r - row))).toBe(7);
+          }
           if (Math.abs(c - col) <= 3 && Math.abs(r - row) <= 3) expect(tile, `${col},${row} blocked at ${c},${r}`).toBe(GROUND);
         }
       }
       expect(minerals, `${col},${row}`).toBe(8);
-      expect(gas, `${col},${row}`).toBe(8);
+      expect(gas, `${col},${row}`).toBe(18);
+      expect(geysers, `${col},${row}`).toHaveLength(2);
+      expect(canPlace(map, Faction.Terran, BuildingType.CommandCenter, col, row), `hall at ${col},${row}`).toBe(true);
     }
   });
 

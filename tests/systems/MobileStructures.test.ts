@@ -352,7 +352,7 @@ describe('add-ons', () => {
     expect(isBuildable(map, 22, 20, 1, 1)).toBe(false);
     expect(isBuildable(map, 23, 21, 1, 1)).toBe(false);
     expect(isBuildable(map, 24, 20, 1, 1)).toBe(true);
-    expect(open(22, 20)).toBe(true);
+    expect([open(22, 20), open(23, 21), open(24, 21)]).toEqual([false, false, true]);
   });
 
   it('go to whichever of the three lands beside them', () => {
@@ -364,7 +364,7 @@ describe('add-ons', () => {
     expect(mobility[starport]).toBe(Mobility.Fixed);
     expect(addonType[starport]).toBe(AddonType.Reactor);
     expect(count(BuildingType.Reactor)).toBe(0);
-    expect(isBuildable(map, 23, 20, 1, 1)).toBe(true);
+    expect([isBuildable(map, 23, 20, 1, 1), open(23, 20)]).toEqual([false, false]);
     step(STEP, { type: CommandType.Produce, units: [starport], data: 0 }, { type: CommandType.Produce, units: [starport], data: 0 });
     expect(prodUnitType[starport]).toBeGreaterThan(0);
   });
@@ -430,9 +430,10 @@ describe('crawlers', () => {
   it('walk 1.4 tiles a second and 2.5 times that on creep', () => {
     expect(MOBILE_FORMS[BuildingType.SpineCrawler]).toMatchObject({ speed: 1.4, onCreep: 2.5 });
     const spine = crawler(BuildingType.SpineCrawler, 14, 26);
+    const start = posX[spine];
     step(0.75, lift(spine));
     step(2, move(spine, 28, 26));
-    expect((posX[spine] - at(14)) / TILE_SIZE).toBeCloseTo(7, 0);
+    expect((posX[spine] - start) / TILE_SIZE).toBeCloseTo(7, 0);
     posX[spine] = at(40);
     step(2, move(spine, 60, 26));
     expect((posX[spine] - at(40)) / TILE_SIZE).toBeCloseTo(2.8, 0);

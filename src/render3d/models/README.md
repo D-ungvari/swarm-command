@@ -21,7 +21,8 @@ match their density of detail and finish.
 - 1 unit = 1 tile, +Y up, **+Z forward**, ground at y = 0. Air units: body centred near y = 0 and `meta.hover`
   about 2.6 (big ships 3).
 - Structures: footprint W x H tiles centred on the origin, W along X and H along Z, front facing +Z (toward the
-  player). Fill about 92% of the footprint and stay inside it at ground level.
+  player). Fill about 92% of the footprint and stay inside it at ground level. `meta.fit` draws a finished model larger or
+  smaller, for one whose footprint has changed; everything else in `meta` stays as built.
 - `ModelBuilder.part(name, pivot, parent)` declares a joint. All shapes are placed in model space at rest pose;
   the pivot is where the part rotates. The animator writes offsets from rest pose into `p.<part>`.
 - `block` uses taper/shear for the top face. `mirror` copies a shape across X to the named part (`true` = same part).

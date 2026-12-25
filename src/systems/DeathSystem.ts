@@ -6,14 +6,17 @@ import {
   POSITION, HEALTH, BUILDING, UNIT_TYPE,
   posX, posY, faction, hpCurrent, hpMax,
   unitType,
-  buildingType, buildState, builderEid, supplyProvided, supplyCost, vanished,
+  addonPending, addonType, buildingType, buildState, builderEid, RESOURCE, resourceRemaining, supplyProvided, supplyCost, vanished,
   commandMode, workerState, workerTargetEid,
   deathTime, renderWidth, renderHeight,
   cargoCount, loadedInto,
 } from '../ecs/components';
 import { BUILDING_DEFS } from '../data/buildings';
 import { vacateGround } from '../map/Footprint';
-import { worldToTile } from '../map/MapData';
+import { clearBuildingTiles, worldToTile } from '../map/MapData';
+import { isAddon } from '../data/mobileStructures';
+import { dropAddon, isGasBuilding } from './Construction';
+import { geyserUnder } from './GatherSystem';
 import { takesMoves } from './MobileStructures';
 import { BuildingType, BuildState, CommandMode, WorkerState, Faction } from '../constants';
 import type { PlayerResources } from '../types';
@@ -129,7 +132,11 @@ export function deathSystem(
           map.destructibleHP[idx] = 0;
         }
         // One that dies in the air or on foot has given its ground back already
-        if (!takesMoves(eid)) vacateGround(map, bType, tile.col, tile.row);
+        // and an add-on that a structure took over goes on standing there as part of it
+        if (!takesMoves(eid) && !(vanished[eid] === 1 && isAddon(bType))) vacateGround(map, bType, tile.col, tile.row);
+        if (addonType[eid] > 0 || addonPending[eid] > 0) dropAddon(eid, map);
+        const geyser = isGasBuilding(bType) ? geyserUnder(world, posX[eid], posY[eid]) : 0;
+        if (geyser > 0) resourceRemaining[geyser] = resourceRemaining[eid];
       }
       // Zerg building destroyed — mark creep for re-spread
       // Release supply
@@ -146,6 +153,12 @@ export function deathSystem(
         workerState[builder] = WorkerState.Idle;
         workerTargetEid[builder] = -1;
       }
+    }
+
+    // Where a mineral field is used up the way is free
+    if (map && hasComponentsIncludingDead(world, eid, RESOURCE) && !hasComponentsIncludingDead(world, eid, BUILDING)) {
+      const tile = worldToTile(posX[eid], posY[eid]);
+      clearBuildingTiles(map, tile.col, tile.row, 1, 1);
     }
 
     if (resources && !hasComponentsIncludingDead(world, eid, BUILDING) && (unitType[eid] === UnitType.Overlord || unitType[eid] === UnitType.Overseer)) {

@@ -13,8 +13,9 @@ import {
 import { BUILDING_DEFS } from './data/buildings';
 import { generateMap, spawnRockEntities, tileToWorld, worldToTile, snapToGeyser, playerStart, type MapData, type MapType } from './map/MapData';
 import { MOBILE_FORMS } from './data/mobileStructures';
-import { canPlace, overlapsPlannedSite, siteCentre } from './systems/Construction';
-import { adrift } from './systems/MobileStructures';
+import { siteAt, siteCentre } from './map/Footprint';
+import { canPlace, overlapsPlannedSite, roomForAddon } from './systems/Construction';
+import { adrift, waitingAddon } from './systems/MobileStructures';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
 import { CoachPanel, controlReportHtml, macroReportHtml } from './ui/CoachPanel';
@@ -446,6 +447,10 @@ export class Game {
       this.getInteractionModeController(),
       (admission, command) => this.onSimulationAdmission(admission, command),
     );
+    this.inputProcessor.siteAt = (type, wx, wy) => {
+      const tile = this.siteTile(type, wx, wy);
+      return siteCentre(type, tile.col, tile.row);
+    };
     this.inputProcessor.canPlaceAt = (type, wx, wy, queued) => {
       const tile = this.siteTile(type, wx, wy);
       return this.siteFree(type, tile, queued ?? false);
@@ -1465,7 +1470,7 @@ export class Game {
 
   /** Tile a structure would take when placed at a world point; gas works jump onto a nearby geyser. */
   private siteTile(type: number, wx: number, wy: number): { col: number; row: number } {
-    const tile = worldToTile(wx, wy);
+    const tile = siteAt(type, wx, wy);
     const isGas = type === BuildingType.Refinery || type === BuildingType.Extractor;
     return (isGas && snapToGeyser(this.map, tile.col, tile.row, GEYSER_SNAP_TILES)) || tile;
   }
@@ -1485,7 +1490,7 @@ export class Game {
     const tile = this.siteTile(type, at.x, at.y);
     const { x, y } = siteCentre(type, tile.col, tile.row);
     const valid = this.siteFree(type, tile, this.input.state.shiftHeld);
-    return { type, x, y, valid, faction: this.playerFaction };
+    return { type, x, y, valid, addon: roomForAddon(this.map, tile.col, tile.row) || waitingAddon(this.world, this.playerFaction, tile.col, tile.row) > 0, faction: this.playerFaction };
   }
 
   /** Keep camera movement responsive while a minimap pointer remains held. */

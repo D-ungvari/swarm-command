@@ -277,7 +277,7 @@ export class EntityRenderer implements Casters {
   private spells!: Spells;
   private field!: TerrainField;
   private map!: MapData;
-  /** Tiles holding a gas building this frame; the geyser under it is not drawn. */
+  /** Middles of the geysers with gas works on them this frame; those are not drawn. */
   private readonly tapped = new Set<number>();
   private sparkClock = 0;
 
@@ -415,10 +415,6 @@ export class EntityRenderer implements Casters {
     const t = jump ? 1 : alpha;
     this.x[eid] = (this.previousX[eid] + dx * t) / TILE_SIZE;
     this.z[eid] = (this.previousY[eid] + dy * t) / TILE_SIZE;
-    // Even-sized footprints are centred on a tile corner; the simulation stores the tile centre
-    const def = buildingType[eid] > 0 ? BUILDING_DEFS[buildingType[eid]] : undefined;
-    if (def && def.tileWidth % 2 === 0) this.x[eid] -= 0.5;
-    if (def && def.tileHeight % 2 === 0) this.z[eid] -= 0.5;
     this.velocityX[eid] = jump ? 0 : (dx / TILE_SIZE) * 60;
     this.velocityZ[eid] = jump ? 0 : (dy / TILE_SIZE) * 60;
   }
@@ -505,7 +501,7 @@ export class EntityRenderer implements Casters {
 
   private drawResource(ctx: FrameContext, eid: number): void {
     const gas = resourceType[eid] === ResourceType.Gas;
-    if (gas && !this.isGeyserAnchor(eid)) return;
+    if (gas && this.tapped.has(Math.floor(posY[eid] / TILE_SIZE) * this.map.cols + Math.floor(posX[eid] / TILE_SIZE))) return;
     const model = propModel(gas ? 'geyser' : (['mineralA', 'mineralB', 'mineralC'] as const)[eid % 3]);
     if (!model) return;
     const s = this.resetState(ctx.time, eid);
@@ -513,21 +509,6 @@ export class EntityRenderer implements Casters {
     const y = this.field.heightAt(this.x[eid], this.z[eid]);
     this.models.add(model, s, this.x[eid], y, this.z[eid], gas ? 0 : ((eid * 29) % 7) * 0.12 - 0.36, this.resetLook(0));
     this.remember(eid, model, y);
-  }
-
-  /** A geyser is a 2x2 block of resource tiles; its bottom-right tile carries the model for all four. */
-  private isGeyserAnchor(eid: number): boolean {
-    const col = Math.floor(posX[eid] / TILE_SIZE);
-    const row = Math.floor(posY[eid] / TILE_SIZE);
-    const gasAt = (c: number, r: number): boolean => c >= 0 && r >= 0 && this.map.tiles[r * this.map.cols + c] === TileType.Gas;
-    let left = 0;
-    let up = 0;
-    while (gasAt(col - left - 1, row)) left++;
-    while (gasAt(col, row - up - 1)) up++;
-    if (left % 2 === 0 || up % 2 === 0 || this.tapped.has(row * this.map.cols + col)) return false;
-    this.x[eid] -= 0.5;
-    this.z[eid] -= 0.5;
-    return true;
   }
 
   private remember(eid: number, model: Model, y: number): void {
@@ -592,7 +573,7 @@ export class EntityRenderer implements Casters {
     const look = this.resetLook(type === BuildingType.Rock ? Faction.None : faction[eid]);
     this.applyFlash(eid, look);
     if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
-    const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : form && !form.air ? this.crawl(eid, s, up, ctx.dt) : 0;
+    const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : form && !form.air ? this.crawl(eid, s, up, ctx.dt, model.meta.fit ?? 1) : 0;
     const offset = this.models.add(model, s, x, y, z, yaw, look);
     if (type === BuildingType.SpineCrawler) this.reachOut(eid, model, offset);
     this.release(s, eid, model, offset, x, z);
@@ -647,7 +628,7 @@ export class EntityRenderer implements Casters {
   private flightOf(eid: number): number { return MOBILE_FORMS[buildingType[eid]]?.air ? FLIGHT_HEIGHT * this.alt[eid] : 0; }
 
   /** Steps and heading of a Crawler on its roots. Rooted ones face the camera like every structure. */
-  private crawl(eid: number, s: AnimState, up: boolean, dt: number): number {
+  private crawl(eid: number, s: AnimState, up: boolean, dt: number, fit: number): number {
     const vx = (posX[eid] - this.previousX[eid]) / TILE_SIZE * 60;
     const vz = (posY[eid] - this.previousY[eid]) / TILE_SIZE * 60;
     const speed = up ? Math.hypot(vx, vz) : 0;
@@ -658,7 +639,7 @@ export class EntityRenderer implements Casters {
       this.yaw[eid] = wrapAngle(this.yaw[eid] + step);
       this.turn[eid] += (Math.max(-4, Math.min(4, step / dt)) - this.turn[eid]) * (1 - Math.exp(-dt * 7));
       this.move[eid] += ((walking ? 1 : 0) - this.move[eid]) * (1 - Math.exp(-dt * 9));
-      this.stride[eid] = (this.stride[eid] + (walking ? speed * dt : 0)) % 4096;
+      this.stride[eid] = (this.stride[eid] + (walking ? (speed * dt) / fit : 0)) % 4096;
     }
     s.move = Math.min(this.move[eid], this.alt[eid]);
     s.stride = this.stride[eid];

@@ -151,6 +151,8 @@ export class InputProcessor {
   onRefused?: (reason: Refusal, detail?: string) => void;
   /** Whether a structure fits at a world point. A bad spot is refused without leaving placement. */
   canPlaceAt: (type: number, wx: number, wy: number, queued?: boolean) => boolean = () => true;
+  /** Middle of the site a structure would take when placed at a point. */
+  siteAt: (type: number, wx: number, wy: number) => { x: number; y: number } = (_type, x, y) => ({ x, y });
 
   /** Cancel all pending ability modes */
   cancelAllPending(): void {
@@ -464,7 +466,8 @@ export class InputProcessor {
   private placeStructure(evt: PointerInputEvent, shiftHeld: boolean): void {
     const mode = this.mode.current;
     if (mode.kind !== 'build-placement') return;
-    const at = this.viewport.toWorld(evt.x, evt.y);
+    const cursor = this.viewport.toWorld(evt.x, evt.y);
+    const at = this.siteAt(mode.buildingType, cursor.x, cursor.y);
     if (mode.settle) {
       const units = this.snapshotSelection().filter((eid) => takesMoves(eid) && buildingType[eid] === mode.buildingType);
       if (units.length === 0) { this.mode.reset(); return; }

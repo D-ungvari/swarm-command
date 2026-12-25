@@ -1,12 +1,14 @@
-import { AddonType, BuildingType, CommandMode, Faction, Mobility, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { AddonType, BuildingType, CommandMode, Faction, isTownHall, Mobility, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { ADDON_BUILDING, ADDON_OFFSET } from '../data/mobileStructures';
 import { ADDON_DEFS } from '../data/techTree';
 import {
   addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, mobility, MOVEMENT, movePathIndex, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
-import { findNearestWalkableTile, isBuildable, isGeyserTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
+import { occupyGround, siteCentre, vacateGround } from '../map/Footprint';
+import { findNearestWalkableTile, isBuildable, isKeptForMining, isOpenGeyser, tileToWorld, worldToTile, type MapData } from '../map/MapData';
 import type { CommandEffectResult } from '../simulation/Commands';
 import { unitOrders } from '../simulation/Orders';
 import { sendTo } from '../map/Routes';
@@ -25,17 +27,25 @@ export const isGasBuilding = (type: number): boolean => type === BuildingType.Re
 /** Close enough to the footprint to start building. */
 export function inBuildRange(worker: number, type: number, col: number, row: number): boolean {
   const def = BUILDING_DEFS[type]!;
-  const at = tileToWorld(col, row);
+  const at = siteCentre(type, col, row);
   const reach = REACH_TILES * TILE_SIZE;
   return Math.abs(posX[worker] - at.x) <= (def.tileWidth * TILE_SIZE) / 2 + reach && Math.abs(posY[worker] - at.y) <= (def.tileHeight * TILE_SIZE) / 2 + reach;
 }
 
-/** Terrain, geyser and creep rules for a footprint. */
+/** Terrain, geyser and creep rules for a footprint, and the room town halls leave around minerals and gas. */
 export function canPlace(map: MapData, owner: Faction, type: number, col: number, row: number): boolean {
-  const def = BUILDING_DEFS[type]!;
-  if (isGasBuilding(type)) return isGeyserTile(map, col, row, def.tileWidth, def.tileHeight);
-  if (!isBuildable(map, col, row, def.tileWidth, def.tileHeight)) return false;
-  return owner !== Faction.Zerg || type === BuildingType.Hatchery || map.creepMap[row * map.cols + col] === 1;
+  const { tileWidth, tileHeight } = BUILDING_DEFS[type]!;
+  if (isGasBuilding(type)) return isOpenGeyser(map, col, row);
+  if (!isBuildable(map, col, row, tileWidth, tileHeight)) return false;
+  const hall = isTownHall(type);
+  if (!hall && owner !== Faction.Zerg) return true;
+  for (let r = row - (tileHeight >> 1); r < row - (tileHeight >> 1) + tileHeight; r++) {
+    for (let c = col - (tileWidth >> 1); c < col - (tileWidth >> 1) + tileWidth; c++) {
+      // Every tile of a Zerg structure needs creep, not only the middle one
+      if (hall ? isKeptForMining(map, c, r) : map.creepMap[r * map.cols + c] !== 1) return false;
+    }
+  }
+  return true;
 }
 
 /** Pay for a structure and break ground. The worker must be on site. */
@@ -101,15 +111,40 @@ export function besideStructure(worker: number, building: number): boolean {
   return inBuildRange(worker, buildingType[building], at.col, at.row);
 }
 
-/** Pay for an add-on and start its timer. Returns false when the player cannot afford it. */
-export function startAddon(eid: number, addon: AddonType.TechLab | AddonType.Reactor, res: PlayerResources): boolean {
+/** Site of the add-on beside a structure. */
+export function addonSite(eid: number): { col: number; row: number } {
+  const { col, row } = worldToTile(posX[eid], posY[eid]);
+  return { col: col + ADDON_OFFSET.col, row: row + ADDON_OFFSET.row };
+}
+
+/** Whether an add-on could go up beside a structure of this kind on this site. */
+export function roomForAddon(map: MapData, col: number, row: number): boolean {
+  const { tileWidth, tileHeight } = BUILDING_DEFS[BuildingType.TechLab]!;
+  return isBuildable(map, col + ADDON_OFFSET.col, row + ADDON_OFFSET.row, tileWidth, tileHeight);
+}
+
+/** Pay for an add-on, take the ground beside the structure and start the timer. */
+export function startAddon(world: World, eid: number, addon: AddonType.TechLab | AddonType.Reactor, res: PlayerResources, map: MapData): CommandEffectResult {
   const def = ADDON_DEFS[addon];
-  if (mobility[eid] !== Mobility.Fixed || res.minerals < def.minerals || res.gas < def.gas) return false;
+  const { col, row } = worldToTile(posX[eid], posY[eid]);
+  if (mobility[eid] !== Mobility.Fixed) return { status: 'rejected', reason: 'invalid-state' };
+  if (!roomForAddon(map, col, row)) return { status: 'rejected', reason: 'invalid-location' };
+  if (res.minerals < def.minerals) return { status: 'rejected', reason: 'insufficient-minerals' };
+  if (res.gas < def.gas) return { status: 'rejected', reason: 'insufficient-gas' };
   res.minerals -= def.minerals;
   res.gas -= def.gas;
   addonPending[eid] = addon;
   addonProgress[eid] = addonTimeTotal[eid] = def.time;
-  return true;
+  const site = addonSite(eid);
+  occupyGround(map, ADDON_BUILDING[addon], site.col, site.row);
+  clearFootprint(world, eid, ADDON_BUILDING[addon], site.col, site.row, map);
+  return { status: 'applied' };
+}
+
+/** Give back the ground of an add-on that was called off or went down with its structure. */
+export function dropAddon(eid: number, map: MapData): void {
+  const site = addonSite(eid);
+  vacateGround(map, BuildingType.TechLab, site.col, site.row);
 }
 
 /** Work a player lined up with Shift for one worker: more structures, or mining afterwards. */
@@ -167,17 +202,10 @@ export function overlapsPlannedSite(world: World, owner: number, type: number, c
   return overlaps;
 }
 
-/** Middle of a footprint in world pixels; even-sized ones are centred on a tile corner. */
-export function siteCentre(type: number, col: number, row: number): { x: number; y: number } {
-  const def = BUILDING_DEFS[type]!;
-  const at = tileToWorld(col, row);
-  return { x: at.x - (def.tileWidth % 2 === 0 ? TILE_SIZE / 2 : 0), y: at.y - (def.tileHeight % 2 === 0 ? TILE_SIZE / 2 : 0) };
-}
-
 /** Walk ground units off a site where a structure has just gone up, come down or taken root. */
 export function clearFootprint(world: World, worker: number, type: number, col: number, row: number, map: MapData): void {
   const def = BUILDING_DEFS[type]!;
-  const at = tileToWorld(col, row);
+  const at = siteCentre(type, col, row);
   const halfWidth = (def.tileWidth * TILE_SIZE) / 2;
   const halfHeight = (def.tileHeight * TILE_SIZE) / 2;
   for (let eid = 1; eid < world.nextEid; eid++) {

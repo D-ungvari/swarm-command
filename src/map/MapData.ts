@@ -45,8 +45,8 @@ export interface MapData {
   watchtowerPositions: Array<{col: number, row: number}>;
   /** Town hall sites for the top-left player: main, natural, third, ... The other side is mirrored. */
   bases?: TilePos[];
-  /** Tiles under creep tumors and add-ons without a building: walkable, but closed to building. */
-  tumors?: Set<number>;
+  /** Tiles closed to building although the grids do not show it: under Creep Tumors, sunken Supply Depots and gas works. */
+  taken?: Set<number>;
   theme?: TerrainTheme;
   cols: number;
   rows: number;
@@ -163,13 +163,13 @@ export function getElevationAtWorld(map: MapData, x: number, y: number): number 
   return getElevation(map, col, row);
 }
 
-/** Get all resource tile positions */
+/** Where resources stand: every mineral tile, and the middle tile of every geyser. */
 export function getResourceTiles(map: MapData): Array<{ col: number; row: number; type: TileType }> {
   const result: Array<{ col: number; row: number; type: TileType }> = [];
   for (let r = 0; r < map.rows; r++) {
     for (let c = 0; c < map.cols; c++) {
       const t = map.tiles[r * map.cols + c] as TileType;
-      if (t === TileType.Minerals || t === TileType.Gas) {
+      if (t === TileType.Minerals || isGeyserMiddle(map, c, r)) {
         result.push({ col: c, row: r, type: t });
       }
     }
@@ -229,58 +229,51 @@ function nearSideTile(map: MapData, col: number, row: number, from: { col: numbe
   return best;
 }
 
-/** Check if a building footprint contains a gas geyser tile (for Refinery placement) */
-export function isGeyserTile(map: MapData, col: number, row: number, tileW: number, tileH: number): boolean {
-  const startCol = col - Math.floor(tileW / 2);
-  const startRow = row - Math.floor(tileH / 2);
-  let hasGas = false;
-  for (let r = startRow; r < startRow + tileH; r++) {
-    for (let c = startCol; c < startCol + tileW; c++) {
-      if (c < 0 || c >= map.cols || r < 0 || r >= map.rows) return false;
-      const idx = r * map.cols + c;
-      const t = map.tiles[idx] as TileType;
-      if (t === TileType.Gas) {
-        hasGas = true;
-      } else if (t !== TileType.Ground && t !== TileType.Ramp) {
-        // Non-gas non-ground tile in footprint — invalid placement
-        return false;
-      } else if (map.walkable[idx] !== 1) {
-        // Non-gas tile blocked by another building — invalid
-        return false;
-      }
-    }
+/** Whether this is the middle tile of a 3x3 geyser. */
+export function isGeyserMiddle(map: MapData, col: number, row: number): boolean {
+  if (col < 1 || row < 1 || col >= map.cols - 1 || row >= map.rows - 1) return false;
+  for (let r = row - 1; r <= row + 1; r++) {
+    for (let c = col - 1; c <= col + 1; c++) if (map.tiles[r * map.cols + c] !== TileType.Gas) return false;
   }
-  return hasGas;
+  return true;
+}
+
+/** Whether a gas building can go down here: right on a geyser that nobody has tapped yet. */
+export function isOpenGeyser(map: MapData, col: number, row: number): boolean {
+  return isGeyserMiddle(map, col, row) && !map.taken?.has(row * map.cols + col);
 }
 
 /**
- * Placement tile for a 2x2 gas building on the geyser nearest to (col, row), or null when none is
- * within `radius` tiles. Aligns the footprint exactly with the geyser.
+ * Middle of the open geyser nearest to (col, row), or null when none is within `radius` tiles.
  */
 export function snapToGeyser(
   map: MapData, col: number, row: number, radius: number,
   isTaken: (col: number, row: number) => boolean = () => false,
 ): TilePos | null {
-  const isGas = (c: number, r: number): boolean => c >= 0 && r >= 0 && c < map.cols && r < map.rows &&
-    map.tiles[r * map.cols + c] === TileType.Gas;
   let best: TilePos | null = null;
   let bestDist = Infinity;
   for (let r = row - radius; r <= row + radius; r++) {
     for (let c = col - radius; c <= col + radius; c++) {
-      if (!isGas(c, r) || !isGas(c - 1, r) || !isGas(c, r - 1) || !isGas(c - 1, r - 1) || isTaken(c, r)) continue;
-      const dist = Math.hypot(c - 0.5 - col, r - 0.5 - row);
+      if (!isOpenGeyser(map, c, r) || isTaken(c, r)) continue;
+      const dist = Math.hypot(c - col, r - row);
       if (dist < bestDist) { bestDist = dist; best = { col: c, row: r }; }
     }
   }
   return best;
 }
 
-/** True when a mineral or gas tile lies within `radius` tiles of the footprint centre. */
-export function isNearResource(map: MapData, col: number, row: number, radius: number): boolean {
-  for (let r = Math.max(0, row - radius); r <= Math.min(map.rows - 1, row + radius); r++) {
-    for (let c = Math.max(0, col - radius); c <= Math.min(map.cols - 1, col + radius); c++) {
+/*
+ * No town hall may cover a tile this close to minerals or a geyser, by StarCraft II's own masks (layers NearResources of FootprintMineralsRounded and
+ * FootprintGeyserRounded in FootprintData.xml): three tiles around them, with the corners cut off.
+ */
+export function isKeptForMining(map: MapData, col: number, row: number): boolean {
+  for (let r = Math.max(0, row - 4); r <= Math.min(map.rows - 1, row + 4); r++) {
+    for (let c = Math.max(0, col - 4); c <= Math.min(map.cols - 1, col + 4); c++) {
       const tile = map.tiles[r * map.cols + c];
-      if (tile === TileType.Minerals || tile === TileType.Gas) return true;
+      const dx = Math.abs(c - col);
+      const dy = Math.abs(r - row);
+      if (tile === TileType.Minerals && dx <= 3 && dy <= 3 && dx + dy < 6) return true;
+      if (tile === TileType.Gas && isGeyserMiddle(map, c, r) && dx + dy < 7) return true;
     }
   }
   return false;
@@ -293,7 +286,7 @@ export function isBuildable(map: MapData, col: number, row: number, tileW: numbe
   for (let r = startRow; r < startRow + tileH; r++) {
     for (let c = startCol; c < startCol + tileW; c++) {
       if (c < 0 || c >= map.cols || r < 0 || r >= map.rows) return false;
-      if (map.walkable[r * map.cols + c] !== 1 || map.tumors?.has(r * map.cols + c)) return false;
+      if (map.walkable[r * map.cols + c] !== 1 || map.taken?.has(r * map.cols + c)) return false;
       if (map.tiles[r * map.cols + c] !== TileType.Ground) return false;
     }
   }

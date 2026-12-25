@@ -77,7 +77,7 @@ export function geyser(): Model {
     }
   }
   addFacets(b, 'gas', pools);
-  return b.build({ height: 0.6, radius: 1 }, (p, s) => {
+  return b.build({ fit: 1.5, height: 0.6, radius: 1 }, (p, s) => {
     p.gas.y = Math.sin(s.time * 1.6 + s.seed * 6) * 0.025;
   });
 }

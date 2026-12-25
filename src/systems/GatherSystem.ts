@@ -1,12 +1,12 @@
 import { assignDropOff, dropOffStands } from './DropOff';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
-  POSITION, MOVEMENT, WORKER, BUILDING,
+  POSITION, MOVEMENT, RESOURCE, WORKER, BUILDING,
   posX, posY, faction,
   workerState, workerCarrying, workerTargetEid, workerMineTimer,
   workerBaseX, workerBaseY,
   movePathIndex, setPath,
-  resourceRemaining, hpCurrent, hpMax,
+  resourceRemaining, resourceType, hpCurrent, hpMax,
   buildingType, buildState,
   workerCountOnResource, gatherLegSpeed, unitType,
 } from '../ecs/components';
@@ -14,8 +14,9 @@ import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } f
 import {
   WorkerState, BuildState, TILE_SIZE,
   WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, GATHER_LEG_SECONDS, WORKER_MINE_RANGE,
-  REPAIR_RATE, REPAIR_COST_RATIO, MULE_CARRY, MULE_MINE_MULT, UnitType,
+  REPAIR_RATE, REPAIR_COST_RATIO, ResourceType, MULE_CARRY, MULE_MINE_MULT, UnitType,
 } from '../constants';
+import { bodyGap } from '../ecs/bodies';
 import { isGasBuilding } from './Construction';
 import { findPath } from '../map/Pathfinder';
 import { sendTo } from '../map/Routes';
@@ -90,6 +91,14 @@ function isGasTarget(world: World, target: number): boolean {
            resourceRemaining[target] > 0;
   }
   return false;
+}
+
+/** The geyser that gas works at this place stand on, or 0. It keeps what is left in it when they fall. */
+export function geyserUnder(world: World, x: number, y: number): number {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (resourceType[eid] === ResourceType.Gas && posX[eid] === x && posY[eid] === y && hasComponents(world, eid, RESOURCE) && !hasComponents(world, eid, BUILDING)) return eid;
+  }
+  return 0;
 }
 
 /** Get the carry amount for a given target */
@@ -370,7 +379,9 @@ function tickReturningToBase(
   }
 }
 
-const REPAIR_RANGE = WORKER_MINE_RANGE * 2; // px — generous range for buildings
+const REPAIR_RANGE = WORKER_MINE_RANGE * 2; // px from the middle of a unit
+/** And from the wall of a structure, so that a town hall can be repaired from every side. */
+const REPAIR_GAP = TILE_SIZE;
 
 function tickRepairing(
   world: World,
@@ -405,11 +416,8 @@ function tickRepairing(
   }
 
   // Check range
-  const dx = posX[target] - posX[eid];
-  const dy = posY[target] - posY[eid];
-  const distSq = dx * dx + dy * dy;
-
-  if (distSq > REPAIR_RANGE * REPAIR_RANGE) {
+  const away = buildingType[target] > 0 ? bodyGap(eid, target) - REPAIR_GAP : Math.hypot(posX[target] - posX[eid], posY[target] - posY[eid]) - REPAIR_RANGE;
+  if (away > 0) {
     // Out of range — path toward target
     if (movePathIndex[eid] < 0) {
       pathToEntity(eid, target, map);

@@ -55,7 +55,7 @@ export function refinery(): Model {
   for (const i of [0, 1]) flank(i ? r.flip() : r, i);
 
   return b.build({
-    height: 1.75, radius: 1.05,
+    fit: 1.45, height: 1.75, radius: 1.05,
     exhausts: [{ part: 'tower0', at: [0.67, 1.3, -0.64] }, { part: 'tower1', at: [-0.67, 1.3, -0.64] }],
   }, animate);
 }

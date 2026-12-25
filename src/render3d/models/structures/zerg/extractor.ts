@@ -107,7 +107,7 @@ export function extractor(): Model {
   }
 
   return b.build({
-    height: 1.5, radius: 1.08, exhaustColor: 0x7a9a50,
+    fit: 1.25, height: 1.5, radius: 1.08, exhaustColor: 0x7a9a50,
     exhausts: [
       { part: 'maw', at: [0, MOUTH[1] + OUT[1] * 0.08, MOUTH[2] + OUT[2] * 0.08] },
       ...LEAKS.map(([i, side]) => ({ part: RING_NAMES[i], at: GULLET((i + 1) / RINGS, 0.05, side * along(GIRTH, (i + 1) / RINGS)) })),

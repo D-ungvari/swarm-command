@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
-import { BuildingType, type Difficulty, Faction } from '../src/constants';
+import { AddonType, BuildingType, type Difficulty, Faction, TILE_SIZE, TileType } from '../src/constants';
 import { BUILDING_DEFS } from '../src/data/buildings';
-import { BUILDING, buildingType, faction, hpCurrent } from '../src/ecs/components';
+import { addonType, BUILDING, buildingType, faction, hpCurrent, mobility, posX, posY } from '../src/ecs/components';
 import { hasComponents } from '../src/ecs/world';
-import type { MapType } from '../src/map/MapData';
+import { enemyStart, type MapType, playerStart } from '../src/map/MapData';
 import { AiMatch } from '../src/observer/AiMatch';
 import { getAIState } from '../src/systems/AISystem';
 import { TROUBLE_TEXT } from '../src/observer/Watchdog';
@@ -17,13 +17,37 @@ import { TROUBLE_TEXT } from '../src/observer/Watchdog';
  *
  * Builds are drawn from the match number unless given as opening/style (data/aiPlans.ts), either of which may be empty:
  * --terran-build hellion-expand/mech --zerg-build /hydra-lurker. Each match is map:number[:side in the upper left]. Without any, every map is played once.
+ * --plan draws both mains as they stand at the end: structures by their first letter, + for add-ons, m minerals, g geysers, / ramps, ~ cliffs.
  * The same three values in the game's "Watch AI vs AI" page replay the match.
  */
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { minutes: { type: 'string', default: '10' }, level: { type: 'string', default: '2' }, zerg: { type: 'string' }, 'terran-build': { type: 'string' }, 'zerg-build': { type: 'string' }, brief: { type: 'boolean', default: false } },
+  options: { minutes: { type: 'string', default: '10' }, level: { type: 'string', default: '2' }, zerg: { type: 'string' }, 'terran-build': { type: 'string' }, 'zerg-build': { type: 'string' }, brief: { type: 'boolean', default: false }, plan: { type: 'boolean', default: false } },
 });
 const clock = (time: number): string => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
+
+const GROUND: Partial<Record<TileType, string>> = { [TileType.Ground]: '.', [TileType.Ramp]: '/', [TileType.Minerals]: 'm', [TileType.Gas]: 'g' };
+
+/** Both mains from above, one letter for each tile. */
+function drawBases({ map, world }: AiMatch): string[] {
+  const grid = Array.from(map.tiles, (tile) => GROUND[tile as TileType] ?? '~');
+  const fill = (left: number, top: number, width: number, height: number, letter: string): void => {
+    for (let row = top; row < top + height; row++) for (let col = left; col < left + width; col++) grid[row * map.cols + col] = letter;
+  };
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, BUILDING) || hpCurrent[eid] <= 0 || mobility[eid] !== 0) continue;
+    const { name, tileWidth, tileHeight } = BUILDING_DEFS[buildingType[eid]]!;
+    const left = Math.round(posX[eid] / TILE_SIZE - tileWidth / 2);
+    const top = Math.round(posY[eid] / TILE_SIZE - tileHeight / 2);
+    fill(left, top, tileWidth, tileHeight, name[0]);
+    if (addonType[eid] !== AddonType.None) fill(left + tileWidth, top + 1, 2, 2, '+');
+  }
+  return [playerStart(map), enemyStart(map)].flatMap(({ col, row }) => [
+    `around ${col},${row}`,
+    ...Array.from({ length: 42 }, (_, i) => row - 20 + i).filter((r) => r >= 0 && r < map.rows)
+      .map((r) => `${String(r).padStart(3)} ${grid.slice(r * map.cols + Math.max(0, col - 22), r * map.cols + Math.min(map.cols, col + 23)).join('')}`),
+  ]);
+}
 
 function play(name: string): string {
   const [map, seed = '1', home = 'terran'] = name.split(':');
@@ -50,12 +74,14 @@ function play(name: string): string {
     }
     if ((second % 60 === 0 && !values.brief) || !goesOn) lines.push(`${clock(match.time)} Terran ${count(Faction.Terran)} | Zerg ${count(Faction.Zerg)}`);
   }
+  const plan = values.plan ? drawBases(match) : [];
   match.dispose();
   const winner = match.winner();
   lines.push(`${winner === null ? 'Nobody' : winner === Faction.Terran ? 'Terran' : 'Zerg'} won by ${clock(match.time)}`);
   if (!values.brief) for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} built ${built[owner].join(', ')}`);
   for (const [kind, times] of [...match.watchdog.tally()].sort((a, b) => b[1] - a[1])) lines.push(`${times} x ${kind}: ${TROUBLE_TEXT[kind]}`);
   for (const report of match.watchdog.reports) lines.push(`  ${clock(report.since)} ${report.kind} ${report.name} #${report.eid}: ${report.detail}`);
+  lines.push(...plan);
   return lines.join('\n');
 }
 

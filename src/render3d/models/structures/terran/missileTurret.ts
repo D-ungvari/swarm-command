@@ -34,7 +34,7 @@ export function missileTurret(): Model {
   rack(base.on('rackR'), ROUNDS_R, -1);
   radar(base.on('sensor'));
   const muzzles = [{ part: 'rackL', at: inRack(1, 0, 0, 0.36) }, { part: 'rackR', at: inRack(-1, 0, 0, 0.36) }];
-  return b.build({ height: 1.34, radius: 0.62, muzzles }, animate);
+  return b.build({ fit: 1.5, height: 1.34, radius: 0.62, muzzles }, animate);
 }
 
 /** Point in a launch box: x across, y up its face, z along the tubes. */

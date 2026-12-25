@@ -54,7 +54,8 @@ src/
 - **Hotkeys go through `input/Keymap.ts`**: global commands and card buttons go by StarCraft II's own ids (`input/sc2Ids.ts`), so an imported `.SC2Hotkeys` profile can move them. A new button needs an id there, and a label must come from the keymap, never a written-out key.
 - **HUD is DOM**: panels sit over the canvas. `.console-left` lets the pointer through so the minimap gets its clicks. Colours, fonts and sizes come from the tokens in `ui/ui.css`; panels are scaled by `--ui` (`ui/scale.ts`), so hit tests on them need `uiScale()`.
 - **Send units with `sendTo` / `routeTo`** (`map/Routes.ts`), not with `findPath` directly: flyers go straight, walkers end on the exact point, and dug-in tanks are walked around (`systems/SiegedGround.ts`).
-- **Structures can move**: `mobility[eid]` says whether a structure stands (`Fixed`), and `systems/MobileStructures.ts` lifts it off, uproots it and sets it down. Anything that a structure does in its place must check `adrift(eid)`; orders for units go to structures where `takesMoves(eid)`. Its ground is taken and freed with `map/Footprint.ts`. Values are in `data/mobileStructures.ts`.
+- **Structures can move**: `mobility[eid]` says whether a structure stands (`Fixed`), and `systems/MobileStructures.ts` lifts it off, uproots it and sets it down. Anything that a structure does in its place must check `adrift(eid)`; orders for units go to structures where `takesMoves(eid)`. Values are in `data/mobileStructures.ts`.
+- **Footprints are StarCraft II's** (`map/Footprint.ts`, sizes pinned with the unit stats): a site is named by one tile (`siteAt`, for even sizes the one below and to the right of the middle), `posX`/`posY` are the true middle (`siteCentre`), and ground is only taken and given back there. `map.taken` closes tiles for building that can still be walked over (Creep Tumors, lowered Supply Depots) and tapped geysers. An add-on has ground of its own (`addonSite`). `isKeptForMining` keeps town halls off minerals and gas.
 - **Computer builds live in `data/aiPlans.ts`**: an opening, then a style (schedule, army shares, patience, raiders, research). `addAI` draws one from the match's random numbers; `observe` takes `--terran-build opening/style --zerg-build ...`. Try a new plan against several others before keeping it.
 - **The computer player plays by the rules**: it gives the same commands as a person through `simulation/AiOrders.ts` and never sets paths or modes itself.
 - **Sound**: the simulation only emits events; `audio/WorldEars.ts` hears state changes by itself, so most new abilities need one line there and none in the rules. Clips and `manifest.json` are made by `tools/audio` (`pack.py` for effects, `voices.py`, `creatures.py`); never edit them by hand.
@@ -69,7 +70,7 @@ npm test
 ```bash
 npm run observe -- 0:21 3:24:zerg --minutes 20 --level 2   # map:number[:side upper left]
 ```
-Prints supply, build orders, the winner and every confused unit. Run it after touching movement, combat, economy or the AI. "Watch AI vs AI" in the menu replays the same match from the same numbers.
+Prints supply, build orders, the winner and every confused unit; `--plan` draws both mains at the end. Run it after touching movement, combat, economy or the AI. "Watch AI vs AI" in the menu replays the same match from the same numbers.
 
 ## Build Command
 ```bash

@@ -5,7 +5,10 @@ import { SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
 import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
-import { forEachPlannedSite, siteCentre } from '../systems/Construction';
+import { ADDON_OFFSET, takesAddon } from '../data/mobileStructures';
+import { WEAPON_RADII } from '../data/bodies';
+import { siteCentre } from '../map/Footprint';
+import { forEachPlannedSite } from '../systems/Construction';
 import { takesMoves } from '../systems/MobileStructures';
 import {
   atkRange, blowStart, blowTarget, buildingType, buildState, commandMode, detectionRange, faction,
@@ -22,7 +25,11 @@ import type { WorldView } from '../render3d/WorldView';
 
 export interface RangePreview { range: number; unitType: number; color: number }
 export interface AreaPreview { x: number; y: number; radius: number; color: number }
-export interface PlacementPreview { type: number; x: number; y: number; valid: boolean; faction: Faction }
+export interface PlacementPreview {
+  type: number; x: number; y: number; valid: boolean; faction: Faction;
+  /** There is room for an add-on beside it, or one waits there. */
+  addon: boolean;
+}
 
 export interface MarkerInput {
   time: number;
@@ -107,7 +114,7 @@ export class WorldMarkers {
         const flag = propModel('rallyFlag');
         if (flag) this.view.drawProp(flag, rx, rz, input.playerFaction, input.time); else decals.add(Decal.Area, rx, rz, 0.4, MOVE, 0.9);
       }
-      if (atkRange[eid] > 0) lines.circle(x, z, atkRange[eid] / TILE_SIZE, ATTACK, 0.35, 0.05, 0.7);
+      if (atkRange[eid] > 0) lines.circle(x, z, atkRange[eid] / TILE_SIZE + (WEAPON_RADII[buildingType[eid] as BuildingType] ?? 0), ATTACK, 0.35, 0.05, 0.7);
       if (isDetector[eid] === 1 && detectionRange[eid] > 0) lines.circle(x, z, detectionRange[eid] / TILE_SIZE, 0x6fd8ff, 0.3, 0.05, 0.7);
       if (!takesMoves(eid)) return;
     }
@@ -268,8 +275,13 @@ export class WorldMarkers {
         this.view.decals.add(Decal.Tile, x - def.tileWidth / 2 + c + 0.5, z - def.tileHeight / 2 + r + 0.5, 0.48, color, 0.9);
       }
     }
+    // Room an add-on would take: yellow where something is in its way
+    if (takesAddon(p.type)) {
+      const color = p.addon ? 0x3dff5a : 0xffc23a;
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) this.view.decals.add(Decal.Tile, x + ADDON_OFFSET.col - 1 + c, z + ADDON_OFFSET.row - 1 + r, 0.48, color, 0.4);
+    }
     this.view.entities.drawPlacement(p.type, x, z, p.valid, p.faction);
-    const reach = def.range ? def.range + def.tileWidth / 2 : 0;
+    const reach = def.range ? def.range + (WEAPON_RADII[p.type as BuildingType] ?? def.tileWidth / 2) : 0;
     if (reach > 0) this.view.lines.circle(x, z, reach, color, 0.5, 0.06, 0.7);
   }
 }

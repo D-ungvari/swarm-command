@@ -1,4 +1,5 @@
 import { BuildingType, BuildState, CommandMode, TILE_SIZE, UnitType } from '../constants';
+import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, SALVAGE_REFUND, SALVAGE_TIME } from '../data/cargo';
 import {
@@ -58,10 +59,14 @@ export function unloadAll(world: World, transport: number, map: MapData): void {
   cargoCount[transport] = 0;
 }
 
-/** Extra reach of a unit firing from a bunker, in px: one tile, counted from the bunker's wall. */
-export function garrisonReach(eid: number): number {
-  const bunker = loadedInto[eid];
-  return bunker > 0 && isBunker(bunker) ? BUNKER_RANGE_BONUS * TILE_SIZE + bodyRadius[bunker] - bodyRadius[eid] : 0;
+/**
+ * What to add to a weapon's range in px because of where it stands. Structures count from their weapon radius and not
+ * from the wall; a unit in a bunker counts from there too and gets one tile more.
+ */
+export function standReach(eid: number): number {
+  const structure = buildingType[eid] > 0;
+  const radius = structure || loadedInto[eid] > 0 ? WEAPON_RADII[buildingType[structure ? eid : loadedInto[eid]] as BuildingType] : undefined;
+  return radius === undefined ? 0 : (radius + (structure ? 0 : BUNKER_RANGE_BONUS)) * TILE_SIZE - bodyRadius[eid];
 }
 
 /** Whether a carried unit is out of the fight: everywhere except in a bunker. */

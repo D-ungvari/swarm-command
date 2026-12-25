@@ -2,7 +2,8 @@ import type { TilePos } from '../map/layouts';
 import {
   enemyStart, getResourceTiles, playerStart, spawnRockEntities, tileToWorld, type MapData,
 } from '../map/MapData';
-import { occupyGround } from '../map/Footprint';
+import { occupyGround, siteCentre } from '../map/Footprint';
+import { geyserUnder } from '../systems/GatherSystem';
 import { sendTo } from '../map/Routes';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
@@ -143,8 +144,8 @@ export class Spawner {
         resourceRemaining[eid] = GAS_PER_GEYSER;
         hpCurrent[eid] = GAS_PER_GEYSER;
         hpMax[eid] = GAS_PER_GEYSER;
-        renderWidth[eid] = TILE_SIZE - 4;
-        renderHeight[eid] = TILE_SIZE - 4;
+        renderWidth[eid] = BUILDING_DEFS[BuildingType.Refinery]!.tileWidth * TILE_SIZE;
+        renderHeight[eid] = BUILDING_DEFS[BuildingType.Refinery]!.tileHeight * TILE_SIZE;
         renderTint[eid] = GAS_COLOR;
       }
 
@@ -159,7 +160,7 @@ export class Spawner {
     const eid = addEntity(this.world);
     addBuildingComponents(this.world, eid);
 
-    const wp = tileToWorld(col, row);
+    const wp = siteCentre(type, col, row);
     posX[eid] = wp.x;
     posY[eid] = wp.y;
 
@@ -197,7 +198,8 @@ export class Spawner {
     // Gas buildings: store resource data on the building entity
     if (type === BuildingType.Refinery || type === BuildingType.Extractor) {
       resourceType[eid] = ResourceType.Gas;
-      resourceRemaining[eid] = GAS_PER_GEYSER;
+      const geyser = geyserUnder(this.world, wp.x, wp.y);
+      resourceRemaining[eid] = geyser > 0 ? resourceRemaining[geyser] : GAS_PER_GEYSER;
     }
 
     occupyGround(this.map, type, col, row);

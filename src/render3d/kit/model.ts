@@ -75,6 +75,8 @@ export interface AnimState {
 export type Poses = Record<string, PartPose>;
 
 export interface ModelMeta {
+  /** Drawn this many times larger than it was built, about its origin; `height` and `radius` stay as built and are scaled along. */
+  fit?: number;
   /** Height of the top of the model in tiles (health bar, hit testing). */
   height: number;
   /** Selection-circle radius in tiles. */
@@ -105,9 +107,11 @@ export interface ModelStats { triangles: number; vertices: number; parts: number
 
 /** Finished model: one merged geometry plus a small rigid skeleton. */
 export class Model {
+  readonly meta: ModelMeta;
   readonly poses: Poses = {};
   private readonly poseList: PartPose[] = [];
   private readonly globals: Float64Array;
+  private readonly fit: number;
   readonly partIndex = new Map<string, number>();
   /** 0..1: how much light runs along its contour, to stand out from the ground. Units 1, structures and props less. */
   rim = 1;
@@ -120,11 +124,13 @@ export class Model {
   constructor(
     readonly geometry: BufferGeometry,
     readonly parts: ReadonlyArray<PartRecord>,
-    readonly meta: ModelMeta,
+    meta: ModelMeta,
     readonly animate: Animator,
     /** Soft shape volume for per-pixel ambient occlusion. */
     public volume: OcclusionVolume,
   ) {
+    this.fit = meta.fit ?? 1;
+    this.meta = { ...meta, height: meta.height * this.fit, radius: meta.radius * this.fit };
     parts.forEach((part, i) => {
       const pose: PartPose = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 };
       this.poses[part.name] = pose;
@@ -185,6 +191,7 @@ export class Model {
       pose.sx = pose.sy = pose.sz = 1;
     }
     this.animate(this.poses, state);
+    scale *= this.fit;
     const g = this.globals;
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i];

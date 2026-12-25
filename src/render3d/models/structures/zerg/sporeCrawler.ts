@@ -167,7 +167,7 @@ export function sporeCrawler(): Model {
   }
   b.addSculpt('throat', pool([0, 0.96, 0], 0.074, { deep: tint(ACID, 0x35700e, { glow: 0.35 }), hot: ACID }, 3, 12, 0.02, 16));
 
-  return b.build({ height: 1.25, radius: 0.55, muzzles: [{ part: 'throat', at: [0, 1.12, 0] }] }, animate);
+  return b.build({ fit: 1.7, height: 1.25, radius: 0.55, muzzles: [{ part: 'throat', at: [0, 1.12, 0] }] }, animate);
 }
 
 /** Smooth hump of width 1 around `u` = 0. */

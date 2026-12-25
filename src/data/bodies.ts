@@ -1,4 +1,4 @@
-import { TILE_SIZE, UnitType } from '../constants';
+import { BuildingType, TILE_SIZE, UnitType } from '../constants';
 
 /** Collision radii in tiles, matching SC2's unit footprints. */
 const RADII: Partial<Record<UnitType, number>> = {
@@ -13,6 +13,18 @@ const RADII: Partial<Record<UnitType, number>> = {
 export const MAX_UNIT_RADIUS = 1.25 * TILE_SIZE;
 /** Half of the widest structure, for area queries that must not miss one. */
 export const MAX_BODY_REACH = 3 * TILE_SIZE;
+
+/**
+ * Where the reach of a structure's weapon is counted from, in tiles: `Radius` of the unit in StarCraft II's UnitData.xml.
+ * It is a little less than half the footprint for all but the Planetary Fortress. Shots at a structure and blows
+ * against it are measured to the edge of its footprint, which is as close as anybody can get.
+ */
+export const WEAPON_RADII: Partial<Record<BuildingType, number>> = {
+  [BuildingType.MissileTurret]: 0.75, [BuildingType.Bunker]: 1.25, [BuildingType.PlanetaryFortress]: 2.5,
+  [BuildingType.SpineCrawler]: 0.875, [BuildingType.SporeCrawler]: 0.875,
+};
+/** Collision radius of an uprooted Crawler: `SeparationRadius` of SpineCrawlerUprooted and SporeCrawlerUprooted. */
+export const CRAWLER_RADIUS = 0.875;
 
 /** Collision radius in pixels. */
 export const unitRadius = (type: number): number => (RADII[type as UnitType] ?? 0.375) * TILE_SIZE;

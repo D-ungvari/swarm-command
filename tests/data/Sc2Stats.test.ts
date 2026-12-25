@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArmorClass, BuildingType, Faction, SNIPE_CHANNEL_TIME, SNIPE_ENERGY_COST, UnitType, UpgradeType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
+import { CRAWLER_RADIUS, WEAPON_RADII } from '../../src/data/bodies';
 import { damagePointOf } from '../../src/data/damagePoints';
 import { UNIT_DEFS } from '../../src/data/units';
 import { armorClass, atkHitCount, baseArmor, bonusVsTag, energy, hpCurrent, resetComponents, snipeEnd, thorMode } from '../../src/ecs/components';
@@ -91,6 +92,40 @@ describe('StarCraft II stats', () => {
     expect([0, 1, 2].map((level) => price(UpgradeType.ZergCarapace, level))).toEqual([150, 200, 250]);
     expect(getResearchCost(UpgradeType.GroovedSpines, 0)).toEqual({ minerals: 75, gas: 75, time: 50 });
   });
+});
+
+/**
+ * Tiles a structure takes, from the `Footprint` / `PlacementFootprint` of UnitData.xml and the rows of FootprintData.xml
+ * (SC2Mapster/SC2GameData, liberty, swarm, void and voidmulti). Footprint6x5DropOffCreepSourceContour of the Hatchery is 5x5
+ * despite its name. The last number is `Radius`, listed for structures that shoot.
+ */
+const FOOTPRINTS: [type: BuildingType, tiles: number, footprint: string, radius?: number][] = [
+  [BuildingType.CommandCenter, 5, 'Footprint5x5Contour'], [BuildingType.OrbitalCommand, 5, 'Footprint5x5Contour'], [BuildingType.PlanetaryFortress, 5, 'Footprint5x5Contour', 2.5],
+  [BuildingType.Hatchery, 5, 'Footprint6x5DropOffCreepSourceContour'], [BuildingType.Lair, 5, 'Footprint6x5DropOffCreepSourceContour'], [BuildingType.Hive, 5, 'Footprint6x5DropOffCreepSourceContour'],
+  [BuildingType.Barracks, 3, 'Footprint3x3Contour'], [BuildingType.Factory, 3, 'Footprint3x3Contour'], [BuildingType.Starport, 3, 'Footprint3x3Contour'],
+  [BuildingType.Bunker, 3, 'Footprint3x3Contour', 1.25], [BuildingType.EngineeringBay, 3, 'Footprint3x3Contour'], [BuildingType.Armory, 3, 'Footprint3x3Contour'],
+  [BuildingType.GhostAcademy, 3, 'Footprint3x3Contour'], [BuildingType.FusionCore, 3, 'Footprint3x3Contour'],
+  [BuildingType.Refinery, 3, 'FootprintGeyserRoundedBuilt'], [BuildingType.Extractor, 3, 'FootprintGeyserRoundedBuilt'],
+  [BuildingType.SpawningPool, 3, 'Footprint3x3CreepContour'], [BuildingType.EvolutionChamber, 3, 'Footprint3x3CreepContour'], [BuildingType.RoachWarren, 3, 'Footprint3x3CreepContour'],
+  [BuildingType.BanelingNest, 3, 'Footprint3x3CreepContour'], [BuildingType.HydraliskDen, 3, 'Footprint3x3CreepContour'], [BuildingType.LurkerDen, 3, 'Footprint3x3CreepContour'],
+  [BuildingType.InfestationPit, 3, 'Footprint3x3CreepContour'], [BuildingType.UltraliskCavern, 3, 'Footprint3x3CreepContour'],
+  [BuildingType.SupplyDepot, 2, 'Footprint2x2Contour'], [BuildingType.MissileTurret, 2, 'Footprint2x2Contour', 0.75], [BuildingType.TechLab, 2, 'Footprint2x2Contour'], [BuildingType.Reactor, 2, 'Footprint2x2Contour'],
+  [BuildingType.Spire, 2, 'Footprint2x2CreepContour'], [BuildingType.SpineCrawler, 2, 'Footprint2x2ZergSpineCrawler', 0.875], [BuildingType.SporeCrawler, 2, 'Footprint2x2Contour2', 0.875],
+  [BuildingType.CreepTumor, 1, 'CreepTumorBurrowed'],
+];
+
+describe('footprints', () => {
+  it.each(FOOTPRINTS)('structure %i takes %i tiles each way (%s)', (type, tiles, _footprint, radius) => {
+    expect([BUILDING_DEFS[type]!.tileWidth, BUILDING_DEFS[type]!.tileHeight, WEAPON_RADII[type]]).toEqual([tiles, tiles, radius]);
+  });
+
+  it('cover every structure but our own rocks', () => {
+    const own = Object.values(BUILDING_DEFS).map((def) => def!.type).filter((type) => type !== BuildingType.Rock);
+    expect(FOOTPRINTS.map(([type]) => type).sort()).toEqual(own.sort());
+  });
+
+  // SeparationRadius of SpineCrawlerUprooted and SporeCrawlerUprooted
+  it('leave an uprooted Crawler its own body', () => expect(CRAWLER_RADIUS).toBe(0.875));
 });
 
 /** Blizzard's WeaponData.xml, in its own "normal" seconds. [on its own, against flyers if that differs, in its other form] */

@@ -3,7 +3,7 @@ import { ArmorClass } from '../constants';
 import { armorLost, flingBroodlings, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
 import { HELLION_FLAME_WIDTH, DEFENDER_ZONE, LURKER_SPINE_WIDTH } from '../constants';
 import { cloaked, hellbatMode, moveSpeed, revealed, zoneState } from '../ecs/components';
-import { garrisonReach, stowed } from './CargoSystem';
+import { standReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER, posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto, atkDamage, atkLastTime,
@@ -215,9 +215,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     const fixed = siegeMode[eid] === SiegeMode.Sieged || loadedInto[eid] > 0 || moveSpeed[eid] === 0 || rooted(eid);
 
     const target = targetEntity[eid];
-    const garrison = loadedInto[eid] > 0 ? garrisonReach(eid) : 0;
-    let groundRange = weaponRange(eid, false) + garrison;
-    let airRange = weaponRange(eid, true) + garrison;
+    const stand = standReach(eid);
+    let groundRange = weaponRange(eid, false) + stand;
+    let airRange = weaponRange(eid, true) + stand;
 
     // Blinding Cloud: ground units have range clamped to melee (0.5 tiles)
     if (blindingCloudEndTime[eid] > 0 && gameTime < blindingCloudEndTime[eid] && isAir[eid] === 0) {

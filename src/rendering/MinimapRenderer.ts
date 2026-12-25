@@ -1,6 +1,7 @@
 import {
-  activePlayerFaction, BuildingType, Faction, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, ResourceType,
+  activePlayerFaction, BuildingType, Faction, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, ResourceType, TILE_SIZE,
 } from '../constants';
+import { BUILDING_DEFS } from '../data/buildings';
 import { BUILDING, buildingType, burrowed, cloaked, faction, HEALTH, hpCurrent, POSITION, posX, posY, RESOURCE, resourceType, revealed, selected } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import type { Point } from '../input/CameraView';
@@ -100,7 +101,8 @@ export class MinimapRenderer {
         const y = posY[eid] * scale;
         if (resource) {
           ctx.fillStyle = resourceType[eid] === ResourceType.Gas ? '#5de08a' : '#59c8ff';
-          ctx.fillRect(x - 2, y - 1.5, 4, 3);
+          const half = resourceType[eid] === ResourceType.Gas ? 3 : 2;
+          ctx.fillRect(x - half, y - half * 0.75, half * 2, half * 1.5);
           continue;
         }
         const owner = faction[eid];
@@ -115,7 +117,8 @@ export class MinimapRenderer {
           continue;
         }
         ctx.fillStyle = selected[eid] === 1 ? '#ffffff' : this.neutral ? (owner === Faction.Terran ? '#4da6ff' : '#ff8a3d') : own ? '#35e04a' : '#ff3326';
-        const size = structure ? 9 : 4.5;
+        // Structures cover their footprint, but never shrink to the size of a unit
+        const size = structure ? Math.max(6, (BUILDING_DEFS[buildingType[eid]]?.tileWidth ?? 1) * TILE_SIZE * scale) : 4.5;
         ctx.fillRect(x - size / 2, y - size / 2, size, size);
       }
     }

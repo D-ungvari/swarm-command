@@ -79,7 +79,7 @@ export function scanReach(eid: number, air: boolean, range: number): number {
  * The enemy to attack within `range` px (`airRange` for flyers): the highest rank, and of those the nearest, or for units that
  * pick by angle the one that takes the least turning. 0 when there is none.
  */
-export function findBestTarget(world: World, eid: number, range: number, airRange = range): number {
+export function findBestTarget(world: World, eid: number, range: number, airRange = range, sees: (other: number) => boolean = () => true): number {
   const mine = faction[eid];
   // There is no room for all at the same victim: teeth and claws go on to the next once enough are at it
   const bites = weaponRange(eid, false) <= TILE_SIZE;
@@ -99,6 +99,8 @@ export function findBestTarget(world: World, eid: number, range: number, airRang
     if ((flying ? canTargetAir[eid] : canTargetGround[eid]) !== 1) continue;
     const gap = bodyGap(eid, other);
     if (gap > (flying ? airRange : range) || (atkMinRange[eid] > 0 && gap < atkMinRange[eid])) continue;
+    // Before the choosing, or an enemy out of sight would keep the unit from one in sight
+    if (!sees(other)) continue;
 
     let rank = rankOf(eid, other);
     if (bites && rank > CROWDED && !hasComponents(world, other, BUILDING) && pendingDamage[other] >= hpCurrent[other] * 1.5) rank = CROWDED;

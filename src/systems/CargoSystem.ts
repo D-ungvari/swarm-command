@@ -1,10 +1,10 @@
-import { BuildingType, BuildState, CommandMode, TILE_SIZE, UnitType } from '../constants';
+import { BuildingType, BuildState, CommandMode, SiegeMode, TILE_SIZE, UnitType } from '../constants';
 import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
 import { BUNKER_RANGE_BONUS, fitsBunker, unitCargo, salvageable, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
 import {
-  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, mindHome, movePathIndex, nextUnloadAt,
-  posX, posY, steppingOut, targetEntity, transformUntil, UNIT_TYPE, unitType, vanished, velX, velY,
+  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, fungalEnd, hpCurrent, isAir, loadedInto, mindHome, movePathIndex, nextUnloadAt,
+  posX, posY, siegeMode, steppingOut, targetEntity, transformUntil, UNIT_TYPE, unitType, vanished, velX, velY,
 } from '../ecs/components';
 import { slotsOf } from '../ecs/cargo';
 import { hasComponents, type World } from '../ecs/world';
@@ -18,7 +18,7 @@ export const isBunker = (eid: number): boolean => buildingType[eid] === Building
 const carries = (eid: number): boolean => unitCargo(unitType[eid]) > 0 || (isBunker(eid) && buildState[eid] === BuildState.Complete && expiresAt[eid] === 0);
 
 export function canBoard(world: World, transport: number, passenger: number): boolean {
-  return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 && burrowed[passenger] === 0 && transformUntil[passenger] === 0 &&
+  return carries(transport) && hpCurrent[transport] > 0 && passenger > 0 && hpCurrent[passenger] > 0 && loadedInto[passenger] === 0 && isAir[passenger] === 0 && burrowed[passenger] === 0 && siegeMode[passenger] === SiegeMode.Mobile && fungalEnd[passenger] === 0 && transformUntil[passenger] === 0 &&
     mindHome[passenger] === 0 && mindHome[transport] === 0 && faction[passenger] === faction[transport] && hasComponents(world, passenger, UNIT_TYPE) && !hasComponents(world, passenger, BUILDING) &&
     (!isBunker(transport) || fitsBunker(unitType[passenger])) && cargoCount[transport] + slotsOf(passenger) <= cargoCapacity[transport];
 }

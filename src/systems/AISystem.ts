@@ -1,4 +1,5 @@
 import { casting } from '../ecs/casting';
+import { onCreep } from './CreepSystem';
 import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
 import { isLevelled } from '../data/upgrades';
 import { bitesStructures, buildProgress, siegeMode, stimEndTime } from '../ecs/components';
@@ -1856,7 +1857,7 @@ function manageQueens(world: World, map: MapData): void {
 
     if (hasCastOrder(world, eid)) continue;
     const layer = creepLayer(world, eid);
-    const patient = energy[eid] >= TRANSFUSE_ENERGY_COST ? woundedNear(world, eid) : 0;
+    const patient = energy[eid] >= TRANSFUSE_ENERGY_COST && onCreep(map, eid) ? woundedNear(world, eid) : 0;
     if (patient > 0 && spendAPM(APM_COST_MACRO)) {
       order(world, CommandType.Transfuse, [eid], { targetEid: patient });
       if (brain.goals.has(eid)) carryOn(world, eid);
@@ -2231,7 +2232,12 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
   for (const [eid, at] of brain.regroup) {
     if (gameTime < at) continue;
     brain.regroup.delete(eid);
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0 || !(brain.isAttacking || brain.isStaging || brain.defending)) continue;
+    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
+    if (!(brain.isAttacking || brain.isStaging || brain.defending)) {
+      // Tank Mode drops what a tank was doing: one that was going home has to be told again
+      if (unitType[eid] === UnitType.SiegeTank && brain.rally.x > 0) moveTo(world, [eid], brain.rally.x, brain.rally.y);
+      continue;
+    }
     const goal = brain.goals.get(eid) ?? findAttackTarget();
     march(world, [eid], goal.x, goal.y);
   }

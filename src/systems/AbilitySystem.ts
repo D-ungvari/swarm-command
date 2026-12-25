@@ -1,4 +1,5 @@
 import { Autocast } from '../data/autocast';
+import { sideSees } from './FogSystem';
 import { MAX_BODY_REACH } from '../data/bodies';
 import { autocasts } from './Autocast';
 import { unitOrders } from '../simulation/Orders';
@@ -24,7 +25,7 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, HEALTH, ABILITY, UNIT_TYPE, BUILDING, posX, posY, hpCurrent, hpMax, faction, unitType, moveSpeed, atkCooldown, atkDamage, atkRange, atkSplash,
   atkMinRange, atkLastTime, stimEndTime, slowEndTime, slowFactor, siegeMode, siegeTransitionEnd, lastCombatTime, energy, cloaked, burrowed, bonusDmg, bonusVsTag,
-  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, parasiticBombEndTime, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
+  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, parasiticBombEndTime, transfuseEnd, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
 } from '../ecs/components';
 import { entityExists } from '../ecs/world';
 import { UNIT_DEFS } from '../data/units';
@@ -33,10 +34,12 @@ import {
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_SEEK_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
   MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_DPS, MINE_RANGE,
+  TRANSFUSE_OVER, TRANSFUSE_OVER_TIME,
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
-import { resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
+import { releaseLockOn, resolveOrderRelationship } from '../simulation/OrderTransitions';
+import { hidden } from './Targeting';
 
 function emitDamageIndicator(events: SimulationEventSink | undefined, damage: { x: number; y: number; amount: number; time: number; color: number }): void {
   events?.emit({ type: 'damage-indicator', damage });
@@ -55,10 +58,11 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processReaperRegen(world, dt, gameTime);
   processGhostCloak(world, dt);
   processQueenEnergyRegen(world, dt);
-  processWidowMineSentinel(world, dt, gameTime, events);
+  processWidowMineSentinel(world, dt, gameTime, events, map);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
   castSystem(world, dt, gameTime, events, map, plant);
+  processTransfusion(world, dt, gameTime);
   processFungalDamage(world, dt, gameTime);
   processCausticSpray(world, dt, gameTime, events);
   processLockOn(world, dt, gameTime, map, events);
@@ -299,7 +303,7 @@ export function aimMine(world: World, eid: number, victim: number, gameTime: num
 const locked = new Set<number>();
 
 /** Widow Mine Sentinel Missile: while burrowed it locks on to the nearest enemy and fires after its damage point, 29s cooldown. The lock breaks if the target gets out of reach or the mine digs up. */
-function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
+function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData): void {
 
   locked.clear();
   for (let eid = 1; eid < world.nextEid; eid++) if (unitType[eid] === UnitType.WidowMine && hpCurrent[eid] > 0 && blowTarget[eid] > 0) locked.add(blowTarget[eid]);
@@ -322,7 +326,7 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
       let nearest = 0;
       let nearestGap = Infinity;
       for (const other of spatialHash.queryRadius(mx, my, SENTINEL_RANGE + bodyRadius[eid] + MAX_BODY_REACH)) {
-        if (locked.has(other) || !mineCanHit(world, eid, other)) continue;
+        if (locked.has(other) || !mineCanHit(world, eid, other) || !sideSees(world, faction[eid], other, map)) continue;
         const gap = bodyGap(eid, other);
         if (gap < nearestGap) { nearestGap = gap; nearest = other; }
       }
@@ -406,7 +410,16 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
   }
 }
 
-/** Cyclone Lock-On: channeled damage over time while allowing movement. Breaks on range or death. */
+/** What a Transfuse goes on giving after its first gulp. */
+function processTransfusion(world: World, dt: number, gameTime: number): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (transfuseEnd[eid] <= 0) continue;
+    if (hpCurrent[eid] > 0) hpCurrent[eid] = Math.min(hpMax[eid], hpCurrent[eid] + (TRANSFUSE_OVER / TRANSFUSE_OVER_TIME) * Math.min(dt, transfuseEnd[eid] - gameTime + dt));
+    if (gameTime >= transfuseEnd[eid] || hpCurrent[eid] <= 0) transfuseEnd[eid] = 0;
+  }
+}
+
+/** Cyclone Lock-On: channeled damage over time while allowing movement, whatever the Cyclone is told. */
 function processLockOn(world: World, dt: number, gameTime: number, map?: MapData, events?: SimulationEventSink): void {
   const BREAK_RANGE_PX = LOCKON_BREAK_RANGE * TILE_SIZE;
   const DPS = LOCKON_TOTAL_DAMAGE / LOCKON_DURATION;
@@ -416,31 +429,12 @@ function processLockOn(world: World, dt: number, gameTime: number, map?: MapData
     const tgt = resolveOrderRelationship(world, 'lock-on', eid) ?? lockOnTarget[eid];
     if (tgt < 0) continue;
 
-    // Caster dead — break lock
-    if (hpCurrent[eid] <= 0) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-      continue;
-    }
-
-    // Target dead, gone on a jump or doesn't exist — break lock
-    if (!entityExists(world, tgt) || hpCurrent[tgt] <= 0 || inTransit(tgt)) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-      continue;
-    }
-
-    // Lock expired — break
-    if (gameTime >= lockOnEndTime[eid]) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-      continue;
-    }
-
-    // Range check — break if target is more than 15 tiles away
-    if (bodyGap(eid, tgt) > BREAK_RANGE_PX) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
+    // The Cyclone dies, is carried, stunned or jammed; the target dies, leaves, hides, changes sides or gets too far; or the time is up
+    // (LockOnCasterFilters and LockOnTargetFilters of the data)
+    if (hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || stunned(eid, gameTime) || jammed(eid, gameTime)
+      || !entityExists(world, tgt) || hpCurrent[tgt] <= 0 || inTransit(tgt) || loadedInto[tgt] > 0 || hidden(tgt) || faction[tgt] === faction[eid]
+      || gameTime >= lockOnEndTime[eid] || bodyGap(eid, tgt) > BREAK_RANGE_PX) {
+      releaseLockOn(world, eid);
       continue;
     }
 
@@ -463,11 +457,7 @@ function processLockOn(world: World, dt: number, gameTime: number, map?: MapData
       });
     }
 
-    // If target died, break lock
-    if (hpCurrent[tgt] <= 0) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-    }
+    if (hpCurrent[tgt] <= 0) releaseLockOn(world, eid);
   }
 }
 

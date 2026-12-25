@@ -152,8 +152,8 @@ describe('creep', () => {
     const works = zerg(BuildingType.Extractor, 40);
     step(20);
     expect([hatchery, near, works].map((eid) => hpMax[eid] - hpCurrent[eid])).toEqual([0, 0, 0]);
-    // 1 hit point every 0.3332 s of StarCraft II's own time
-    expect((hpMax[far] - hpCurrent[far]) / 20).toBeCloseTo(4.2, 0);
+    // 1 hit point every 0.3332 s of StarCraft II's own time, less what it grows back meanwhile
+    expect((hpMax[far] - hpCurrent[far]) / 20).toBeCloseTo(4.2 - 0.38, 0);
   });
 });
 

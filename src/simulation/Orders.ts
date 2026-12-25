@@ -76,6 +76,12 @@ export class UnitOrderStore {
     return true;
   }
 
+  /** Turn what a unit is doing into a walk to a spot; what is queued behind it stays. */
+  redirect(eid: number, kind: 'Move' | 'AttackMove', x: number, y: number): void {
+    const items = this.getQueue(eid)?.items;
+    if (items?.length) items[0] = Object.freeze({ kind, x, y, target: null, token: `order-${this.nextToken++}` });
+  }
+
   advance(eid: number): UnitOrder | null {
     const queue = this.getQueue(eid);
     if (!queue) return null;

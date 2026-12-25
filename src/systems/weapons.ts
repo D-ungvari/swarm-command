@@ -4,8 +4,12 @@ import { volleyOf, type Volley } from '../data/missiles';
 import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrades';
 import {
   aim, atkCooldown, atkDamage, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, mindHome, posX, posY,
-  siegeMode, thorMode, unitType, zoneState,
+  shownUntil, siegeMode, thorMode, unitType, zoneState,
+  canTargetAir,
+  canTargetGround,
 } from '../ecs/components';
+import { ATTACK } from '../ecs/components';
+import { hasComponents, type World } from '../ecs/world';
 import type { PlayerResources } from '../types';
 
 /** Units with a second weapon for flyers: what one volley does against ground (air = false) or air targets. */
@@ -94,11 +98,15 @@ export const blowSlack = (eid: number): number => reachSlack(unitType[eid], buil
 /** An attack has started and its damage is still to come. Any order but an attack-move calls it off. */
 export const windingUp = (eid: number): boolean => blowTarget[eid] > 0;
 
+/** How long an attack shows the attacker to the other side (AttackRevealTime, 3 normal seconds). */
+const ATTACK_REVEAL_TIME = 3 / 1.4;
+
 /** Start an attack on `victim`. The time between attacks counts from here. */
 export function windUp(eid: number, victim: number, gameTime: number): void {
   blowBefore[eid] = atkLastTime[eid];
   atkLastTime[eid] = blowStart[eid] = gameTime;
   blowTarget[eid] = victim;
+  shownUntil[eid] = gameTime + ATTACK_REVEAL_TIME;
   aim[eid] = Math.atan2(posY[victim] - posY[eid], posX[victim] - posX[eid]);
 }
 
@@ -111,3 +119,7 @@ export function callOff(eid: number): void {
 
 /** Whether the damage point of the blow under way has come, to the nearest tick. */
 export const due = (eid: number, versusAir: boolean, gameTime: number, dt: number): boolean => gameTime - blowStart[eid] >= damagePoint(eid, versusAir) - dt / 2;
+
+/** Whether a unit has a weapon that reaches this kind of target, on the ground or in the air. */
+export const canHit = (world: World, eid: number, target: number): boolean =>
+  hasComponents(world, eid, ATTACK) && atkDamage[eid] > 0 && (isAir[target] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1;

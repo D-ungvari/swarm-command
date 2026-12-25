@@ -1,7 +1,7 @@
 import { changingForm, jammed } from './SpecialistSystem';
 import { CommandMode, TILE_SIZE } from '../constants';
 import { castTimes, TRANSIENT } from '../data/castTimes';
-import { BUILDING, castAbility, castStage, commandMode, hpCurrent, movePathIndex, posX, posY, velX, velY } from '../ecs/components';
+import { BUILDING, castAbility, castStage, commandMode, hpCurrent, movePathIndex, posX, posY, setPath, velX, velY } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { casting, CastStage } from '../ecs/casting';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
@@ -10,6 +10,7 @@ import { unitOrders } from '../simulation/Orders';
 import { CAST_RANGE, castRange } from './castRanges';
 import { briefly, readyAt } from './CasterChoice';
 import { breakOff } from './CastSystem';
+import { canBoard } from './CargoSystem';
 
 const REPATH_SECONDS = 0.4;
 
@@ -24,6 +25,8 @@ interface PendingCast {
 type Walk = (eid: number, x: number, y: number) => void;
 
 const pendingByWorld = new WeakMap<World, Map<number, PendingCast>>();
+/** Transports on their way to meet a passenger, with the order that sends them. */
+const ferriesByWorld = new WeakMap<World, Map<number, string>>();
 /** Shift-queued casts, per unit, waiting for its earlier orders to finish. */
 const queuedByWorld = new WeakMap<World, Map<number, { command: GameCommand; target: EntityRef | null }[]>>();
 
@@ -158,6 +161,9 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
   let pending = pendingByWorld.get(world);
   if (!pending) pendingByWorld.set(world, pending = new Map());
   const casts = pending;
+  let ferries = ferriesByWorld.get(world);
+  if (!ferries) ferriesByWorld.set(world, ferries = new Map());
+  const flying = ferries;
   let queued = queuedByWorld.get(world);
   if (!queued) queuedByWorld.set(world, queued = new Map());
   const waiting = queued;
@@ -184,9 +190,16 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
     waiting.delete(mover);
     const at = destination(world, command, target);
     if (!at || inReach(command.type, mover, at)) { pending.delete(mover); return command; }
+    // A transport that can fly comes to meet whoever it is to take aboard
+    const transport = command.type === CommandType.LoadTransport ? command.units[0] : 0;
+    if (transport > 0 && !command.shiftHeld && !hasComponents(world, transport, BUILDING) && canBoard(world, transport, mover)) {
+      walk(transport, posX[mover], posY[mover]);
+      const token = unitOrders(world).active(transport)?.token;
+      if (token !== undefined) flying.set(transport, token);
+    }
     const orderToken = approach(world, mover, at, walk);
-    if (orderToken === null) return command;
-    pending.set(mover, { command, target, orderToken, repathAt: gameTime + REPATH_SECONDS });
+    // Out of reach and unable to walk there: nothing comes of it
+    if (orderToken !== null) pending.set(mover, { command, target, orderToken, repathAt: gameTime + REPATH_SECONDS });
     return { ...command, units: [], data: undefined, targetEid: undefined };
   });
 
@@ -211,6 +224,16 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
       const orderToken = approach(world, mover, at, walk);
       if (orderToken === null) pending.delete(mover); else { cast.orderToken = orderToken; cast.repathAt = gameTime + REPATH_SECONDS; }
     }
+  }
+  // Nobody left to meet: it stops where it is, unless it has been told something else meanwhile
+  for (const [transport, token] of flying) {
+    const same = hpCurrent[transport] > 0 && unitOrders(world).active(transport)?.token === token;
+    if (same && [...casts.values()].some(({ command }) => command.type === CommandType.LoadTransport && command.units?.[0] === transport)) continue;
+    flying.delete(transport);
+    if (!same) continue;
+    // It has arrived where it stands, and so what is queued behind the meeting comes next
+    setPath(transport, [[posX[transport], posY[transport]]]);
+    velX[transport] = velY[transport] = 0;
   }
   for (const [mover, list] of waiting) {
     if (hpCurrent[mover] <= 0) { waiting.delete(mover); continue; }

@@ -1,4 +1,6 @@
 import { leavePost } from './Posts';
+import { canHit } from './weapons';
+import { onCreep } from './CreepSystem';
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
@@ -36,7 +38,7 @@ import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from 
 import { sendTogether } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
-  UpgradeType, NEXT_FORMS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
+  UpgradeType, NEXT_FORMS, CLOAK_ENERGY_COST, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
   CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
@@ -48,7 +50,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { abilityStructure, abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
-import { weaponRange } from './weapons';
+import { callOff, weaponRange } from './weapons';
 import { explode } from './CombatSystem';
 import { bringHome, canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
 import { RALLY_UNITS, RALLY_WORKERS, rallies, setRally } from './Rally';
@@ -115,7 +117,7 @@ export function commandSystem(
   // Listed jobs that fall due go after this step's own orders, so that the results stay in line with those
   const ordered = new Set(commands.flatMap((command) => (command.shiftHeld ? [] : command.units ?? [])));
   const due = releaseWorkerJobs(world, ordered, (worker, task) => walkToSite(world, worker, task.type, task.col, task.row, map, true));
-  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, [...commands, ...due].map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, [...commands, ...due].map((command) => withoutLocked(world, withoutCocoons(command), resources)), gameTime, (eid) => castsAhead(world, eid), (eid, type) => type !== CommandType.Transfuse || onCreep(map, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -189,7 +191,13 @@ export function commandSystem(
         if (cmd.units) {
           for (const eid of cmd.units) {
             if (unitType[eid] !== UnitType.Ghost && unitType[eid] !== UnitType.Banshee) continue;
-            cloaked[eid] = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
+            const on = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
+            // Going under costs energy at once; staying under goes on costing it
+            if (on === 1 && cloaked[eid] === 0) {
+              if (energy[eid] < CLOAK_ENERGY_COST) continue;
+              energy[eid] -= CLOAK_ENERGY_COST;
+            }
+            cloaked[eid] = on;
           }
           events?.emit({ type: 'sound', cue: 'cloak-toggle' });
         }
@@ -238,6 +246,8 @@ export function commandSystem(
         const spell = TARGET_SPELLS[cmd.type]!;
         for (const eid of cmd.units ?? []) {
           if (unitType[eid] !== spell.caster || !mayCast(eid, cmd.type, gameTime)) continue;
+          // QueenOnCreep
+          if (cmd.type === CommandType.Transfuse && !onCreep(map, eid)) continue;
           const own = faction[eid];
           const target = pickTarget(world, cmd, eid, POSITION | HEALTH, castRange(cmd.type) * TILE_SIZE, (other) =>
             other !== eid && loadedInto[other] === 0 && (spell.friends ? faction[other] === own : faction[other] !== own && faction[other] !== 0) && spell.fits(world, eid, other));
@@ -488,7 +498,7 @@ export function commandSystem(
         const enemy = cmd.pointOnly ? 0 : cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, attackable)
           : findAttackTargetAt(world, cmd.wx!, cmd.wy!, playerFaction);
-        const units = focusStructures(world, cmd.units, enemy);
+        let units = focusStructures(world, cmd.units, enemy);
         const crawlers = cmd.units.filter((eid) => takesMoves(eid) && !MOBILE_FORMS[buildingType[eid]]?.air);
         if (!issuePathCommand(world, crawlers, cmd.wx!, cmd.wy!, map, CommandMode.Move, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
         if (units.length === 0) {
@@ -496,6 +506,12 @@ export function commandSystem(
           break;
         }
         if (enemy > 0) {
+          // Who has no weapon for it attack-moves there, and so a Medivac goes on healing
+          const unarmed = units.filter((eid) => unitType[eid] !== UnitType.WidowMine && !canHit(world, eid, enemy));
+          if (unarmed.length > 0) {
+            if (!issuePathCommand(world, unarmed, cmd.wx!, cmd.wy!, map, CommandMode.AttackMove, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+            units = units.filter((eid) => !unarmed.includes(eid));
+          }
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {
@@ -675,6 +691,12 @@ export function commandSystem(
           : findEnemyAt(world, wx, wy, playerFaction);
         if (enemy > 0) {
           units = focusStructures(world, units, enemy);
+          // Who has no weapon for it follows it (a Medivac, a tank under a Mutalisk)
+          const unarmed = units.filter((eid) => unitType[eid] !== UnitType.WidowMine && !canHit(world, eid, enemy));
+          if (unarmed.length > 0) {
+            if (!followInTurn(world, unarmed, enemy, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+            units = units.filter((eid) => !unarmed.includes(eid));
+          }
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {
@@ -743,16 +765,15 @@ function emitCommandPing(events: SimulationEventSink | undefined, x: number, y: 
   events?.emit({ type: 'command-ping', x, y, color, time });
 }
 
+const STIM_AGAIN = faster(1);
+
 export function applyStim(world: World, units: number[], gameTime: number): void {
   for (const eid of units) {
     const ut = unitType[eid] as UnitType;
     if (ut !== UnitType.Marine && ut !== UnitType.Marauder) continue;
 
-    // Already stimmed — just refresh duration
-    if (stimEndTime[eid] > gameTime) {
-      stimEndTime[eid] = gameTime + STIM_DURATION;
-      continue;
-    }
+    // Every pack costs its health again; there is only a moment between two
+    if (stimEndTime[eid] - gameTime > STIM_DURATION - STIM_AGAIN) continue;
 
     const hpCost = ut === UnitType.Marauder ? STIM_HP_COST_MARAUDER : STIM_HP_COST;
 
@@ -779,6 +800,16 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
 
     // Can't interrupt a transition
     if (mode === SiegeMode.Packing || mode === SiegeMode.Unpacking) continue;
+
+    // The order takes the place of whatever the tank was doing, or it would drive on afterwards and never open fire meanwhile
+    unitOrders(world).clear(eid);
+    leavePost(eid);
+    callOff(eid);
+    setOrderRelationship(world, 'target', eid, -1);
+    targetEntity[eid] = -1;
+    commandMode[eid] = CommandMode.Idle;
+    moveTargetX[eid] = moveTargetY[eid] = -1;
+    velX[eid] = velY[eid] = 0;
 
     if (mode === SiegeMode.Mobile) {
       // Start unpacking → will become Sieged

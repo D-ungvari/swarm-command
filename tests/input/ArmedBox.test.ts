@@ -11,6 +11,7 @@ let queen: number;
 let roach: number;
 beforeEach(() => {
   bench = new Bench(Faction.Zerg);
+  bench.map.creepMap.fill(1);
   queen = bench.unit(UnitType.Queen, 20, 20);
   energy[queen] = 100;
   roach = bench.unit(UnitType.Roach, 22, 20);

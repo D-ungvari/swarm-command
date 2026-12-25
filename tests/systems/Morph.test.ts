@@ -60,10 +60,11 @@ describe('a unit that turns into another', () => {
     hpCurrent[ling] = hpMax[ling] / 2;
     hpCurrent[overlord] = hpMax[overlord] / 2;
     bench.run(1 / 60, morph([ling], UnitType.Baneling), morph([overlord], UnitType.OverlordTransport));
-    expect([hpCurrent[ling], hpMax[ling], baseArmor[ling]]).toEqual([25, 50, 2]);
+    expect([Math.floor(hpCurrent[ling]), hpMax[ling], baseArmor[ling]]).toEqual([25, 50, 2]);
     bench.run(16);
     expect(hpCurrent[ling]).toBe(hpMax[ling]);
-    expect(hpCurrent[overlord]).toBe(hpMax[overlord] / 2);
+    expect(hpCurrent[overlord]).toBeGreaterThanOrEqual(hpMax[overlord] / 2);
+    expect(hpCurrent[overlord]).toBeLessThan(hpMax[overlord] / 2 + 7);
   });
 
   it('neither walks nor fights in its cocoon', () => {
@@ -160,7 +161,7 @@ describe('Cancel on a cocoon', () => {
     expect(entityExists(bench.world, corruptor)).toBe(true);
     expect([unitType[corruptor], morphTarget[corruptor], faction[corruptor]]).toEqual([UnitType.Corruptor, 0, Z]);
     expect([hpMax[corruptor], atkDamage[corruptor], moveSpeed[corruptor], supplyCost[corruptor], armorClass[corruptor]]).toEqual(fresh);
-    expect(hpCurrent[corruptor]).toBe(hpMax[corruptor] / 4);
+    expect(hpCurrent[corruptor]).toBeCloseTo(hpMax[corruptor] / 4, 1);
     expect([purse().minerals, purse().gas, purse().supplyUsed]).toEqual([112, 112, supplyUsed]);
     // Once is enough
     bench.run(1 / 60);

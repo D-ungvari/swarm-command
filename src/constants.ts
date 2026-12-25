@@ -379,11 +379,18 @@ export const EXTRA_SUPPLIES = 8;
 export const EXTRA_SUPPLIES_HP = 500;
 
 // Queen Transfuse
+/** Life a Zerg unit or structure grows back each second (LifeRegenRate, times the game speed). */
+export const ZERG_REGEN = 0.2734 * 1.4;
+export const MUTALISK_REGEN = 1 * 1.4;
 export const TRANSFUSE_HEAL = 75;
+/** And this much more, spread over ten normal seconds. */
+export const TRANSFUSE_OVER = 50;
+export const TRANSFUSE_OVER_TIME = 10 / 1.4;
 export const TRANSFUSE_ENERGY_COST = 50;
 export const TRANSFUSE_RANGE = 7; // tiles
 
 // Stim Pack (Marine + Marauder)
+export const CLOAK_ENERGY_COST = 25;
 export const STIM_DURATION = 7.5;
 export const STIM_HP_COST = 10;            // Marine HP cost
 export const STIM_HP_COST_MARAUDER = 20;   // Marauder HP cost

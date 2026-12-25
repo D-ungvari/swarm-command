@@ -56,13 +56,20 @@ export class Bursts {
     for (let i = this.some(count); i > 0; i--) {
       const a = random() * Math.PI * 2;
       const s = speed * (0.4 + random() * 0.8);
-      this.particles.spawn(Sprite.Spark, { x: at.x, y: at.y, z: at.z, vx: Math.cos(a) * s, vy: s * (0.3 + random() * 0.9), vz: Math.sin(a) * s, life: 0.25 + random() * 0.35, delay, size: 0.09, color, gain: 2.6, gravity: 11, drag: 0.6 });
+      const o = this.particles.draft();
+      o.x = at.x; o.y = at.y; o.z = at.z; o.vx = Math.cos(a) * s; o.vy = s * (0.3 + random() * 0.9); o.vz = Math.sin(a) * s;
+      o.life = 0.25 + random() * 0.35; o.delay = delay; o.size = 0.09; o.color = color; o.gain = 2.6; o.gravity = 11; o.drag = 0.6;
+      this.particles.emit(Sprite.Spark);
     }
   }
 
   dust(x: number, y: number, z: number, count: number, size: number, delay = 0, color = 0x8a7d6a, alpha = 0.22): void {
     for (let i = this.some(count); i > 0; i--) {
-      this.particles.spawn(Sprite.Smoke, { x: x + spread(size * 0.5), y: y + 0.08, z: z + spread(size * 0.5), vx: spread(0.5), vy: 0.25 + random() * 0.5, vz: spread(0.5), life: 0.7 + random() * 0.6, delay, size: size * 0.6, endSize: size * 2, color, alpha, additive: 0, drag: 1.5, spin: spread(1) });
+      const o = this.particles.draft();
+      o.x = x + spread(size * 0.5); o.y = y + 0.08; o.z = z + spread(size * 0.5); o.vx = spread(0.5); o.vy = 0.25 + random() * 0.5; o.vz = spread(0.5);
+      o.life = 0.7 + random() * 0.6; o.delay = delay; o.size = size * 0.6; o.endSize = size * 2; o.color = color; o.alpha = alpha; o.additive = 0;
+      o.drag = 1.5; o.spin = spread(1);
+      this.particles.emit(Sprite.Smoke);
     }
   }
 
@@ -72,7 +79,11 @@ export class Bursts {
     for (let i = this.some(count); i > 0; i--) {
       const a = random() * Math.PI * 2;
       const s = force * (0.15 + random() * 0.35);
-      this.particles.spawn(Sprite.Chunk, { x, y: y + 0.03, z, vx: Math.cos(a) * s, vy: force * (0.6 + random() * 0.7), vz: Math.sin(a) * s, life: 0.35 + force * 0.1 + random() * 0.2, delay, size: 0.035 + random() * 0.045, color: 0x4a3f30, additive: 0, gravity: 14, spin: spread(9), floor: y });
+      const o = this.particles.draft();
+      o.x = x; o.y = y + 0.03; o.z = z; o.vx = Math.cos(a) * s; o.vy = force * (0.6 + random() * 0.7); o.vz = Math.sin(a) * s;
+      o.life = 0.35 + force * 0.1 + random() * 0.2; o.delay = delay; o.size = 0.035 + random() * 0.045; o.color = 0x4a3f30; o.additive = 0; o.gravity = 14;
+      o.spin = spread(9); o.floor = y;
+      this.particles.emit(Sprite.Chunk);
     }
   }
 
@@ -81,7 +92,11 @@ export class Bursts {
     for (let i = this.some(count); i > 0; i--) {
       const a = random() * Math.PI * 2;
       const s = (1 + random() * 2.6) * (0.7 + scale * 0.5);
-      this.particles.spawn(wet ? Sprite.Drop : Sprite.Chunk, { x: at.x + spread(scale * 0.3), y: at.y, z: at.z + spread(scale * 0.3), vx: Math.cos(a) * s, vy: 2 + random() * 3.4, vz: Math.sin(a) * s, life: 0.7 + random() * 0.5, size: (0.07 + random() * 0.12) * (0.6 + scale * 0.6), color, additive: 0, gravity: 13, drag: 0.4, spin: spread(9), floor });
+      const o = this.particles.draft();
+      o.x = at.x + spread(scale * 0.3); o.y = at.y; o.z = at.z + spread(scale * 0.3); o.vx = Math.cos(a) * s; o.vy = 2 + random() * 3.4;
+      o.vz = Math.sin(a) * s; o.life = 0.7 + random() * 0.5; o.size = (0.07 + random() * 0.12) * (0.6 + scale * 0.6); o.color = color; o.additive = 0;
+      o.gravity = 13; o.drag = 0.4; o.spin = spread(9); o.floor = floor;
+      this.particles.emit(wet ? Sprite.Drop : Sprite.Chunk);
     }
   }
 
@@ -114,10 +129,11 @@ export class Bursts {
         const a = away();
         const reach = rim * 1.4 + scale * (0.25 + random() * 0.6);
         const up = random() * 0.45 * scale;
-        p.spawn(Sprite.Tongue, {
-          x: x + Math.sin(a) * rim * 1.4, y: y + up * 0.3, z: z + Math.cos(a) * rim * 1.4, toX: x + Math.sin(a) * reach, toY: y + up, toZ: z + Math.cos(a) * reach,
-          life: 0.07 + random() * 0.09, size: scale * 0.2, endSize: scale * 0.3, color: 0xff7422, gain: 0.62, alpha: 0.8,
-        });
+        const o = p.draft();
+        o.x = x + Math.sin(a) * rim * 1.4; o.y = y + up * 0.3; o.z = z + Math.cos(a) * rim * 1.4; o.toX = x + Math.sin(a) * reach; o.toY = y + up;
+        o.toZ = z + Math.cos(a) * reach; o.life = 0.07 + random() * 0.09; o.size = scale * 0.2; o.endSize = scale * 0.3; o.color = 0xff7422; o.gain = 0.62;
+        o.alpha = 0.8;
+        p.emit(Sprite.Tongue);
       }
     }
     const dark = blend(color, 0, 0.66);
@@ -125,17 +141,23 @@ export class Bursts {
     for (let i = 0; i < puffs; i++) {
       const a = away();
       const s = scale * (1.4 + random() * 2);
-      p.spawn(wet ? Sprite.Smoke : Sprite.Flame, {
-        x: x + Math.sin(a) * rim, y, z: z + Math.cos(a) * rim, vx: Math.sin(a) * s, vy: (0.3 + random() * 1.6) * scale, vz: Math.cos(a) * s, life: 0.22 + random() * 0.28, size: scale * 0.26, endSize: scale * (0.45 + random() * 0.35),
-        color: wet ? color : 0xff9438, endColor: wet ? dark : 0x7a1804, gain: wet ? 0.85 : 0.95, additive: wet ? 0.3 : 0.4, alpha: 0.66, drag: 3, spin: spread(2),
-      });
+      const o = p.draft();
+      o.x = x + Math.sin(a) * rim; o.y = y; o.z = z + Math.cos(a) * rim; o.vx = Math.sin(a) * s; o.vy = (0.3 + random() * 1.6) * scale;
+      o.vz = Math.cos(a) * s; o.life = 0.22 + random() * 0.28; o.size = scale * 0.26; o.endSize = scale * (0.45 + random() * 0.35);
+      o.color = wet ? color : 0xff9438; o.endColor = wet ? dark : 0x7a1804; o.gain = wet ? 0.85 : 0.95; o.additive = wet ? 0.3 : 0.4; o.alpha = 0.66;
+      o.drag = 3; o.spin = spread(2);
+      p.emit(wet ? Sprite.Smoke : Sprite.Flame);
     }
     if (!wet) {
       // Thin, and thrown outwards: whoever stands in it stays visible
       for (let i = this.some(puffs * 0.6); i > 0; i--) {
         const a = random() * Math.PI * 2;
         const s = scale * (1.4 + random());
-        p.spawn(Sprite.Smoke, { x: x + Math.sin(a) * rim, y, z: z + Math.cos(a) * rim, vx: Math.sin(a) * s, vy: 0.4 + random() * scale * 0.7, vz: Math.cos(a) * s, life: 0.45 + random() * 0.3 + scale * 0.15, delay: 0.1, size: scale * 0.4, endSize: scale * 1.1, color: 0x6a645c, gain: 0.6, alpha: 0.18, additive: 0, drag: 1.6, spin: spread(0.8) });
+        const o = p.draft();
+        o.x = x + Math.sin(a) * rim; o.y = y; o.z = z + Math.cos(a) * rim; o.vx = Math.sin(a) * s; o.vy = 0.4 + random() * scale * 0.7;
+        o.vz = Math.cos(a) * s; o.life = 0.45 + random() * 0.3 + scale * 0.15; o.delay = 0.1; o.size = scale * 0.4; o.endSize = scale * 1.1;
+        o.color = 0x6a645c; o.gain = 0.6; o.alpha = 0.18; o.additive = 0; o.drag = 1.6; o.spin = spread(0.8);
+        p.emit(Sprite.Smoke);
       }
       if (scale > 0.6) this.debris(at, 2 + scale * 4, 0.5, 0x3a3836, false);
     }
@@ -184,10 +206,11 @@ export class Bursts {
     for (let i = this.some(count); i > 0; i--) {
       const back = random() < 0.6 ? -(0.5 + random()) : 0.4 + random() * 0.5;
       const s = 2.4 + power * 3;
-      this.particles.spawn(Sprite.Spark, {
-        x, y, z, vx: dx * back * s + spread(s * 0.7), vy: 0.8 + random() * s * 0.9 - dy * s * 0.4, vz: dz * back * s + spread(s * 0.7),
-        life: 0.13 + random() * 0.2, size: 0.06 + power * 0.03, color: 0xffc878, gain: 2.6, gravity: 13,
-      });
+      const o = this.particles.draft();
+      o.x = x; o.y = y; o.z = z; o.vx = dx * back * s + spread(s * 0.7); o.vy = 0.8 + random() * s * 0.9 - dy * s * 0.4;
+      o.vz = dz * back * s + spread(s * 0.7); o.life = 0.13 + random() * 0.2; o.size = 0.06 + power * 0.03; o.color = 0xffc878; o.gain = 2.6;
+      o.gravity = 13;
+      this.particles.emit(Sprite.Spark);
     }
   }
 
@@ -195,25 +218,30 @@ export class Bursts {
   spray(color: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, count: number, size: number, floor: number, through: number): void {
     for (let i = this.some(count); i > 0; i--) {
       const out = random() < through ? 1.2 + random() * 1.4 : -(0.7 + random() * 1.7);
-      this.particles.spawn(Sprite.Drop, {
-        x, y, z, vx: dx * out + spread(1.3), vy: 1 + random() * 2.1 - dy, vz: dz * out + spread(1.3),
-        life: 0.3 + random() * 0.28, size: size * (0.6 + random() * 0.9), endSize: size * 0.5, color, additive: 0, gravity: 11, floor,
-      });
+      const o = this.particles.draft();
+      o.x = x; o.y = y; o.z = z; o.vx = dx * out + spread(1.3); o.vy = 1 + random() * 2.1 - dy; o.vz = dz * out + spread(1.3);
+      o.life = 0.3 + random() * 0.28; o.size = size * (0.6 + random() * 0.9); o.endSize = size * 0.5; o.color = color; o.additive = 0; o.gravity = 11;
+      o.floor = floor;
+      this.particles.emit(Sprite.Drop);
     }
   }
 
   chips(color: number, x: number, y: number, z: number, dx: number, dz: number, count: number, size: number, floor: number): void {
     for (let i = this.some(count); i > 0; i--) {
-      this.particles.spawn(Sprite.Chunk, {
-        x, y, z, vx: -dx * (0.6 + random() * 1.6) + spread(1.6), vy: 1.6 + random() * 2, vz: -dz * (0.6 + random() * 1.6) + spread(1.6),
-        life: 0.45 + random() * 0.3, size: size * (0.7 + random() * 0.8), color, additive: 0, gravity: 13, spin: spread(14), floor,
-      });
+      const o = this.particles.draft();
+      o.x = x; o.y = y; o.z = z; o.vx = -dx * (0.6 + random() * 1.6) + spread(1.6); o.vy = 1.6 + random() * 2;
+      o.vz = -dz * (0.6 + random() * 1.6) + spread(1.6); o.life = 0.45 + random() * 0.3; o.size = size * (0.7 + random() * 0.8); o.color = color;
+      o.additive = 0; o.gravity = 13; o.spin = spread(14); o.floor = floor;
+      this.particles.emit(Sprite.Chunk);
     }
   }
 
   puff(color: number, x: number, y: number, z: number, size: number, alpha: number): void {
     if (random() > 0.35 + this.density) return;
-    this.particles.spawn(Sprite.Smoke, { x, y, z, vx: spread(0.3), vy: 0.35 + random() * 0.3, vz: spread(0.3), life: 0.24 + size * 0.5, size: size * 0.8, endSize: size * 2.1, color, alpha, additive: 0, drag: 2, spin: spread(1.5) });
+    const o = this.particles.draft();
+    o.x = x; o.y = y; o.z = z; o.vx = spread(0.3); o.vy = 0.35 + random() * 0.3; o.vz = spread(0.3); o.life = 0.24 + size * 0.5; o.size = size * 0.8;
+    o.endSize = size * 2.1; o.color = color; o.alpha = alpha; o.additive = 0; o.drag = 2; o.spin = spread(1.5);
+    this.particles.emit(Sprite.Smoke);
   }
 
   /** What the weapon itself leaves at the point it hits, whatever it hits. */
@@ -254,7 +282,11 @@ export class Bursts {
   /** Vapour off burning acid. */
   fumes(color: number, x: number, y: number, z: number, count: number): void {
     for (let i = this.some(count); i > 0; i--) {
-      this.particles.spawn(Sprite.Smoke, { x: x + spread(0.15), y, z: z + spread(0.15), vx: spread(0.2), vy: 0.5 + random() * 0.4, vz: spread(0.2), life: 0.6 + random() * 0.5, delay: random() * 0.25, size: 0.14, endSize: 0.5, color, alpha: 0.26, additive: 0.3, drag: 0.8, spin: spread(1) });
+      const o = this.particles.draft();
+      o.x = x + spread(0.15); o.y = y; o.z = z + spread(0.15); o.vx = spread(0.2); o.vy = 0.5 + random() * 0.4; o.vz = spread(0.2);
+      o.life = 0.6 + random() * 0.5; o.delay = random() * 0.25; o.size = 0.14; o.endSize = 0.5; o.color = color; o.alpha = 0.26; o.additive = 0.3;
+      o.drag = 0.8; o.spin = spread(1);
+      this.particles.emit(Sprite.Smoke);
     }
   }
 

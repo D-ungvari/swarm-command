@@ -49,7 +49,7 @@ export class BattlefieldOverlay {
       const owner = faction[eid];
       if (owner === Faction.None && selected[eid] !== 1 && hovered !== eid) continue;
       const structure = hasComponents(world, eid, BUILDING);
-      const health = hpMax[eid] > 0 ? hpCurrent[eid] / hpMax[eid] : 1;
+      const health = hpMax[eid] > 0 ? Math.min(1, (hpCurrent[eid] + view.effects.owed[eid]) / hpMax[eid]) : 1;
       const damaged = health < 0.999 && !(structure && buildState[eid] === UNDER_CONSTRUCTION);
       const wanted = input.altHeld || this.healthBars === 'always' || selected[eid] === 1 || hovered === eid || (this.healthBars === 'damaged' && damaged);
       if (!wanted) continue;

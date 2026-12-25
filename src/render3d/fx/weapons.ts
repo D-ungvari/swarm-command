@@ -23,6 +23,8 @@ export interface WeaponLook {
   /** Shots per attack and the seconds between them. */
   burst?: number;
   gap?: number;
+  /** Seconds a whole volley may take, if more than usual: for weapons whose shots are told apart by the eye. */
+  spread?: number;
   /** Which of the model's muzzles fire: first and count. All of them by default. */
   muzzles?: readonly [number, number];
   /** One muzzle after the other from attack to attack. */
@@ -62,7 +64,7 @@ const RIFLE: WeaponLook = {
 
 const UNITS: Partial<Record<number, WeaponLook>> = {
   [UnitType.Marine]: RIFLE,
-  [UnitType.Reaper]: { ...RIFLE, color: 0xff7a3a, size: 0.05, length: 0.6, speed: 27, burst: 4, gap: 0.07, flash: 0.3, stray: 0.08, weight: 0.24 },
+  [UnitType.Reaper]: { ...RIFLE, color: 0xff7a3a, size: 0.05, length: 0.6, speed: 27, burst: 4, gap: 0.065, spread: 0.2, flash: 0.3, stray: 0.08, weight: 0.24 },
   [UnitType.Marauder]: {
     delivery: 'grenade', color: 0xff9440, size: 0.15, speed: 19, alternate: true, muzzle: 'puff', flash: 0.5, blast: 0.27, weight: 0.55, tint: Tint.Hot, arc: 0.07, mark: 'ring',
   },
@@ -98,9 +100,9 @@ const UNITS: Partial<Record<number, WeaponLook>> = {
   },
   [UnitType.Queen]: { delivery: 'streak', color: 0xf0c8e8, size: 0.09, length: 0.7, speed: 24, burst: 2, gap: 0.08, solid: true, muzzle: 'spit', flash: 0.3, blast: 0, weight: 0.4, tint: Tint.Plain },
   [UnitType.Lurker]: { delivery: 'spines', color: 0xe8d0a0, size: 0.5, speed: 26, muzzle: 'none', flash: 0, blast: 0, weight: 0.8, tint: Tint.Plain },
-  [UnitType.Mutalisk]: { delivery: 'glaive', color: 0xb8f04a, size: 0.22, speed: 17, muzzle: 'spit', flash: 0.3, blast: 0, weight: 0.45, tint: Tint.Acid },
+  [UnitType.Mutalisk]: { delivery: 'glaive', color: 0xb8f04a, size: 0.22, speed: 17, arc: 0.06, muzzle: 'spit', flash: 0.3, blast: 0, weight: 0.45, tint: Tint.Acid },
   [UnitType.Corruptor]: { delivery: 'glob', color: 0xb06cff, size: 0.2, speed: 17, burst: 2, gap: 0.12, muzzle: 'spit', flash: 0.45, blast: 0, weight: 0.5, tint: Tint.Cold, arc: 0.05, mark: 'spore' },
-  [UnitType.BroodLord]: { delivery: 'brood', color: 0xc8583a, size: 0.8, speed: 12, burst: 2, gap: 0.16, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0.8, tint: Tint.Plain, arc: 0.06 },
+  [UnitType.BroodLord]: { delivery: 'brood', color: 0xc8583a, size: 0.8, speed: 12, burst: 2, gap: 0.1, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0.8, tint: Tint.Plain, arc: 0.1 },
   [UnitType.Locust]: { delivery: 'glob', color: 0xc8f050, size: 0.1, speed: 17, muzzle: 'spit', flash: 0.24, blast: 0, weight: 0.3, tint: Tint.Acid, arc: 0.05, mark: 'acid' },
 };
 

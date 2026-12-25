@@ -1,4 +1,5 @@
 import type { ModelFactory } from '../../kit';
+import { glaive } from '../props/glaive';
 import { broodling, locust } from '../zerg/broods';
 import { thrownBrood } from '../zerg/broodYoung';
 import { buildCocoon, creepPod, creepTendril } from '../zerg/creepProps';
@@ -10,6 +11,7 @@ export const ZERG_PROPS: Record<string, ModelFactory> = {
   cocoon,
   airCocoon,
   broodling,
+  glaive,
   locust,
   buildCocoon,
   creepPod,

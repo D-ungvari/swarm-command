@@ -22,6 +22,8 @@ export interface InstanceLook {
   clipY?: number;
   /** 0 = solid, 1 = gone. */
   fade?: number;
+  /** Cloaked or dug in, as those see it who may: 0 = solid, 1 = glass. From RIPPLE on it is only a stir in the air, by as much as it is above that. */
+  veil?: number;
   /** Hit flash 0..1, where it glows in the world, how far it reaches and its Tint. */
   flash?: number;
   flashX?: number;
@@ -33,8 +35,17 @@ export interface InstanceLook {
   shimmer?: number;
 }
 
+/** `InstanceLook.veil` of something cloaked that no detector sees. */
+export const RIPPLE = 2;
+
+/** Glass is drawn above marks and lines on the ground and below particles: first its depth alone, so that only the side turned to the eye shows. */
+const GLASS_DEPTH = 5;
+const GLASS = 6;
+
 interface Batch {
   mesh: Mesh;
+  /** The same instances once more, laying down the depth of glass. */
+  depth: Mesh | null;
   geometry: InstancedBufferGeometry;
   base: InstancedBufferAttribute;
   team: InstancedBufferAttribute;
@@ -53,6 +64,8 @@ interface Batch {
 export class ModelField {
   readonly group = new Group();
   private readonly batches = new Map<Model, Batch>();
+  /** Those seen as glass. */
+  private readonly veiled = new Map<Model, Batch>();
   private bones: Float32Array;
   private texture: DataTexture;
   private boneCount = 0;
@@ -63,6 +76,7 @@ export class ModelField {
     private readonly depthMaterial: Material,
     initialBones = 4096,
     private readonly lod: Lod = Lod.Full,
+    private readonly glass?: { readonly depth: Material; readonly surface: Material },
   ) {
     const rows = Math.ceil((initialBones * TEXELS_PER_BONE) / TEXTURE_WIDTH);
     this.bones = new Float32Array(TEXTURE_WIDTH * rows * 4);
@@ -81,6 +95,7 @@ export class ModelField {
   begin(): void {
     this.boneCount = 0;
     for (const batch of this.batches.values()) batch.count = 0;
+    for (const batch of this.veiled.values()) batch.count = 0;
   }
 
   /** Matrix storage of the instance added last; used to find muzzle positions. */
@@ -97,7 +112,8 @@ export class ModelField {
     model.write(this.bones, offset, state, x, y, z, yaw, pitch, roll, scale);
     this.boneCount += model.partCount;
 
-    const batch = this.batchFor(model);
+    const veil = this.glass ? look.veil ?? 0 : 0;
+    const batch = this.batchFor(model, veil > 0);
     const i = batch.count++;
     batch.base.array[i] = base;
     const t = batch.team.array as Float32Array;
@@ -108,7 +124,8 @@ export class ModelField {
     t[i * 4 + 3] = (look.flashTint ?? 0) + Math.min(0.99, model.rim * 0.5);
     const f = batch.fx.array as Float32Array;
     f[i * 4] = look.clipY ?? NO_CLIP;
-    f[i * 4 + 1] = look.fade ?? 0;
+    // Below 0 it is the share of glass
+    f[i * 4 + 1] = veil > 0 ? -veil : look.fade ?? 0;
     f[i * 4 + 2] = look.flash ?? 0;
     f[i * 4 + 3] = look.shimmer ?? 0;
     if (look.flash) {
@@ -124,16 +141,25 @@ export class ModelField {
   end(): void {
     const usedRows = Math.ceil((this.boneCount * TEXELS_PER_BONE) / TEXTURE_WIDTH);
     if (usedRows > 0) this.texture.needsUpdate = true;
-    for (const batch of this.batches.values()) {
-      batch.mesh.visible = batch.count > 0;
-      batch.geometry.instanceCount = batch.count;
-      if (batch.count === 0) continue;
-      for (const attribute of [batch.base, batch.team, batch.fx, batch.hit]) {
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, batch.count * attribute.itemSize);
-        attribute.needsUpdate = true;
-      }
-    }
+    for (const batch of this.batches.values()) this.upload(batch);
+    for (const batch of this.veiled.values()) this.upload(batch);
+  }
+
+  private upload(batch: Batch): void {
+    batch.mesh.visible = batch.count > 0;
+    if (batch.depth) batch.depth.visible = batch.mesh.visible;
+    batch.geometry.instanceCount = batch.count;
+    if (batch.count === 0) return;
+    this.send(batch.base, batch.count);
+    this.send(batch.team, batch.count);
+    this.send(batch.fx, batch.count);
+    this.send(batch.hit, batch.count);
+  }
+
+  private send(attribute: InstancedBufferAttribute, count: number): void {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, count * attribute.itemSize);
+    attribute.needsUpdate = true;
   }
 
   private reserveBones(count: number): void {
@@ -147,34 +173,35 @@ export class ModelField {
     this.texture = this.createTexture(rows);
   }
 
-  private batchFor(model: Model): Batch {
-    let batch = this.batches.get(model);
+  private batchFor(model: Model, veiled: boolean): Batch {
+    let batch = (veiled ? this.veiled : this.batches).get(model);
     if (!batch) {
-      batch = this.createBatch(model, 16);
-      this.batches.set(model, batch);
+      batch = this.createBatch(model, veiled ? 4 : 16, veiled);
+      (veiled ? this.veiled : this.batches).set(model, batch);
     } else if (batch.version !== model.version) {
       // The lighter levels have arrived since: same instances, new geometry
-      batch = this.replaceBatch(model, batch, batch.capacity);
+      batch = this.replaceBatch(model, batch, batch.capacity, veiled);
     } else if (batch.count >= batch.capacity) {
-      batch = this.replaceBatch(model, batch, batch.capacity * 2);
+      batch = this.replaceBatch(model, batch, batch.capacity * 2, veiled);
     }
     return batch;
   }
 
-  private replaceBatch(model: Model, old: Batch, capacity: number): Batch {
-    const next = this.createBatch(model, capacity);
+  private replaceBatch(model: Model, old: Batch, capacity: number, veiled: boolean): Batch {
+    const next = this.createBatch(model, capacity, veiled);
     next.base.array.set(old.base.array);
     next.team.array.set(old.team.array);
     next.fx.array.set(old.fx.array);
     next.hit.array.set(old.hit.array);
     next.count = old.count;
     this.group.remove(old.mesh);
+    if (old.depth) this.group.remove(old.depth);
     old.geometry.dispose();
-    this.batches.set(model, next);
+    (veiled ? this.veiled : this.batches).set(model, next);
     return next;
   }
 
-  private createBatch(model: Model, capacity: number): Batch {
+  private createBatch(model: Model, capacity: number, veiled: boolean): Batch {
     // First of all, because it may still change the geometry
     const { lods } = model;
     const geometry = new InstancedBufferGeometry();
@@ -199,7 +226,7 @@ export class ModelField {
     geometry.setAttribute('iFx', fx);
     geometry.setAttribute('iHit', hit);
     geometry.instanceCount = 0;
-    const mesh = new Mesh(geometry, this.material);
+    const mesh = new Mesh(geometry, veiled ? this.glass!.surface : this.material);
     mesh.customDepthMaterial = this.depthMaterial;
     const color = lods[Math.min(this.lod, lods.length - 1)];
     const shadow = lods[lods.length - 1];
@@ -210,12 +237,22 @@ export class ModelField {
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.group.add(mesh);
-    return { mesh, geometry, base, team, fx, hit, count: 0, capacity, version: model.version };
+    let depth: Mesh | null = null;
+    if (veiled) {
+      mesh.renderOrder = GLASS;
+      depth = new Mesh(geometry, this.glass!.depth);
+      depth.renderOrder = GLASS_DEPTH;
+      depth.frustumCulled = false;
+      this.group.add(depth);
+    }
+    return { mesh, depth, geometry, base, team, fx, hit, count: 0, capacity, version: model.version };
   }
 
   dispose(): void {
     for (const batch of this.batches.values()) batch.geometry.dispose();
+    for (const batch of this.veiled.values()) batch.geometry.dispose();
     this.batches.clear();
+    this.veiled.clear();
     this.texture.dispose();
   }
 }

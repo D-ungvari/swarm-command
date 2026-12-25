@@ -7,7 +7,7 @@ import { CommandType } from '../../src/input/CommandQueue';
 import type { CombatEffects } from '../../src/render3d/fx/CombatEffects';
 import { Decal, type GroundDecals } from '../../src/render3d/fx/GroundDecals';
 import type { GroundLines } from '../../src/render3d/fx/GroundLines';
-import type { Particles } from '../../src/render3d/fx/Particles';
+import { Draft, type Particles } from '../../src/render3d/fx/Particles';
 import { type Casters, Spells } from '../../src/render3d/fx/Spells';
 import type { TerrainField } from '../../src/render3d/world/TerrainField';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
@@ -22,7 +22,8 @@ const at = (tile: number): number => tile * TILE_SIZE + TILE_SIZE / 2;
 let world: World;
 let time: number;
 let spells: Spells;
-const particles = { spawn: vi.fn(), still: vi.fn(), link: vi.fn() };
+const sheet = new Draft();
+const particles = { spawn: vi.fn(), still: vi.fn(), link: vi.fn(), sheet, draft: () => sheet.reset(), emit: vi.fn(() => 0), move: vi.fn(), show: vi.fn() };
 const decals = { add: vi.fn() };
 const strike = vi.fn();
 const bodies = {

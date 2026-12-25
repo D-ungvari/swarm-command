@@ -53,8 +53,8 @@ export function travelTime(delivery: Delivery, distance: number, speed: number, 
   }
 }
 
-/** Seconds between the rounds of a volley. */
-export function volleyGap(gap: number, shots: number): number { return shots > 1 ? Math.min(gap, VOLLEY_SPREAD / (shots - 1)) : 0; }
+/** Seconds between the rounds of a volley that may take `spread` seconds in all. */
+export function volleyGap(gap: number, shots: number, spread = VOLLEY_SPREAD): number { return shots > 1 ? Math.min(gap, spread / (shots - 1)) : 0; }
 
 /** How far a melee attacker of this size may be drawn away from where it stands. */
 export function lungeLimit(radius: number): number {

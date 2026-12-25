@@ -71,6 +71,50 @@ export interface ParticleOptions {
   length?: number;
 }
 
+/**
+ * A particle that is filled in place, for whatever is made by the dozen: an object literal for every spark is garbage. Fields that stay the same for a whole burst
+ * are set once, before the loop. There is only one, so nothing else that draws may be called between `draft` and the last `emit` or `show`.
+ */
+export class Draft {
+  x = 0; y = 0; z = 0;
+  vx = 0; vy = 0; vz = 0;
+  life = 1;
+  delay = 0;
+  size = 1;
+  /** As long as it is NaN, the same as `size`. */
+  endSize = NaN;
+  color = 0;
+  /** Below 0 the same as `color`. */
+  endColor = -1;
+  gain = 1;
+  alpha = 1;
+  additive = 1;
+  gravity = 0;
+  drag = 0;
+  spin = 0;
+  toX = 0; toY = 0; toZ = 0;
+  floor = 0.02;
+  /** Random as long as it is NaN. */
+  angle = NaN;
+  span = 1.2;
+  strokes = 3;
+  /** Tracers: 0 means as long as they live. */
+  flight = 0;
+  length = 1;
+
+  reset(): this {
+    this.x = this.y = this.z = this.vx = this.vy = this.vz = this.toX = this.toY = this.toZ = 0;
+    this.life = this.size = this.gain = this.alpha = this.additive = this.length = 1;
+    this.delay = this.gravity = this.drag = this.spin = this.flight = this.color = 0;
+    this.endSize = this.angle = NaN;
+    this.endColor = -1;
+    this.floor = 0.02;
+    this.span = 1.2;
+    this.strokes = 3;
+    return this;
+  }
+}
+
 /** Slots kept for what is drawn for one frame only, so that it never pushes out smoke that is still in the air. */
 const MOMENTS = 1024;
 
@@ -92,6 +136,9 @@ function linear(hex: number): Color {
 export class Particles {
   readonly mesh: Mesh;
   private readonly attributes = {} as Record<AttributeName, InstancedBufferAttribute>;
+  private readonly arrays = {} as Record<AttributeName, Float32Array>;
+  private readonly sketch = new Draft();
+  private readonly copy = new Draft();
   private readonly deaths: Float32Array;
   private cursor = MOMENTS;
   private highWater = MOMENTS;
@@ -114,6 +161,7 @@ export class Particles {
       const attribute = new InstancedBufferAttribute(new Float32Array(capacity * FLOATS[name]), FLOATS[name]);
       attribute.setUsage(DynamicDrawUsage);
       this.attributes[name] = attribute;
+      this.arrays[name] = attribute.array as Float32Array;
       this.geometry.setAttribute(name, attribute);
     }
     this.geometry.instanceCount = 0;
@@ -352,39 +400,97 @@ export class Particles {
   }
 
   respawn(i: number, sprite: Sprite, o: ParticleOptions): void {
+    const d = this.copy.reset();
+    d.x = o.x; d.y = o.y; d.z = o.z;
+    d.vx = o.vx ?? 0; d.vy = o.vy ?? 0; d.vz = o.vz ?? 0;
+    d.toX = o.toX ?? 0; d.toY = o.toY ?? 0; d.toZ = o.toZ ?? 0;
+    d.life = o.life;
+    d.delay = o.delay ?? 0;
+    d.size = o.size;
+    d.endSize = o.endSize ?? NaN;
+    d.color = o.color;
+    d.endColor = o.endColor ?? -1;
+    d.gain = o.gain ?? 1;
+    d.alpha = o.alpha ?? 1;
+    d.additive = o.additive ?? 1;
+    d.gravity = o.gravity ?? 0;
+    d.drag = o.drag ?? 0;
+    d.spin = o.spin ?? 0;
+    d.floor = o.floor ?? 0.02;
+    d.angle = o.angle ?? NaN;
+    d.span = o.span ?? 1.2;
+    d.strokes = o.strokes ?? 3;
+    d.flight = o.flight ?? 0;
+    d.length = o.length ?? 1;
+    this.lay(i, sprite, d);
+  }
+
+  /** The form that `draft` empties. */
+  get sheet(): Draft { return this.sketch; }
+
+  /** The empty form for `emit`, `move` and `show`. */
+  draft(): Draft { return this.sketch.reset(); }
+
+  /** Lets the draft fly; it can be changed and used again at once. Returns the slot, for `move`. */
+  emit(sprite: Sprite): number {
+    const i = this.cursor;
+    if (++this.cursor >= this.capacity) this.cursor = MOMENTS;
+    this.lay(i, sprite, this.sketch);
+    return i;
+  }
+
+  /** Puts the draft in the place of an older particle. */
+  move(i: number, sprite: Sprite): void { this.lay(i, sprite, this.sketch); }
+
+  /** Shows the draft in this frame only, like `still` and `link`: place, size, colour and, for ribbons, the end point count. */
+  show(sprite: Sprite): void {
+    if (this.moments >= MOMENTS) return;
+    const d = this.sketch;
+    d.life = 1;
+    d.delay = 0;
+    d.floor = -99;
+    this.write(this.moments++, sprite, d);
+  }
+
+  private lay(i: number, sprite: Sprite, d: Draft): void {
     this.highWater = Math.max(this.highWater, i + 1);
-    const birth = this.time + (o.delay ?? 0);
-    const ribbon = isRibbon(sprite);
-    const gain = o.gain ?? 1;
-    const a = linear(o.color);
-    const b = linear(o.endColor ?? o.color);
-    let life = o.life;
-    let forceX = o.gravity ?? 0;
-    let forceY = o.drag ?? 0;
-    if (sprite === Sprite.Tracer) {
-      const flight = Math.max(0.001, o.flight ?? life);
-      const distance = Math.hypot(o.toX! - o.x, o.toY! - o.y, o.toZ! - o.z);
-      forceX = flight;
-      forceY = ((o.length ?? 1) / Math.max(0.01, distance)) * flight;
-      life = flight + forceY;
-    } else if (sprite === Sprite.Sweep) {
-      forceX = (o.spin ?? 1) < 0 ? -1 : 1;
-      forceY = o.span ?? 1.2;
-    } else if (sprite === Sprite.Cuts) forceX = o.strokes ?? 3;
-    this.deaths[i] = birth + life;
-    this.put('aStart', i, o.x, o.y, o.z, birth);
-    if (ribbon) this.put('aMotion', i, o.toX!, o.toY!, o.toZ!, life);
-    else this.put('aMotion', i, o.vx ?? 0, o.vy ?? 0, o.vz ?? 0, life);
-    this.put('aColorA', i, a.r * gain, a.g * gain, a.b * gain, o.alpha ?? 1);
-    this.put('aColorB', i, b.r * gain, b.g * gain, b.b * gain, o.floor ?? 0.02);
-    this.put('aShape', i, o.size, o.endSize ?? o.size, sprite, o.angle ?? Math.random() * 6.283);
-    this.put('aForce', i, forceX, forceY, o.spin ?? 0, o.additive ?? 1);
     this.dirtyFrom = Math.min(this.dirtyFrom, i);
     this.dirtyTo = Math.max(this.dirtyTo, i);
+    this.write(i, sprite, d);
+  }
+
+  private write(i: number, sprite: Sprite, d: Draft): void {
+    const { aStart, aMotion, aColorA, aColorB, aShape, aForce } = this.arrays;
+    const k = i * 4;
+    const birth = this.time + d.delay;
+    let { life } = d;
+    let forceX = d.gravity;
+    let forceY = d.drag;
+    if (sprite === Sprite.Tracer) {
+      const flight = Math.max(0.001, d.flight || life);
+      const distance = Math.hypot(d.toX - d.x, d.toY - d.y, d.toZ - d.z);
+      forceX = flight;
+      forceY = (d.length / Math.max(0.01, distance)) * flight;
+      life = flight + forceY;
+    } else if (sprite === Sprite.Sweep) {
+      forceX = d.spin < 0 ? -1 : 1;
+      forceY = d.span;
+    } else if (sprite === Sprite.Cuts) forceX = d.strokes;
+    this.deaths[i] = birth + life;
+    const ribbon = isRibbon(sprite);
+    const a = linear(d.color);
+    const b = d.endColor < 0 ? a : linear(d.endColor);
+    const { gain } = d;
+    aStart[k] = d.x; aStart[k + 1] = d.y; aStart[k + 2] = d.z; aStart[k + 3] = birth;
+    aMotion[k] = ribbon ? d.toX : d.vx; aMotion[k + 1] = ribbon ? d.toY : d.vy; aMotion[k + 2] = ribbon ? d.toZ : d.vz; aMotion[k + 3] = life;
+    aColorA[k] = a.r * gain; aColorA[k + 1] = a.g * gain; aColorA[k + 2] = a.b * gain; aColorA[k + 3] = d.alpha;
+    aColorB[k] = b.r * gain; aColorB[k + 1] = b.g * gain; aColorB[k + 2] = b.b * gain; aColorB[k + 3] = d.floor;
+    aShape[k] = d.size; aShape[k + 1] = Number.isNaN(d.endSize) ? d.size : d.endSize; aShape[k + 2] = sprite; aShape[k + 3] = Number.isNaN(d.angle) ? Math.random() * 6.283 : d.angle;
+    aForce[k] = forceX; aForce[k + 1] = forceY; aForce[k + 2] = d.spin; aForce[k + 3] = d.additive;
   }
 
   private put(name: AttributeName, i: number, a: number, b: number, c: number, d: number): void {
-    const array = this.attributes[name].array as Float32Array;
+    const array = this.arrays[name];
     array[i * 4] = a; array[i * 4 + 1] = b; array[i * 4 + 2] = c; array[i * 4 + 3] = d;
   }
 

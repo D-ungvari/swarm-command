@@ -1,4 +1,4 @@
-import { Faction, UnitType } from '../../constants';
+import { Faction, MAX_ENTITIES, UnitType } from '../../constants';
 import type { TerrainField } from '../world/TerrainField';
 import { BEAM_TIME, flightTime, frontSpeed, volleyGap } from './attackTiming';
 import { Bursts, spread, type Point3 } from './Bursts';
@@ -6,7 +6,7 @@ import type { GroundDecals } from './GroundDecals';
 import { Tint } from './HitFlash';
 import { Matter, type Substance } from './matter';
 import { Sprite, type Particles } from './Particles';
-import { weaponLook, type WeaponLook } from './weapons';
+import { type Delivery, weaponLook, type WeaponLook } from './weapons';
 import { Stuff } from './Ruins';
 
 /** What the effects need to know about the bodies that fight. */
@@ -23,6 +23,8 @@ export interface Bodies {
   substance(eid: number): Substance;
   /** Half the width of a structure; 0 for units. */
   halfWidth(eid: number): number;
+  /** Within the next `seconds` a loss of health is not shown by itself, because a visible blow is on its way. */
+  expect(eid: number, seconds: number): void;
   /** A blow lands: flash there. `damage` in hit points; 0 for a body that is only washed over. */
   struck(eid: number, damage: number, tint: Tint, x: number, y: number, z: number): void;
   /** Enemies of `attacker` within a circle; fills `found` and returns how many. */
@@ -80,14 +82,25 @@ interface Flight {
   trailed: number;
   px: number; py: number; pz: number;
   seed: number;
+  /** A glaive that goes on from its target: the next leg, and how many came before this one. */
+  next: Flight | null;
+  hop: number;
 }
+
+/** A leg that waits for the one before it to be found. */
+interface Bounce { look: WeaponLook; x: number; z: number; to: Point3; target: number; since: number }
 
 const random = Math.random;
 const TAU = Math.PI * 2;
 /** Attacks per second on the screen from which effects get thinner. */
 const BUSY = 45;
-/** Seconds a glaive takes to its first target when that flight cannot be found any more. */
-const BOUNCE_WAIT = 0.12;
+/** A glaive goes on without the leg before it when that is not found within this time. */
+const BOUNCE_WAIT = 0.08;
+/** Tiles per second of a glaive, and the least seconds from one body to the next: a bounce is to be seen, though the rules have done all its damage at once. */
+const GLAIVE_SPEED = 17;
+const GLAIVE_BOUNCE = 0.15;
+/** Each bounce takes some of its size, as of its damage. */
+export const GLAIVE_SHRINKS = 0.86;
 /** Taken for abilities, whose events do not say what they do: only sets how bright the hit shows. */
 const ABILITY_DAMAGE = 10;
 /** Baneling acid reaches this far, in tiles. */
@@ -96,6 +109,9 @@ const ACID_REACH = 2.2;
 /** Turns combat into light, smoke and debris. Purely visual: nothing here feeds back into the game. */
 export class CombatEffects {
   private readonly flights: Flight[] = [];
+  private readonly bounces: Bounce[] = [];
+  /** Hit points each body has lost by the rules to a glaive that is still on its way to it. */
+  readonly owed = new Float32Array(MAX_ENTITIES);
   private readonly spare: Flight[] = [];
   readonly bursts: Bursts;
   private bodies: Bodies | null = null;
@@ -160,7 +176,7 @@ export class CombatEffects {
     const burst = look.burst ?? 1;
     // In a big fight a burst shrinks to its first shots, but every attack is still seen
     const shots = Math.max(1, Math.round(burst * Math.min(1, 0.25 + this.bursts.density)));
-    const gap = volleyGap(look.gap ?? 0, shots);
+    const gap = volleyGap(look.gap ?? 0, shots, look.spread);
     for (let i = 0; i < shots; i++) {
       const m = (first + ((look.alternate ? shot.count + i : i) % barrels)) * 3;
       const fx = muzzles[m];
@@ -172,7 +188,8 @@ export class CombatEffects {
       if (stray) this.goWide(target, fx, fz, at);
       const rough = Math.hypot(at.x - fx, at.y - fy, at.z - fz);
       // What hits at once has to be quicker still
-      const flight = look.delivery === 'laser' ? BEAM_TIME : shot.due > 0 ? Math.min(shot.due, flightTime(rough, look.speed, look.delivery === 'streak') * 1.2) : flightTime(rough, look.speed, look.delivery === 'streak') * 0.75;
+      const flight = look.delivery === 'laser' ? BEAM_TIME : look.delivery === 'glaive' ? Math.max(0.1, rough / GLAIVE_SPEED) : shot.due > 0 ? Math.min(shot.due, flightTime(rough, look.speed, look.delivery === 'streak') * 1.2) : flightTime(rough, look.speed, look.delivery === 'streak') * 0.75;
+
       const lead = Math.min(0.4, flight + delay);
       const toX = at.x + bodies.velocityX[target] * lead;
       const toY = at.y;
@@ -424,7 +441,7 @@ export class CombatEffects {
   private flight(look: WeaponLook, attacker: number, target: number, fx: number, fy: number, fz: number, at: Point3, start: number, duration: number, damage: number): Flight {
     const f = this.spare.pop() ?? {
       look, attacker: 0, target: 0, fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, ox: 0, oy: 0, oz: 0, start: 0, duration: 0, arc: 0, damage: 0, stray: false,
-      x: 0, y: 0, z: 0, body: -1, glow: -1, trailed: 0, px: 0, py: 0, pz: 0, seed: 0,
+      x: 0, y: 0, z: 0, body: -1, glow: -1, trailed: 0, px: 0, py: 0, pz: 0, seed: 0, next: null, hop: 0,
     };
     const { bodies } = this;
     f.look = look; f.attacker = attacker; f.target = target;
@@ -434,7 +451,7 @@ export class CombatEffects {
     f.tz = target > 0 && bodies ? bodies.z[target] : at.z;
     f.ox = at.x - f.tx; f.oy = at.y - f.ty; f.oz = at.z - f.tz;
     f.start = start; f.duration = Math.max(0.01, duration); f.damage = damage;
-    f.arc = 0; f.stray = false; f.body = f.glow = -1; f.trailed = 0; f.seed = random();
+    f.arc = 0; f.stray = false; f.body = f.glow = -1; f.trailed = 0; f.seed = random(); f.next = null; f.hop = 0;
     this.flights.push(f);
     return f;
   }
@@ -484,27 +501,49 @@ export class CombatEffects {
   /** A projectile that carries no attacker, such as a glaive that bounces on. */
   bolt(from: Point3, to: Point3, unitType: number, speedTiles: number): void {
     const look = weaponLook(unitType, 0, false);
+    if (look.delivery === 'glaive') {
+      const target = this.bodyAt(to);
+      // Its health is gone already, but nothing has touched it yet
+      if (target > 0) this.bodies!.expect(target, 0.6);
+      this.bounces.push({ look, x: from.x, z: from.z, to, target, since: this.now });
+      return;
+    }
     const distance = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     const duration = flightTime(distance, Math.max(look.speed, speedTiles), look.delivery === 'streak');
-    let start = this.now;
-    let origin = from;
-    if (look.delivery === 'glaive') {
-      // The next leg of a bounce begins where and when the one before it ends
-      start += BOUNCE_WAIT;
-      for (const f of this.flights) {
-        if (f.look !== look || Math.hypot(f.tx - from.x, f.tz - from.z) > 0.7) continue;
-        start = f.start + f.duration;
-        origin = { x: f.tx + f.ox, y: f.ty + f.oy, z: f.tz + f.oz };
-      }
-    } else {
-      const d = Math.max(0.01, distance);
-      this.muzzle(look, from.x, from.y, from.z, (to.x - from.x) / d, (to.y - from.y) / d, (to.z - from.z) / d, 0, 0);
-    }
+    const d = Math.max(0.01, distance);
+    this.muzzle(look, from.x, from.y, from.z, (to.x - from.x) / d, (to.y - from.y) / d, (to.z - from.z) / d, 0, 0);
     const target = this.bodyAt(to);
-    const at = target > 0 ? this.surface(target, origin.x, origin.z, 0.2, 0.3) : to;
-    const f = this.flight(look, 0, target, origin.x, origin.y, origin.z, at, start, duration, ABILITY_DAMAGE);
+    const at = target > 0 ? this.surface(target, from.x, from.z, 0.2, 0.3) : to;
+    const f = this.flight(look, 0, target, from.x, from.y, from.z, at, this.now, duration, ABILITY_DAMAGE);
     f.arc = (look.arc ?? 0) * distance;
     if (look.delivery === 'streak') this.streak(look, from.x, from.y, from.z, to.x, to.y, to.z, duration, 0);
+  }
+
+  /** Hangs every waiting bounce on the leg that ends where it begins. */
+  private bounceOn(): void {
+    const { bounces, flights } = this;
+    let kept = 0;
+    for (const b of bounces) {
+      let before: Flight | null = null;
+      for (let i = flights.length - 1; i >= 0 && !before; i--) {
+        const f = flights[i];
+        if (f.look === b.look && !f.next && Math.hypot(f.tx - b.x, f.tz - b.z) < 0.7) before = f;
+      }
+      if (!before && this.now - b.since < BOUNCE_WAIT) { bounces[kept++] = b; continue; }
+      const { to, target } = b;
+      const x = before ? before.tx + before.ox : b.x;
+      const y = before ? before.ty + before.oy : to.y;
+      const z = before ? before.tz + before.oz : b.z;
+      const start = before ? before.start + before.duration : this.now;
+      const at = target > 0 ? this.surface(target, x, z, 0.1, 0.2) : to;
+      const distance = Math.hypot(at.x - x, at.y - y, at.z - z);
+      const f = this.flight(b.look, 0, target, x, y, z, at, start, Math.max(GLAIVE_BOUNCE, distance / GLAIVE_SPEED), (before?.damage ?? ABILITY_DAMAGE) / 3);
+      // It springs off one body to come down on the next
+      f.arc = 0.22 + distance * 0.12;
+      if (before) { before.next = f; f.hop = before.hop + 1; }
+      if (target > 0) this.owed[target] += f.damage;
+    }
+    bounces.length = kept;
   }
 
   /** A spell hits a body: what it does there, what that sheds, and the flash on it. (x, y, z) is where it comes from. */
@@ -655,10 +694,15 @@ export class CombatEffects {
   }
 
   /** Flights whose shape is a real model, drawn by the entity renderer. */
-  forEachThrown(draw: (x: number, y: number, z: number, heading: number, progress: number, seed: number, thrower: number) => void): void {
+  forEachThrown(kind: Delivery, draw: (x: number, y: number, z: number, heading: number, progress: number, seed: number, thrower: number, hop: number) => void): void {
     for (const f of this.flights) {
-      if (f.look.delivery !== 'brood' || this.now < f.start) continue;
-      draw(f.x, f.y, f.z, Math.atan2(f.tx + f.ox - f.fx, f.tz + f.oz - f.fz), (this.now - f.start) / f.duration, f.seed, f.attacker);
+      if (f.look.delivery !== kind || this.now < f.start) continue;
+      // Where it is in this frame; its light follows after the models
+      const t = (this.now - f.start) / f.duration;
+      if (t >= 1) continue;
+      const dx = f.tx + f.ox - f.fx;
+      const dz = f.tz + f.oz - f.fz;
+      draw(f.fx + dx * t, f.fy + (f.ty + f.oy - f.fy) * t + Math.sin(t * Math.PI) * f.arc, f.fz + dz * t, Math.atan2(dx, dz), t, f.seed, f.attacker, f.hop);
     }
   }
 
@@ -668,6 +712,7 @@ export class CombatEffects {
     this.lastUpdate = now;
     this.attackRate *= Math.exp(-dt);
     this.bursts.density = this.quality * Math.max(0.2, Math.min(1, BUSY / Math.max(1, this.attackRate)));
+    if (this.bounces.length > 0) this.bounceOn();
     const { bodies } = this;
     for (let i = this.flights.length - 1; i >= 0; i--) {
       const f = this.flights[i];
@@ -687,6 +732,7 @@ export class CombatEffects {
     const { look } = f;
     if (look.delivery === 'streak' || look.delivery === 'laser' || look.delivery === 'flame' || look.delivery === 'spines') return;
     const p = this.particles;
+    const o = p.sheet;
     const beforeX = f.x;
     const beforeY = f.y;
     const beforeZ = f.z;
@@ -714,33 +760,60 @@ export class CombatEffects {
     const speed = 8;
     switch (look.delivery) {
       case 'missile': {
-        p.respawn(f.body, Sprite.Drop, { x, y, z, vx: ux * speed, vy: uy * speed, vz: uz * speed, life: 0.05, size: size * 0.9, color: 0xd8d4cc, additive: 0, gravity: 0 });
+        p.draft();
+        o.x = x; o.y = y; o.z = z; o.vx = ux * speed; o.vy = uy * speed; o.vz = uz * speed; o.life = 0.05; o.size = size * 0.9; o.color = 0xd8d4cc;
+        o.additive = 0; o.gravity = 0;
+        p.move(f.body, Sprite.Drop);
         const tail = 0.38 + size * 1.6 + Math.sin(this.now * 90 + f.seed * 9) * 0.06;
-        p.respawn(f.glow, Sprite.Tongue, { x: x - ux * size * 0.6, y: y - uy * size * 0.6, z: z - uz * size * 0.6, toX: x - ux * tail, toY: y - uy * tail, toZ: z - uz * tail, life: 0.05, size: size * 1.7, color, gain: 2.8 });
+        p.draft();
+        o.x = x - ux * size * 0.6; o.y = y - uy * size * 0.6; o.z = z - uz * size * 0.6; o.toX = x - ux * tail; o.toY = y - uy * tail; o.toZ = z - uz * tail;
+        o.life = 0.05; o.size = size * 1.7; o.color = color; o.gain = 2.8;
+        p.move(f.glow, Sprite.Tongue);
         break;
       }
       case 'grenade':
-        p.respawn(f.body, Sprite.Drop, { x, y, z, vx: ux * 5, vy: uy * 5, vz: uz * 5, life: 0.05, size, color: 0x6a6258, additive: 0 });
-        p.respawn(f.glow, Sprite.Tracer, { x: x - ux * 0.6, y: y - uy * 0.6, z: z - uz * 0.6, toX: x, toY: y, toZ: z, life: 1, flight: 0.001, length: 0.6, delay: -0.001, size: size * 1.2, color, gain: 2.2 });
+        p.draft();
+        o.x = x; o.y = y; o.z = z; o.vx = ux * 5; o.vy = uy * 5; o.vz = uz * 5; o.life = 0.05; o.size = size; o.color = 0x6a6258; o.additive = 0;
+        p.move(f.body, Sprite.Drop);
+        p.draft();
+        o.x = x - ux * 0.6; o.y = y - uy * 0.6; o.z = z - uz * 0.6; o.toX = x; o.toY = y; o.toZ = z; o.life = 1; o.flight = 0.001; o.length = 0.6;
+        o.delay = -0.001; o.size = size * 1.2; o.color = color; o.gain = 2.2;
+        p.move(f.glow, Sprite.Tracer);
         break;
       case 'glaive':
-        p.respawn(f.body, Sprite.Star, { x, y, z, life: 0.2, size: size * 3.1, angle: this.now * 34, color, gain: 1.1, additive: 0.25 });
-        p.respawn(f.glow, Sprite.Glow, { x, y, z, life: 0.2, size: size * 3, color, gain: 0.8 });
+        // The blade itself is a model; this is the blur of its edge and the venom it glows with
+        p.draft();
+        o.x = x; o.y = y; o.z = z; o.life = 0.2; o.size = size * 2.9 * GLAIVE_SHRINKS ** f.hop; o.color = color; o.gain = 0.32; o.alpha = 0.5;
+        p.move(f.body, Sprite.Ring);
+        p.draft();
+        o.x = x; o.y = y; o.z = z; o.life = 0.2; o.size = size * 3.6 * GLAIVE_SHRINKS ** f.hop; o.color = color; o.gain = 0.28;
+        p.move(f.glow, Sprite.Glow);
         break;
       case 'barb': {
         const long = size * 3.4;
-        p.respawn(f.body, Sprite.Cord, { x: x - ux * long * 0.4, y: y - uy * long * 0.4, z: z - uz * long * 0.4, toX: x + ux * long * 0.6, toY: y + uy * long * 0.6, toZ: z + uz * long * 0.6, life: 0.2, size, endSize: 0.015, color: 0xb89a74, endColor: 0xf4e8cc, gain: 1.2, additive: 0 });
-        p.respawn(f.glow, Sprite.Glow, { x: x - ux * 0.2, y: y - uy * 0.2, z: z - uz * 0.2, life: 0.2, size: size * 3.6, color, gain: 0.8 });
+        p.draft();
+        o.x = x - ux * long * 0.4; o.y = y - uy * long * 0.4; o.z = z - uz * long * 0.4; o.toX = x + ux * long * 0.6; o.toY = y + uy * long * 0.6;
+        o.toZ = z + uz * long * 0.6; o.life = 0.2; o.size = size; o.endSize = 0.015; o.color = 0xb89a74; o.endColor = 0xf4e8cc; o.gain = 1.2; o.additive = 0;
+        p.move(f.body, Sprite.Cord);
+        p.draft();
+        o.x = x - ux * 0.2; o.y = y - uy * 0.2; o.z = z - uz * 0.2; o.life = 0.2; o.size = size * 3.6; o.color = color; o.gain = 0.8;
+        p.move(f.glow, Sprite.Glow);
         break;
       }
       case 'brood':
-        p.respawn(f.glow, Sprite.Tracer, { x: x - ux * 0.9, y: y - uy * 0.9, z: z - uz * 0.9, toX: x, toY: y, toZ: z, life: 1, flight: 0.001, length: 0.9, delay: -0.001, size: 0.34, color, gain: 0.6, alpha: 0.6 });
+        // The body is a model; a short strand of slime tears off behind it
+        p.link(Sprite.Cord, x - ux * 0.12, y - uy * 0.12, z - uz * 0.12, x - ux * 0.42, y - uy * 0.42, z - uz * 0.42, 0.055, 0x5a141e, 1, 1, 0, 0.01, 0x7a1c2a);
         break;
       default: {
         // Wobbles as it flies
         const wobble = 1 + Math.sin(this.now * 40 + f.seed * 20) * 0.12;
-        p.respawn(f.body, Sprite.Drop, { x, y, z, vx: ux * speed, vy: uy * speed, vz: uz * speed, life: 0.05, size: size * 1.35 * wobble, color, gain: 0.95, additive: 0.1 });
-        p.respawn(f.glow, Sprite.Glow, { x, y, z, life: 0.2, size: size * 4, color, gain: 0.75 });
+        p.draft();
+        o.x = x; o.y = y; o.z = z; o.vx = ux * speed; o.vy = uy * speed; o.vz = uz * speed; o.life = 0.05; o.size = size * 1.35 * wobble; o.color = color;
+        o.gain = 0.95; o.additive = 0.1;
+        p.move(f.body, Sprite.Drop);
+        p.draft();
+        o.x = x; o.y = y; o.z = z; o.life = 0.2; o.size = size * 4; o.color = color; o.gain = 0.75;
+        p.move(f.glow, Sprite.Glow);
       }
     }
     this.trail(f, beforeX, beforeY, beforeZ, ux, uy, uz, moved);
@@ -749,29 +822,38 @@ export class CombatEffects {
   /** Laid down by distance, so that it looks the same at any frame rate. */
   private trail(f: Flight, x: number, y: number, z: number, ux: number, uy: number, uz: number, step: number): void {
     const p = this.particles;
+    const o = p.sheet;
     const { look } = f;
     const missile = look.delivery === 'missile';
-    if (look.delivery === 'glaive') {
-      if (step > 0 && step < 2) p.spawn(Sprite.Beam, { x, y, z, toX: f.x, toY: f.y, toZ: f.z, life: 0.17, size: look.size * 0.75, endSize: 0.02, color: look.color, gain: 0.8, alpha: 0.7 });
-      return;
+    if (look.delivery === 'barb' && step > 0 && step < 4) {
+      p.draft();
+      o.x = x; o.y = y; o.z = z; o.toX = f.x; o.toY = f.y; o.toZ = f.z; o.life = 0.05; o.size = look.size * 1.3; o.endSize = 0.03; o.color = look.color;
+      o.gain = 1; o.alpha = 0.8; o.additive = 0.5;
+      p.emit(Sprite.Beam);
     }
-    if (look.delivery === 'barb' && step > 0 && step < 4) p.spawn(Sprite.Beam, { x, y, z, toX: f.x, toY: f.y, toZ: f.z, life: 0.05, size: look.size * 1.3, endSize: 0.03, color: look.color, gain: 1, alpha: 0.8, additive: 0.5 });
     f.trailed += Math.min(step, 2);
     if (missile || look.delivery === 'grenade') {
       // One thread of smoke, laid in pieces that join up
       if (f.trailed < 0.12 / Math.max(0.35, this.bursts.density)) return;
       f.trailed = 0;
-      p.spawn(Sprite.Beam, { x: f.px, y: f.py, z: f.pz, toX: f.x, toY: f.y, toZ: f.z, life: missile ? 0.5 : 0.28, size: look.size * 0.6, endSize: look.size * (missile ? 2.4 : 1.6), color: 0xa8a298, gain: 0.45, alpha: missile ? 0.34 : 0.24, additive: 0 });
+      p.draft();
+      o.x = f.px; o.y = f.py; o.z = f.pz; o.toX = f.x; o.toY = f.y; o.toZ = f.z; o.life = missile ? 0.5 : 0.28; o.size = look.size * 0.6;
+      o.endSize = look.size * (missile ? 2.4 : 1.6); o.color = 0xa8a298; o.gain = 0.45; o.alpha = missile ? 0.34 : 0.24; o.additive = 0;
+      p.emit(Sprite.Beam);
       f.px = f.x; f.py = f.y; f.pz = f.z;
       return;
     }
-    // A thrown body is to be seen itself; it only loses a few drops of slime
-    const brood = look.delivery === 'brood';
-    const spacing = (brood ? 0.6 : 0.24) / Math.max(0.35, this.bursts.density);
-    const size = brood ? look.size * 0.3 : look.size;
+    // A thrown body is to be seen itself
+    if (look.delivery === 'brood') return;
+    const spacing = (look.delivery === 'glaive' ? 0.3 : 0.24) / Math.max(0.35, this.bursts.density);
+    const { size } = look;
     while (f.trailed >= spacing) {
       f.trailed -= spacing;
-      p.spawn(Sprite.Drop, { x: f.x - ux * f.trailed + spread(0.05), y: f.y - uy * f.trailed, z: f.z - uz * f.trailed + spread(0.05), vx: ux * 3 + spread(0.5), vy: uy * 3 + spread(0.5), vz: uz * 3 + spread(0.5), life: 0.2 + random() * 0.14, size: size * (0.25 + random() * 0.25), endSize: 0.02, color: brood ? 0x7a1c2a : look.color, gain: 0.85, additive: 0.1, gravity: 8 });
+      p.draft();
+      o.x = f.x - ux * f.trailed + spread(0.05); o.y = f.y - uy * f.trailed; o.z = f.z - uz * f.trailed + spread(0.05); o.vx = ux * 3 + spread(0.5);
+      o.vy = uy * 3 + spread(0.5); o.vz = uz * 3 + spread(0.5); o.life = 0.2 + random() * 0.14; o.size = size * (0.25 + random() * 0.25); o.endSize = 0.02;
+      o.color = look.color; o.gain = 0.85; o.additive = 0.1; o.gravity = 8;
+      p.emit(Sprite.Drop);
     }
   }
 
@@ -787,6 +869,12 @@ export class CombatEffects {
       this.bursts.dirt(x, z, 4, 2.2);
       this.bursts.puff(0x9a8a70, x, floor + 0.08, z, 0.2, 0.42);
       return;
+    }
+    if (f.look.delivery === 'glaive') {
+      if (f.hop > 0 && f.target > 0) this.owed[f.target] = Math.max(0, this.owed[f.target] - f.damage);
+      if (f.next) { f.next.fx = x; f.next.fy = y; f.next.fz = z; }
+      const size = 0.52 * GLAIVE_SHRINKS ** f.hop;
+      p.spawn(Sprite.Cuts, { x, y: y + 0.2, z: z + 0.12, life: 0.14, size, endSize: size * 1.15, angle: f.seed * TAU, strokes: 2, color: 0xe4ff9a, gain: 1.2, alpha: 0.9 });
     }
     const slope = f.arc > 0 ? -f.arc * 2 : 0;
     this.land(f.look, f.attacker, f.target, x, y, z, x - f.fx, y - f.fy + slope, z - f.fz, f.damage);
@@ -1061,6 +1149,15 @@ export class CombatEffects {
 
   exhaust(at: Point3, color: number, size: number): void {
     this.particles.spawn(Sprite.Glow, { ...at, life: 0.14, size, endSize: size * 0.3, color, gain: 1.6, alpha: 0.7 });
+  }
+
+  /** A tool in a mineral patch: splinters of crystal fly back to the worker, and a glint at the point. Steel strikes sparks as well. */
+  mine(at: Point3, dx: number, dz: number, steel: boolean, dt: number): void {
+    const p = this.particles;
+    p.still(Sprite.Star, at.x, at.y, at.z, 0.16 + 0.16 * Math.abs(Math.sin(this.now * 47)), 0x9adcff, 1.1, 0.8);
+    if (random() < dt * 16) this.bursts.chips(0x58b8ff, at.x, at.y, at.z, dx, dz, 1.4, 0.055, this.bursts.groundAt(at.x, at.z));
+    if (steel && random() < dt * 10) this.bursts.sparks(at, 2, 0xffd890, 2);
+    if (random() < dt * 5) this.bursts.dust(at.x, at.y - 0.15, at.z, 1, 0.18, 0, 0x7fb4e0);
   }
 
   spark(at: Point3): void {

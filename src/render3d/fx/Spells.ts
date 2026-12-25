@@ -295,6 +295,7 @@ export class Spells {
   /** The flying thing itself and what it leaves behind. */
   private draw(track: Track, flight: Projectile): void {
     const { particles: p, time } = this;
+    const o = p.sheet;
     const { x, y, z, px, py, pz, seed } = track;
     let dx = x - px;
     let dy = y - py;
@@ -310,8 +311,13 @@ export class Spells {
         p.still(Sprite.Star, x, y, z, 1.5, 0xff8a3a, 1, 1, 1, time * 9);
         this.lightBelow(x, y, z, 3.2, 0xff6a20, 0.22);
         if (!moved) break;
-        p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: x, toY: y, toZ: z, life: 0.34, size: 0.72, endSize: 0.02, color: 0xff6a2a, endColor: 0x8a1404, gain: 0.8, alpha: 0.6, additive: 0.7 });
-        p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: x, toY: y, toZ: z, life: 0.2, size: 0.28, endSize: 0.02, color: 0xffc890, gain: 1.4 });
+        p.draft();
+        o.x = px; o.y = py; o.z = pz; o.toX = x; o.toY = y; o.toZ = z; o.life = 0.34; o.size = 0.72; o.endSize = 0.02; o.color = 0xff6a2a;
+        o.endColor = 0x8a1404; o.gain = 0.8; o.alpha = 0.6; o.additive = 0.7;
+        p.emit(Sprite.Beam);
+        p.draft();
+        o.x = px; o.y = py; o.z = pz; o.toX = x; o.toY = y; o.toZ = z; o.life = 0.2; o.size = 0.28; o.endSize = 0.02; o.color = 0xffc890; o.gain = 1.4;
+        p.emit(Sprite.Beam);
         break;
       }
       case CommandType.EMP:
@@ -321,7 +327,11 @@ export class Spells {
           const a = time * 21 + i * 3 + seed * 9;
           p.link(Sprite.Lightning, x, y, z, x + Math.cos(a) * 0.5, y + Math.sin(a * 1.7) * 0.4, z + Math.sin(a) * 0.5, 0.12, 0xbfe4ff, 1.6);
         }
-        if (moved) p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: x, toY: y, toZ: z, life: 0.22, size: 0.16, endSize: 0.02, color: 0x6ab0ff, gain: 1.1 });
+        if (moved) {
+          p.draft();
+          o.x = px; o.y = py; o.z = pz; o.toX = x; o.toY = y; o.toZ = z; o.life = 0.22; o.size = 0.16; o.endSize = 0.02; o.color = 0x6ab0ff; o.gain = 1.1;
+          p.emit(Sprite.Beam);
+        }
         break;
       case CommandType.FungalGrowth:
         // A clump of spore sacs that tumble round each other, threads streaming behind
@@ -346,7 +356,12 @@ export class Spells {
           const a = i * 1.257 + time * 9;
           p.link(Sprite.Cord, x, y, z, x + Math.cos(a) * 0.36, y + Math.sin(a * 1.6) * 0.22, z + Math.sin(a) * 0.36, 0.08, 0x5a1238, 1, 1, 0, 0.01, 0xff8ad0);
         }
-        if (this.trails(track, step, 0.22)) p.spawn(Sprite.Glow, { x: x + spread(0.12), y: y + spread(0.1), z: z + spread(0.12), vx: spread(0.6), vy: spread(0.4), vz: spread(0.6), life: 0.4, size: 0.14, endSize: 0.04, color: 0xff6ac0, gain: 1.5 });
+        if (this.trails(track, step, 0.22)) {
+          p.draft();
+          o.x = x + spread(0.12); o.y = y + spread(0.1); o.z = z + spread(0.12); o.vx = spread(0.6); o.vy = spread(0.4); o.vz = spread(0.6); o.life = 0.4;
+          o.size = 0.14; o.endSize = 0.04; o.color = 0xff6ac0; o.gain = 1.5;
+          p.emit(Sprite.Glow);
+        }
         break;
       }
       case CommandType.InterferenceMatrix:
@@ -357,13 +372,22 @@ export class Spells {
           const az = z + Math.sin(time * 10 + i * (TAU / 4)) * 0.32;
           p.link(Sprite.Beam, ax, y - 0.16, az, ax, y + 0.2, az, 0.09, 0xffd070, 1.7);
         }
-        if (moved) p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: x, toY: y, toZ: z, life: 0.3, size: 0.13, endSize: 0.02, color: 0xffb030, gain: 0.9 });
+        if (moved) {
+          p.draft();
+          o.x = px; o.y = py; o.z = pz; o.toX = x; o.toY = y; o.toZ = z; o.life = 0.3; o.size = 0.13; o.endSize = 0.02; o.color = 0xffb030; o.gain = 0.9;
+          p.emit(Sprite.Beam);
+        }
         break;
       case CommandType.AntiArmorMissile: {
         const jet = 1.5 + Math.sin(time * 90) * 0.15;
         p.link(Sprite.Cord, x - dx * 0.62, y - dy * 0.62, z - dz * 0.62, x + dx * 0.12, y + dy * 0.12, z + dz * 0.12, 0.22, 0x8a8e94, 1, 1, 0, 0.13, 0xe05028);
         p.link(Sprite.Tongue, x - dx * 0.6, y - dy * 0.6, z - dz * 0.6, x - dx * jet, y - dy * jet, z - dz * jet, 0.42, 0xff5a28, 2.2);
-        if (this.trails(track, step, 0.16)) p.spawn(Sprite.Smoke, { x: x - dx * 0.8, y: y - dy * 0.8, z: z - dz * 0.8, vx: spread(0.2), vy: 0.15, vz: spread(0.2), life: 0.7, size: 0.2, endSize: 0.6, color: 0xb0a8a0, alpha: 0.42, additive: 0, drag: 1, spin: spread(1) });
+        if (this.trails(track, step, 0.16)) {
+          p.draft();
+          o.x = x - dx * 0.8; o.y = y - dy * 0.8; o.z = z - dz * 0.8; o.vx = spread(0.2); o.vy = 0.15; o.vz = spread(0.2); o.life = 0.7; o.size = 0.2;
+          o.endSize = 0.6; o.color = 0xb0a8a0; o.alpha = 0.42; o.additive = 0; o.drag = 1; o.spin = spread(1);
+          p.emit(Sprite.Smoke);
+        }
         break;
       }
       case CommandType.CorrosiveBile: {
@@ -371,7 +395,12 @@ export class Spells {
         const size = falls ? 0.62 : 0.44;
         p.still(Sprite.Glow, x, y, z, size * 2.7, 0xff7a1a, 0.8);
         p.still(Sprite.Drop, x, y, z, size * (1 + Math.sin(time * 40) * 0.1), 0xffa030, 1.1, 1, 0.1);
-        if (moved) p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: x, toY: y, toZ: z, life: falls ? 0.3 : 0.2, size: size * 0.7, endSize: 0.03, color: 0xff8a2a, endColor: 0x8a2404, gain: 0.85, alpha: 0.7, additive: 0.6 });
+        if (moved) {
+          p.draft();
+          o.x = px; o.y = py; o.z = pz; o.toX = x; o.toY = y; o.toZ = z; o.life = falls ? 0.3 : 0.2; o.size = size * 0.7; o.endSize = 0.03; o.color = 0xff8a2a;
+          o.endColor = 0x8a2404; o.gain = 0.85; o.alpha = 0.7; o.additive = 0.6;
+          p.emit(Sprite.Beam);
+        }
         this.marker(flight, 0xff7a30, BILE_RADIUS);
         break;
       }
@@ -556,10 +585,11 @@ export class Spells {
   private billow(x: number, z: number): void {
     const a = random() * TAU;
     const r = BLINDING_CLOUD_RADIUS * (random() < 0.7 ? 0.82 + random() * 0.12 : random() * 0.7);
-    this.particles.spawn(Sprite.Smoke, {
-      x: x + Math.cos(a) * r, y: this.bursts.groundAt(x, z) + 0.16, z: z + Math.sin(a) * r, vx: -Math.sin(a) * 0.35, vy: 0.12, vz: Math.cos(a) * 0.35, life: 1.3 + random() * 0.6,
-      size: 0.5, endSize: 1.05, color: random() < 0.5 ? 0x4a3d62 : 0x1c1628, alpha: 0.5, additive: 0, drag: 0.3, spin: spread(0.7),
-    });
+    const o = this.particles.draft();
+    o.x = x + Math.cos(a) * r; o.y = this.bursts.groundAt(x, z) + 0.16; o.z = z + Math.sin(a) * r; o.vx = -Math.sin(a) * 0.35; o.vy = 0.12;
+    o.vz = Math.cos(a) * 0.35; o.life = 1.3 + random() * 0.6; o.size = 0.5; o.endSize = 1.05; o.color = random() < 0.5 ? 0x4a3d62 : 0x1c1628;
+    o.alpha = 0.5; o.additive = 0; o.drag = 0.3; o.spin = spread(0.7);
+    this.particles.emit(Sprite.Smoke);
   }
 
   /** The Viper breathes it out: a dark jet from the mouth to the ground, then the cloud runs apart. */
@@ -880,7 +910,10 @@ export class Spells {
     if (time - this.blackout[eid] < BLACKOUT && this.often(9)) this.arc(eid, 0xa8d8ff);
     if (blindingCloudEndTime[eid] > time && this.often(5)) {
       const { bodies } = this;
-      this.particles.spawn(Sprite.Smoke, { x: bodies.x[eid] + spread(0.15), y: bodies.y[eid] + bodies.height[eid] * 0.9, z: bodies.z[eid] + spread(0.15), vy: 0.35, life: 0.6, size: 0.2, endSize: 0.45, color: 0x2a2238, alpha: 0.6, additive: 0, spin: spread(1) });
+      const o = this.particles.draft();
+      o.x = bodies.x[eid] + spread(0.15); o.y = bodies.y[eid] + bodies.height[eid] * 0.9; o.z = bodies.z[eid] + spread(0.15); o.vy = 0.35; o.life = 0.6;
+      o.size = 0.2; o.endSize = 0.45; o.color = 0x2a2238; o.alpha = 0.6; o.additive = 0; o.spin = spread(1);
+      this.particles.emit(Sprite.Smoke);
     }
   }
 
@@ -892,7 +925,10 @@ export class Spells {
     const x = bodies.x[eid];
     const y = this.middle(eid);
     const z = bodies.z[eid];
-    this.particles.spawn(Sprite.Lightning, { x: x + ox, y: y + spread(0.2), z: z + oz, toX: x - ox, toY: y + bodies.height[eid] * 0.4, toZ: z - oz, life: 0.09, size: 0.15, color, gain: 1.6 });
+    const o = this.particles.draft();
+    o.x = x + ox; o.y = y + spread(0.2); o.z = z + oz; o.toX = x - ox; o.toY = y + bodies.height[eid] * 0.4; o.toZ = z - oz; o.life = 0.09; o.size = 0.15;
+    o.color = color; o.gain = 1.6;
+    this.particles.emit(Sprite.Lightning);
   }
 
   /** Threads that have grown out of the ground hold the feet; they tear when their time is over. */
@@ -904,20 +940,29 @@ export class Spells {
     const z = bodies.z[eid];
     const r = bodies.radius[eid];
     const foot = bodies.y[eid] + (isAir[eid] === 1 ? -0.35 : 0.02);
+    const o = p.draft();
+    o.additive = o.angle = 0;
     for (let i = 0; i < 5; i++) {
       const c = Math.cos(i * (TAU / 5) + eid * 0.7);
       const s = Math.sin(i * (TAU / 5) + eid * 0.7);
       const out = r * 1.25 + 0.18;
       const bend = r * 0.95 + Math.sin(time * 7 + i * 2.1 + eid) * 0.05;
       const up = bodies.height[eid] * (0.3 + (i % 3) * 0.09) * hold;
-      p.link(Sprite.Cord, x + c * out, foot, z + s * out, x + c * bend, foot + up, z + s * bend, 0.16, 0x857d48, 1, 1, 0, 0.1, 0xb4aa70);
-      p.link(Sprite.Cord, x + c * bend, foot + up, z + s * bend, x + (c - s * 0.7) * r * 0.45, foot + up * 1.5, z + (s + c * 0.7) * r * 0.45, 0.1, 0xb4aa70, 1, hold, 0, 0.025, 0xe0d8a0);
+      o.x = x + c * out; o.y = foot; o.z = z + s * out; o.toX = x + c * bend; o.toY = foot + up; o.toZ = z + s * bend;
+      o.size = 0.16; o.endSize = 0.1; o.color = 0x857d48; o.endColor = 0xb4aa70; o.alpha = 1;
+      p.show(Sprite.Cord);
+      o.x = o.toX; o.y = o.toY; o.z = o.toZ; o.toX = x + (c - s * 0.7) * r * 0.45; o.toY = foot + up * 1.5; o.toZ = z + (s + c * 0.7) * r * 0.45;
+      o.size = 0.1; o.endSize = 0.025; o.color = 0xb4aa70; o.endColor = 0xe0d8a0; o.alpha = hold;
+      p.show(Sprite.Cord);
     }
     if (this.often(3)) this.puff(x + spread(r), foot + 0.2, z + spread(r), 0.22, 0xa8a868, 0.3);
   }
 
   private puff(x: number, y: number, z: number, size: number, color: number, alpha: number): void {
-    this.particles.spawn(Sprite.Smoke, { x, y, z, vx: spread(0.25), vy: 0.3, vz: spread(0.25), life: 0.55, size, endSize: size * 2.4, color, alpha, additive: 0, drag: 1.5, spin: spread(1) });
+    const o = this.particles.draft();
+    o.x = x; o.y = y; o.z = z; o.vx = spread(0.25); o.vy = 0.3; o.vz = spread(0.25); o.life = 0.55; o.size = size; o.endSize = size * 2.4;
+    o.color = color; o.alpha = alpha; o.additive = 0; o.drag = 1.5; o.spin = spread(1);
+    this.particles.emit(Sprite.Smoke);
   }
 
   /** A swarm hatches on its host and flies about it as far as it bites others. */
@@ -932,6 +977,8 @@ export class Spells {
     p.still(Sprite.Glow, x, top, z, 1.1 * beat, 0xff3aa8, 0.8);
     p.still(Sprite.Drop, x, top, z, 0.36 * beat, 0xb82a78, 1.1, 1, 0);
     this.lines.circle(x, z, out, 0xff4ab0, 0.5, 0.06, 0.45, y - 0.3);
+    const o = p.draft();
+    o.angle = 0;
     for (let i = 0; i < 34; i++) {
       // Every mite has an uneven orbit of its own, so that it is a swarm and not a wheel; behind it the air is streaked
       const own = (i * 0.618) % 1;
@@ -942,8 +989,11 @@ export class Spells {
       const mx = x + Math.cos(a) * r;
       const mz = z + Math.sin(a) * r;
       const b = a - way * (0.2 + 0.24 * (1 - own));
-      p.link(Sprite.Beam, x + Math.cos(b) * r, my, z + Math.sin(b) * r, mx, my, mz, 0.03, 0xff4ab0, 0.9, 0.5, 0.6, 0.12);
-      p.still(Sprite.Drop, mx, my, mz, 0.2, i % 4 === 0 ? 0xffb0e0 : 0xc02a7a, 1.3, 1, 0.1);
+      o.x = x + Math.cos(b) * r; o.y = o.toY = my; o.z = z + Math.sin(b) * r; o.toX = mx; o.toZ = mz;
+      o.size = 0.03; o.endSize = 0.12; o.color = 0xff4ab0; o.gain = 0.9; o.alpha = 0.5; o.additive = 0.6;
+      p.show(Sprite.Beam);
+      o.x = mx; o.z = mz; o.size = o.endSize = 0.2; o.color = i % 4 === 0 ? 0xffb0e0 : 0xc02a7a; o.gain = 1.3; o.alpha = 1; o.additive = 0.1;
+      p.show(Sprite.Drop);
     }
     if (this.often(26)) this.puff(x + spread(2.2) * out / 3, y + spread(0.3), z + spread(2.2) * out / 3, 0.5, 0x7a1850, 0.32);
   }

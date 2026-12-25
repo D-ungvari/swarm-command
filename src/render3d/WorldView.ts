@@ -1,4 +1,4 @@
-import type { InstancedBufferGeometry } from 'three';
+import type { InstancedBufferGeometry, Material } from 'three';
 import { Faction, MAP_COLS, MAP_ROWS, TILE_SIZE } from '../constants';
 import type { MapData } from '../map/MapData';
 import { buildLaterModels, preloadModels, preloadScenery, propModel } from './entityModels';
@@ -12,7 +12,7 @@ import { Lighting } from './Lighting';
 import { ModelField } from './ModelField';
 import type { QualityLevel, QualitySetting } from './quality';
 import { Stage } from './Stage';
-import { createSharedUniforms, createUnitDepthMaterial, createUnitMaterial, type SharedUniforms } from './UnitMaterial';
+import { createSharedUniforms, createUnitDepthMaterial, createUnitMaterial, Pass, type SharedUniforms } from './UnitMaterial';
 import { WorldCamera } from './WorldCamera';
 import { FogOfWar } from './world/fogOfWar';
 import { Scenery } from './world/Scenery';
@@ -48,7 +48,9 @@ export class WorldView {
     this.lighting = new Lighting(scene, renderer, theme.light, profile.shadowSize);
     this.stage.setBackground(theme.haze);
     this.terrain = new Terrain(renderer, map, theme, this.uniforms, profile.textureSize);
-    this.models = new ModelField(this.uniforms, createUnitMaterial(this.uniforms, { fogOfWar: true, shading: profile.shading }), createUnitDepthMaterial(this.uniforms), undefined, profile.lod);
+    const material = (pass: Pass): Material => createUnitMaterial(this.uniforms, { fogOfWar: true, shading: profile.shading, pass });
+    const glass = { depth: material(Pass.GlassDepth), surface: material(Pass.Glass) };
+    this.models = new ModelField(this.uniforms, material(Pass.Solid), createUnitDepthMaterial(this.uniforms), undefined, profile.lod, glass);
     this.particles = new Particles(this.uniforms);
     this.decals = new GroundDecals(this.terrain.field, this.uniforms);
     this.lines = new GroundLines(this.terrain.field);

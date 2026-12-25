@@ -45,7 +45,7 @@ const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
 /** Share of one step spent on the ground; the rest is flight. */
 const GROUND = GAIT.stance * 2;
 /** Four shots, left, right, left, right, this many seconds apart; the effects draw them at the same moments. */
-const SHOT_GAP = 1 / 30;
+const SHOT_GAP = 0.065;
 
 /** Height of the body through one leap: sinks on landing, thrown up in between. */
 function leap(step: number): number {

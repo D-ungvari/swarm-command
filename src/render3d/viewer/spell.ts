@@ -1,13 +1,14 @@
 import type { BufferAttribute, InstancedBufferAttribute } from 'three';
 import { BuildingType, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../constants';
-import { atkDamage, commandMode, energy, hpCurrent, hpMax, posX, posY, resetComponents, vanished } from '../../ecs/components';
+import { atkDamage, atkLastTime, burrowed, cloaked, commandMode, energy, hpCurrent, hpMax, injectTimer, larvaCount, posX, posY, resetComponents, targetEntity, vanished } from '../../ecs/components';
 import { disposeEntity } from '../../ecs/EntityLifecycle';
 import { createWorld } from '../../ecs/world';
 import type { CameraView } from '../../input/CameraView';
 import { CommandType } from '../../input/CommandQueue';
-import { generateMap, type MapType } from '../../map/MapData';
+import { generateMap, playerStart, type MapType } from '../../map/MapData';
 import { sendTo } from '../../map/Routes';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../simulation/Orders';
+import { SimulationEventQueue } from '../../simulation/SimulationEvents';
 import { Simulation } from '../../simulation/Simulation';
 import { Spawner } from '../../simulation/Spawner';
 import { beginCast, breakOff } from '../../systems/CastSystem';
@@ -50,6 +51,16 @@ interface Scene {
   hurt?: number;
   /** No spell: where all of them fly, and when they are called back. */
   back?: number;
+  /** Seconds after the order at which an injection is ripe, instead of the long time of the rules. */
+  ripens?: number;
+  /** No spell: a base at work. The actors are more hands beside those of the start; `spot` is the place shown, from the town hall. */
+  base?: boolean;
+  /** No spell: all but the last `seen` of them vanish at once, cloaked or dug in; then they walk off after `leave` seconds. */
+  hide?: 'cloak' | 'burrow';
+  seen?: number;
+  leave?: number;
+  /** No spell: the first attacks the second, once; times count from the start of that attack. */
+  duel?: boolean;
 }
 const B = (type: BuildingType): number => -type;
 const marines = (x: number, z: number): Actor[] => [[0, 0], [0.9, 0.5], [0.8, -0.7], [-0.7, 0.7], [-0.6, -0.8]].map(([dx, dz]) => [UnitType.Marine, Terran, x + dx, z + dz] as const);
@@ -71,10 +82,20 @@ const SCENES: Record<string, Scene> = {
   consume: { title: 'Consume', ability: CommandType.ViperConsume, actors: [[UnitType.Viper, Zerg, -2.4, 1], [B(BuildingType.EvolutionChamber), Zerg, 1.6, 0.2]], times: [0.1, 0.3, 0.8, 1.4, 2.4, 4] },
   caustic: { title: 'Caustic Spray', ability: CommandType.CausticSpray, actors: [[UnitType.Corruptor, Zerg, -2.6, 1], [B(BuildingType.SupplyDepot), Terran, 1.4, 0.3]], times: [0.1, 0.6, 1.5, 3, 4.5, 6] },
   transfuse: { title: 'Transfuse', ability: CommandType.Transfuse, actors: [[UnitType.Queen, Zerg, -1.8, 0.4], [UnitType.Ultralisk, Zerg, 1.8, 0.3]], hurt: 200, times: [0.08, 0.2, 0.4, 0.6, 0.85, 1.1] },
-  inject: { title: 'Inject Larva', ability: CommandType.InjectLarva, actors: [[UnitType.Queen, Zerg, -2.7, 1.2], [B(BuildingType.Hatchery), Zerg, 1.2, 0]], times: [0.2, 0.5, 0.9, 1.3, 1.7, 2.5] },
+  inject: { title: 'Inject Larva', ability: CommandType.InjectLarva, actors: [[UnitType.Queen, Zerg, -2.7, 1.2], [B(BuildingType.Hatchery), Zerg, 1.2, 0]], times: [0.3, 0.6, 0.8, 1.2, 1.7, 2.5] },
+  injectEnd: { title: 'Injected larvae', ability: CommandType.InjectLarva, ripens: 3, actors: [[UnitType.Queen, Zerg, -2.7, 1.2], [B(BuildingType.Hatchery), Zerg, 1.2, -0.8]], times: [2.9, 3.04, 3.2, 3.4, 3.65, 4.1] },
   jumpBroken: { title: 'Jump, broken off', ability: CommandType.TacticalJump, actors: [[UnitType.Battlecruiser, Terran, -2.1, 1]], spot: [2.1, 0.6], broken: 0.7, times: [0.4, 0.68, 0.75, 0.9, 1.1, 1.5] },
   snipeBroken: { title: 'Snipe, broken off', ability: CommandType.Snipe, actors: [[UnitType.Ghost, Terran, -2.9, 0.4], [UnitType.Infestor, Zerg, 2.4, -0.2]], broken: 0.9, times: [0.5, 0.88, 0.95, 1.05, 1.2, 1.5] },
   yamatoBroken: { title: 'Yamato, broken off', ability: CommandType.Yamato, actors: [[UnitType.Battlecruiser, Terran, -2.5, 0.8], [UnitType.Ultralisk, Zerg, 2.3, 0.6]], broken: 1.5, times: [0.8, 1.45, 1.55, 1.7, 1.9, 2.3] },
+  mineTerran: { title: 'Mining', ability: CommandType.Move, base: true, spot: [-1, -6.6], actors: [[UnitType.MULE, Terran, -2, -4], [UnitType.MULE, Terran, 1, -4]], times: [3.6, 3.9, 4.1, 4.4, 4.7, 5] },
+  mineZerg: { title: 'Mining', ability: CommandType.Move, base: true, spot: [-1, -6.6], actors: [[UnitType.Drone, Zerg, -2, -4]], times: [3.6, 3.9, 4.1, 4.4, 4.7, 5] },
+  cloak: { title: 'Cloaked, own', ability: CommandType.Move, hide: 'cloak', leave: 2, actors: [[UnitType.Ghost, Terran, -2.2, 0.4], [UnitType.Banshee, Terran, 1.2, 1.6], [UnitType.Ghost, Terran, -3.4, -0.6]], times: [0.03, 0.15, 0.3, 0.6, 1.9, 2.6] },
+  cloakSeen: { title: 'Cloaked, detected', ability: CommandType.Move, hide: 'cloak', leave: 2, seen: 1, actors: [[UnitType.Ghost, Zerg, -2.2, 0.4], [UnitType.Banshee, Zerg, 1.2, 1.6], [UnitType.Raven, Terran, 3.6, 3.4]], times: [0.03, 0.15, 0.3, 0.6, 1.9, 2.6] },
+  cloakUnseen: { title: 'Cloaked, not detected', ability: CommandType.Move, hide: 'cloak', leave: 2, actors: [[UnitType.Ghost, Zerg, -2.2, 0.4], [UnitType.Banshee, Zerg, 1.2, 1.6], [UnitType.Ghost, Zerg, -3.4, -0.6]], times: [0.03, 0.15, 0.3, 0.6, 1.9, 2.6] },
+  burrowTerran: { title: 'Dug in, own', ability: CommandType.Move, hide: 'burrow', actors: [[UnitType.WidowMine, Terran, -2.2, 0.2], [UnitType.WidowMine, Terran, 0, 0.6], [UnitType.WidowMine, Terran, 2.2, 0]], times: [0.1, 0.4, 0.8, 1.3, 2, 3] },
+  burrowZerg: { title: 'Dug in, detected', ability: CommandType.Move, hide: 'burrow', seen: 1, actors: [[UnitType.Lurker, Zerg, -2.8, 0.2], [UnitType.Roach, Zerg, -0.9, 0.5], [UnitType.Zergling, Zerg, 0.6, 0.2], [UnitType.Infestor, Zerg, 2.4, 0.3], [UnitType.Raven, Terran, 3.8, 3.4]], times: [0.1, 0.4, 0.8, 1.3, 2, 3] },
+  brood: { title: 'Broodlings', ability: CommandType.Move, duel: true, actors: [[UnitType.BroodLord, Zerg, -3.6, -0.8], [UnitType.Marauder, Terran, 2.8, 0.6]], times: [0.02, 0.08, 0.14, 0.22, 0.3, 0.38, 0.46, 0.6] },
+  glaive: { title: 'Glaive', ability: CommandType.Move, duel: true, actors: [[UnitType.Mutalisk, Zerg, -1.8, 1.3], [UnitType.Marine, Terran, 1, 0.2], [UnitType.Marine, Terran, 2.1, 0.9], [UnitType.Marine, Terran, 2.9, -0.1]], times: [0.02, 0.07, 0.12, 0.2, 0.27, 0.34, 0.42, 0.5] },
   zergFlyers: { title: 'Off, on, and back', ability: CommandType.Move, back: 0.9, spot: [4, 0], actors: [[UnitType.Mutalisk, Zerg, -3, 0.2], [UnitType.BroodLord, Zerg, -2.6, 3.1]], times: [0.05, 0.2, 0.45, 0.85, 1, 1.15] },
   terranFlyers: { title: 'Off, on, and back', ability: CommandType.Move, back: 0.9, spot: [4, 0], actors: [[UnitType.Viking, Terran, -3, -0.2], [UnitType.Battlecruiser, Terran, -2.2, 3]], times: [0.05, 0.2, 0.45, 0.85, 1, 1.15] },
 };
@@ -139,33 +160,62 @@ function step(kept: boolean): void {
     dt: STEP, gameTime: time, commands: [], viewport: {} as CameraView, playerFaction: Terran, fogEnabled: false,
     spawnUnit, spawnProducedUnit: spawnUnit, clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
   });
+  // As Game does it
+  for (const event of (simulation.events as SimulationEventQueue).drain()) {
+    if (event.type !== 'projectile' || event.attacker !== undefined || event.unitType !== UnitType.Mutalisk) continue;
+    const point = (px: number, py: number): { x: number; y: number; z: number } => ({ x: px / TILE_SIZE, y: view.terrain.field.heightAtPx(px, py) + 0.8, z: py / TILE_SIZE });
+    view.effects.bolt(point(event.fromX, event.fromY), point(event.toX, event.toY), event.unitType, event.speed / TILE_SIZE);
+  }
   keep = kept;
   view.render({ world, playerFaction: Terran, time, alpha: 1, dt: STEP, fogEnabled: false }, 16);
 }
 
 scenes.forEach((scene, line) => {
-  const place = (x: number, z: number): [number, number] => [middle.x + x * TILE_SIZE, middle.y + z * TILE_SIZE];
+  const hall = scene.base ? playerStart(map) : { col, row };
+  const at = { x: (hall.col + 0.5) * TILE_SIZE, y: (hall.row + 0.5) * TILE_SIZE };
+  const place = (x: number, z: number): [number, number] => [at.x + x * TILE_SIZE, at.y + z * TILE_SIZE];
+  if (scene.base) {
+    const side = scene.actors[0][1];
+    spawner.spawnResourceNodes();
+    if (side === Zerg) spawner.spawnZergBase(hall); else spawner.spawnTerranBase(hall);
+    view.camera.snapTo(...place(...scene.spot!));
+  }
   const cast = scene.actors.map(([kind, side, x, z]) => {
     const [px, py] = place(x, z);
-    const eid = kind < 0 ? spawner.spawnCompletedBuilding(-kind as BuildingType, side, col + Math.round(x), row + Math.round(z)) : spawner.spawnUnitAt(kind, side, px, py);
-    if (kind > 0) { posX[eid] = px; posY[eid] = py; commandMode[eid] = CommandMode.HoldPosition; }
-    atkDamage[eid] = 0;
+    const eid = kind < 0 ? spawner.spawnCompletedBuilding(-kind as BuildingType, side, hall.col + Math.round(x), hall.row + Math.round(z)) : spawner.spawnUnitAt(kind, side, px, py);
+    if (kind > 0) { posX[eid] = px; posY[eid] = py; commandMode[eid] = scene.base ? CommandMode.Idle : CommandMode.HoldPosition; }
+    if (!scene.duel) atkDamage[eid] = 0;
     energy[eid] = 100;
     return eid;
   });
   const [caster, target = 0] = cast;
   if (scene.hurt) hpCurrent[target] = hpMax[target] - scene.hurt;
-  for (let i = 0; i < 40; i++) step(false);
+  if (scene.base) spawner.sendWorkersToMine(scene.actors[0][1]);
+  else for (let i = 0; i < 40; i++) step(false);
+  if (scene.duel) {
+    for (const eid of cast.slice(1)) atkDamage[eid] = 0;
+    hpCurrent[target] = hpMax[target] = 200;
+    commandMode[caster] = CommandMode.AttackTarget;
+    targetEntity[caster] = target;
+    const before = atkLastTime[caster];
+    for (let i = 0; i < 240 && atkLastTime[caster] === before; i++) step(false);
+  }
   const start = time;
   const [x, y] = scene.spot ? place(...scene.spot) : [posX[target], posY[target]];
   const send = (way: number): void => cast.forEach((eid) => { commandMode[eid] = CommandMode.Move; sendTo(eid, posX[eid] + way * TILE_SIZE, posY[eid], map); });
+  const hidden = scene.hide ? cast.slice(0, cast.length - (scene.seen ?? 0)) : [];
+  for (const eid of hidden) { cloaked[eid] = 1; if (scene.hide === 'burrow') burrowed[eid] = 1; }
+  let ripens = scene.ripens ? 1.8 : Infinity;
+  let leaves = scene.leave ?? Infinity;
   if (scene.back) send(9);
-  else beginCast(world, caster, scene.ability, scene.spot ? 0 : target, x, y, time + STEP);
+  else if (!scene.base && !scene.hide && !scene.duel) beginCast(world, caster, scene.ability, scene.spot ? 0 : target, x, y, time + STEP);
   let broken = scene.broken ?? Infinity;
   let turned = scene.back ?? Infinity;
   scene.times.forEach((moment, i) => {
     while (time - start < moment - STEP / 2) {
       if (time - start >= broken) { broken = Infinity; breakOff(world, caster, time); }
+      if (time - start >= ripens) { ripens = Infinity; injectTimer[target] = start + scene.ripens!; larvaCount[target] = 2; }
+      if (time - start >= leaves) { leaves = Infinity; for (const eid of hidden) { commandMode[eid] = CommandMode.Move; sendTo(eid, posX[eid] + 5 * TILE_SIZE, posY[eid], map); } }
       if (time - start >= turned) { turned = Infinity; send(-9); }
       step(time + STEP - start >= moment - STEP / 2);
     }
@@ -175,7 +225,9 @@ scenes.forEach((scene, line) => {
     pen.fillStyle = '#fff';
     pen.fillText(`${i === 0 ? `${scene.title}  ` : ''}${(time - start).toFixed(2)} s`, i * width + 8, line * height + 18);
   });
+  if (scene.base) for (let eid = 1; eid < world.nextEid; eid++) { if (world.generation[eid] > 0) disposeEntity(world, eid); }
   for (const eid of cast) if (world.generation[eid] > 0) disposeEntity(world, eid);
+  if (scene.base) view.camera.snapTo(middle.x, middle.y - (0.9 / Math.sin(GAME_PITCH)) * TILE_SIZE);
   // Let the smoke clear
   for (let i = 0; i < 150; i++) step(false);
 });

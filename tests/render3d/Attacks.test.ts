@@ -47,6 +47,9 @@ describe('a shot and its damage', () => {
     expect(volleyGap(0.1, 4) * 3).toBeLessThanOrEqual(0.1001);
     expect(volleyGap(0.05, 2)).toBe(0.05);
     expect(volleyGap(0.05, 1)).toBe(0);
+    // One hand after the other, but done long before the next attack
+    const reaper = weaponLook(UnitType.Reaper, 0, false);
+    expect(volleyGap(reaper.gap!, reaper.burst!, reaper.spread)).toBeCloseTo(0.065);
   });
 });
 

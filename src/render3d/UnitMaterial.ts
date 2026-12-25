@@ -1,5 +1,5 @@
 import {
-  MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking,
+  MeshDepthMaterial, MeshStandardMaterial, NoBlending, NormalBlending, RGBADepthPacking,
   type Data3DTexture, type DataTexture, type IUniform, type Vector3, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { FACE_RANGE, GLOW_RANGE } from './kit/model';
@@ -106,6 +106,11 @@ float ditherThreshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067
 if (vFx.y > 0.0 && ditherThreshold < vFx.y) discard;
 `;
 
+/** Light goes through glass: its shadow is thin. A mere stir in the air has none. */
+const GLASS_SHADOW = /* glsl */`
+if (vFx.y < 0.0 && (vFx.y < -1.5 || ditherThreshold < -vFx.y * 0.6)) discard;
+`;
+
 const FRAGMENT_HEADER = /* glsl */`
 ${FOG_GLSL}
 uniform sampler2D uHard;
@@ -113,6 +118,7 @@ uniform sampler2D uSoft;
 uniform highp sampler3D uVolume;
 uniform vec3 uVolumeTexel;
 uniform float uTime;
+uniform float uPass;
 varying vec4 vPaint;
 varying vec4 vMat;
 varying vec4 vShape;
@@ -127,13 +133,42 @@ flat varying vec4 vFx;
 flat varying vec3 vStyle;
 `;
 
+/** Cloaked bodies: clear in the middle, bright along the contour, and a slow gleam that wanders over them. Undetected ones are a faint swell of light. */
+const GLASS_LOOK = /* glsl */`
+if (vFx.y < 0.0) {
+  float veil = -vFx.y;
+  float contour = pow(1.0 - facing, 1.7);
+  float wave = 0.5 + 0.5 * sin(dot(vWorld, vec3(2.3, 3.1, 1.7)) - uTime * 1.9);
+  float gleam = wave * wave * wave * wave;
+  if (veil < 1.5) {
+    vec3 glass = outgoingLight * 0.7 + vec3(0.2, 0.5, 0.78) * (0.05 + contour * 0.75 + gleam * 0.11);
+    outgoingLight = mix(outgoingLight, glass, veil);
+    diffuseColor.a = mix(1.0, min(1.0, 0.4 + contour * 0.55 + gleam * 0.08), veil);
+  } else {
+    float stir = 0.5 + 0.5 * sin(vWorld.x * 13.0 + sin(vWorld.z * 9.0 + uTime * 4.0) * 1.6 - uTime * 5.0);
+    outgoingLight = vec3(0.32, 0.42, 0.5) * (0.35 + stir * 0.65);
+    diffuseColor.a = (veil - 2.0) * (0.05 + contour * 0.24) * (0.4 + stir * 0.6);
+  }
+}
+`;
+
+/** What a material is for: solid bodies, or the two steps in which glass is drawn. */
+export const enum Pass { Solid = 0, GlassDepth = 1, Glass = 2 }
+
 /** One material draws every unit, building and prop; per-vertex attributes carry the surface. */
-export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar?: boolean; shading?: Shading } = {}): MeshStandardMaterial {
+export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar?: boolean; shading?: Shading; pass?: Pass } = {}): MeshStandardMaterial {
   const shading = options.shading ?? Shading.Full;
+  const pass = options.pass ?? Pass.Solid;
   const material = new MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 1 });
+  // A solid that does not blend, instead of the default, makes three.js use one and the same program for all passes: nothing to compile
+  // when the first Ghost vanishes
+  material.blending = pass === Pass.Glass ? NormalBlending : NoBlending;
+  material.transparent = pass !== Pass.Solid;
+  material.colorWrite = pass !== Pass.GlassDepth;
+  material.depthWrite = pass !== Pass.Glass;
   material.defines = { ...material.defines, SHADING: shading };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { uPass: { value: pass } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_HEADER}`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
@@ -150,6 +185,8 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
         // World position without a varying of its own
         vec3 vWorld = cameraPosition - vViewPosition * mat3(viewMatrix);
         ${FRAGMENT_CLIP}
+        // A stir in the air hides nothing behind it
+        if (uPass == 1.0 && vFx.y < -1.5) discard;
         readSurface();
         diffuseColor.rgb = vFx.w > 1.5 ? vec3(0.0) : surface.paint * (1.0 + min(vFx.w, 0.0));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(surface.rough, 0.05, 1.0);')
@@ -192,10 +229,8 @@ export function createUnitMaterial(uniforms: SharedUniforms, options: { fogOfWar
           float level = abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y);
           totalEmissiveRadiance += vTeam.rgb * smoothstep(0.12, 0.0, edge) * mix(2.2, 0.12, smoothstep(0.35, 0.85, level));
         }`);
-    if (options.fogOfWar) {
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <opaque_fragment>', 'outgoingLight *= fogOfWar(vWorld.xz);\n#include <opaque_fragment>');
-    }
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <opaque_fragment>', `${GLASS_LOOK}\n${options.fogOfWar ? 'outgoingLight *= fogOfWar(vWorld.xz);' : ''}\n#include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => `swarm-unit-${shading}${options.fogOfWar ? '-fog' : ''}`;
   return material;
@@ -213,7 +248,7 @@ export function createUnitDepthMaterial(uniforms: SharedUniforms): MeshDepthMate
       .replace('#include <begin_vertex>', 'vec3 transformed = (skinned() * vec4(position, 1.0)).xyz;\nvWorld = transformed; vFx = iFx;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nflat varying vec4 vFx;\nvarying vec3 vWorld;')
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif (vFx.w > 1.5) discard; // plans cast no shadow\n${FRAGMENT_CLIP}`);
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\nif (vFx.w > 1.5) discard; // plans cast no shadow\n${FRAGMENT_CLIP}\n${GLASS_SHADOW}`);
   };
   material.customProgramCacheKey = () => 'swarm-unit-depth';
   return material;

@@ -13,6 +13,8 @@ export class GroundLines {
   private readonly clock: IUniform<number> = { value: 0 };
   private readonly cache = new Map<number, Color>();
   private count = 0;
+  /** Of the segment in work: x and z of both ends, half the width there as a vector, and how far along the line they are. */
+  private readonly ends = new Float64Array(10);
 
   constructor(private readonly field: TerrainField) {
     const index = new Uint16Array(MAX_SEGMENTS * 6);
@@ -49,42 +51,53 @@ export class GroundLines {
     const steps = Math.max(1, Math.ceil(length / 0.8));
     const nx = (-(z1 - z0) / length) * width * 0.5;
     const nz = ((x1 - x0) / length) * width * 0.5;
+    const e = this.ends;
     for (let i = 0; i < steps; i++) {
       const a = i / steps;
       const b = (i + 1) / steps;
-      this.segment(x0 + (x1 - x0) * a, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, z0 + (z1 - z0) * b, nx, nz, nx, nz, a * length, b * length, color, alpha, dash);
+      e[0] = x0 + (x1 - x0) * a; e[1] = z0 + (z1 - z0) * a; e[2] = x0 + (x1 - x0) * b; e[3] = z0 + (z1 - z0) * b;
+      e[4] = e[6] = nx; e[5] = e[7] = nz; e[8] = a * length; e[9] = b * length;
+      this.segment(color, alpha, dash);
     }
   }
 
   /** `height` lifts the circle off the terrain to a fixed level, for flyers. */
   circle(x: number, z: number, radius: number, color: number, alpha = 0.7, width = 0.07, dash = 0, height?: number): void {
     const steps = Math.min(96, Math.max(24, Math.round(radius * 9)));
-    for (let i = 0; i < steps; i++) {
-      const a = (i / steps) * Math.PI * 2;
-      const b = ((i + 1) / steps) * Math.PI * 2;
-      const w = width * 0.5;
-      this.segment(x + Math.cos(a) * radius, z + Math.sin(a) * radius, x + Math.cos(b) * radius, z + Math.sin(b) * radius,
-        Math.cos(a) * w, Math.sin(a) * w, Math.cos(b) * w, Math.sin(b) * w, a * radius, b * radius, color, alpha, dash, height);
+    const w = width * 0.5;
+    const e = this.ends;
+    e[0] = x + radius; e[1] = z; e[4] = w; e[5] = 0; e[8] = 0;
+    for (let i = 1; i <= steps; i++) {
+      const b = (i / steps) * Math.PI * 2;
+      const c = Math.cos(b);
+      const s = Math.sin(b);
+      e[2] = x + c * radius; e[3] = z + s * radius; e[6] = c * w; e[7] = s * w; e[9] = b * radius;
+      this.segment(color, alpha, dash, height);
+      e[0] = e[2]; e[1] = e[3]; e[4] = e[6]; e[5] = e[7]; e[8] = e[9];
     }
   }
 
-  private segment(
-    x0: number, z0: number, x1: number, z1: number, nx0: number, nz0: number, nx1: number, nz1: number,
-    from: number, to: number, color: number, alpha: number, dash: number, height?: number,
-  ): void {
+  /** From and to, as they stand in `ends`: handing over so many numbers one by one would make garbage. */
+  private segment(color: number, alpha: number, dash: number, height?: number): void {
     if (this.count >= MAX_SEGMENTS) return;
-    const v = this.count++ * 4;
-    const y0 = height ?? this.field.heightAt(x0, z0) + 0.05;
-    const y1 = height ?? this.field.heightAt(x1, z1) + 0.05;
-    this.position.setXYZ(v, x0 - nx0, y0, z0 - nz0);
-    this.position.setXYZ(v + 1, x0 + nx0, y0, z0 + nz0);
-    this.position.setXYZ(v + 2, x1 - nx1, y1, z1 - nz1);
-    this.position.setXYZ(v + 3, x1 + nx1, y1, z1 + nz1);
+    const { ends } = this;
     let c = this.cache.get(color);
     if (!c) { c = new Color(color); this.cache.set(color, c); }
-    for (let k = 0; k < 4; k++) {
-      this.color.setXYZW(v + k, c.r, c.g, c.b, alpha);
-      this.along.setXYZ(v + k, k < 2 ? from : to, k % 2 === 0 ? -1 : 1, dash);
+    const position = this.position.array as Float32Array;
+    const colors = this.color.array as Float32Array;
+    const along = this.along.array as Float32Array;
+    let v = this.count++ * 4;
+    for (let end = 0; end < 2; end++) {
+      const x = ends[end * 2];
+      const z = ends[end * 2 + 1];
+      const nx = ends[4 + end * 2];
+      const nz = ends[5 + end * 2];
+      const y = height ?? this.field.heightAt(x, z) + 0.05;
+      for (let side = -1; side <= 1; side += 2, v++) {
+        position[v * 3] = x + nx * side; position[v * 3 + 1] = y; position[v * 3 + 2] = z + nz * side;
+        colors[v * 4] = c.r; colors[v * 4 + 1] = c.g; colors[v * 4 + 2] = c.b; colors[v * 4 + 3] = alpha;
+        along[v * 3] = ends[8 + end]; along[v * 3 + 1] = side; along[v * 3 + 2] = dash;
+      }
     }
   }
 

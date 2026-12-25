@@ -1,7 +1,7 @@
 import { changingForm, jammed } from './SpecialistSystem';
 import { CommandMode, TILE_SIZE } from '../constants';
 import { castTimes, TRANSIENT } from '../data/castTimes';
-import { BUILDING, castAbility, castStage, commandMode, hpCurrent, movePathIndex, posX, posY, velX, velY } from '../ecs/components';
+import { BUILDING, castAbility, castStage, commandMode, hpCurrent, movePathIndex, posX, posY, setPath, velX, velY } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { casting, CastStage } from '../ecs/casting';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
@@ -231,10 +231,9 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
     if (same && [...casts.values()].some(({ command }) => command.type === CommandType.LoadTransport && command.units?.[0] === transport)) continue;
     flying.delete(transport);
     if (!same) continue;
-    unitOrders(world).clear(transport);
-    movePathIndex[transport] = -1;
+    // It has arrived where it stands, and so what is queued behind the meeting comes next
+    setPath(transport, [[posX[transport], posY[transport]]]);
     velX[transport] = velY[transport] = 0;
-    commandMode[transport] = CommandMode.Idle;
   }
   for (const [mover, list] of waiting) {
     if (hpCurrent[mover] <= 0) { waiting.delete(mover); continue; }

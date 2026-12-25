@@ -103,6 +103,18 @@ describe('Loading', () => {
   });
 });
 
+describe('Loading with orders behind it', () => {
+  it('goes on to what was queued for the transport once the passenger is aboard', () => {
+    const marine = bench.unit(UnitType.Marine, 5, 30);
+    const medivac = bench.unit(UnitType.Medivac, 30, 30);
+    bench.run(0.5, { type: CommandType.LoadTransport, units: [medivac], data: marine }, { type: CommandType.Move, units: [medivac], wx: at(20), wy: at(50), shiftHeld: true });
+    bench.run(20);
+    expect(C.loadedInto[marine]).toBe(medivac);
+    expect(col(medivac)).toBeCloseTo(20, 0);
+    expect(C.posY[medivac] / TILE_SIZE - 0.5).toBeCloseTo(50, 0);
+  });
+});
+
 describe('Stim Pack', () => {
   it('costs health every time, with a moment between two', () => {
     const marine = bench.unit(UnitType.Marine, 20, 30);

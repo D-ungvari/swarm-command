@@ -224,9 +224,9 @@ export class Model {
         const ca = Math.cos(yaw); const sa = Math.sin(yaw);
         const cb = Math.cos(pitch); const sb = Math.sin(pitch);
         const cr = Math.cos(roll); const sr = Math.sin(roll);
-        p0 = (ca * cr + sa * sb * sr) * scale; p1 = (-ca * sr + sa * sb * cr) * scale; p2 = sa * cb * scale; px = x;
-        p3 = cb * sr * scale; p4 = cb * cr * scale; p5 = -sb * scale; py = y;
-        p6 = (-sa * cr + ca * sb * sr) * scale; p7 = (sa * sr + ca * sb * cr) * scale; p8 = ca * cb * scale; pz = z;
+        p0 = (ca * cr + sa * sb * sr) * scale; p1 = (-ca * sr + sa * sb * cr) * scale; p2 = sa * cb * scale; px = +x; // the plus keeps V8 from boxing these for every part
+        p3 = cb * sr * scale; p4 = cb * cr * scale; p5 = -sb * scale; py = +y;
+        p6 = (-sa * cr + ca * sb * sr) * scale; p7 = (sa * sr + ca * sb * cr) * scale; p8 = ca * cb * scale; pz = +z;
       }
       const o = i * 12;
       g[o] = p0 * a + p1 * d + p2 * h; g[o + 1] = p0 * b + p1 * e + p2 * k; g[o + 2] = p0 * c + p1 * f + p2 * l;

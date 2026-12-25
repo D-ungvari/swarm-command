@@ -152,6 +152,20 @@ describe('ways past things that do not move', () => {
     expect(map.walkable[tileOf(hellion)]).toBe(1);
   });
 
+  it('does not walk into the rock out of an inner corner that friends have pushed it into', () => {
+    // As Hellion #291 in match 0:21 at 12:13: blocked to the side and ahead, so there is nothing to slide along
+    for (let row = 18; row <= 26; row++) for (let col = 20; col <= 30; col++) if (col > 20 || row > 20) map.walkable[row * SIZE + col] = 0;
+    const hellion = unit(UnitType.Hellion, 20, 20);
+    const [goalX, goalY] = [at(34), at(29)];
+    issuePathCommand(world, [hellion], goalX, goalY, map, CommandMode.Move);
+    // The way it was on before it was pushed off
+    setPath(hellion, [[goalX, goalY]]);
+    let inside = 0;
+    run(9, () => { if (map.walkable[tileOf(hellion)] !== 1) inside++; });
+    expect(inside).toBe(0);
+    expect(Math.hypot(posX[hellion] - goalX, posY[hellion] - goalY)).toBeLessThan(TILE_SIZE);
+  });
+
   it('never lets a rounding error push anybody into a wall', () => {
     for (let row = 0; row < SIZE; row++) map.walkable[row * SIZE + 20] = 0;
     const edge = 20 * TILE_SIZE;

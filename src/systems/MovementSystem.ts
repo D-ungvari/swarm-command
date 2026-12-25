@@ -379,6 +379,8 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     if (map && isAir[eid] === 0 && commandMode[eid] !== CommandMode.Build && !isGathering(world, eid) && !enterable(map, posX[eid] + stepX, posY[eid] + stepY) && enterable(map, posX[eid], posY[eid])) {
       if (enterable(map, posX[eid], posY[eid] + stepY) && Math.abs(stepY) > 0.05) stepX = 0;
       else if (enterable(map, posX[eid] + stepX, posY[eid]) && Math.abs(stepX) > 0.05) stepY = 0;
+      // In an inner corner there is nothing to slide along: it stands until it has found another way
+      else stepX = stepY = 0;
       if ((tick + eid) % 8 === 0) aroundTheCorner(eid, map);
     }
     posX[eid] += stepX;

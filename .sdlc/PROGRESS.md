@@ -327,3 +327,5 @@ An order to four or more units works out once how far every tile is from the goa
 - 99 % of all ticks in ms, before and after in turn on a busy machine: dug-in tanks 19.0 and 5.6, mech 3.5 and 3.1, flyers the same, bio 2.5 and 3.3 (short walks, where a field gains nothing, and a battle that goes another way). The first orders of a match still take up to 27: cold code, for the warm-up.
 - `Simulation` starts the counters of movement and queued orders anew: a second match in the same process did not play like the first.
 - A line of sight between two tiles asks only the grid, with the same answers.
+
+- Units no longer walk through a cliff: pushed into an inner corner, blocked to the side and ahead, they had nothing to slide along and stepped into the rock (a Hellion in match 0:21 for four seconds). They now stand until they have another way, half a second at most.

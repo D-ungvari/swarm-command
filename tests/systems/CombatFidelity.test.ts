@@ -264,3 +264,15 @@ describe('Shooting needs sight', () => {
     expect(C.hpCurrent[above]).toBeLessThan(1000);
   });
 });
+
+describe('KD8 Charge', () => {
+  it('throws ground units away from where it goes off, but not heavy ones', () => {
+    const reaper = bench.unit(UnitType.Reaper, 20, 30);
+    const roach = dummy(UnitType.Roach, 26, 30, Faction.Zerg);
+    const ultra = dummy(UnitType.Ultralisk, 24, 31, Faction.Zerg);
+    C.atkDamage[reaper] = 0;
+    bench.run(3.5, { type: CommandType.KD8Charge, units: [reaper], wx: at(25), wy: at(30) });
+    expect(col(roach)).toBeCloseTo(28, 0);
+    expect(col(ultra)).toBeCloseTo(24, 0);
+  });
+});

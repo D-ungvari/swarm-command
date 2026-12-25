@@ -8,7 +8,7 @@ import {
 import { ABDUCT_PULL, BILE_FLIGHT, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../data/castTimes';
 import {
   abilityReadyAt, armorClass, armorShredEnd, cargoCount, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, burrowed, castAbility, castLength,
-  castStage, castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy,
+  BUILDING, UNIT_TYPE, morphTarget, castStage, castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy,
   empRevealEnd, transfuseEnd, faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
   jumpTargetX, jumpTargetY, kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime,
   neuralTarget, parasiticBombCasterFaction, parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth,
@@ -295,7 +295,7 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
       return;
     case CommandType.KD8Charge:
-      eachInArea(world, KD8_AREA, owner, x, y, undefined, (eid) => { hurt(eid, KD8_DAMAGE, gameTime); answer(world, eid, caster, map, gameTime); });
+      eachInArea(world, KD8_AREA, owner, x, y, undefined, (eid) => { hurt(eid, KD8_DAMAGE, gameTime); answer(world, eid, caster, map, gameTime); if (map) knockBack(world, eid, x, y, caster, gameTime, map); });
       if (caster > 0) kd8LandTime[caster] = kd8LandX[caster] = kd8LandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'hit-small', x, y });
       events?.emit({ type: 'camera-shake', amount: 3 }); // KD8 Charge — light shake
@@ -327,9 +327,10 @@ const FUNGAL_TIME = 3;
 const FUNGAL_SLOW = 0.75;
 const BILE_DAMAGE = 60;
 
-// ── Abduct ──
+// ── Abduct and knockback ──
 
-interface Pull { readonly prey: EntityRef; readonly fromX: number; readonly fromY: number; readonly toX: number; readonly toY: number }
+/** A unit thrown somewhere: it sets off after `delay` and takes `flight`, both in seconds, and is there at `draggedUntil`. */
+interface Pull { readonly prey: EntityRef; readonly fromX: number; readonly fromY: number; readonly toX: number; readonly toY: number; readonly delay: number; readonly flight: number }
 const pullsByWorld = new WeakMap<World, Pull[]>();
 
 /** The tongue has its prey: orders forgotten, dug out, helpless, and off to where the Viper stands now, even if that dies on the way. */
@@ -344,21 +345,64 @@ function catchPrey(world: World, viper: number, prey: number, gameTime: number):
   const short = isAir[prey] === 1 ? Math.min(way, TILE_SIZE * 1.5) / way : 0;
   const pulls = pullsByWorld.get(world) ?? [];
   pullsByWorld.set(world, pulls);
-  pulls.push({ prey: ref, fromX: posX[prey], fromY: posY[prey], toX: posX[viper] + (posX[prey] - posX[viper]) * short, toY: posY[viper] + (posY[prey] - posY[viper]) * short });
+  // Whatever else was carrying it lets go
+  for (let i = pulls.length - 1; i >= 0; i--) if (resolveEntityRef(world, pulls[i].prey) === prey) pulls.splice(i, 1);
+  pulls.push({
+    prey: ref, fromX: posX[prey], fromY: posY[prey], toX: posX[viper] + (posX[prey] - posX[viper]) * short, toY: posY[viper] + (posY[prey] - posY[viper]) * short,
+    delay: faster(ABDUCT_PULL.delay), flight: faster(ABDUCT_PULL.flight),
+  });
   draggedSince[prey] = gameTime;
   draggedUntil[prey] = gameTime + faster(ABDUCT_PULL.delay + ABDUCT_PULL.flight);
   draggedBy[prey] = viper;
+}
+
+/** Where a KD8 Charge throws to, in tiles from its middle (ReaperKD8Knockback), and how long the victim is helpless, in normal seconds. */
+const KNOCKBACK_TO = 3;
+const KNOCKBACK_TIME = 1.0625;
+/** Ultralisks and Thors are too heavy to be thrown. */
+const HEAVY: ReadonlySet<number> = new Set([UnitType.Ultralisk, UnitType.Thor]);
+
+/** Throw a ground unit away from a blast, as far as there is ground on its own level to land on. */
+function knockBack(world: World, eid: number, x: number, y: number, from: number, gameTime: number, map: MapData): void {
+  if (hpCurrent[eid] <= 0 || isAir[eid] === 1 || burrowed[eid] === 1 || HEAVY.has(unitType[eid]) || morphTarget[eid] > 0 || draggedUntil[eid] > gameTime
+    || hasComponents(world, eid, BUILDING) || !hasComponents(world, eid, UNIT_TYPE)) return;
+  const ref = entityRef(world, eid);
+  if (!ref) return;
+  // Right on top of it, it goes away from whoever threw
+  let dx = posX[eid] - x;
+  let dy = posY[eid] - y;
+  if (Math.hypot(dx, dy) < 1) { dx = x - posX[from]; dy = y - posY[from]; }
+  const length = Math.hypot(dx, dy) || 1;
+  const way = KNOCKBACK_TO * TILE_SIZE - Math.min(KNOCKBACK_TO * TILE_SIZE, Math.hypot(posX[eid] - x, posY[eid] - y));
+  const level = (px: number, py: number): number => { const t = worldToTile(px, py); return map.elevation[t.row * map.cols + t.col]; };
+  const open = (px: number, py: number): boolean => { const t = worldToTile(px, py); return t.col >= 0 && t.row >= 0 && t.col < map.cols && t.row < map.rows && map.walkable[t.row * map.cols + t.col] === 1; };
+  const home = level(posX[eid], posY[eid]);
+  let toX = posX[eid];
+  let toY = posY[eid];
+  for (let gone = TILE_SIZE / 4; gone <= way; gone += TILE_SIZE / 4) {
+    const px = posX[eid] + (dx / length) * gone;
+    const py = posY[eid] + (dy / length) * gone;
+    if (!open(px, py) || level(px, py) !== home) break;
+    toX = px;
+    toY = py;
+  }
+  breakOff(world, eid, gameTime);
+  const pulls = pullsByWorld.get(world) ?? [];
+  pullsByWorld.set(world, pulls);
+  pulls.push({ prey: ref, fromX: posX[eid], fromY: posY[eid], toX, toY, delay: 0, flight: faster(KNOCKBACK_TIME) });
+  draggedSince[eid] = gameTime;
+  draggedUntil[eid] = gameTime + faster(KNOCKBACK_TIME);
 }
 
 function processPulls(world: World, dt: number, gameTime: number, map?: MapData): void {
   const pulls = pullsByWorld.get(world);
   if (!pulls) return;
   for (let i = pulls.length - 1; i >= 0; i--) {
-    const { prey, fromX, fromY, toX, toY } = pulls[i];
+    const { prey, fromX, fromY, toX, toY, delay, flight } = pulls[i];
     const eid = resolveEntityRef(world, prey) ?? 0;
     if (eid === 0 || hpCurrent[eid] <= 0) { pulls.splice(i, 1); continue; }
     const done = gameTime + dt / 2 >= draggedUntil[eid];
-    const u = done ? 1 : Math.max(0, (gameTime - draggedSince[eid] - faster(ABDUCT_PULL.delay)) / faster(ABDUCT_PULL.flight));
+    const u = done ? 1 : Math.max(0, (gameTime - draggedSince[eid] - delay) / flight);
     posX[eid] = fromX + (toX - fromX) * u;
     posY[eid] = fromY + (toY - fromY) * u;
     velX[eid] = velY[eid] = 0;

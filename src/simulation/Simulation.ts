@@ -18,8 +18,9 @@ import { productionSystem } from '../systems/ProductionSystem';
 import { transformSystem } from '../systems/Transform';
 import { upgradeSystem } from '../systems/UpgradeSystem';
 import { mobileStructureSystem } from '../systems/MobileStructures';
-import { movementSystem } from '../systems/MovementSystem';
-import { queuedOrderSystem } from '../systems/QueuedOrders';
+import { movementSystem, restartMovement } from '../systems/MovementSystem';
+import { betterWays } from '../map/Routes';
+import { queuedOrderSystem, restartQueuedOrders } from '../systems/QueuedOrders';
 import { rallySystem } from '../systems/Rally';
 import { fogSystem } from '../systems/FogSystem';
 import { detectionSystem } from '../systems/DetectionSystem';
@@ -91,6 +92,8 @@ export class Simulation {
     configureUnitOrders(context.world, orderCapacity);
     this.events = context.events ?? new SimulationEventQueue();
     this.commandGateway = new CommandGateway(context.world);
+    restartMovement();
+    restartQueuedOrders();
     Simulation.activeSession = this;
   }
 
@@ -139,6 +142,7 @@ export class Simulation {
     rallySystem(world);
     queuedOrderSystem(world, map, gameTime);
     unloadSystem(world, map, gameTime);
+    betterWays(map);
     lap?.('build');
     movementSystem(world, dt, map, gameTime);
     lap?.('movement');

@@ -21,6 +21,7 @@ const FOLLOW_TICKS = 12;
 const FOLLOW_GAP = 0.5 * TILE_SIZE;
 
 let tick = 0;
+export function restartQueuedOrders(): void { tick = 0; }
 
 /** Whether an SCV or MULE can mend this: damaged, finished and a machine or structure. Its own Repair wants "Mechanical" and no site under construction. */
 export function repairable(world: World, eid: number, side: number): boolean {

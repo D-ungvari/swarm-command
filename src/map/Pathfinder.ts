@@ -238,6 +238,28 @@ export function hasLineOfSight(c0: number, r0: number, c1: number, r1: number, m
   const sr = r1 > r0 ? 1 : -1;
   let error = dc - dr;
   let steps = 1 + dc + dr;
+  const { cols, rows, walkable } = map;
+  if (!cliffJump && c0 >= 0 && r0 >= 0 && c0 < cols && r0 < rows && c1 >= 0 && r1 >= 0 && c1 < cols && r1 < rows) {
+    // Between two tiles of the map a line never leaves it, so that nothing has to be asked but the grid
+    const end = r1 * cols + c1, down = sr * cols;
+    for (let tile = r0 * cols + c0; steps-- > 0;) {
+      if (walkable[tile] !== 1) return false;
+      if (error > 0) {
+        tile += sc;
+        error -= dr * 2;
+      } else if (error < 0) {
+        tile += down;
+        error += dc * 2;
+      } else {
+        if (tile === end) return true;
+        if (walkable[tile + sc] !== 1 || walkable[tile + down] !== 1) return false;
+        tile += sc + down;
+        error += (dc - dr) * 2;
+        steps--;
+      }
+    }
+    return true;
+  }
   while (steps-- > 0) {
     if (!isOpen(map, col, row, cliffJump)) return false;
     if (error > 0) {

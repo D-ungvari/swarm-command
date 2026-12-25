@@ -50,6 +50,18 @@ const crowdTime = new Float32Array(MAX_ENTITIES);
 const bumpX = new Float32Array(MAX_ENTITIES);
 const bumpY = new Float32Array(MAX_ENTITIES);
 
+/** What units are doing goes by a count of ticks: every match begins it anew, or the same numbers would not play the same match twice. */
+export function restartMovement(): void {
+  tick = 0;
+  restX.fill(-1e6);
+  restY.fill(-1e6);
+  crowdedAt.fill(-1);
+  jostledAt.fill(-1);
+  jostleTime.fill(0);
+  crowdTime.fill(0);
+  closing.fill(0);
+}
+
 function isGathering(world: World, eid: number): boolean {
   if (!hasComponents(world, eid, WORKER)) return false;
   const state = workerState[eid];

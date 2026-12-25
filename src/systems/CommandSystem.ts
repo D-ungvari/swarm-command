@@ -30,6 +30,7 @@ import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { riseFrom, sinkInto, siteCentre } from '../map/Footprint';
 import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from '../map/MapData';
+import { sendTogether } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
   UpgradeType, NEXT_FORMS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
@@ -1217,12 +1218,9 @@ export function issuePathCommand(
     }
   }
 
-  for (let i = 0; i < units.length; i++) {
-    const eid = units[i];
-
-    if (siegeMode[eid] === SiegeMode.Sieged || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking || rooted(eid)) {
-      continue;
-    }
+  let accepted = true;
+  const send = (eid: number): void => {
+    if (!accepted || siegeMode[eid] === SiegeMode.Sieged || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking || rooted(eid)) return;
 
     // Compact formation: units converge toward destination in a tight cluster
     // Use relative positions but compress aggressively so group arrives together
@@ -1243,7 +1241,7 @@ export function issuePathCommand(
     const destY = formationTargetY + offsetY;
     const kind = mode === CommandMode.AttackMove ? 'AttackMove' : mode === CommandMode.Patrol ? 'Patrol' : 'Move';
     const queued = issueSemanticOrder(world, eid, kind, destX, destY, shiftQueue);
-    if (!queued.accepted) return false;
+    if (!queued.accepted) { accepted = false; return; }
     if (queued.activated) {
       if (!preserveBuilderLink) {
         cancelWorkerActivity(world, eid);
@@ -1252,6 +1250,11 @@ export function issuePathCommand(
       }
       activateUnitOrder(world, eid, map, destX, destY);
     }
-  }
-  return true;
+  };
+  if (units.length < SHARED_FROM) units.forEach(send);
+  else sendTogether(map, mainEndTile.row * map.cols + mainEndTile.col, () => { units.forEach(send); });
+  return accepted;
 }
+
+/** From this many units on, one search for all of them is cheaper than one for each. */
+const SHARED_FROM = 4;

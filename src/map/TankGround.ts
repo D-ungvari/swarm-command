@@ -27,6 +27,10 @@ interface Closure { map: MapData | null; radius: number; tanks: number[]; x: num
 const closures: Closure[] = Array.from({ length: 8 }, () => ({ map: null, radius: 0, tanks: [], x: [], y: [], tiles: [] }));
 let oldest = 0;
 let busy = false;
+let inside = false;
+
+/** Whether the unit whose ground was closed last stands on some of it: its own tile stayed open, so nobody else sees the same grid. */
+export const standsInside = (): boolean => inside;
 
 /** The one that fits this unit and these tanks where they stand now. */
 function closureFor(eid: number, map: MapData, tanks: readonly number[]): Closure {
@@ -76,10 +80,12 @@ export function closeAlong(eid: number, map: MapData, x0: number, y0: number, x1
 
 function close(eid: number, map: MapData, tanks: readonly number[]): boolean {
   const own = Math.floor(posY[eid] / TILE_SIZE) * map.cols + Math.floor(posX[eid] / TILE_SIZE);
+  inside = false;
   // A tank that has dug in itself is not in its own way, which makes its ground different from everybody else's
   if (tanks.includes(eid)) { tanks = tanks.filter((tank) => tank !== eid); if (tanks.length === 0) return false; }
   for (const tile of closureFor(eid, map, tanks).tiles) {
-    if (map.walkable[tile] !== 1 || tile === own) continue;
+    if (map.walkable[tile] !== 1) continue;
+    if (tile === own) { inside = true; continue; }
     shut.push(tile);
     map.walkable[tile] = 0;
   }

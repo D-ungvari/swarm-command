@@ -7,6 +7,7 @@ import { transformPoint } from '../../src/render3d/kit/model';
 import { ghost } from '../../src/render3d/models/terran/ghost';
 import { marauder } from '../../src/render3d/models/terran/marauder';
 import { marine } from '../../src/render3d/models/terran/marine';
+import { reaper } from '../../src/render3d/models/terran/reaper';
 import { measureGait } from '../../src/render3d/viewer/measure';
 import { factsOf, stateAt } from '../../src/render3d/viewer/poses';
 
@@ -32,6 +33,40 @@ describe('Terran infantry', { timeout: 60_000 }, () => {
       expect(foot.slide).toBeLessThan(0.04);
       expect(foot.stance).toBeGreaterThan(stance);
       expect(foot.floor).toBeGreaterThan(-0.01);
+    }
+  });
+
+  it.each([[UnitType.Marine, marine], [UnitType.Marauder, marauder], [UnitType.Ghost, ghost], [UnitType.Reaper, reaper]] as const)('unit %i keeps its planted boot still when it turns on the spot', (type, make) => {
+    const model = make();
+    const facts = factsOf('unit', String(type));
+    const rate = 3;
+    const dt = 1 / 120;
+    for (const side of [1, -1]) {
+      for (const part of ['footL', 'footR']) {
+        const { pivot } = model.parts[model.partIndex.get(part)!];
+        // The middle of the sole and a point beside it: together they show a boot that is dragged and one that is twisted
+        const spots = [[pivot[0], 0, pivot[2] + 0.05], [pivot[0], 0, pivot[2] + 0.15]] as const;
+        let slid = 0;
+        let turned = 0;
+        let before: Vector3[] | null = null;
+        for (let t = 0; t < 4; t += dt) {
+          const state = stateAt('idle', 3, facts);
+          state.turn = rate * side;
+          state.stride = t * rate * model.meta.radius * 0.6;
+          const out = new Float32Array(model.partCount * 12);
+          model.write(out, 0, state, 0, 0, 0, t * rate * side, 0, 0, 1);
+          const now = spots.map((at) => transformPoint(out, model.partIndex.get(part)! * 12, [...at], new Vector3()));
+          if (before && [...now, ...before].every((p) => Math.abs(p.y) < 0.012)) {
+            for (const [i, p] of now.entries()) {
+              slid += Math.hypot(p.x - before[i].x, p.z - before[i].z);
+              turned += Math.hypot(p.x, p.z) * rate * dt;
+            }
+          }
+          before = now;
+        }
+        expect(turned).toBeGreaterThan(0.1);
+        expect(slid / turned).toBeLessThan(0.05);
+      }
     }
   });
 

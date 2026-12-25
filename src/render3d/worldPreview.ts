@@ -1,6 +1,6 @@
-import { Faction, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../constants';
+import { Faction, setActivePlayerFaction, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { UNIT_DEFS } from '../data/units';
-import { cloaked, isAir, zoneState } from '../ecs/components';
+import { cloaked, isAir, siegeMode, zoneState } from '../ecs/components';
 import { createWorld } from '../ecs/world';
 import { generateMap, playerStart, type MapType } from '../map/MapData';
 import { Spawner } from '../simulation/Spawner';
@@ -15,7 +15,7 @@ import { WorldView } from './WorldView';
  *           default 2.1) and, underneath, as at the start of a match
  *   swap    1 = in the other side's colour
  *   cloak   1 = Ghosts and Banshees are cloaked, as their owner sees them
- *   form    1 = Liberators stand over a zone and Vikings on the ground; 2 = in every second place of the line
+ *   form    1 = Liberators stand over a zone, Vikings on the ground and Siege Tanks dug in; 2 = in every second place of the line
  *   bench   number of frames to draw and time; the result is in the page title
  */
 const params = new URLSearchParams(location.search);
@@ -50,6 +50,7 @@ if (units.length > 0) {
       if (params.get('cloak') === '1' && (type === UnitType.Ghost || type === UnitType.Banshee)) cloaked[eid] = 1;
       if (second && type === UnitType.Liberator) zoneState[eid] = 2;
       if (landed) isAir[eid] = 0;
+      if (second && type === UnitType.SiegeTank) siegeMode[eid] = SiegeMode.Sieged;
       x += rooms[i];
     });
   }
@@ -68,7 +69,7 @@ function draw(width: number, height: number, zoom: number, frames: number): void
   view.camera.update(1);
   for (let i = 0; i < frames; i++) {
     // The first step is a long one, so that a second form is complete
-    const dt = i === 0 && form > 0 ? 1 : 1 / 60;
+    const dt = i === 0 && form > 0 ? 2.7 : 1 / 60;
     clock += dt;
     view.render({ world, playerFaction: Faction.Terran, time: clock, alpha: 1, dt, fogEnabled: params.get('fog') === '1' }, 1000);
   }

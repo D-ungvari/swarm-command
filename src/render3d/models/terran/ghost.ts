@@ -2,7 +2,7 @@ import {
   block, clamp01, cylinder, horn, lerp, ModelBuilder, S, smooth, TAU, tint, type AnimState, type Model, type PartPose, type Placement, type Surface, type Vec3,
 } from '../../kit';
 import { Detail } from '../../kit/surfaces';
-import { Leg, tread, type Gait, type Stance } from './footwork';
+import { Leg, tread, turnEdge, type Gait, type Stance } from './footwork';
 import { armSolver, barrel, beam, bolts, DARK, distance, fuse, HALF_PI, hull, MECH, rod, solid, turned, wrap } from './parts';
 import { bellows, boot, canister, chance, chip, fist, goggle, hold, onLimb, pulse, shell, tube, type ShellRing, type TubeRing } from './suitKit';
 
@@ -44,7 +44,9 @@ const TOE = 0.108;
 const mirror = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
 const legL = new Leg('L', PELVIS, HIP, KNEE, ANKLE, HEEL, TOE, SPLAY);
 const legR = new Leg('R', PELVIS, mirror(HIP), mirror(KNEE), mirror(ANKLE), HEEL, TOE, -SPLAY);
-const stance: Stance = { walk: 0, pivot: 0, edge: 0.375 };
+/** Size the renderer goes by, also for the steps of a turn. */
+const RADIUS = 0.34;
+const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
 
 /**
  * Hooded sniper: a pointed hood with two lit lenses, a short mantle and a split cape in the owner's colour, narrow as a blade, and a
@@ -74,7 +76,7 @@ export function ghost(): Model {
   const armL = armSolver('armL', 'foreL', SHOULDER, ELBOW, WRIST);
   const armR = armSolver('armR', 'foreR', mirror(SHOULDER), mirror(ELBOW), mirror(WRIST));
 
-  return b.build({ height: 1.08, radius: 0.34, muzzles: [{ part: 'rifle', at: [BORE[0], BORE[1] + 0.003, BORE[2] + 0.996 * LONG] }] }, (p, s) => {
+  return b.build({ height: 1.08, radius: RADIUS, muzzles: [{ part: 'rifle', at: [BORE[0], BORE[1] + 0.003, BORE[2] + 0.996 * LONG] }] }, (p, s) => {
     const run = smooth(s.move / 0.35);
     const still = 1 - run;
     // Steady aim: down on one knee, rifle up, whether or not it has begun to fire

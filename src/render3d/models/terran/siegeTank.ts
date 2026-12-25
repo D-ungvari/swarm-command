@@ -8,6 +8,9 @@ import { buildTrack, declareTrack, runTrack, trackLayout, type TrackSpec } from 
 type Point = readonly [number, number];
 
 const GUN_Y = 0.757;
+const BARREL_X = 0.082;
+const BARREL_Y = 0.764;
+const MOUTH = 1.2;
 const POD_X = 0.53;
 const FRONT = { front: { z: 0.64, links: 12 }, back: { z: 0.3, links: 10 } };
 const REAR = { front: { z: -0.3, links: 10 }, back: { z: -0.64, links: 11 } };
@@ -22,6 +25,11 @@ const RUN = PODS.map(([n, side, end]) => ({
   pod: `pod${n}`, side, end, layout: end > 0 ? LAYOUT_F : LAYOUT_B, names: [`t${n}Top`, `t${n}Front`, `t${n}Back`] as const,
 }));
 
+/** Slate plating, so that the team panels and the pale guns stand out. */
+const SLATE = tint(S.hull, 0x515a64, { metal: 0.4, rough: 0.5 });
+const SKIRT = tint(MECH, 0x4a525b);
+const TRIM = tint(S.hull, 0x79828b, { metal: 0.45 });
+const GUN = tint(S.hull, 0xc9cbc6, { metal: 0.3, rough: 0.42, wear: 0.35 });
 const COIL = tint(S.lightBlue, 0x2f94ff, { glow: 1.5 });
 const EMBER = tint(S.lightWarm, 0xff7a2a, { glow: 1.1 });
 
@@ -60,7 +68,7 @@ function lay(a: Point, b: Point, x = 0, along = 0.5, lift = 0): Placement {
 /** Hip, knee and ankle of the left bracing leg as [x, y], and the links between them. */
 const HIP: Point = [0.36, 0.5];
 const KNEE: Point = [0.74, 0.515];
-const ANKLE: Point = [0.835, 0.13];
+const ANKLE: Point = [0.935, 0.13];
 const ARM = Math.hypot(KNEE[0] - HIP[0], KNEE[1] - HIP[1]);
 const SHIN = Math.hypot(ANKLE[0] - KNEE[0], ANKLE[1] - KNEE[1]);
 const ARM_REST = Math.atan2(KNEE[1] - HIP[1], KNEE[0] - HIP[0]);
@@ -98,24 +106,24 @@ function buildPod(b: ModelBuilder, n: string, side: number, end: number): void {
   const skirt: Point[] = front
     ? [[0.14, 0.14], [0.22, 0.06], [0.68, 0.06], [0.8, 0.12], [0.85, 0.24], [0.81, 0.36], [0.7, 0.44], [0.28, 0.42], [0.15, 0.33]]
     : [[-0.82, 0.13], [-0.72, 0.06], [-0.24, 0.06], [-0.14, 0.14], [-0.13, 0.3], [-0.22, 0.38], [-0.68, 0.42], [-0.8, 0.35]];
-  b.add(pod, hull(skirt, 0.055, { bevel: 0.014 }), MECH, { at: [outer, 0, 0] });
-  b.add(pod, hull(skirt, 0.045, { bevel: 0.01 }), MECH, { at: [inner, 0, 0] });
+  b.add(pod, hull(skirt, 0.055, { bevel: 0.014 }), SKIRT, { at: [outer, 0, 0] });
+  b.add(pod, hull(skirt, 0.045, { bevel: 0.01 }), SKIRT, { at: [inner, 0, 0] });
   const raised: Point[] = front
     ? [[0.33, 0.1], [0.66, 0.1], [0.76, 0.15], [0.795, 0.24], [0.76, 0.33], [0.52, 0.33], [0.46, 0.27], [0.33, 0.27]]
     : [[-0.76, 0.16], [-0.68, 0.1], [-0.28, 0.1], [-0.19, 0.16], [-0.19, 0.27], [-0.27, 0.33], [-0.64, 0.35], [-0.75, 0.3]];
-  b.add(pod, hull(raised, 0.03, { bevel: 0.009 }), PALE, { at: [outer + 0.032 * side, 0, 0] });
+  b.add(pod, hull(raised, 0.03, { bevel: 0.009 }), TRIM, { at: [outer + 0.032 * side, 0, 0] });
   const face = outer + 0.049 * side;
   const flat: Vec3 = [0, 0, -HALF_PI * side];
   // Service hatch, slots and bolts on the skirt
   const hz = front ? 0.63 : -0.36;
   b.add(pod, fuse([0, 1, 2, 3].map((i) => [chip(0.012, 0.014, 0.1), { at: [0, i * 0.03, 0] }])), S.frame, { at: [face - 0.002 * side, front ? 0.17 : 0.16, hz] });
-  b.add(pod, block(0.014, 0.1, 0.13, { bevel: 0.005 }), S.hull, { at: [face, front ? 0.185 : 0.21, front ? 0.42 : -0.58] });
+  b.add(pod, block(0.014, 0.1, 0.13, { bevel: 0.005 }), SLATE, { at: [face, front ? 0.185 : 0.21, front ? 0.42 : -0.58] });
   b.add(pod, chip(0.014, 0.018, 0.06), DARK, { at: [face + 0.008 * side, front ? 0.185 : 0.24, front ? 0.42 : -0.58] });
   const studs: Point[] = front ? [[0.36, 0.125], [0.64, 0.125], [0.745, 0.295], [0.56, 0.305]] : [[-0.66, 0.125], [-0.3, 0.125], [-0.22, 0.25], [-0.3, 0.305], [-0.62, 0.32]];
   b.add(pod, bolts(studs.map(([z, y]) => [-y * side, 0, z] as Vec3), 0.013), DARK, { at: [face - 0.002 * side, 0, 0], rot: flat });
   const boss: Vec3 = front ? [outer + 0.03 * side, 0.36, 0.25] : [outer + 0.03 * side, 0.4, -0.3];
   if (front) {
-    b.add(pod, cylinder(0.085, 0.1, 0.05, 8, 0.012), S.hull, { at: boss, rot: flat });
+    b.add(pod, cylinder(0.085, 0.1, 0.05, 8, 0.012), SLATE, { at: boss, rot: flat });
     b.add(pod, cylinder(0.05, 0.05, 0.065, 8, 0.01), DARK, { at: boss, rot: flat });
   }
   // Grab rail and stowage straps on the cheek
@@ -135,24 +143,24 @@ function buildPod(b: ModelBuilder, n: string, side: number, end: number): void {
   const cover: Point[] = front
     ? [[0.905, 0.385], [0.955, 0.37], [0.962, 0.415], [0.895, 0.505], [0.7, 0.61], [0.24, 0.61], [0.08, 0.54], [0.03, 0.41], [0.09, 0.41], [0.13, 0.48], [0.26, 0.545], [0.7, 0.545], [0.83, 0.475]]
     : [[-0.88, 0.37], [-0.825, 0.445], [-0.67, 0.51], [-0.37, 0.485], [-0.33, 0.52], [-0.4, 0.57], [-0.7, 0.575], [-0.87, 0.49], [-0.935, 0.4], [-0.93, 0.355]];
-  b.add(pod, hull(cover, 0.345, { bevel: 0.013 }), S.hull, { at: [x + 0.005 * side, 0, 0] });
+  b.add(pod, hull(cover, 0.345, { bevel: 0.013 }), SLATE, { at: [x + 0.005 * side, 0, 0] });
   const flash: Point[] = front
-    ? [[0.36, 0.6], [0.7, 0.6], [0.888, 0.497], [0.93, 0.44], [0.945, 0.45], [0.9, 0.517], [0.709, 0.627], [0.36, 0.627]]
-    : [[-0.44, 0.56], [-0.44, 0.59], [-0.708, 0.594], [-0.88, 0.502], [-0.925, 0.436], [-0.91, 0.43], [-0.86, 0.48], [-0.7, 0.56]];
-  b.add(pod, hull(flash, 0.235, { bevel: 0.007 }), S.armor, { at: [x + 0.005 * side, 0, 0] });
+    ? [[0.17, 0.585], [0.25, 0.6], [0.7, 0.6], [0.888, 0.497], [0.93, 0.44], [0.945, 0.45], [0.9, 0.517], [0.709, 0.627], [0.24, 0.627], [0.16, 0.6]]
+    : [[-0.385, 0.55], [-0.405, 0.588], [-0.708, 0.594], [-0.88, 0.502], [-0.925, 0.436], [-0.91, 0.43], [-0.86, 0.48], [-0.7, 0.56]];
+  b.add(pod, hull(flash, 0.31, { bevel: 0.009 }), S.armor, { at: [x + 0.005 * side, 0, 0] });
   // Cheek that ties the fender to the skirt
   const cheek: Point[] = front
     ? [[0.05, 0.4], [0.2, 0.34], [0.56, 0.36], [0.66, 0.43], [0.84, 0.485], [0.7, 0.575], [0.24, 0.58], [0.09, 0.52]]
     : [[-0.88, 0.39], [-0.78, 0.36], [-0.66, 0.42], [-0.4, 0.44], [-0.38, 0.53], [-0.7, 0.545], [-0.85, 0.45]];
-  b.add(pod, hull(cheek, 0.04, { bevel: 0.012 }), S.hull, { at: [outer + 0.022 * side, 0, 0] });
+  b.add(pod, hull(cheek, 0.04, { bevel: 0.012 }), SLATE, { at: [outer + 0.022 * side, 0, 0] });
   if (front) {
     const a: Point = [0.7, 0.627];
     const c: Point = [0.9, 0.517];
     b.add(pod, fuse([-0.045, -0.015, 0.015, 0.045].map((dx) => [chip(0.016, 0.016, 0.075), lay([0.36, 0.627], a, dx, 0.2, 0.002)])), DARK, { at: [x, 0, 0] });
     b.add(pod, chip(0.18, 0.012, 0.02), S.hazard, lay(a, c, x + 0.005 * side, 0.86, 0.003));
     b.add(pod, chip(0.24, 0.014, 0.012), S.frame, lay([0.36, 0.627], a, x + 0.005 * side, 0.48, 0));
-    b.add(pod, bolts([[0.13, 0, 0], [-0.13, 0, 0]].map(([dx]) => [dx, 0, 0] as Vec3), 0.013), DARK, lay([0.24, 0.61], [0.7, 0.61], x, 0.9, 0));
-    b.add(pod, bolts([[0.142, 0, 0], [-0.142, 0, 0]], 0.013), DARK, lay([0.7, 0.61], [0.895, 0.48], x, 0.6, 0));
+    b.add(pod, bolts([[0.13, 0, 0], [-0.13, 0, 0]].map(([dx]) => [dx, 0, 0] as Vec3), 0.013), DARK, lay([0.24, 0.627], [0.7, 0.627], x, 0.9, 0.002));
+    b.add(pod, bolts([[0.128, 0, 0], [-0.128, 0, 0]], 0.013), DARK, lay([0.709, 0.627], [0.9, 0.517], x, 0.6, 0.003));
     b.add(pod, block(0.06, 0.03, 0.03, { bevel: 0.007 }), S.lightWarm, { at: [x - 0.09 * side, 0.41, 0.956], rot: [-0.15, 0, 0] });
     b.add(pod, block(0.09, 0.05, 0.025, { bevel: 0.008 }), DARK, { at: [x - 0.09 * side, 0.41, 0.95], rot: [-0.15, 0, 0] });
   } else {
@@ -160,12 +168,12 @@ function buildPod(b: ModelBuilder, n: string, side: number, end: number): void {
     b.add(pod, louvres(0.15, 0.14, 4, 0.034), MECH, { at: [x, 0.604, -0.6] });
     b.add(pod, chip(0.18, 0.012, 0.02), S.hazard, lay([-0.88, 0.502], [-0.708, 0.594], x, 0.3, 0.003));
     b.add(pod, chip(0.07, 0.03, 0.02), S.lightRed, { at: [x + 0.08 * side, 0.385, -0.928] });
-    b.add(pod, bolts([[0.142, 0, 0], [-0.142, 0, 0]], 0.013), DARK, { at: [x, 0.575, -0.44] });
+    b.add(pod, bolts([[0.128, 0, 0], [-0.128, 0, 0]], 0.013), DARK, { at: [x, 0.593, -0.44] });
   }
 
   // Arm: a boxed beam and a ram that slide out of the hull with the pod
   const z = 0.46 * end;
-  b.add(pod, beam([x - 0.13 * side, 0.27, z], [0.02 * side, 0.29, z], 0.15, 0.13, { bevel: 0.025 }), S.hull);
+  b.add(pod, beam([x - 0.13 * side, 0.27, z], [0.02 * side, 0.29, z], 0.15, 0.13, { bevel: 0.025 }), SLATE);
   b.add(pod, cylinder(0.1, 0.1, 0.2, 12, 0.018), DARK, { at: [x - 0.18 * side, 0.27, z] });
   const [sleeve, shaft] = piston([x - 0.15 * side, 0.4, z - 0.09 * end], [0.03 * side, 0.36, z - 0.09 * end], 0.032, 0.45);
   b.add(pod, sleeve, S.hazard);
@@ -182,29 +190,29 @@ function buildLeg(b: ModelBuilder, n: string, side: number): void {
   b.add(arm, cylinder(0.07, 0.07, 0.24, 12, 0.014).rotateX(HALF_PI), DARK, { at: at(0.36, 0.5) });
   b.add(arm, beam(at(0.36, 0.5), at(0.74, 0.52), 0.13, 0.09, { bevel: 0.02 }), MECH);
   const wing: Point[] = [[0.3, -0.17], [0.58, -0.15], [0.8, -0.1], [0.845, -0.02], [0.8, 0.07], [0.52, 0.085], [0.3, 0.1]];
-  b.add(arm, plan(wing.map(([x, dz]) => [x * side, dz + z] as const), 0.055, 0.014), S.hull, { at: [0, 0.603, 0] });
+  b.add(arm, plan(wing.map(([x, dz]) => [x * side, dz + z] as const), 0.055, 0.014), SLATE, { at: [0, 0.603, 0] });
   b.add(arm, plan(([[0.53, -0.115], [0.77, -0.07], [0.8, -0.02], [0.77, 0.04], [0.53, 0.05]] as Point[]).map(([x, dz]) => [x * side, dz + z] as const), 0.03, 0.008), S.armor, { at: [0, 0.633, 0] });
   b.add(arm, fuse([0, 1, 2].map((i) => [chip(0.022, 0.02, 0.1), { at: [(0.39 + i * 0.035) * side, 0.63, z - 0.035] }])), DARK);
   b.add(arm, bolts([[0.34, 0.632, -0.13], [0.34, 0.632, 0.06], [0.5, 0.632, -0.12], [0.5, 0.632, 0.06]].map(([x, y, dz]) => [x * side, y, dz + z] as Vec3), 0.012), DARK);
 
   b.add(shin, cylinder(0.058, 0.058, 0.17, 12, 0.012).rotateX(HALF_PI), DARK, { at: at(0.74, 0.515) });
   b.add(shin, cylinder(0.036, 0.036, 0.19, 10, 0.008).rotateX(HALF_PI), PALE, { at: at(0.74, 0.515) });
-  b.add(shin, beam(at(0.74, 0.52), at(0.83, 0.14), 0.09, 0.12, { bevel: 0.02 }), MECH);
-  b.add(shin, beam(at(0.785, 0.47), at(0.86, 0.22), 0.05, 0.13, { bevel: 0.016 }), S.hull);
-  b.add(shin, beam(at(0.81, 0.45), at(0.875, 0.27), 0.03, 0.075, { bevel: 0.009 }), S.armor);
-  const [sleeve, shaft] = piston(at(0.68, 0.48), at(0.79, 0.17), 0.032, 0.5);
+  b.add(shin, beam(at(0.74, 0.52), at(0.93, 0.14), 0.09, 0.12, { bevel: 0.02 }), MECH);
+  b.add(shin, beam(at(0.795, 0.48), at(0.93, 0.22), 0.05, 0.13, { bevel: 0.016 }), SLATE);
+  b.add(shin, beam(at(0.832, 0.46), at(0.937, 0.26), 0.03, 0.085, { bevel: 0.009 }), S.armor);
+  const [sleeve, shaft] = piston(at(0.68, 0.48), at(0.87, 0.17), 0.032, 0.5);
   b.add(shin, sleeve, DARK);
   b.add(shin, shaft, PALE);
-  b.add(shin, chip(0.03, 0.025, 0.14), S.hazard, { at: at(0.868, 0.215), rot: [0, 0, 0.23 * side] });
+  b.add(shin, chip(0.03, 0.025, 0.14), S.hazard, { at: at(0.955, 0.205), rot: [0, 0, 0.47 * side] });
 
   // Two long toes outward and a heel spur
-  b.add(foot, cylinder(0.065, 0.065, 0.2, 12, 0.012).rotateX(HALF_PI), DARK, { at: at(0.835, 0.13) });
-  b.add(foot, plan(([[0.72, -0.1], [0.9, -0.14], [0.95, 0], [0.9, 0.14], [0.72, 0.1]] as Point[]).map(([x, dz]) => [x * side, dz + z] as const), 0.075, 0.016), S.hull, { at: [0, 0.06, 0] });
+  b.add(foot, cylinder(0.065, 0.065, 0.2, 12, 0.012).rotateX(HALF_PI), DARK, { at: at(0.935, 0.13) });
+  b.add(foot, plan(([[0.82, -0.1], [1, -0.14], [1.05, 0], [1, 0.14], [0.82, 0.1]] as Point[]).map(([x, dz]) => [x * side, dz + z] as const), 0.075, 0.016), SLATE, { at: [0, 0.06, 0] });
   for (const f of [1, -1]) {
-    b.add(foot, hull([[0, 0], [0.2, 0], [0.225, 0.015], [0.1, 0.085], [0, 0.095]], 0.1, { bevel: 0.014, front: 0.6 }), PALE, { at: at(0.87, 0.002, 0.082 * f), rot: [0, (HALF_PI - 0.22 * f * side) * side, 0] });
-    b.add(foot, block(0.05, 0.02, 0.05, { bevel: 0.006 }), S.hazard, { at: at(0.94, 0.088, 0.096 * f), rot: [0, 0, -0.55 * side] });
+    b.add(foot, hull([[0, 0], [0.2, 0], [0.225, 0.015], [0.1, 0.085], [0, 0.095]], 0.1, { bevel: 0.014, front: 0.6 }), S.hazard, { at: at(0.97, 0.002, 0.082 * f), rot: [0, (HALF_PI - 0.22 * f * side) * side, 0] });
+    b.add(foot, block(0.05, 0.02, 0.05, { bevel: 0.006 }), DARK, { at: at(1.04, 0.088, 0.096 * f), rot: [0, 0, -0.55 * side] });
   }
-  b.add(foot, hull([[0, 0], [0.11, 0], [0.12, 0.015], [0, 0.07]], 0.09, { bevel: 0.012, front: 0.6 }), DARK, { at: at(0.74, 0.002), rot: [0, -HALF_PI * side, 0] });
+  b.add(foot, hull([[0, 0], [0.11, 0], [0.12, 0.015], [0, 0.07]], 0.09, { bevel: 0.012, front: 0.6 }), DARK, { at: at(0.84, 0.002), rot: [0, -HALF_PI * side, 0] });
 }
 
 /** Four-tracked assault gun. Digs in on two clawed legs, swings its track units out and splits the gun into a long shock cannon. */
@@ -230,7 +238,7 @@ export function siegeTank(): Model {
       .part(`shroud${n}`, [0.19 * side, GUN_Y, 0.4], 'cradle')
       .part(`leg${n}`, [0.36 * side, 0.5, -0.02], 'hull')
       .part(`shin${n}`, [0.74 * side, 0.52, -0.02], `leg${n}`)
-      .part(`foot${n}`, [0.835 * side, 0.13, -0.02], `shin${n}`);
+      .part(`foot${n}`, [ANKLE[0] * side, 0.13, -0.02], `shin${n}`);
   }
   for (const [n, side, end] of PODS) buildPod(b, n, side, end);
   buildLeg(b, 'L', 1);
@@ -239,13 +247,13 @@ export function siegeTank(): Model {
   // Chassis: a narrow keel that the arms slide out of, under a wider deck
   b.add('hull', hull([[-0.82, 0.22], [-0.74, 0.14], [0.6, 0.14], [0.74, 0.2], [0.76, 0.4], [0.66, 0.48], [-0.74, 0.48], [-0.84, 0.4]], 0.5, { bevel: 0.03 }), MECH);
   // Flanks bared when the pods swing out: a belly panel and the collars the arms slide through
-  b.add('hull', hull([[-0.27, 0.2], [0.27, 0.2], [0.27, 0.36], [0.22, 0.42], [-0.22, 0.42], [-0.27, 0.36]], 0.03, { bevel: 0.01 }), S.hull, { at: [0.262, 0, 0] }, true);
+  b.add('hull', hull([[-0.27, 0.2], [0.27, 0.2], [0.27, 0.36], [0.22, 0.42], [-0.22, 0.42], [-0.27, 0.36]], 0.03, { bevel: 0.01 }), SLATE, { at: [0.262, 0, 0] }, true);
   b.add('hull', fuse([0, 1, 2, 3].map((i) => [chip(0.012, 0.014, 0.16), { at: [0.281, 0.25 + i * 0.032, 0.12] }])), S.frame, {}, true);
   for (const z of [0.46, -0.46]) b.add('hull', block(0.06, 0.2, 0.22, { bevel: 0.018 }), DARK, { at: [0.265, 0.28, z] }, true);
   const deck: Point[] = [[0.17, 0.78], [0.31, 0.62], [0.33, 0.2], [0.36, 0.1], [0.36, -0.2], [0.33, -0.3], [0.31, -0.74], [0.2, -0.86]];
-  b.add('hull', plan([...deck, ...[...deck].reverse().map(([x, z]) => [-x, z] as const)], 0.11, 0.022), S.hull, { at: [0, 0.5, 0] });
+  b.add('hull', plan([...deck, ...[...deck].reverse().map(([x, z]) => [-x, z] as const)], 0.11, 0.022), SLATE, { at: [0, 0.5, 0] });
   // Nose: bolted glacis, perforated intake, tow eyes
-  b.add('hull', hull([[0.7, 0.14], [0.82, 0.2], [0.83, 0.4], [0.74, 0.53], [0.66, 0.53]], 0.34, { bevel: 0.018, top: 0.86 }), S.hull);
+  b.add('hull', hull([[0.7, 0.14], [0.82, 0.2], [0.83, 0.4], [0.74, 0.53], [0.66, 0.53]], 0.34, { bevel: 0.018, top: 0.86 }), SLATE);
   b.add('hull', hull([[0.81, 0.37], [0.845, 0.39], [0.75, 0.55], [0.6, 0.572], [0.6, 0.545], [0.73, 0.53]], 0.17, { bevel: 0.008 }), S.armorDark);
   b.add('hull', block(0.24, 0.15, 0.02, { bevel: 0.006 }), S.frame, { at: [0, 0.275, 0.823], rot: [-0.03, 0, 0] });
   b.add('hull', fuse([-0.09, -0.045, 0, 0.045, 0.09].map((x) => [chip(0.014, 0.14, 0.02), { at: [x, 0.275, 0.835] }])), MECH);
@@ -259,16 +267,16 @@ export function siegeTank(): Model {
   b.add('hull', louvres(0.34, 0.24, 6, 0.045), MECH, { at: [0, 0.575, -0.7] });
   b.add('hull', fuse([-1, 1].map((s) => [block(0.03, 0.045, 0.26, { bevel: 0.008 }), { at: [0.19 * s, 0.57, -0.7] }])), PALE);
   // Spine from the ring to the nose with the driver's hatch and periscopes
-  b.add('hull', hull([[0.2, 0.545], [0.66, 0.545], [0.62, 0.585], [0.2, 0.6]], 0.2, { bevel: 0.01, top: 0.82, front: 0.8 }), S.hull);
+  b.add('hull', hull([[0.2, 0.545], [0.66, 0.545], [0.62, 0.585], [0.2, 0.6]], 0.2, { bevel: 0.01, top: 0.82, front: 0.8 }), SLATE);
   b.add('hull', plan([[0.05, 0.6], [0.065, 0.56], [0.065, 0.46], [0.05, 0.42], [-0.05, 0.42], [-0.065, 0.46], [-0.065, 0.56], [-0.05, 0.6]], 0.02, 0.006), PALE, { at: [0, 0.592, 0], rot: [0.04, 0, 0] });
   b.add('hull', fuse([-0.035, 0, 0.035].map((x) => [chip(0.026, 0.02, 0.02), { at: [x, 0.592, 0.625] }])), DARK);
   b.add('hull', fuse([-0.035, 0, 0.035].map((x) => [chip(0.018, 0.01, 0.006), { at: [x, 0.594, 0.635] }])), S.lightBlue);
   b.add('hull', chip(0.045, 0.012, 0.012), DARK, { at: [0, 0.606, 0.45] });
   b.add('hull', bolts([[0.13, 0.555, 0.68], [0.24, 0.555, 0.58], [0.29, 0.555, 0.28], [0.27, 0.555, -0.52], [0.27, 0.555, -0.72]], 0.013), DARK, {}, true);
   b.add('hull', beam([0.17, 0.558, 0.62], [0.28, 0.558, 0.5], 0.03, 0.02, { bevel: 0.006 }), S.hazard, {}, true);
-  b.add('hull', horn([[0.3, 0.56, -0.44], [0.28, 0.6, -0.4], [0.22, 0.61, -0.36], [0.16, 0.6, -0.34]], 0.018, 0.018, 7, 8), S.rubber, {}, true);
+  b.add('hull', horn([[0.3, 0.56, -0.44], [0.28, 0.6, -0.4], [0.22, 0.61, -0.36], [0.16, 0.6, -0.34]], 0.018, 0.018, 6, 6), S.rubber, {}, true);
   // Tail: engine block, twin exhausts, coolant bottles
-  b.add('hull', hull([[-0.93, 0.26], [-0.9, 0.2], [-0.78, 0.2], [-0.78, 0.5], [-0.88, 0.5], [-0.93, 0.44]], 0.4, { bevel: 0.018, top: 0.9 }), S.hull);
+  b.add('hull', hull([[-0.93, 0.26], [-0.9, 0.2], [-0.78, 0.2], [-0.78, 0.5], [-0.88, 0.5], [-0.93, 0.44]], 0.4, { bevel: 0.018, top: 0.9 }), SLATE);
   b.add('hull', louvres(0.26, 0.14, 4, 0.04), DARK, { at: [0, 0.35, -0.935], rot: [-HALF_PI, 0, 0] });
   b.add('hull', chip(0.12, 0.025, 0.012), S.lightRed, { at: [0, 0.465, -0.918], rot: [-0.6, 0, 0] });
   b.add('hull', turned([[0, 0], [0.045, 0], [0.05, 0.02], [0.05, 0.11], [0.042, 0.12], [0.033, 0.06], [0, 0.06]], 12).rotateY(Math.PI), MECH, { at: [0.12, 0.525, -0.84], rot: [0.35, 0, 0] }, true);
@@ -282,23 +290,23 @@ export function siegeTank(): Model {
   // Turret ring and faceted body
   b.add('turret', cylinder(0.33, 0.36, 0.07, 24, 0.014), DARK, { at: [0, 0.585, -0.12] });
   const body: Point[] = [[-0.52, 0.68], [-0.45, 0.61], [0.12, 0.61], [0.2, 0.68], [0.17, 0.8], [0.02, 0.9], [-0.34, 0.9], [-0.52, 0.8]];
-  b.add('turret', hull(body, 0.56, { bevel: 0.026, top: 0.8 }), S.hull);
+  b.add('turret', hull(body, 0.56, { bevel: 0.026, top: 0.8 }), SLATE);
   // Shoulder blocks: the turret's broad outline, with a yellow band and a team flank
   for (const side of [1, -1]) {
     const sh: Point[] = [[-0.2, -0.09], [-0.15, -0.14], [0.13, -0.14], [0.19, -0.08], [0.18, 0.05], [0.09, 0.14], [-0.12, 0.14], [-0.2, 0.06]];
     const place: Placement = { at: [0.345 * side, 0.77, -0.21], rot: [0, -0.06 * side, 0] };
-    b.add('turret', hull(sh, 0.2, { bevel: 0.02, top: 0.86 }), S.hull, place);
+    b.add('turret', hull(sh, 0.2, { bevel: 0.02, top: 0.86 }), SLATE, place);
     b.add('turret', hull([[-0.15, -0.06], [-0.11, -0.1], [0.08, -0.1], [0.14, -0.05], [0.13, 0.04], [0.07, 0.09], [-0.1, 0.09], [-0.15, 0.04]], 0.03, { bevel: 0.009 }), S.armor, { at: [0.445 * side, 0.77, -0.205], rot: [0, -0.06 * side, 0.08 * side] });
     b.add('turret', hull([[0.045, 0.1], [0.075, 0.1], [0.075, 0.153], [0.045, 0.153]], 0.185, { bevel: 0.005 }), S.hazard, place);
-    b.add('turret', hull([[-0.1, 0.13], [0.02, 0.13], [0.02, 0.16], [-0.1, 0.16]], 0.12, { bevel: 0.008 }), S.armor, place);
+    b.add('turret', hull([[-0.125, 0.125], [0.032, 0.125], [0.032, 0.163], [-0.115, 0.163]], 0.168, { bevel: 0.008 }), S.armor, place);
     b.add('turret', louvres(0.12, 0.1, 3, 0.03), DARK, { at: [0.345 * side, 0.75, -0.413], rot: [-HALF_PI, 0, 0] });
     b.add('turret', beam([0.25 * side, 0.64, 0.02], [0.37 * side, 0.68, -0.1], 0.09, 0.08, { bevel: 0.016 }), MECH);
     // Smoke dischargers
     b.add('turret', fuse([0, 1, 2].map((i) => [cylinder(0.02, 0.02, 0.08, 8, 0.004), { at: [(0.27 + i * 0.045) * side, 0.75 - i * 0.008, 0.02 - i * 0.03], rot: [1.1, 0.35 * side, 0] }])), DARK);
   }
   // Roof: hatch with a team inlay in a recess, sight, vents
-  b.add('turret', plan([[0.13, 0.03], [0.17, -0.03], [0.17, -0.24], [0.11, -0.3], [-0.11, -0.3], [-0.17, -0.24], [-0.17, -0.03], [-0.13, 0.03]], 0.045, 0.012), PALE, { at: [0, 0.912, -0.03] });
-  b.add('turret', plan([[0.09, 0], [0.12, -0.04], [0.12, -0.2], [0.08, -0.24], [-0.08, -0.24], [-0.12, -0.2], [-0.12, -0.04], [-0.09, 0]], 0.03, 0.008), S.armor, { at: [0, 0.938, -0.045] });
+  b.add('turret', plan([[0.13, 0.03], [0.17, -0.03], [0.17, -0.24], [0.11, -0.3], [-0.11, -0.3], [-0.17, -0.24], [-0.17, -0.03], [-0.13, 0.03]], 0.045, 0.012), TRIM, { at: [0, 0.912, -0.03] });
+  b.add('turret', plan([[0.11, 0.02], [0.15, -0.03], [0.15, -0.21], [0.1, -0.26], [-0.1, -0.26], [-0.15, -0.21], [-0.15, -0.03], [-0.11, 0.02]], 0.03, 0.008), S.armor, { at: [0, 0.938, -0.045] });
   b.add('turret', chip(0.1, 0.018, 0.03), DARK, { at: [0, 0.957, -0.25] });
   b.add('turret', fuse([0, 1].map((i) => [chip(0.05, 0.016, 0.02), { at: [0, 0.957, -0.11 - i * 0.04] }])), S.hazard);
   b.add('turret', chip(0.3, 0.02, 0.15), S.frame, { at: [0, 0.893, -0.385], rot: [-0.25, 0, 0] });
@@ -316,7 +324,7 @@ export function siegeTank(): Model {
   b.add('turret', turned([[0.04, 0], [0.056, 0], [0.056, 0.016], [0.046, 0.02], [0.04, 0.02]], 12).rotateY(Math.PI), PALE, { at: [0, 0.74, -0.6] });
   b.add('turret', cylinder(0.04, 0.04, 0.008, 12, 0).rotateX(HALF_PI), EMBER, { at: [0, 0.74, -0.605] });
   b.add('turret', fuse([-0.12, 0.12].map((x) => [chip(0.03, 0.14, 0.03), { at: [x, 0.735, -0.608] }])), DARK);
-  b.add('breech', block(0.25, 0.13, 0.022, { bevel: 0.007 }), S.hull, { at: [0, 0.74, -0.622] });
+  b.add('breech', block(0.25, 0.13, 0.022, { bevel: 0.007 }), SLATE, { at: [0, 0.74, -0.622] });
   b.add('breech', louvres(0.18, 0.09, 4, 0.026), MECH, { at: [0, 0.745, -0.638], rot: [-HALF_PI, 0, 0] });
   b.add('breech', cylinder(0.014, 0.014, 0.24, 8, 0.003).rotateZ(HALF_PI), DARK, { at: [0, 0.68, -0.625] });
   b.add('case', turned([[0, 0], [0.05, 0], [0.05, 0.012], [0.042, 0.018], [0.042, 0.13], [0.034, 0.15], [0.034, 0.17], [0.026, 0.165], [0.024, 0.05], [0, 0.05]], 10), S.brass, { at: [0, 0.745, -0.625] });
@@ -327,10 +335,10 @@ export function siegeTank(): Model {
   b.add('turret', cylinder(0.02, 0.024, 0.05, 8), MECH, { at: [0.21, 0.885, -0.44] });
 
   // Power lines from the shoulder blocks into the gun mount
-  b.add('turret', horn([[0.27, 0.84, -0.1], [0.27, 0.9, -0.02], [0.23, 0.88, 0.08], [0.18, 0.8, 0.1]], 0.02, 0.02, 7, 10), S.rubber, {}, true);
+  b.add('turret', horn([[0.27, 0.84, -0.1], [0.27, 0.9, -0.02], [0.23, 0.88, 0.08], [0.18, 0.8, 0.1]], 0.02, 0.02, 6, 7), S.rubber, {}, true);
   // Gun collar: pitches with the gun, wears the brightest team panel
-  b.add('cradle', hull([[-0.06, 0.66], [0.26, 0.645], [0.34, 0.69], [0.35, 0.81], [0.25, 0.895], [0.02, 0.935], [-0.08, 0.9]], 0.44, { bevel: 0.024, front: 0.86, top: 0.9 }), S.hull);
-  b.add('cradle', hull([[0.05, 0.92], [0.25, 0.885], [0.34, 0.81], [0.357, 0.82], [0.262, 0.905], [0.05, 0.945]], 0.29, { bevel: 0.007 }), S.armor);
+  b.add('cradle', hull([[-0.06, 0.66], [0.26, 0.645], [0.34, 0.69], [0.35, 0.81], [0.25, 0.895], [0.02, 0.935], [-0.08, 0.9]], 0.44, { bevel: 0.024, front: 0.86, top: 0.9 }), SLATE);
+  b.add('cradle', hull([[0.05, 0.92], [0.25, 0.885], [0.34, 0.81], [0.357, 0.82], [0.262, 0.905], [0.05, 0.945]], 0.35, { bevel: 0.007 }), S.armor);
   b.add('cradle', fuse([-0.07, 0, 0.07].map((x) => [chip(0.03, 0.014, 0.09), lay([0.05, 0.945], [0.262, 0.905], x, 0.45, 0.001)])), DARK);
   b.add('cradle', cylinder(0.075, 0.075, 0.5, 12, 0.014).rotateZ(HALF_PI), DARK, { at: [0, 0.72, 0.06] });
   b.add('cradle', block(0.3, 0.2, 0.05, { bevel: 0.012 }), DARK, { at: [0, GUN_Y, 0.345] });
@@ -338,17 +346,19 @@ export function siegeTank(): Model {
   for (const [n, side] of [['L', 1], ['R', -1]] as const) {
     const rail = `rail${n}`;
     const x = 0.062 * side;
-    b.add(rail, hull([[-0.12, 0.675], [0.8, 0.675], [0.92, 0.7], [0.94, 0.74], [0.94, 0.79], [0.89, 0.825], [0.52, 0.845], [-0.12, 0.845]], 0.115, { bevel: 0.013 }), S.hull, { at: [x, 0, 0] });
-    // Outer rib, armour cap over the breech, dark slot
-    b.add(rail, hull([[0.36, 0.71], [0.8, 0.715], [0.84, 0.74], [0.8, 0.775], [0.36, 0.79]], 0.03, { bevel: 0.008 }), MECH, { at: [x + 0.06 * side, 0, 0] });
-    b.add(rail, hull([[0.38, 0.838], [0.62, 0.832], [0.6, 0.862], [0.4, 0.868]], 0.085, { bevel: 0.007 }), PALE, { at: [x, 0, 0] });
-    b.add(rail, chip(0.03, 0.014, 0.13), S.frame, { at: [x, 0.836, 0.76], rot: [0.05, 0, 0] });
-    b.add(rail, hull([[0.85, 0.688], [0.945, 0.712], [0.96, 0.742], [0.96, 0.788], [0.9, 0.832], [0.85, 0.838]], 0.127, { bevel: 0.01 }), S.armorDark, { at: [x, 0, 0] });
-    b.add(rail, turned([[0.03, 0], [0.047, 0], [0.051, 0.01], [0.051, 0.04], [0.045, 0.048], [0.033, 0.048], [0.03, 0.01]], 12), PALE, { at: [x, 0.764, 0.945] });
-    b.add(rail, cylinder(0.034, 0.034, 0.012, 10, 0).rotateX(HALF_PI), S.frame, { at: [x, 0.764, 0.955] });
+    b.add(rail, hull([[-0.12, 0.675], [0.6, 0.675], [0.68, 0.7], [0.7, 0.74], [0.7, 0.79], [0.66, 0.82], [0.5, 0.845], [-0.12, 0.845]], 0.115, { bevel: 0.013 }), SLATE, { at: [x, 0, 0] });
+    // Outer rib and an armour cap over the breech
+    b.add(rail, hull([[0.36, 0.71], [0.62, 0.715], [0.66, 0.74], [0.62, 0.775], [0.36, 0.79]], 0.03, { bevel: 0.008 }), MECH, { at: [x + 0.06 * side, 0, 0] });
+    b.add(rail, hull([[0.38, 0.838], [0.62, 0.828], [0.6, 0.862], [0.4, 0.868]], 0.09, { bevel: 0.007 }), S.armor, { at: [x, 0, 0] });
+    // Long pale barrel, far out over the nose: collar, bare tube, muzzle brake with a dark slot and a black mouth
+    b.add(rail, turned([
+      [0.03, 0.62], [0.066, 0.62], [0.066, 0.74], [0.054, 0.76], [0.05, 0.98], [0.07, 1.0], [0.072, 1.05], [0.056, 1.055], [0.056, 1.085], [0.072, 1.09], [0.07, 1.16], [0.058, 1.175], [0.036, 1.175],
+    ], 11), GUN, { at: [BARREL_X * side, BARREL_Y, 0] });
+    b.add(rail, cylinder(0.038, 0.038, 0.012, 10, 0).rotateX(HALF_PI), S.rubber, { at: [BARREL_X * side, BARREL_Y, 1.168] });
+    b.add(rail, turned([[0.06, 0], [0.0735, 0.002], [0.0735, 0.024], [0.06, 0.026]], 11), DARK, { at: [BARREL_X * side, BARREL_Y, 0.68] });
     // Charged inner face, only bared when the gun splits
-    b.add(rail, chip(0.01, 0.045, 0.62), COIL, { at: [0.006 * side, GUN_Y + 0.02, 0.5] });
-    b.add(rail, fuse([0, 1, 2, 3, 4].map((i) => [chip(0.014, 0.13, 0.03), { at: [0.007 * side, GUN_Y, 0.24 + i * 0.13] }])), DARK);
+    b.add(rail, chip(0.01, 0.045, 0.46), COIL, { at: [0.006 * side, GUN_Y + 0.02, 0.42] });
+    b.add(rail, fuse([0, 1, 2, 3].map((i) => [chip(0.014, 0.13, 0.03), { at: [0.007 * side, GUN_Y, 0.24 + i * 0.13] }])), DARK);
 
     const shroud = `shroud${n}`;
     const sx = 0.188 * side;
@@ -358,26 +368,34 @@ export function siegeTank(): Model {
     b.add(shroud, beam([0.1 * side, 0.74, 0.32], [sx, 0.74, 0.32], 0.09, 0.05, { bevel: 0.01 }), MECH);
   }
 
-  // Shock cannon: retracted inside the closed gun, its tip level with the muzzles
+  // Shock cannon: drawn back into the turret while the gun is closed
   b.add('tube', turned([
-    [0, 0], [0.062, 0], [0.062, 0.2], [0.05, 0.22], [0.046, 0.86], [0.066, 0.88], [0.066, 0.94], [0.052, 0.95], [0.052, 0.97],
-    [0.066, 0.98], [0.066, 1.05], [0.056, 1.07], [0.034, 1.07], [0.03, 0.96], [0, 0.96],
-  ], 14), PALE, { at: [0, GUN_Y, -0.16] });
-  b.add('tube', fuse([0, 1, 2, 3, 4, 5].map((i) => [turned([[0.045, 0], [0.062, 0.006], [0.062, 0.03], [0.045, 0.036]], 12), { at: [0, GUN_Y, 0.12 + i * 0.1] }])), DARK);
-  b.add('core', fuse([0, 1, 2, 3, 4].map((i) => [turned([[0.047, 0], [0.054, 0.004], [0.054, 0.03], [0.047, 0.034]], 12), { at: [0, GUN_Y, 0.171 + i * 0.1] }])), COIL);
+    [0, 0], [0.062, 0], [0.062, 0.2], [0.05, 0.22], [0.046, 0.8], [0.076, 0.83], [0.078, 0.91], [0.056, 0.92], [0.056, 0.95],
+    [0.078, 0.96], [0.076, 1.05], [0.062, 1.07], [0.034, 1.07], [0.03, 0.96], [0, 0.96],
+  ], 12), GUN, { at: [0, GUN_Y, -0.16] });
+  b.add('tube', fuse([0, 1, 2, 3, 4, 5].map((i) => [turned([[0.045, 0], [0.062, 0.006], [0.062, 0.03], [0.045, 0.036]], 9), { at: [0, GUN_Y, 0.12 + i * 0.1] }])), DARK);
+  b.add('core', fuse([0, 1, 2, 3, 4].map((i) => [turned([[0.047, 0], [0.054, 0.004], [0.054, 0.03], [0.047, 0.034]], 10), { at: [0, GUN_Y, 0.171 + i * 0.1] }])), COIL);
 
   return b.build({
     height: 1.0, radius: 0.85,
     // The first one is on the centre line in both modes
     muzzles: [
-      { part: 'tube', at: [0, GUN_Y, 0.93] }, { part: 'railL', at: [0.062, 0.764, 1.0] }, { part: 'railR', at: [-0.062, 0.764, 1.0] },
+      { part: 'tube', at: [0, GUN_Y, 0.93] }, { part: 'railL', at: [BARREL_X, BARREL_Y, MOUTH] }, { part: 'railR', at: [-BARREL_X, BARREL_Y, MOUTH] },
     ],
     exhausts: [{ part: 'hull', at: [0.12, 0.57, -0.95] }, { part: 'hull', at: [-0.12, 0.57, -0.95] }],
   }, (p, s) => {
     const a = clamp01(s.alt);
     const armed = 1 - a;
     const idle = (1 - s.combat) * (1 - s.move);
-    const d = drive(s, s.aim * s.combat + scan(s.time, 2.1, 0.55) * 0.42 * idle * (1 - a * 0.6), POD_X);
+    const d = drive(s, s.aim * s.combat + lookout(s.time) * lerp(0.62, 0.22, a) * idle, POD_X);
+    // Every few seconds the driver revs the engine: the hull rocks against its springs and the exhaust flaps fly open
+    const beatOf = s.time / REV + s.seed * 7.3;
+    const since = (beatOf - Math.floor(beatOf)) * REV;
+    const rev = bump(since, 0, 1.5) * idle * (1 - 0.7 * a);
+    const throb = rock(since - 0.12, 9.5, 2.6) * idle * (1 - 0.7 * a);
+    // In between a gunner runs one barrel out and back
+    const slipL = bump(since, 3.2, 3.9) * idle * armed;
+    const slipR = bump(since, 3.65, 4.35) * idle * armed;
 
     // --- Siege: squat, legs out, slam, lift, tracks out, gun up, gun long, lock. Plays backwards just as well
     const squat = bump(a, 0, 0.36);
@@ -396,9 +414,9 @@ export function siegeTank(): Model {
     const t = sinceShot(s);
     const c = Math.cos(d.yaw);
     const side = Math.sin(d.yaw);
-    const shotL = slide(t, 0.02, 0.3) * armed;
-    const shotR = slide(t - 0.09, 0.02, 0.3) * armed;
-    const buck = (rock(t, 15, 6) + rock(t - 0.09, 15, 6)) * armed;
+    const shotL = slide(t, 0.02, 0.34) * armed;
+    const shotR = slide(t - VOLLEY, 0.02, 0.34) * armed;
+    const buck = (rock(t, 13, 5.5) + rock(t - VOLLEY, 13, 5.5)) * armed;
     // Steadies itself before the big shot, then sinks into the legs and pushes back up
     const brace = t < 0 && s.sinceAttack < 9 ? smooth(s.sinceAttack / Math.max(0.04, s.sinceAttack - t)) * a * s.combat : 0;
     const blast = slide(t, 0.16, 1.15) * a;
@@ -406,14 +424,14 @@ export function siegeTank(): Model {
 
     // --- Hull
     const go = s.move * armed;
-    const engine = Math.sin(s.time * 31 + s.seed * 40) * (0.0012 + 0.001 * go) * (1 - 0.6 * a);
+    const shiver = (Math.sin(s.time * 41 + s.seed * 40) + 0.6 * Math.sin(s.time * 27 + s.seed * 17)) * (1 + rev * 1.6) * (1 - 0.55 * a);
     const w = s.stride + s.seed * 5;
-    const hullY = engine - 0.045 * squat + 0.11 * lift - 0.02 * jolt - 0.095 * sink - 0.008 * brace
+    const hullY = shiver * 0.0028 + throb * 0.014 - 0.045 * squat + 0.11 * lift - 0.02 * jolt - 0.095 * sink - 0.008 * brace
       + (Math.sin(w * 7.3) * 0.009 + Math.sin(w * 3.1) * 0.008) * go;
-    const hullRoll = d.roll * armed + Math.sin(w * 2.7 + 1) * 0.014 * go + (buck * 0.018 + sink * 0.035) * side;
+    const hullRoll = d.roll * armed + Math.sin(w * 2.7 + 1) * 0.014 * go + (buck * 0.034 + sink * 0.035) * side + shiver * 0.0024 + throb * 0.03 * (s.seed > 0.5 ? 1 : -1);
     p.hull.y = hullY;
-    p.hull.z = -(buck * 0.034 + sink * 0.045) * c;
-    p.hull.rx = d.pitch + Math.sin(w * 3.9) * 0.018 * go - (buck * 0.036 + sink * 0.065) * c + jolt * 0.012;
+    p.hull.z = -(buck * 0.05 + sink * 0.055) * c;
+    p.hull.rx = d.pitch + Math.sin(w * 3.9) * 0.018 * go - (buck * 0.055 + sink * 0.075) * c + jolt * 0.012 - throb * 0.022;
     p.hull.rz = hullRoll;
 
     // --- Track units: own springs, own steering, true speed on each side
@@ -444,27 +462,28 @@ export function siegeTank(): Model {
       // Toes high on the way down, flat on the ground after it
       const flat = -(arm + knee + hullRoll * sd);
       p[foot].rz = (slam > 0 ? lerp(0.35, flat, slam) : lerp(0.5, 0.35, unfold)) * sd;
-      p[foot].sx = p[foot].sy = lerp(0.75, 1, unfold);
-      p[foot].sz = lerp(0.42, 1, unfold);
+      p[foot].sx = lerp(0.75, 1.2, unfold);
+      p[foot].sy = lerp(0.75, 1, unfold);
+      p[foot].sz = lerp(0.42, 1.3, unfold);
     }
 
     // --- Turret and gun
     p.turret.ry = d.yaw;
     p.turret.z = -sink * 0.03 * c;
     p.turret.x = -sink * 0.03 * side;
-    p.cradle.rx = -0.44 * raise - (shotL + shotR) * 0.02 - sink * 0.05 + scan(s.time + 5, 2.1, 0.7) * 0.025 * idle + d.pitch * -0.4;
+    p.cradle.rx = -0.52 * raise - (shotL + shotR) * 0.025 - sink * 0.05 - (0.05 + scan(s.time + 5, HOLD, SLEW) * 0.07) * idle * armed + d.pitch * -0.4;
     p.cradle.y = 0.05 * raise;
     p.railL.x = 0.078 * open;
     p.railR.x = -0.078 * open;
-    p.railL.z = 0.42 * rails - shotL * 0.15 - blast * 0.06;
-    p.railR.z = 0.42 * rails - shotR * 0.15 - blast * 0.06;
+    p.railL.z = -0.3 * rails - shotL * 0.24 - slipL * 0.2 - blast * 0.06;
+    p.railR.z = -0.3 * rails - shotR * 0.24 - slipR * 0.2 - blast * 0.06;
     p.shroudL.x = 0.085 * open;
     p.shroudR.x = -0.085 * open;
     p.shroudL.z = p.shroudR.z = 0.05 * rails;
-    p.tube.z = 0.4 * extend - blast * 0.36;
-    p.tube.sx = p.tube.sy = 1 + 0.2 * open;
+    p.tube.z = lerp(-0.22, 0.62, extend) - blast * 0.4;
+    p.tube.sx = p.tube.sy = 1 + 0.4 * open;
     // Coils hum while the gun stands ready, swell before the shot and die down after it
-    p.core.sx = p.core.sy = 1 + brace * 0.3 + blast * 0.25 + Math.sin(s.time * 3 + s.seed * 6) * 0.04 * a;
+    p.core.sx = p.core.sy = 1 + brace * 0.3 + blast * 0.25 + Math.sin(s.time * 3 + s.seed * 6) * 0.08 * a;
 
     // --- Breech door, then a hot case over the back; it tumbles, lands, rolls and is gone before the next one
     const door = a > 0.99 ? stage(t, 0.24, 0.36) - stage(t, 1.05, 1.35) : 0;
@@ -483,12 +502,12 @@ export function siegeTank(): Model {
 
     // --- Small life
     const shake = t > 0 && t < 2 ? Math.sin(t * 19) * Math.exp(-t * 2.6) : 0;
-    p.antenna.rx = d.whip + shake * (0.16 + 0.2 * a) * c + Math.sin(s.time * 1.7 + s.seed * 9) * 0.02 + Math.sin(w * 11) * 0.05 * go;
+    p.antenna.rx = d.whip + shake * (0.16 + 0.2 * a) * c + Math.sin(s.time * 1.7 + s.seed * 9) * 0.03 + shiver * 0.012 - throb * 0.12 + Math.sin(w * 11) * 0.05 * go;
     p.antenna.rz = d.sway - shake * (0.16 + 0.2 * a) * side + Math.sin(w * 8.3) * 0.03 * go;
     p.sight.ry = scan(s.time * 1.3 + 40, 0.9, 0.3) * 1.5 * (1 - s.combat);
     const beat = s.time * 0.8 + s.seed;
     p.lamp.sx = p.lamp.sy = p.lamp.sz = beat - Math.floor(beat) < 0.16 || (a > 0.01 && a < 0.99 && (s.time * 5) % 1 < 0.5) ? 1.5 : 0.35;
-    const puff = Math.max(0, t > 0 ? Math.exp(-t * 6) : 0) + s.move * armed * 0.8 + bump(a, 0.36, 0.52) + Math.max(0, -d.pitch) * 8;
+    const puff = rev * 0.8 + Math.max(0, t > 0 ? Math.exp(-t * 6) : 0) + s.move * armed * 0.8 + bump(a, 0.36, 0.52) + Math.max(0, -d.pitch) * 8;
     p.flaps.rx = 0.12 + Math.min(1.1, puff) * 0.75 + Math.sin(s.time * 37) * 0.05 * (0.4 + puff);
 
     if (s.death > 0) {
@@ -517,4 +536,18 @@ export function siegeTank(): Model {
   });
 }
 
+/** Bearing of the turret while nothing is to be shot at, -1..1: from one side to the other, never twice the same. */
+function lookout(time: number): number {
+  const turn = scan(time, HOLD, SLEW);
+  const c = time / (HOLD + SLEW);
+  const u = smooth(((c - Math.floor(c)) * (HOLD + SLEW) - HOLD) / SLEW);
+  const side = Math.floor(c) % 2 === 0 ? 1 : -1;
+  return turn * 0.4 + side * (1 - 2 * u) * 0.6;
+}
+
+const HOLD = 1.5;
+const SLEW = 0.9;
+/** Seconds from one rev of the idling engine to the next, and between the two barrels of a volley, as the effects draw them. */
+const REV = 6.4;
+const VOLLEY = 0.05;
 const LEG_PARTS = [[1, 'legL', 'shinL', 'footL'], [-1, 'legR', 'shinR', 'footR']] as const;

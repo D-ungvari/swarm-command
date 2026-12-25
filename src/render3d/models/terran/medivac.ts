@@ -1,19 +1,21 @@
 import type { BufferGeometry } from 'three';
-import { block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, plate, ring, S, smooth, sphere, tint, type AnimState, type Model, type PartPose, type Poses, type Vec3 } from '../../kit';
+import { block, clamp01, cylinder, Detail, horn, lathe, lerp, ModelBuilder, plate, ring, S, smooth, sphere, tint, type AnimState, type Model, type PartPose, type Poses, type Vec3 } from '../../kit';
 import { skeleton, stubShape } from '../../kit/skeleton';
 import { AFT, blink, hull, merge, wing } from './airkit';
 import { flight, heartbeat, hump, type Flight } from './dropshipMotion';
 import { chip, on, panel, repeat, shellOf, tube, wingOf } from './panelling';
 
 /** Bare hull plating, a cool worn grey between the team colour and the dark frame. */
-const GREY = tint(S.hull, 0x99a3ad, { metal: 0.5, rough: 0.46 });
+const GREY = tint(S.hull, 0x78828c, { metal: 0.5, rough: 0.46 });
 const LIGHT = tint(S.hull, 0xc9ced2, { metal: 0.35, rough: 0.48 });
-/** The sign is painted in dark ink on mint. */
+/** The sign is painted in mint on a dark field. */
 const MINT = tint(S.hull, 0x86dcae, { metal: 0.08, rough: 0.5, wear: 0.3 });
-const INK = tint(S.hull, 0x08261f, { metal: 0, rough: 0.9, wear: 0 });
+const INK = tint(S.hull, 0x10282a, { metal: 0.1, rough: 0.8, wear: 0.1 });
 const BEAT = tint(S.lightGreen, 0x4dff9e, { glow: 2.6 });
 const DARK = tint(S.gunmetal, 0x33383f, { metal: 0.65 });
 const GLASS = tint(S.glass, 0x123a52);
+/** The whole sign lights up while it heals. */
+const CARE = tint(S.lightGreen, 0x46e697, { glow: 1.1, detail: Detail.None });
 const PLUME = tint(S.thruster, 0x2a78ff, { glow: 1.5 });
 const CORE = tint(S.thruster, 0xa8dcff, { glow: 3.2 });
 
@@ -28,10 +30,10 @@ function stroke(points: ReadonlyArray<readonly [number, number]>, width: number,
   });
 }
 
-/** Our medical sign: a heartbeat line whose one tall beat is a chevron pointing ahead. */
+/** Our medical sign: one broad chevron pointing ahead, a single beat of a heart. Painted as a plate of its own, so that it is still there from far away. */
 function beat(k: number, width: number, h: number): BufferGeometry {
   if (skeleton.on) return stubShape(false);
-  const line: ReadonlyArray<readonly [number, number]> = [[-0.092, -0.022], [-0.056, -0.022], [0, 0.046], [0.056, -0.022], [0.092, -0.022]];
+  const line: ReadonlyArray<readonly [number, number]> = [[-0.085, -0.05], [0, 0.045], [0.085, -0.05]];
   return merge(stroke(line.map(([x, z]) => [x * k, z * k] as const), width, h));
 }
 
@@ -71,7 +73,9 @@ function rail(length: number): BufferGeometry {
  */
 export function medivac(): Model {
   const b = new ModelBuilder();
-  const POD: Vec3 = [0.57, 0.17, -0.36];
+  const POD: Vec3 = [0.455, 0.12, -0.37];
+  /** Afterburner beside the stern. */
+  const KEG: Vec3 = [0.225, 0.13, -0.41];
   b.part('body')
     .part('podL', POD, 'body')
     .part('podR', [-POD[0], POD[1], POD[2]], 'body')
@@ -79,11 +83,11 @@ export function medivac(): Model {
     .part('fanR', [-POD[0], POD[1], POD[2]], 'podR')
     .part('fireL', [POD[0], POD[1], POD[2] - 0.24], 'podL')
     .part('fireR', [-POD[0], POD[1], POD[2] - 0.24], 'podR')
-    .part('boostL', [0.3, 0.16, -0.44], 'body')
-    .part('boostR', [-0.3, 0.16, -0.44], 'body')
+    .part('boostL', [KEG[0], KEG[1], KEG[2] - 0.16], 'body')
+    .part('boostR', [-KEG[0], KEG[1], KEG[2] - 0.16], 'body')
     .part('tail', [0, 0.13, -0.4], 'body')
-    .part('rudderL', [0.2, 0.2, -0.86], 'tail')
-    .part('rudderR', [-0.2, 0.2, -0.86], 'tail')
+    .part('rudderL', [0.17, 0.18, -0.735], 'tail')
+    .part('rudderR', [-0.17, 0.18, -0.735], 'tail')
     .part('arm', [0, -0.1, 0.55], 'body')
     .part('boom', [0, -0.13, 0.55], 'arm')
     .part('fore', [0, -0.13, 0.68], 'boom')
@@ -139,7 +143,7 @@ export function medivac(): Model {
   b.add('body', block(0.21, 0.012, 0.14, { bevel: 0.003 }), S.frame, { at: [0, -0.183, -0.428], rot: [0.75, 0, 0] });
   b.add('body', merge(repeat(chip(0.17, 0.005, 0.014), 3, 0.042, 'z')), S.lightWarm, { at: [0, -0.187, -0.432], rot: [0.75 + Math.PI, 0, 0] });
   b.add('ramp', block(0.25, 0.02, 0.17, { bevel: 0.006 }), S.armorDark, { at: [0, -0.187, -0.441], rot: [0.75, 0, 0] });
-  b.add('ramp', merge(repeat(chip(0.19, 0.01, 0.014), 4, 0.034, 'z')), S.steel, { at: [0, -0.194, -0.448], rot: [0.75 + Math.PI, 0, 0] });
+  b.add('ramp', merge(repeat(chip(0.19, 0.01, 0.014), 4, 0.034, 'z')), tint(S.lightWarm, 0xffb450, { glow: 1.3 }), { at: [0, -0.174, -0.429], rot: [0.75, 0, 0] });
   b.add('ramp', merge(repeat(chip(0.02, 0.005, 0.15), 2, 0.2, 'x')), S.hazard, { at: [0, -0.18, -0.434], rot: [0.75, 0, 0] });
   b.add('body', block(0.34, 0.014, 0.2, { bevel: 0.005 }), S.armorDark, { at: [0, -0.266, -0.13] });
   b.add('body', block(0.34, 0.014, 0.2, { bevel: 0.005 }), S.armorDark, { at: [0, -0.272, 0.1] });
@@ -176,11 +180,11 @@ export function medivac(): Model {
 
   // Shoulder nacelles flanking the canopy: gills on top, a round lamp at the front
   const shoulder = tube([
-    { z: -0.34, x: 0.17, y: 0.13, w: 0.05, up: 0.05, down: 0.08 },
-    { z: -0.2, x: 0.185, y: 0.14, w: 0.075, up: 0.08, down: 0.1 },
-    { z: 0.0, x: 0.195, y: 0.13, w: 0.085, up: 0.1, down: 0.1 },
-    { z: 0.2, x: 0.195, y: 0.105, w: 0.078, up: 0.09, down: 0.1 },
-    { z: 0.34, x: 0.19, y: 0.08, w: 0.058, up: 0.062, down: 0.07 },
+    { z: -0.3, x: 0.155, y: 0.11, w: 0.045, up: 0.045, down: 0.08 },
+    { z: -0.18, x: 0.165, y: 0.115, w: 0.064, up: 0.066, down: 0.1 },
+    { z: 0.0, x: 0.172, y: 0.105, w: 0.072, up: 0.08, down: 0.1 },
+    { z: 0.2, x: 0.172, y: 0.085, w: 0.066, up: 0.074, down: 0.1 },
+    { z: 0.34, x: 0.17, y: 0.065, w: 0.05, up: 0.054, down: 0.07 },
   ], 2.3);
   b.add('body', shellOf(shoulder, 6, 12), DARK, {}, true);
   b.add('body', panel(shoulder, 0.04, 0.3, -0.2, 0.24, { nv: 8 }), GREY, {}, true);
@@ -190,17 +194,17 @@ export function medivac(): Model {
   for (let i = 0; i < 7; i++) {
     b.add('body', chip(0.074, 0.014, 0.02), S.steel, on(shoulder, 0.355 + i * 0.055, 0.008, 'u', 0.0), true);
   }
-  b.add('body', lathe([[0.056, -0.02], [0.058, 0.015], [0.044, 0.035], [0.036, 0.035], [0.034, 0.02], [0, 0.02]], 14, true), LIGHT, { at: [0.19, 0.078, 0.35], rot: AFT }, true);
-  b.add('body', lathe([[0.032, 0], [0.027, 0.02], [0.014, 0.032], [0, 0.035]], 12), S.lightWarm, { at: [0.19, 0.078, 0.372], rot: AFT }, true);
+  b.add('body', lathe([[0.056, -0.02], [0.058, 0.015], [0.044, 0.035], [0.036, 0.035], [0.034, 0.02], [0, 0.02]], 14, true), GREY, { at: [0.17, 0.063, 0.35], rot: AFT, scale: [0.86, 1, 0.86] }, true);
+  b.add('body', lathe([[0.032, 0], [0.027, 0.02], [0.014, 0.032], [0, 0.035]], 12), S.lightWarm, { at: [0.17, 0.063, 0.372], rot: AFT, scale: [0.86, 1, 0.86] }, true);
 
   // Drooping wings: dark core, then plates in three bays
   const span = wingOf([
-    { x: 0.2, y: 0.05, front: 0.34, back: -0.34, t: 0.15, lean: 0.05 },
-    { x: 0.34, y: 0.055, front: 0.37, back: -0.3, t: 0.15, lean: 0.12 },
-    { x: 0.48, y: 0.03, front: 0.4, back: -0.21, t: 0.13, lean: 0.38 },
-    { x: 0.61, y: -0.045, front: 0.4, back: -0.11, t: 0.105, lean: 0.75 },
-    { x: 0.7, y: -0.15, front: 0.37, back: -0.01, t: 0.075, lean: 1.02 },
-    { x: 0.755, y: -0.28, front: 0.3, back: 0.09, t: 0.04, lean: 1.2 },
+    { x: 0.18, y: 0.04, front: 0.31, back: -0.28, t: 0.13, lean: 0.05 },
+    { x: 0.29, y: 0.045, front: 0.33, back: -0.23, t: 0.13, lean: 0.12 },
+    { x: 0.4, y: 0.025, front: 0.35, back: -0.14, t: 0.115, lean: 0.36 },
+    { x: 0.505, y: -0.035, front: 0.35, back: -0.06, t: 0.092, lean: 0.75 },
+    { x: 0.575, y: -0.13, front: 0.31, back: 0.01, t: 0.065, lean: 1.02 },
+    { x: 0.615, y: -0.24, front: 0.24, back: 0.08, t: 0.036, lean: 1.2 },
   ]);
   b.add('body', shellOf(span, 9, 14), DARK, {}, true);
   b.add('body', panel(span, 0.12, 0.29, 0.09, 0.27, { lift: 0.022 }), S.armor, {}, true);
@@ -214,22 +218,21 @@ export function medivac(): Model {
   b.add('body', panel(span, 0.625, 0.985, -0.07, 0.075, { lift: 0.014, nu: 6, nv: 4 }), LIGHT, {}, true);
   b.add('body', panel(span, 0.2, 0.9, 0.56, 0.86, { lift: 0.01, nu: 6, nv: 2 }), S.armorDark, {}, true);
   // Intake in the root's leading edge: dark mouth, upright vanes, painted lip
-  b.add('body', block(0.13, 0.082, 0.07, { bevel: 0.01 }), S.frame, { at: [0.33, 0.06, 0.335], rot: [0, 0.08, -0.1] }, true);
-  b.add('body', merge(repeat(chip(0.009, 0.026, 0.07), 6, 0.021, 'x')), S.steel, { at: [0.33, 0.06, 0.366], rot: [Math.PI / 2, 0.08, -0.1] }, true);
-  b.add('body', block(0.152, 0.018, 0.075, { bevel: 0.005 }), S.armor, { at: [0.333, 0.108, 0.352], rot: [0.12, 0.08, -0.1] }, true);
-  b.add('body', block(0.15, 0.016, 0.07, { bevel: 0.005 }), GREY, { at: [0.325, 0.014, 0.352], rot: [0, 0.08, -0.1] }, true);
+  b.add('body', block(0.115, 0.075, 0.07, { bevel: 0.01 }), S.frame, { at: [0.285, 0.05, 0.3], rot: [0, 0.08, -0.1] }, true);
+  b.add('body', merge(repeat(chip(0.009, 0.026, 0.07), 5, 0.021, 'x')), S.steel, { at: [0.285, 0.05, 0.331], rot: [Math.PI / 2, 0.08, -0.1] }, true);
+  b.add('body', block(0.13, 0.018, 0.075, { bevel: 0.005 }), S.armor, { at: [0.288, 0.092, 0.315], rot: [0.12, 0.08, -0.1] }, true);
+  b.add('body', block(0.128, 0.016, 0.07, { bevel: 0.005 }), GREY, { at: [0.28, 0.01, 0.315], rot: [0, 0.08, -0.1] }, true);
   // Medical mark, handrails, hatches, bolts
-  const sign = on(span, 0.455, 0.19, '-v', 0.022);
-  b.add('body', field(0.124, 0.012), DARK, on(span, 0.455, 0.19, '-v', 0.019), true);
-  b.add('body', field(0.112, 0.012), MINT, sign, true);
-  b.add('body', beat(0.95, 0.025, 0.009), INK, sign, true);
+  const sign = on(span, 0.45, 0.2, '-v', 0.022);
+  b.add('body', field(0.142, 0.014), INK, on(span, 0.45, 0.2, '-v', 0.019), true);
+  b.add('body', beat(1, 0.062, 0.014), MINT, sign, true);
   // The line lights up in time with the healing beam
   const [gx, gy, gz] = sign.at!;
   b.part('signL', [gx, gy, gz], 'body').part('signR', [-gx, gy, gz], 'body');
-  b.add('signL', beat(0.95, 0.028, 0.013), BEAT, sign, 'signR');
+  b.add('signL', beat(1.03, 0.07, 0.022), CARE, sign, 'signR');
   b.add('body', block(0.05, 0.008, 0.06, { bevel: 0.003 }), S.armorDark, on(span, 0.2, 0.2, '-v', 0.024), true);
   b.add('body', block(0.05, 0.008, 0.035, { bevel: 0.003 }), LIGHT, on(span, 0.21, 0.36, '-v', 0.018), true);
-  for (const [u, v, turn] of [[0.33, 0.39, 0], [0.43, 0.39, 0], [0.205, 0.14, Math.PI / 2]] as const) {
+  for (const [u, v, turn] of [[0.205, 0.14, Math.PI / 2]] as const) {
     b.add('body', rail(0.09), S.steel, on(span, u, v, '-v', 0.012, turn), true);
   }
   b.add('body', chip(0.045, 0.008, 0.075), S.armorDark, on(span, 0.38, 0.39, '-v', 0.012), true);
@@ -238,7 +241,7 @@ export function medivac(): Model {
   b.add('body', merge(repeat(chip(0.036, 0.006, 0.009), 4, 0.017, 'z')), S.steel, on(span, 0.735, 0.24, '-v', 0.025), true);
   b.add('body', merge(repeat(chip(0.04, 0.008, 0.01), 4, 0.018, 'z')), DARK, on(span, 0.535, 0.39, '-v', 0.012), true);
   const bolt = chip(0.013, 0.007, 0.013, 0.7);
-  for (const [u, v] of [[0.33, 0.1], [0.33, 0.285], [0.59, 0.1], [0.59, 0.285], [0.14, 0.11], [0.27, 0.11], [0.14, 0.44], [0.27, 0.44], [0.645, 0.11], [0.645, 0.44], [0.785, 0.11], [0.785, 0.44], [0.835, 0.12], [0.835, 0.43]]) {
+  for (const [u, v] of [[0.33, 0.1], [0.59, 0.1], [0.14, 0.11], [0.27, 0.11], [0.14, 0.44], [0.645, 0.11], [0.645, 0.44], [0.785, 0.44], [0.835, 0.12]]) {
     b.add('body', bolt, S.steel, on(span, u, v, '-v', 0.016), true);
   }
   b.add('body', block(0.014, 0.014, 0.05, { bevel: 0.004 }), S.steel, on(span, 0.985, 0.1, '-v', 0.0), true);
@@ -246,46 +249,45 @@ export function medivac(): Model {
 
   // Boosters tucked behind the shoulders
   const keg = lathe([[0.05, -0.14], [0.062, -0.12], [0.07, -0.04], [0.07, 0.03], [0.078, 0.04], [0.078, 0.1], [0.068, 0.13], [0.056, 0.13], [0.052, 0.09], [0, 0.09]], 13, true);
-  b.add('body', keg, GREY, { at: [0.3, 0.16, -0.28], rot: AFT }, true);
-  b.add('body', lathe([[0.071, -0.035], [0.08, -0.03], [0.08, 0.02], [0.071, 0.025]], 16, true), S.armor, { at: [0.3, 0.16, -0.31], rot: AFT }, true);
-  b.add('body', merge(Array.from({ length: 6 }, (_, i) => [chip(0.1, 0.012, 0.012), { rot: [Math.PI / 2, 0, (i / 6) * Math.PI] }] as const)), S.steel, { at: [0.3, 0.16, -0.17] }, true);
-  nozzle(b, 'body', 'boostL', [0.3, 0.16, -0.43], 0.058, 0.09, 7, ['body', 'boostR']);
+  b.add('body', keg, GREY, { at: KEG, rot: AFT }, true);
+  b.add('body', lathe([[0.071, -0.035], [0.08, -0.03], [0.08, 0.02], [0.071, 0.025]], 16, true), S.armor, { at: [KEG[0], KEG[1], KEG[2] - 0.03], rot: AFT }, true);
+  b.add('body', merge(Array.from({ length: 6 }, (_, i) => [chip(0.1, 0.012, 0.012), { rot: [Math.PI / 2, 0, (i / 6) * Math.PI] }] as const)), S.steel, { at: [KEG[0], KEG[1], KEG[2] + 0.11] }, true);
+  nozzle(b, 'body', 'boostL', [KEG[0], KEG[1], KEG[2] - 0.15], 0.058, 0.09, 7, ['body', 'boostR']);
 
   // Tail: two booms, a cross spar and canted fins with working rudders
-  for (const [z, len, y] of [[-0.6, 0.52, 0.15]] as const) {
+  for (const [z, len, y] of [[-0.55, 0.4, 0.14]] as const) {
     b.add('tail', block(0.055, 0.065, len, { bevel: 0.012 }), GREY, { at: [0.115, y, z], rot: [0.09, 0, 0] }, true);
     b.add('tail', block(0.036, 0.02, len * 0.5, { bevel: 0.005 }), S.armor, { at: [0.115, y + 0.03, z + 0.06], rot: [0.09, 0, 0] }, true);
     b.add('tail', block(0.06, 0.07, 0.03, { bevel: 0.006 }), S.hazard, { at: [0.115, y + 0.012, z - 0.12], rot: [0.09, 0, 0] }, true);
   }
-  b.add('tail', block(0.34, 0.05, 0.07, { bevel: 0.012 }), S.gunmetal, { at: [0, 0.172, -0.8] });
-  b.add('tail', block(0.12, 0.06, 0.09, { bevel: 0.014 }), GREY, { at: [0, 0.175, -0.8] });
+  b.add('tail', block(0.29, 0.05, 0.07, { bevel: 0.012 }), S.gunmetal, { at: [0, 0.155, -0.69] });
+  b.add('tail', block(0.12, 0.06, 0.09, { bevel: 0.014 }), GREY, { at: [0, 0.158, -0.69] });
   const fin = wingOf([
-    { x: -0.15, y: 0, front: 0.03, back: -0.08, t: 0.03, lean: 0 },
-    { x: -0.04, y: 0, front: 0.16, back: -0.09, t: 0.052, lean: 0 },
-    { x: 0.09, y: 0, front: 0.15, back: -0.095, t: 0.052, lean: 0 },
-    { x: 0.21, y: 0, front: 0.05, back: -0.1, t: 0.04, lean: 0 },
-    { x: 0.3, y: 0, front: -0.06, back: -0.115, t: 0.022, lean: 0 },
+    { x: -0.11, y: 0, front: 0.02, back: -0.08, t: 0.028, lean: 0 },
+    { x: -0.03, y: 0, front: 0.12, back: -0.085, t: 0.045, lean: 0 },
+    { x: 0.07, y: 0, front: 0.11, back: -0.085, t: 0.045, lean: 0 },
+    { x: 0.16, y: 0, front: 0.03, back: -0.09, t: 0.035, lean: 0 },
+    { x: 0.22, y: 0, front: -0.05, back: -0.1, t: 0.02, lean: 0 },
   ]);
   const cant = 1.08;
-  const finAt = { at: [0.2, 0.18, -0.77], rot: [0, 0, cant] } as const;
+  const finAt = { at: [0.17, 0.16, -0.66], rot: [0, 0, cant] } as const;
   b.add('tail', shellOf(fin, 6, 10), GREY, finAt, true);
   for (const [v0, v1] of [[0.1, 0.42], [0.58, 0.9]]) {
     b.add('tail', panel(fin, 0.4, 0.94, v0, v1, { lift: 0.009, bevel: 0.004, nu: 4, nv: 3 }), S.armor, finAt, true);
     b.add('tail', panel(fin, 0.05, 0.37, v0, v1, { lift: 0.009, bevel: 0.004, nu: 3, nv: 3 }), S.armorDark, finAt, true);
   }
-  b.add('tail', block(0.045, 0.1, 0.2, { bevel: 0.012 }), DARK, { at: [0.19, 0.18, -0.77], rot: [0, 0, cant - Math.PI / 2] }, true);
+  b.add('tail', block(0.045, 0.09, 0.16, { bevel: 0.012 }), DARK, { at: [0.16, 0.16, -0.66], rot: [0, 0, cant - Math.PI / 2] }, true);
   b.add('rudderL', wing([
     { x: 0.02, y: 0, front: 0.0, back: -0.045, t: 0.028 },
-    { x: 0.2, y: 0, front: -0.004, back: -0.045, t: 0.022 },
-    { x: 0.25, y: 0, front: -0.008, back: -0.03, t: 0.016 },
-  ]), GREY, { at: [0.2, 0.18, -0.862], rot: [0, 0, cant] }, 'rudderR');
+    { x: 0.14, y: 0, front: -0.004, back: -0.045, t: 0.022 },
+    { x: 0.18, y: 0, front: -0.008, back: -0.03, t: 0.016 },
+  ]), GREY, { at: [0.17, 0.16, -0.742], rot: [0, 0, cant] }, 'rudderR');
 
   // Arms and swivel collars
-  b.add('body', block(0.28, 0.06, 0.09, { bevel: 0.014 }), DARK, { at: [0.31, 0.1, -0.36], rot: [0, 0, 0.2] }, true);
-  b.add('body', cylinder(0.062, 0.062, 0.05, 12, 0), S.steel, { at: [0.425, 0.155, -0.36], rot: [0, 0, Math.PI / 2] }, true);
+  b.add('body', block(0.2, 0.06, 0.09, { bevel: 0.014 }), DARK, { at: [0.27, 0.075, -0.37], rot: [0, 0, 0.2] }, true);
+  b.add('body', cylinder(0.062, 0.062, 0.05, 12, 0), S.steel, { at: [0.35, 0.11, -0.37], rot: [0, 0, Math.PI / 2] }, true);
 
-  b.add('body', cylinder(0.013, 0.02, 0.22, 8), S.steel, { at: [0.31, 0.05, -0.385], rot: [0, 0, -1.07] }, true);
-  b.add('body', horn([[0.2, 0.15, -0.38], [0.27, 0.215, -0.4], [0.36, 0.215, -0.38], [0.42, 0.18, -0.36]], 0.011, 0.011, 6, 8), S.rubber, {}, true);
+    b.add('body', horn([[0.2, 0.12, -0.33], [0.26, 0.17, -0.33], [0.32, 0.165, -0.35], [0.36, 0.14, -0.37]], 0.011, 0.011, 5, 6), S.rubber, {}, true);
   // Turbine pods
   const [px, py, pz] = POD;
   const cowl = tube([
@@ -314,8 +316,8 @@ export function medivac(): Model {
   b.add('podL', panel(guard, 0.12, 0.9, [0.1, 0.075], [0.185, 0.137], { lift: 0.012, sink: 0.004, nu: 4, nv: 3 }), S.armor, {}, 'podR');
   b.add('podL', panel(guard, 0.12, 0.9, [0.315, 0.363], [0.4, 0.425], { lift: 0.012, sink: 0.004, nu: 4, nv: 3 }), S.armor, {}, 'podR');
   for (const z of [-0.08, 0.07]) b.add('podL', block(0.05, 0.16, 0.03, { bevel: 0.006 }), S.gunmetal, { at: [px + 0.155, py, pz + z] }, 'podR');
-  b.add('podL', field(0.08, 0.01), MINT, on(guard, 0.52, 0.25, 'u', 0.018), 'podR');
-  b.add('podL', beat(0.68, 0.018, 0.006), INK, on(guard, 0.52, 0.25, 'u', 0.022, Math.PI / 2), 'podR');
+  b.add('podL', field(0.09, 0.01), INK, on(guard, 0.52, 0.25, 'u', 0.018), 'podR');
+  b.add('podL', beat(0.68, 0.036, 0.008), MINT, on(guard, 0.52, 0.25, 'u', 0.022, Math.PI / 2), 'podR');
   // Actuator box on the crown
   b.add('podL', block(0.05, 0.03, 0.13, { bevel: 0.01, taper: [0.7, 0.8] }), S.hull, { at: [px - 0.02, py + 0.165, pz] }, 'podR');
   b.add('podL', block(0.02, 0.01, 0.05, { bevel: 0.003 }), S.lightBlue, { at: [px - 0.02, py + 0.181, pz] }, 'podR');
@@ -334,8 +336,8 @@ export function medivac(): Model {
   for (let i = 0; i < 4; i++) b.add('body', chip(0.075, 0.012, 0.016), S.steel, on(back, 0.32 + i * 0.045, 0, 'u', 0.014));
   b.add('beacon', block(0.07, 0.025, 0.025, { bevel: 0.007 }), S.lightRed, on(back, 0.51, 0, 'u', 0.03));
 
-  b.add('body', block(0.05, 0.012, 0.03, { bevel: 0.004 }), S.gunmetal, { at: [0.115, 0.2, -0.47] }, true);
-  b.add('bay', block(0.036, 0.02, 0.018, { bevel: 0.005 }), tint(S.lightWarm, 0xffa726), { at: [0.115, 0.21, -0.47] }, true);
+  b.add('body', block(0.05, 0.012, 0.085, { bevel: 0.004 }), S.gunmetal, { at: [0.1, 0.165, -0.42] }, true);
+  b.add('bay', block(0.036, 0.022, 0.07, { bevel: 0.005 }), tint(S.lightWarm, 0xffa726), { at: [0.1, 0.176, -0.42] }, true);
 
   // Healing arm: turntable under the chin, boom, forearm and an emitter with three spinning prongs. Drawn stretched out.
   b.add('body', cylinder(0.05, 0.062, 0.04, 14), S.steel, { at: [0, -0.09, 0.55] });
@@ -353,13 +355,13 @@ export function medivac(): Model {
     const a = (i / 3) * Math.PI * 2;
     return [block(0.022, 0.016, 0.06, { bevel: 0.004, taper: [0.7, 0.8] }), { at: [Math.sin(a) * 0.062, Math.cos(a) * 0.062, 0], rot: [0, 0, -a] }] as const;
   })), LIGHT, { at: [0, -0.13, 0.866] });
-  b.add('beam', sphere(0.05, 10), BEAT, { at: [0, -0.13, 0.85], scale: [1, 1, 0.6] });
+  b.add('beam', sphere(0.058, 10), BEAT, { at: [0, -0.13, 0.85], scale: [1, 1, 0.6] });
 
   return b.build({
     height: 0.45, radius: 0.76, hover: 2.6, muzzles: [{ part: 'beam', at: [0, -0.13, 0.9] }],
     exhausts: [
       { part: 'podL', at: [px, py, pz - 0.32] }, { part: 'podR', at: [-px, py, pz - 0.32] },
-      { part: 'body', at: [0.3, 0.16, -0.5] }, { part: 'body', at: [-0.3, 0.16, -0.5] },
+      { part: 'body', at: [KEG[0], KEG[1], KEG[2] - 0.22] }, { part: 'body', at: [-KEG[0], KEG[1], KEG[2] - 0.22] },
     ],
   }, animate);
 }
@@ -368,6 +370,10 @@ export function medivac(): Model {
 const TOP_SPEED = 3.5;
 /** Seconds between two looks at the engines while nothing else is to do. */
 const CHECK = 13;
+
+/** The pods are drawn large and fitted here: across and along. */
+const POD_WIDTH = 0.8;
+const POD_LENGTH = 0.72;
 
 function animate(p: Poses, s: AnimState): void {
   const f = flight(s, TOP_SPEED);
@@ -394,18 +400,26 @@ function animate(p: Poses, s: AnimState): void {
   const trim = (Math.sin(t * 0.83 + 1.7) * 0.05 + Math.cos(t * 0.57) * 0.03) * calm;
   p.podL.rx = f.left - trim + Math.cos(t * 0.95 + s.seed * 6.3) * 0.05 * calm + testL * 0.75 - load * 0.12;
   p.podR.rx = f.right - trim - Math.cos(t * 0.95 + s.seed * 6.3) * 0.05 * calm + testR * 0.75 - load * 0.12;
+  for (const pod of [p.podL, p.podR]) {
+    pod.sx = pod.sy = POD_WIDTH;
+    pod.sz = POD_LENGTH;
+  }
+  // While the hold is open they lean out of the way of the troops
+  p.podL.rz = -load * 0.3;
+  p.podR.rz = load * 0.3;
   p.fanL.rz = f.fan;
   p.fanR.rz = -f.fan;
   const flicker = Math.sin(t * 47) * 0.05 + Math.sin(t * 31 + 2) * 0.05;
   flame(p.fireL, f.thrust + testL * 0.45 + heave * 0.05 * calm, flicker);
   flame(p.fireR, f.thrust + testR * 0.45 + heave * 0.05 * calm, -flicker);
   // The kegs beside the spine are the afterburner: a pilot light in cruise, a long flame when it is lit
-  const keg = clamp01(f.speed) * 0.25 + f.boost * (2.3 + f.flare * 1.1);
+  const keg = clamp01(f.speed) * 0.25 + f.boost * (2.7 + f.flare * 1.3);
   flame(p.boostL, keg, flicker * 1.6);
   flame(p.boostR, keg, -flicker * 1.6);
 
   p.tail.ry = f.tail;
-  p.tail.rx = f.pitchV * -0.03;
+  // The twin boom swings up over the stern ramp
+  p.tail.rx = f.pitchV * -0.03 + smooth((s.work - 0.05) / 0.8) * 0.42;
   p.rudderL.ry = p.rudderR.ry = Math.max(-0.45, Math.min(0.45, s.turn * 0.22)) + (testL - testR) * 0.3;
 
   arm(p, s, f);
@@ -415,6 +429,7 @@ function animate(p: Poses, s: AnimState): void {
   p.doorR.x = -p.doorL.x;
   p.doorL.z = p.doorR.z = -smooth((s.work - 0.15) / 0.85) * 0.215;
   p.ramp.rx = -smooth((s.work - 0.1) / 0.8) * 1.12;
+  p.ramp.sz = 1 + load * 0.5;
   p.feet.y = -load * 0.06;
   blink(p.bay, t, 0.5, s.work > 0.02 ? 0.55 : 0);
 
@@ -433,14 +448,15 @@ function arm(p: Poses, s: AnimState, f: Flight): void {
   p.fore.ry = Math.sin(s.time * 1.7) * 0.16 * reach;
   p.iris.rz = s.time * 7 * out;
   const beat = heartbeat(s.time, 0.95);
-  p.beam.sx = p.beam.sy = p.beam.sz = 0.6 + reach * (0.32 + beat * 0.2);
-  const lit = reach > 0.3 && beat > 0.2 ? 1 : 0.001;
+  p.beam.sx = p.beam.sy = p.beam.sz = 0.6 + reach * (0.4 + beat * 0.4);
+  // Lit as long as it heals, and larger with every beat
+  const lit = Math.max(0.001, reach * (0.95 + beat * 0.25));
   p.signL.sx = p.signL.sy = p.signL.sz = p.signR.sx = p.signR.sy = p.signR.sz = lit;
 }
 
 /** `power` 0 is out, 1 a full flame. */
 function flame(p: PartPose, power: number, flicker: number): void {
-  const w = Math.max(0.001, Math.min(1, 0.55 + power * 0.45) * Math.min(1, power * 5));
+  const w = Math.max(0.001, Math.min(1.35, 0.55 + power * 0.45 - Math.max(0, power - 1) * 0.25) * Math.min(1, power * 5));
   p.sx = p.sy = w * (1 + flicker * 0.4);
   p.sz = Math.max(0.001, power * (1 + flicker));
 }

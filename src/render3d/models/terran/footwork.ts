@@ -160,11 +160,20 @@ export interface Stance {
   /** 0..1: how much of the walk is seen, and -1..1 how fast the body turns on the spot. */
   walk: number;
   pivot: number;
-  /** Tiles from the middle of the body to its edge: the renderer counts the ground covered in a turn there. */
+  /** Tiles the renderer counts for every radian of a turn, see `turnEdge`. */
   edge: number;
 }
 
+/** The renderer counts the ground covered in a turn at this share of `meta.radius` (`TURN_STEP` in EntityRenderer.ts). */
+export const turnEdge = (radius: number): number => radius * 0.6;
+/**
+ * Steps in a turn for each one the same ground takes in a walk: that close to the middle of the body a full step would twist the legs by
+ * more than 60 degrees. Has to be odd, so that the feet still take turns.
+ */
+export const TURN_PACE = 3;
+
 const step: Step = { ahead: 0, up: 0, pitch: 0 };
+const round: Step = { ahead: 0, up: 0, pitch: 0 };
 
 /**
  * One foot of a walking, standing or turning trooper, `forward` and `wide` tiles from its place at rest and turned by `out`. Turning on
@@ -172,13 +181,14 @@ const step: Step = { ahead: 0, up: 0, pitch: 0 };
  */
 export function tread(p: Poses, leg: Leg, gait: Gait, cycle: number, { walk, pivot, edge }: Stance, forward: number, wide: number, out: number, heel = 0): void {
   stepAt(step, cycle, gait);
-  const march = Math.max(walk, Math.abs(pivot) * 0.7);
-  const yaw = (pivot * (step.ahead - gait.front + (gait.length * gait.stance) / 2)) / edge;
+  stepAt(round, cycle * TURN_PACE, gait);
+  const spin = Math.abs(pivot) * 0.7;
+  const yaw = (pivot * (round.ahead - gait.front + (gait.length * gait.stance) / 2)) / (edge * TURN_PACE);
   const x = leg.ankle[0] + (leg.ankle[0] > 0 ? wide : -wide);
   const z = leg.ankle[2] + forward + step.ahead * walk;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
-  leg.place(p, p.hips, x * cos + z * sin, z * cos - x * sin, step.up * march, yaw + out, step.pitch * march + heel);
+  leg.place(p, p.hips, x * cos + z * sin, z * cos - x * sin, step.up * walk + round.up * spin, yaw + out, step.pitch * walk + round.pitch * spin + heel);
 }
 
 const joint = matrix();

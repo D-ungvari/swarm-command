@@ -1,9 +1,10 @@
 import {
   block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, S, smooth, TAU, tint, type AnimState, type Model, type PartPose, type Placement, type Surface, type Vec3,
 } from '../../kit';
-import { beam, bolts, DARK, fuse, HALF_PI, hide, hull, legSolver, MECH, PALE, rod, solid, turned, wrap } from './parts';
+import { Leg, tread, turnEdge, type Gait, type Stance } from './footwork';
+import { beam, bolts, DARK, fuse, HALF_PI, hide, hull, MECH, PALE, rod, solid, turned, wrap } from './parts';
 import {
-  bellows, boot, bootStep, canister, chance, chip, fist, goggle, hold, onLimb, pulse, shell, stud, SUIT, SUIT_DARK, tube, type Gait,
+  bellows, boot, canister, chance, chip, fist, goggle, hold, onLimb, pulse, shell, stud, SUIT, SUIT_DARK, tube,
 } from './suitKit';
 
 const EMBER = tint(S.lightRed, 0xff5a1c, { glow: 2.1 });
@@ -30,11 +31,21 @@ function podPoint(y: number): Vec3 {
   return [POD[0] - Math.sin(rz) * y, POD[1] + Math.cos(rz) * Math.cos(rx) * y, POD[2] + Math.cos(rz) * Math.sin(rx) * y];
 }
 
-const GAIT: Gait = { cycle: 2.5, stance: 0.18, lift: 0.13, split: 0.11, match: 0.022, push: 0.7, land: -0.22, ankle: ANKLE[1], tip: 0.123, heel: 0.074 };
+const PELVIS: Vec3 = [0, 0.47, 0];
+/** How far the boots are modelled turned out. */
+const SPLAY = 0.12;
+const mirror = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
+/** Long leaps: a foot stands for a fifth of the way, and most of a step is flight. */
+const GAIT: Gait = { length: 2.5, stance: 0.2, front: 0.25, strike: 0.22, push: 0.72, lift: 0.17 };
+const legL = new Leg('L', PELVIS, HIP, KNEE, ANKLE, 0.074, 0.123, SPLAY);
+const legR = new Leg('R', PELVIS, mirror(HIP), mirror(KNEE), mirror(ANKLE), 0.074, 0.123, -SPLAY);
+/** Size the renderer goes by, also for the steps of a turn. */
+const RADIUS = 0.36;
+const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
 /** Share of one step spent on the ground; the rest is flight. */
 const GROUND = GAIT.stance * 2;
-/** Between the two shots of a volley; the effects use the same. */
-const SHOT_GAP = 0.055;
+/** Four shots, left, right, left, right, this many seconds apart; the effects draw them at the same moments. */
+const SHOT_GAP = 1 / 30;
 
 /** Height of the body through one leap: sinks on landing, thrown up in between. */
 function leap(step: number): number {
@@ -53,7 +64,7 @@ function thrust(step: number): number {
 /** Light raider: lean dark suit, two jet turbines as big as its torso, orange goggles, a fat pistol in each fist. */
 export function reaper(): Model {
   const b = new ModelBuilder();
-  b.part('hips', [0, 0.47, 0])
+  b.part('hips', PELVIS)
     .part('torso', [0, 0.52, 0], 'hips')
     .part('head', [0, 0.785, 0.015], 'torso');
   for (const [side, n] of [[1, 'L'], [-1, 'R']] as const) {
@@ -74,12 +85,10 @@ export function reaper(): Model {
   addArms(b);
   addLegs(b);
 
-  const legL = legSolver('thighL', 'shinL', 'footL', [HIP[1], HIP[2]], [KNEE[1], KNEE[2]], [ANKLE[1], ANKLE[2]]);
-  const legR = legSolver('thighR', 'shinR', 'footR', [HIP[1], HIP[2]], [KNEE[1], KNEE[2]], [ANKLE[1], ANKLE[2]]);
   const muzzle: Vec3 = [HAND[0], GUN_Y + 0.014, 0.422];
 
   return b.build({
-    height: 0.98, radius: 0.36,
+    height: 0.98, radius: RADIUS,
     muzzles: [{ part: 'gunL', at: muzzle }, { part: 'gunR', at: [-muzzle[0], muzzle[1], muzzle[2]] }],
     exhausts: [{ part: 'jetL', at: NOZZLE }, { part: 'jetR', at: [-NOZZLE[0], NOZZLE[1], NOZZLE[2]] }],
   }, (p, s) => {
@@ -88,25 +97,29 @@ export function reaper(): Model {
     const ready = smooth(s.combat);
     const relaxed = still * (1 - ready);
     const planted = ready * still;
-    const step = (s.stride / GAIT.cycle + s.seed) * 2;
+    const cycle = s.stride / GAIT.length + s.seed;
+    const step = cycle * 2;
+    // Over a cliff: both jets burn, the knees come up and the arms go wide
+    const hop = smooth(s.work);
     const wave = step * Math.PI;
     const air = leap(step);
     const lag = leap(step - 0.12);
     const breath = Math.sin(s.time * 2.1 + s.seed * 9) * still;
 
-    // Two shots, left then right. Each arm is thrown up on its own and comes back slower than it went
+    // The volley: each arm is thrown up on its own and comes back slower than it went
     const t = s.sinceAttack - Math.min(s.contactAt, s.attackPeriod * 0.7);
     const brace = t < 0 ? smooth(1 + t / 0.1) * s.combat : 0;
-    const shotL = pulse(t, 0.02, 0.1);
-    const shotR = pulse(t - SHOT_GAP, 0.02, 0.1);
-    const climbL = pulse(t, 0.045, 0.3);
-    const climbR = pulse(t - SHOT_GAP, 0.045, 0.3);
+    const shotL = Math.max(pulse(t, 0.012, 0.07), pulse(t - SHOT_GAP * 2, 0.012, 0.13));
+    const shotR = Math.max(pulse(t - SHOT_GAP, 0.012, 0.07), pulse(t - SHOT_GAP * 3, 0.012, 0.13));
+    // The left hand is thrown up first and is down again before the right one
+    const climbL = pulse(t, 0.08, 0.26);
+    const climbR = pulse(t - SHOT_GAP * 2.5, 0.09, 0.36);
     // Now and then a pistol goes once round the finger before the next volley
     let twirlL = 0;
     let twirlR = 0;
-    if (t > 0.24 && t < 0.6 && ready > 0.5) {
+    if (t > 0.4 && t < 0.7 && ready > 0.5) {
       const trick = chance(Math.round((s.time - s.sinceAttack) * 3), s.seed);
-      const turn = -smooth((t - 0.24) / 0.3) * TAU;
+      const turn = -smooth((t - 0.4) / 0.27) * TAU;
       if (trick < 0.3) twirlL = turn; else if (trick < 0.6) twirlR = turn;
     }
 
@@ -136,24 +149,22 @@ export function reaper(): Model {
 
     // Weight on the left leg while waiting, a low lunge while shooting
     const hipX = 0.022 * relaxed + 0.01 * Math.sin(s.time * 0.5 + s.seed * 30) * relaxed;
-    const hipY = lerp(-0.03, -0.062 + air, run) - 0.045 * planted - 0.03 * throwing + breath * 0.002 - (shotL + shotR) * 0.005;
+    const hipY = lerp(-0.03, -0.062 + air, run) - 0.045 * planted - 0.03 * throwing + breath * 0.002 - (shotL + shotR) * 0.005 + hop * 0.34;
     p.hips.x = hipX;
     p.hips.y = hipY;
     p.hips.z = -(shotL + shotR) * 0.008 - 0.02 * wind + 0.05 * cast;
     p.hips.ry = -Math.cos(wave) * 0.07 * run;
-    const spread = 0.1 * planted + 0.06 * relaxed;
-    p.thighL.rz = spread * 0.5 - hipX * 2.6;
-    p.thighR.rz = -spread * 1.3 - hipX * 2.6;
-    const shuffle = still * clamp01(Math.abs(s.turn) / 2.5);
-    const twist = Math.sin(p.hips.ry) * HIP[0];
-    p.thighL.ry = p.thighR.ry = -p.hips.ry;
-    bootStep(legL, p, p.thighL, p.shinL, p.footL, GAIT, s.stride, s.seed, run, shuffle, hipY, -p.hips.z + 0.12 * planted - 0.02 * relaxed + twist, 0.1 * still);
-    bootStep(legR, p, p.thighR, p.shinR, p.footR, GAIT, s.stride, s.seed + 0.5, run, shuffle, hipY, -p.hips.z - 0.12 * planted + 0.075 * relaxed - twist, -0.36 * still, 0.35 * cast);
+    stance.walk = run;
+    stance.pivot = still * Math.max(-1, Math.min(1, s.turn / 1.5));
+    const wide = 0.045 * planted + 0.012 * relaxed;
+    tread(p, legL, GAIT, cycle, stance, 0.12 * planted - 0.02 * relaxed, wide, 0.1 * still);
+    tread(p, legR, GAIT, cycle + 0.5, stance, -0.12 * planted + 0.075 * relaxed, wide, -0.36 * still, 0.35 * cast);
+    if (hop > 0) tuck(p, hop);
 
     // Hangs far forward in the straps; the chest arrives after the hips
     const aim = Math.max(-1.2, Math.min(1.2, s.aim)) * s.combat;
-    p.torso.ry = aim + Math.cos(wave) * 0.2 * run + (shotR - shotL) * 0.1 + (climbR - climbL) * 0.06 + look * 0.25 - test * 0.45 + 0.1 * relaxed + wind * -0.75 + cast * 0.55;
-    p.torso.rx = lerp(-0.03, 0.74 - lag * 1.1, run) + 0.17 * planted + breath * 0.014 + brace * 0.05 - (climbL + climbR) * 0.035 - shrug * 0.03 - 0.2 * wind + 0.45 * cast;
+    p.torso.ry = aim + Math.cos(wave) * 0.2 * run + (shotR - shotL) * 0.12 + (climbR - climbL) * 0.12 + look * 0.25 - test * 0.45 + 0.1 * relaxed + wind * -0.75 + cast * 0.55;
+    p.torso.rx = lerp(-0.03, 0.74 - lag * 1.1, run) + 0.17 * planted + breath * 0.014 + brace * 0.05 - (climbL + climbR) * 0.035 - shrug * 0.03 - 0.2 * wind + 0.45 * cast - 0.16 * run * hop;
     p.torso.rz = -0.045 * relaxed - Math.sin(wave) * 0.05 * run - s.turn * 0.03 + look * 0.04;
     const glance = Math.sin(s.time * 0.8 + s.seed * 20);
     p.head.rx = -0.05 * still - (0.58 - lag * 0.9) * run - 0.1 * planted + 0.12 * show - brace * 0.03 + 0.2 * wind - 0.35 * cast + breath * 0.01;
@@ -163,18 +174,18 @@ export function reaper(): Model {
     // Arms trail behind on the leap, stretch towards the target to shoot. At rest the right pistol leans on the shoulder
     const swing = Math.cos(wave) * 0.42 * run;
     const dangle = breath * 0.02 - lag * 1.6 * run;
-    p.armL.rx = lerp(lerp(0.42 - 0.5 * show, 1.02 + swing, run), -1.28, ready) + dangle + brace * 0.1 + climbL * 0.18 - 0.5 * cast + 0.3 * wind;
-    p.armR.rx = lerp(lerp(-0.16 - shrug * 0.08, 1.02 - swing, run), -1.28, ready) + dangle + brace * 0.1 + climbR * 0.18;
-    p.foreL.rx = lerp(lerp(0.55 - 0.72 * show, 0.12 - swing * 0.4, run), 1.08, ready) - climbL * 0.62 - brace * 0.06;
-    p.foreR.rx = lerp(lerp(-1.62 + 0.1 * Math.sin(s.time * 3.1) * relaxed, 0.12 + swing * 0.4, run), 1.08, ready) - climbR * 0.62 - brace * 0.06;
-    p.armL.rz = lerp(lerp(0.16, 0.42, run), 0.06, ready) + 0.1 * show;
-    p.armR.rz = -lerp(lerp(0.12, 0.42, run), 0.06, ready);
+    p.armL.rx = lerp(lerp(0.42 - 0.5 * show, 1.24 + swing, run), -1.28, ready) + dangle + brace * 0.1 + climbL * 0.26 - 0.5 * cast + 0.3 * wind;
+    p.armR.rx = lerp(lerp(-0.16 - shrug * 0.08, 1.24 - swing, run), -1.28, ready) + dangle + brace * 0.1 + climbR * 0.26;
+    p.foreL.rx = lerp(lerp(0.55 - 0.72 * show, 0.12 - swing * 0.4, run), 1.08, ready) - climbL * 0.7 - brace * 0.06;
+    p.foreR.rx = lerp(lerp(-1.62 + 0.1 * Math.sin(s.time * 3.1) * relaxed, 0.12 + swing * 0.4, run), 1.08, ready) - climbR * 0.7 - brace * 0.06;
+    p.armL.rz = lerp(lerp(0.16, 0.42, run), 0.06, ready) + 0.1 * show + 0.75 * hop;
+    p.armR.rz = -lerp(lerp(0.12, 0.42, run), 0.06, ready) - 0.75 * hop;
     p.armL.ry = -0.2 * ready - 0.25 * show;
     p.armR.ry = 0.2 * ready + 0.12 * relaxed;
     p.gunL.rx = twirlL + turns - shotL * 0.28 + 0.2 * run;
     p.gunR.rx = twirlR - shotR * 0.28 + 0.2 * run - 0.18 * relaxed;
-    p.gunL.z = -shotL * 0.03;
-    p.gunR.z = -shotR * 0.03;
+    p.gunL.z = -shotL * 0.045;
+    p.gunR.z = -shotR * 0.045;
     if (throwing > 0) {
       p.armR.rx = lerp(p.armR.rx, 0.55 * grab - 2.5 * wind - 0.75 * cast, throwing);
       p.foreR.rx = lerp(p.foreR.rx, 0.35 * grab - 0.95 * wind - 0.1 * cast, throwing);
@@ -193,12 +204,26 @@ export function reaper(): Model {
     p.jetL.rz = (0.1 + lift * 0.4) * run + 0.12 * blastA - cast * 0.1;
     p.jetR.rz = -(0.1 + lift * 0.4) * run - 0.12 * blastB;
     const flicker = 0.86 + 0.14 * Math.sin(s.time * 47 + s.seed * 40);
-    const push = thrust(step) * run;
+    const push = Math.max(thrust(step) * run, hop * 1.15);
     flame(p.flameL, (0.14 * still + 0.16 * run + push + blastA * 0.7) * flicker);
     flame(p.flameR, (0.14 * still + 0.16 * run + push + blastB * 0.7) * flicker);
     if (s.death > 0) die(p, s);
   });
 }
+
+/** Legs in the air over a cliff: the left knee high, the right leg trailing. `w` 0..1. */
+function tuck(p: Record<string, PartPose>, w: number): void {
+  for (const [thigh, shin, foot, hipBend, kneeBend, toes] of TUCKED) {
+    p[thigh].rx = lerp(p[thigh].rx, hipBend, w);
+    p[thigh].rz = lerp(p[thigh].rz, thigh === 'thighL' ? 0.12 : -0.12, w);
+    p[shin].rx = lerp(p[shin].rx, kneeBend, w);
+    p[foot].rx = lerp(p[foot].rx, toes, w);
+    p[foot].ry *= 1 - w;
+    p[foot].rz *= 1 - w;
+  }
+}
+
+const TUCKED = [['thighL', 'shinL', 'footL', -1.15, 1.1, 0.35], ['thighR', 'shinR', 'footR', 0.1, 0.75, 0.6]] as const;
 
 /** Length and width of an exhaust flame; 0 hides it. */
 function flame(pose: PartPose, burn: number): void {

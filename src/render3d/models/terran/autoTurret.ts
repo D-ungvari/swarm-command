@@ -13,12 +13,18 @@ const SPARK = tint(S.lightBlue, 0xcfe6ff, { glow: 2 });
 const SCOPE = tint(S.lightGreen, 0x38ff86, { glow: 1.4 });
 const AMBER = tint(S.lightWarm, 0xff7a26, { glow: 1 });
 /** Height of the gun axis. */
-const AXIS = 0.84;
+const AXIS = 0.66;
+/** Height of the swivel, and how far the head hangs below the place it is drawn at. */
+const NECK = 0.26;
+const DROP = 0.16;
+/** Distance of the hinges of the petals from the middle. */
+const HINGE = 0.25;
+const SLATE = tint(S.hull, 0x59626c, { metal: 0.4 });
 const DIAGONALS = [0, 1, 2, 3].map((i) => Math.PI / 4 + i * HALF_PI);
 const FEET = DIAGONALS.map((_, i) => `foot${i}`);
 /** Shots of one burst and the seconds between them, as the renderer draws them. */
 const BURST = 4;
-const GAP = 0.045;
+const GAP = 1 / 30;
 const SIXTH = Math.PI / 3;
 
 /** Turned shape with flat faces, one of them toward +Z. */
@@ -30,20 +36,20 @@ function faceted(profile: ReadonlyArray<readonly [number, number]>, sides: numbe
 }
 
 /**
- * Drop-in sentry gun: a ring on four clawed feet, struts up to a swivel, one rotary cannon slung between two tall
- * leaning shields, an ammunition belt looping into the breech and a pair of scopes on the other side.
+ * Drop-in sentry gun: the capsule it came in lies open round it as four painted petals. On the small hub in the middle turns one
+ * rotary cannon, far too large for its mount, between two short shields, fed by a belt from a yellow ammunition drum.
  */
 export function autoTurret(): Model {
   const b = new ModelBuilder();
-  b.part('base').part('head', [0, 0.42, 0], 'base').part('gun', [0, AXIS, -0.02], 'head').part('spin', [0, AXIS, 0], 'gun')
-    .part('shieldL', [0.12, 0.5, 0], 'head').part('shieldR', [-0.12, 0.5, 0], 'head').part('lamp', [0, 1.02, -0.36], 'gun')
-    .part('sparks', [0, 0.5, 0.02], 'head');
-  DIAGONALS.forEach((a, i) => b.part(FEET[i], [Math.sin(a) * 0.41, 0.2, Math.cos(a) * 0.41], 'base'));
+  b.part('base').part('head', [0, NECK, 0], 'base').part('gun', [0, AXIS, -0.02], 'head').part('spin', [0, AXIS, 0], 'gun')
+    .part('shieldL', [0.12, 0.5 - DROP, 0], 'head').part('shieldR', [-0.12, 0.5 - DROP, 0], 'head').part('lamp', [0, AXIS + 0.16, -0.36], 'gun')
+    .part('sparks', [0, 0.5 - DROP, 0.02], 'head');
+  DIAGONALS.forEach((a, i) => b.part(FEET[i], [Math.sin(a) * HINGE, 0.12, Math.cos(a) * HINGE], 'base'));
   buildBase(b);
   buildHead(b);
   buildGun(b);
   buildSparks(b);
-  return b.build({ height: 1.12, radius: 0.82, muzzles: [{ part: 'gun', at: [0, AXIS, 0.7] }] }, animate);
+  return b.build({ height: 0.92, radius: 0.76, muzzles: [{ part: 'gun', at: [0, AXIS, 0.7] }] }, animate);
 }
 
 const noise = (n: number): number => { const v = Math.sin(n * 91.7 + 4.1) * 43758.5; return v - Math.floor(v); };
@@ -90,7 +96,7 @@ function animate(p: Poses, s: AnimState): void {
   const { base, head, gun, shieldL, shieldR, lamp, sparks } = p;
   sparks.sx = sparks.sy = sparks.sz = 0.0001;
   // In a fight it ducks behind its shields
-  head.y = -0.2 * (1 - rise) - 0.045 * s.combat * awake - 0.012 * kick;
+  head.y = -0.1 * (1 - rise) - 0.045 * s.combat * awake - 0.012 * kick;
   head.ry = s.aim * s.combat + (last + (here - last) * steps + settle * 0.03) * idle - climb * 0.025 * Math.sin(s.time * 60);
   head.rx = -climb * 0.055 - kick * 0.02 + brace * 0.03;
   gun.rx = (nod + settle * 0.012) * idle + 0.03 * s.combat - 0.075 * climb + 0.04 * brace - 1.42 * (1 - level) - Math.sin(level * Math.PI) * 0.05;
@@ -142,7 +148,7 @@ function animate(p: Poses, s: AnimState): void {
     swing(p[FEET[3]], DIAGONALS[3], -0.3 * fall);
     head.rz = 0.2 * fall;
     head.rx = 0.1 * fall;
-    head.y = -0.17 * fall;
+    head.y = -0.1 * fall;
     head.ry += 0.5 * fall;
     gun.rx = 0.55 * fall + 0.16 * sway;
     shieldL.rz = -1.15 * fall;
@@ -171,86 +177,56 @@ function buildSparks(b: ModelBuilder): void {
     const yaw = i * 2.4;
     const up = 0.5 + ((i * 5) % 7) * 0.17;
     b.add('sparks', box(0.008, 0.07 + (i % 3) * 0.05, 0.008), SPARK, {
-      at: [Math.sin(yaw) * Math.sin(up) * 0.17, 0.5 + Math.cos(up) * 0.17, 0.02 + Math.cos(yaw) * Math.sin(up) * 0.17],
+      at: [Math.sin(yaw) * Math.sin(up) * 0.17, 0.5 - DROP + Math.cos(up) * 0.17, 0.02 + Math.cos(yaw) * Math.sin(up) * 0.17],
       rot: [Math.cos(yaw) * up, 0, -Math.sin(yaw) * up],
     });
   }
 }
 
 function buildBase(b: ModelBuilder): void {
-  // Landing ring with an open well
-  b.add('base', faceted([[0.27, 0.04], [0.47, 0.02], [0.51, 0.05], [0.51, 0.105], [0.45, 0.185], [0.37, 0.212], [0.33, 0.212], [0.3, 0.18], [0.28, 0.08]], 16), PALE);
-  b.add('base', faceted([[0.512, 0.055], [0.525, 0.06], [0.525, 0.078], [0.512, 0.083]], 16), DARK);
-  b.add('base', cylinder(0.3, 0.3, 0.05, 20, 0.01), BLACK, { at: [0, 0.075, 0] });
-  b.add('base', lathe([[0.12, 0.09], [0.15, 0.1], [0.15, 0.14], [0.1, 0.17], [0.075, 0.2], [0.075, 0.33], [0.11, 0.35], [0.13, 0.365], [0.13, 0.395], [0.09, 0.41], [0, 0.41]], 16, true), DARK);
-  b.add('base', fuse(Array.from({ length: 8 }, (_, i) => [box(0.04, 0.02, 0.026), { at: [Math.sin(i * 0.785) * 0.132, 0.38, Math.cos(i * 0.785) * 0.132], rot: [0, i * 0.785, 0] as Vec3 }])), PALE);
+  // Small hub on the ground with a swivel post
+  b.add('base', faceted([[0.12, 0.02], [0.27, 0.01], [0.3, 0.035], [0.3, 0.085], [0.24, 0.13], [0.15, 0.145], [0.13, 0.12]], 12), SLATE);
+  b.add('base', lathe([[0.15, 0.1], [0.15, 0.14], [0.1, 0.16], [0.085, 0.18], [0.085, 0.2], [0.13, 0.215], [0.13, 0.245], [0.09, 0.255], [0, 0.255]], 14, true), DARK);
+  b.add('base', fuse(Array.from({ length: 6 }, (_, i) => [box(0.04, 0.02, 0.026), { at: [Math.sin(i * SIXTH) * 0.132, 0.23, Math.cos(i * SIXTH) * 0.132], rot: [0, i * SIXTH, 0] as Vec3 }])), PALE);
 
-  const foot: Array<[number, number]> = [[0.36, 0.19], [0.44, 0.255], [0.55, 0.262], [0.68, 0.2], [0.775, 0.1], [0.81, 0], [0.76, 0], [0.7, 0.07], [0.6, 0.13], [0.5, 0.155], [0.4, 0.15]];
-  const cover = (z0: number, z1: number): Array<[number, number]> => {
-    // Follows the back of the foot from z0 to z1
-    const top = foot.slice(1, 6);
-    const y = (z: number): number => {
-      for (let i = 0; i < top.length - 1; i++) {
-        const [az, ay] = top[i];
-        const [bz, by] = top[i + 1];
-        if (z <= bz) return ay + ((by - ay) * (z - az)) / (bz - az);
-      }
-      return 0;
-    };
-    const steps = [0, 0.33, 0.67, 1].map((t) => z0 + (z1 - z0) * t);
-    return [...steps.map((z): [number, number] => [z, y(z) - 0.004]), ...steps.reverse().map((z): [number, number] => [z + 0.016, y(z) + 0.022])];
-  };
+  // Petal of the capsule: a curved shell lying on its back edge, painted outside, ribbed at the rim, a claw at the tip
+  const shell: Array<[number, number]> = [[0.2, 0.1], [0.24, 0.15], [0.36, 0.168], [0.5, 0.14], [0.62, 0.075], [0.7, 0], [0.655, 0], [0.59, 0.045], [0.48, 0.095], [0.36, 0.118], [0.26, 0.105]];
+  const paint = (z0: number, z1: number, y0: number, y1: number): Array<[number, number]> => [[z0, y0 - 0.006], [z1, y1 - 0.006], [z1 + 0.012, y1 + 0.016], [z0 + 0.006, y0 + 0.02]];
   DIAGONALS.forEach((yaw, i) => {
     const place: Placement = { rot: [0, yaw, 0] };
-    const add = (g: BufferGeometry, s: Surface, to = FEET[i]): void => { b.add(to, g, s, place); };
-    add(hull(foot, 0.15, { bevel: 0.014, front: 0.72 }), MECH);
-    add(hull(cover(0.45, 0.625), 0.135, { bevel: 0.007, front: 0.92 }), S.armor);
-    add(hull(cover(0.645, 0.775), 0.112, { bevel: 0.007, front: 0.86 }), S.armor);
-    add(hull([[0.735, 0.075], [0.8, 0.07], [0.836, 0], [0.76, 0]], 0.125, { bevel: 0.008, front: 0.8 }), PALE);
-    add(fuse([-0.045, 0.045].map((x) => [bolts([[x, 0, 0]], 0.011, 0.012), { at: [0, 0.284, 0.5] }] as const)), DARK);
-    add(fuse([[box(0.05, 0.008, 0.012), { at: [0, 0.222, 0.7], rot: [0.75, 0, 0] }]]), AMBER);
-    // Hinge block and the ram that spreads the foot
-    add(fuse([[block(0.19, 0.07, 0.1, { bevel: 0.014, taper: [0.9, 0.7] }), { at: [0, 0.2, 0.41] }]]), DARK, 'base');
-    for (const x of [-0.052, 0.052]) {
-      const [sleeve, shaft] = piston([x, 0.1, 0.47], [x * 0.85, 0.07, 0.68], 0.016);
-      add(sleeve, DARK);
-      add(shaft, PALE);
-    }
-    // Strut from the ring up to the swivel
-    add(rod([0, 0.13, 0.27], [0, 0.35, 0.1], 0.038, 10, 0.032), MECH, 'base');
-    add(rod([0, 0.155, 0.25], [0, 0.23, 0.193], 0.049, 10), PALE, 'base');
-    add(rod([0, 0.3, 0.139], [0, 0.325, 0.12], 0.044, 10), DARK, 'base');
+    const add = (g: BufferGeometry, surface: Surface, to = FEET[i]): void => { b.add(to, g, surface, place); };
+    add(hull(shell, 0.27, { bevel: 0.012, front: 0.62 }), SLATE);
+    add(hull(paint(0.27, 0.485, 0.158, 0.146), 0.235, { bevel: 0.007, front: 0.96 }), S.armor);
+    add(hull(paint(0.5, 0.615, 0.14, 0.078), 0.2, { bevel: 0.007, front: 0.84 }), i % 2 ? S.armor : STRIPES);
+    add(hull([[0.625, 0.07], [0.7, 0.055], [0.735, 0], [0.64, 0]], 0.13, { bevel: 0.008, front: 0.75 }), PALE);
+    add(fuse([-0.085, 0.085].map((x) => [bolts([[x, 0, 0]], 0.011, 0.012), { at: [0, 0.184, 0.3] }] as const)), DARK);
+    // Hinge on the hub, and the ram that throws the petal open
+    add(fuse([[block(0.2, 0.06, 0.08, { bevel: 0.012, taper: [0.9, 0.7] }), { at: [0, 0.125, 0.25] }]]), DARK, 'base');
+    const [sleeve, shaft] = piston([0, 0.15, 0.15], [0, 0.185, 0.33], 0.018);
+    add(sleeve, DARK);
+    add(shaft, PALE);
   });
-  // Ribbed skirt between the feet
-  for (let i = 0; i < 4; i++) {
-    const place: Placement = { rot: [0, i * HALF_PI, 0] };
-    b.add('base', fuse([-1, 0, 1].map((k) => {
-      const a = k * 0.19;
-      return [block(0.078, 0.094, 0.056, { bevel: 0.009, taper: [0.9, 0.55], shear: [0, -0.014] }), { at: [Math.sin(a) * 0.51, 0.085, Math.cos(a) * 0.51], rot: [0, a, 0] as Vec3 }] as const;
-    })), S.armorDark, place);
-    b.add('base', hull([[0.35, 0.208], [0.4, 0.2], [0.462, 0.166], [0.468, 0.176], [0.405, 0.222], [0.35, 0.226]], 0.2, { bevel: 0.005, front: 1.25 }), i % 2 ? STRIPES : S.armor, place);
-    b.add('base', fuse([[bolts([[-0.075, 0, 0], [0.075, 0, 0]], 0.009), { at: [0, 0.222, 0.39], rot: [0.3, 0, 0] }]]), DARK, place);
-  }
-  b.add('base', horn([[0.16, 0.1, 0.03], [0.2, 0.2, 0.04], [0.13, 0.29, 0.05], [0.07, 0.36, 0.03]], 0.014, 0.014, 7, 12), S.rubber, {}, true);
-  b.add('base', horn([[0.05, 0.1, -0.2], [0.07, 0.2, -0.19], [0.03, 0.3, -0.11], [0.02, 0.38, -0.08]], 0.011, 0.011, 7, 12), S.brass);
 }
 
 function buildHead(b: ModelBuilder): void {
+  const head = (g: BufferGeometry, surface: Surface, [x, y, z]: Vec3 = [0, 0, 0], rot: Vec3 = [0, 0, 0], mirror?: true): void => {
+    b.add('head', g, surface, { at: [x, y - DROP, z], rot }, mirror);
+  };
   // Swivel and yoke
-  b.add('head', faceted([[0.05, 0.4], [0.12, 0.405], [0.14, 0.425], [0.14, 0.46], [0.11, 0.49], [0, 0.49]], 12), MECH);
-  b.add('head', hull([[-0.12, 0.47], [0.1, 0.47], [0.13, 0.55], [0.09, 0.7], [-0.09, 0.7], [-0.15, 0.58]], 0.17, { bevel: 0.016, top: 0.75 }), DARK);
-  b.add('head', hull([[0.09, 0.49], [0.125, 0.49], [0.156, 0.56], [0.114, 0.69], [0.08, 0.69]], 0.11, { bevel: 0.01, top: 0.7 }), S.armor);
-  b.add('head', fuse([[louvres(0.05, 0.07, 4, 0.016), { at: [0, 0.625, 0.142], rot: [1.25, 0, 0] }]]), DARK);
-  b.add('head', hull([[-0.045, 0.62], [0.045, 0.62], [0.06, 0.72], [0.05, 0.86], [0.02, 0.9], [-0.02, 0.9], [-0.05, 0.86], [-0.06, 0.72]], 0.03, { bevel: 0.007 }), MECH, { at: [0.118, 0, -0.02] }, true);
-  b.add('head', cylinder(0.034, 0.034, 0.05, 12, 0.006), PALE, { at: [0.13, AXIS, -0.02], rot: [0, 0, HALF_PI] }, true);
+  head(faceted([[0.05, 0.4], [0.12, 0.405], [0.14, 0.425], [0.14, 0.46], [0.11, 0.49], [0, 0.49]], 12), MECH);
+  head(hull([[-0.12, 0.47], [0.1, 0.47], [0.13, 0.55], [0.09, 0.7], [-0.09, 0.7], [-0.15, 0.58]], 0.17, { bevel: 0.016, top: 0.75 }), DARK);
+  head(hull([[0.09, 0.49], [0.125, 0.49], [0.156, 0.56], [0.114, 0.69], [0.08, 0.69]], 0.11, { bevel: 0.01, top: 0.7 }), S.armor);
+  head(fuse([[louvres(0.05, 0.07, 4, 0.016), { at: [0, 0.625, 0.142], rot: [1.25, 0, 0] }]]), DARK);
+  head(hull([[-0.045, 0.62], [0.045, 0.62], [0.06, 0.72], [0.05, 0.86], [0.02, 0.9], [-0.02, 0.9], [-0.05, 0.86], [-0.06, 0.72]], 0.03, { bevel: 0.007 }), MECH, [0.118, 0, -0.02], [0, 0, 0], true);
+  head(cylinder(0.034, 0.034, 0.05, 12, 0.006), PALE, [0.13, AXIS + DROP, -0.02], [0, 0, HALF_PI], true);
   // Ammunition drum behind the yoke; the belt climbs out of it
-  b.add('head', cylinder(0.105, 0.105, 0.17, 14, 0.014), S.armorDark, { at: [0.055, 0.56, -0.24], rot: [0, 0, HALF_PI] });
-  b.add('head', cylinder(0.075, 0.075, 0.182, 12, 0.008), PALE, { at: [0.055, 0.56, -0.24], rot: [0, 0, HALF_PI] });
-  b.add('head', block(0.09, 0.08, 0.14, { bevel: 0.012 }), DARK, { at: [0.03, 0.54, -0.13] });
-  b.add('head', horn([[-0.05, 0.49, -0.1], [-0.12, 0.5, -0.17], [-0.12, 0.66, -0.2], [-0.06, 0.77, -0.17]], 0.013, 0.013, 7, 12), S.rubber);
+  head(cylinder(0.12, 0.12, 0.17, 14, 0.014), S.hazard, [0.055, 0.56, -0.24], [0, 0, HALF_PI]);
+  head(cylinder(0.075, 0.075, 0.182, 12, 0.008), DARK, [0.055, 0.56, -0.24], [0, 0, HALF_PI]);
+  head(block(0.09, 0.08, 0.14, { bevel: 0.012 }), DARK, [0.03, 0.54, -0.13]);
+  head(horn([[-0.05, 0.49, -0.1], [-0.12, 0.5, -0.17], [-0.12, 0.66, -0.2], [-0.06, 0.77, -0.17]], 0.013, 0.013, 7, 12), S.rubber);
 
-  // Tall shields, drawn facing +Z and then turned outward and leaned back
-  const place: Placement = { at: [0.285, 0.72, 0.1], rot: [-0.2, 0.42, 0] };
+  // Short shields, drawn facing +Z and then turned outward and leaned back
+  const place: Placement = { at: [0.285, 0.52, 0.09], rot: [-0.24, 0.42, 0], scale: [0.92, 0.62, 1] };
   const add = (g: BufferGeometry, s: Surface, at: Vec3 = [0, 0, 0], rot: Vec3 = [0, 0, 0]): void => {
     b.add('shieldL', fuse([[fuse([[g, { at, rot }]]), place]]), s, {}, 'shieldR');
   };
@@ -270,10 +246,10 @@ function buildHead(b: ModelBuilder): void {
   // Back: ribs, and the arms that carry the plate
   add(fuse([-1, 1].map((s) => [block(0.024, 0.6, 0.03, { bevel: 0.006 }), { at: [s * 0.06, 0, -0.045] as Vec3 }] as const)), DARK);
   add(fuse([0.21, 0.05, -0.13, -0.29].map((y) => [block(0.18, 0.026, 0.024, { bevel: 0.005 }), { at: [0, y, -0.052] as Vec3 }] as const)), MECH);
-  for (const [from, to] of [[[0.08, 0.52, -0.02], [0.24, 0.55, 0.08]], [[0.09, 0.66, -0.02], [0.25, 0.76, 0.05]]] as const) {
+  for (const [from, to] of [[[0.08, 0.37, -0.02], [0.24, 0.4, 0.08]], [[0.09, 0.48, -0.02], [0.25, 0.57, 0.05]]] as const) {
     b.add('shieldL', beam(from, to, 0.04, 0.045, { bevel: 0.008 }), DARK, {}, 'shieldR');
   }
-  b.add('shieldL', rod([0.1, 0.6, -0.05], [0.25, 0.69, 0.035], 0.013, 8), PALE, {}, 'shieldR');
+  b.add('shieldL', rod([0.1, 0.42, -0.05], [0.25, 0.51, 0.035], 0.013, 8), PALE, {}, 'shieldR');
 }
 
 function buildGun(b: ModelBuilder): void {

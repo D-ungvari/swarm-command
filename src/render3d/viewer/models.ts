@@ -1,5 +1,5 @@
 import { CanvasTexture, Color, CylinderGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
-import { Faction } from '../../constants';
+import { Faction, UnitType } from '../../constants';
 import type { AnimState, ModelFactory } from '../kit';
 import { blow } from '../kit/anim';
 import { Lod, simplifierReady } from '../kit/lod';
@@ -62,8 +62,9 @@ const subjects = lineup !== null
   });
 const buildMs = performance.now() - start;
 
-const factsFor = ({ kind, id }: Subject, form = false): Facts => {
-  const facts = factsOf(kind, id, form);
+const factsFor = ({ kind, id, model }: Subject, form = false): Facts => {
+  // As EntityRenderer.ts counts it: TURN_STEP and WIDE_STANCE
+  const facts = { ...factsOf(kind, id, form), turnStep: kind === 'unit' && Number(id) === UnitType.Lurker ? 0.77 : model.meta.radius * 0.6 };
   return params.has('speed') ? { ...facts, speed: Number(params.get('speed')) } : facts;
 };
 const alternate = (pose: string): boolean => pose.startsWith('alt');

@@ -1,7 +1,7 @@
 import {
   block, clamp01, cylinder, lerp, ModelBuilder, S, smooth, tint, type AnimState, type Model, type PartPose, type Vec3,
 } from '../../kit';
-import { Leg, tread, type Gait, type Stance } from './footwork';
+import { Leg, tread, turnEdge, type Gait, type Stance } from './footwork';
 import {
   along, armSolver, box, cap, DARK, fuse, globe, HALF_PI, hose, hull, MECH, onSurface, rivets, rod, shell, solid, spin,
   turned, wrap,
@@ -40,7 +40,9 @@ const HEEL = 0.11;
 const TOE = 0.2;
 const legL = new Leg('L', PELVIS, [0.1, 0.42, 0], [KNEE_X, 0.265, 0.03], [ANKLE_X, 0.085, -0.01], HEEL, TOE, SPLAY);
 const legR = new Leg('R', PELVIS, [-0.1, 0.42, 0], [-KNEE_X, 0.265, 0.03], [-ANKLE_X, 0.085, -0.01], HEEL, TOE, -SPLAY);
-const stance: Stance = { walk: 0, pivot: 0, edge: 0.375 };
+/** Size the renderer goes by, also for the steps of a turn. */
+const RADIUS = 0.36;
+const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
 /** Between the three shots of a burst; the effects use the same. */
 const SHOT_GAP = 0.055;
 
@@ -92,7 +94,7 @@ export function marine(): Model {
   const hand = new Float64Array(3);
 
   return b.build({
-    height: 0.97, radius: 0.36,
+    height: 0.97, radius: RADIUS,
     muzzles: [{ part: 'rifle', at: [GRIP[0], GRIP[1] + 0.055, GRIP[2] + MUZZLE_Z] }],
   }, (p, s) => {
     const run = smooth(s.move / 0.35);

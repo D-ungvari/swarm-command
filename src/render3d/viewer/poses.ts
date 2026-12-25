@@ -21,6 +21,8 @@ export interface Facts {
   body: number;
   /** Radians per second while it turns on the spot. */
   turnRate: number;
+  /** Tiles the renderer counts for each radian of that turn. It goes by the size of the model, which only the caller knows. */
+  turnStep?: number;
 }
 
 const MELEE_RANGE = 1;
@@ -85,7 +87,7 @@ export function stateAt(pose: string, t: number, facts: Facts, moving = false): 
     case 'cargo': s.cargo = 1; s.move = 1; s.stride = t * facts.speed; break;
     case 'altwalk': s.alt = 1; s.move = 1; s.stride = t * facts.speed; break;
     case 'walk': s.move = 1; s.stride = t * facts.speed; break;
-    case 'turn': s.turn = facts.turnRate; s.stride = t * facts.turnRate * facts.body; break;
+    case 'turn': s.turn = facts.turnRate; s.stride = t * facts.turnRate * (facts.turnStep ?? facts.body); break;
     case 'altattack': s.alt = 1; attack(s, t); break;
     case 'first': s.chained = 0; attack(s, t); if (t < 0) { s.sinceAttack = 99; s.combat = 0; } break;
     case 'attack': attack(s, t); break;

@@ -2,7 +2,7 @@ import {
   block, blow, clamp01, coil, cylinder, lerp, ModelBuilder, Pattern, S, smooth, TAU, tint,
   type AnimState, type Model, type Poses, type Vec3,
 } from '../../kit';
-import { carry, Leg, tread, type Gait, type Stance } from './footwork';
+import { carry, Leg, tread, TURN_PACE, turnEdge, type Gait, type Stance } from './footwork';
 import { bendable, hose, loft, slab } from './marauderForms';
 import { beam, bolts, fuse, globe, HALF_PI, hull, louvres, piston, rod, shell, turned } from './parts';
 
@@ -62,7 +62,7 @@ export function marauder(): Model {
   launchers(b);
   legs(b);
 
-  return b.build({ height: 1.12, radius: 0.5, muzzles: [{ part: 'muzzle', at: [0, GUN_Y, BORE_END] }] }, animate);
+  return b.build({ height: 1.12, radius: RADIUS, muzzles: [{ part: 'muzzle', at: [0, GUN_Y, BORE_END] }] }, animate);
 }
 
 /** A long, heavy stride: 1.6 cycles a second at full speed, against 2.4 of a Marine. */
@@ -73,10 +73,10 @@ const TOE = 0.217;
 const mirrored = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
 const legL = new Leg('L', PELVIS, HIP, KNEE, ANKLE, HEEL, TOE);
 const legR = new Leg('R', PELVIS, mirrored(HIP), mirrored(KNEE), mirrored(ANKLE), HEEL, TOE);
-/** Radius at which the renderer counts the ground covered in a turn. */
-const BODY = 0.5625;
 
-const stance: Stance = { walk: 0, pivot: 0, edge: BODY };
+/** Size the renderer goes by, also for the steps of a turn. */
+const RADIUS = 0.5;
+const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
 const tip = new Float64Array(3);
 const ELBOWS: Record<'L' | 'R', Vec3> = { L: ELBOW, R: mirrored(ELBOW) };
 const SHOULDERS: Record<'L' | 'R', Vec3> = { L: SHOULDER, R: mirrored(SHOULDER) };
@@ -148,7 +148,7 @@ function animate(p: Poses, s: AnimState): void {
   hips.y = -0.045 * walk - 0.075 * drop * walk - (0.014 + breath * 0.003 + (kind === 2 ? 0.012 : 0)) * still - (0.035 + 0.015 * draw) * stand - 0.055 * kickHips - 0.03 * Math.abs(pivot);
   hips.z = 0.02 * draw - 0.05 * kickHips;
   hips.ry = -0.16 * reach - lean * 0.06 * kickHips;
-  hips.rz = 0.075 * over + 0.05 * wave(cycle - 0.17) * Math.abs(pivot) + 0.05 * slouch;
+  hips.rz = 0.075 * over + 0.05 * wave(cycle * TURN_PACE - 0.17) * Math.abs(pivot) + 0.05 * slouch;
   const forward = kind === 0 ? hand : kind === 1 ? -hand : hand * 0.4;
   const apart = forward * (0.085 * stand + 0.035 * ease);
   const wide = 0.02 * stand + 0.012 * ease;

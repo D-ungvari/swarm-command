@@ -8,7 +8,7 @@ import { addRoots, beat, breath, glowPair, growBody, grown, mix, polar, relief, 
 // The shell of the hydralisk that is grown here
 const SHELL = tint(S.chitin, 0x3d271d, { rough: 0.46 });
 const RIM = tint(S.chitin, 0x8a6e4a, { rough: 0.48 });
-const PLATE = { base: SHELL, rim: RIM } as const;
+const PLATE = { base: SHELL, rim: RIM, colour: tint(S.chitinTeam, 0xc48678, { team: 0.93, rough: 0.38 }) } as const;
 /** Foot of a launch spine, wet with venom: seen only when it is shot out of its socket. */
 const WET: Surface = { ...D.hornRoot, color: 0x2fb894, rough: 0.2, glow: 0.9 };
 /** Middle of the pit and level of its pool. */

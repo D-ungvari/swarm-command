@@ -273,6 +273,8 @@ export interface CarapaceOptions {
   steps?: number;
   across?: number;
   team?: number;
+  /** What the owner's colour is painted on. */
+  colour?: Surface;
   /** Half width of the coloured field, 0..1. */
   field?: number;
   base?: Surface;
@@ -285,7 +287,7 @@ export function carapace(points: ReadonlyArray<Vec3>, widths: ReadonlyArray<numb
   const steps = rings * Math.max(2, Math.round((o.steps ?? 24) / rings));
   const base = o.base ?? Z.shellDark;
   const rim = o.rim ?? Z.shellRim;
-  const colour = mix(base, S.chitinTeam, team);
+  const colour = mix(base, o.colour ?? S.chitinTeam, team);
   const segments = (across + 1) * 2;
   const drop = Math.cos(arch);
   const side = (j: number): { v: number; inner: boolean } => (j <= across

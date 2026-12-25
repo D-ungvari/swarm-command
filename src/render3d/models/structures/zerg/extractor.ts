@@ -33,7 +33,9 @@ function skin(h: Hump, u: number, v: number): Vec3 {
 }
 
 /** Chitin of the gullet in the owner's colour. */
-const BAND = { ...S.chitinTeam, color: 0xb46c9a, rough: 0.38, team: 0.85 };
+const BAND = { ...S.chitinTeam, color: 0xc48678, rough: 0.38, team: 0.92 };
+/** Wet hoods over the gas glands. */
+const HOOD_RED = { ...HIDE.team, color: 0xb87468, team: 0.92 };
 const RINGS = 8;
 /** Course of the gullet: clamped over the geyser, up, and bent forward into the maw. */
 const GULLET = track([[0, 0.02, -0.12], [0, 0.32, -0.2], [0, 0.66, -0.2], [0, 0.94, -0.06], [0, 1.06, 0.16], [0, 1.09, 0.32]], [0, 0, 1], 32);
@@ -132,7 +134,7 @@ function addHump(b: ModelBuilder, h: Hump, i: number, gas: ReturnType<typeof glo
     const n = noise3(p[0] * 5, p[1] * 5, p[2] * 5);
     const flank = mix(HIDE.ochreDark, HIDE.ochre, c * step(-0.05, 0.3, v + n * 0.06));
     // Hood in the owner's colour, plum foot
-    const hood = mix(HIDE.plumDark, HIDE.team, 0.25 + c * 0.75);
+    const hood = mix(HIDE.plumDark, HOOD_RED, 0.25 + c * 0.75);
     let tone = mix(mix(flank, mix(HIDE.plumDark, HIDE.plum, c), step(0.2, 0.05, v)), hood, step(0.5, 0.62, v + n * 0.05) * step(0.99, 0.88, v));
     // Skin around the glands is lit from inside
     for (const { spot, r } of glands) tone = mix(tone, { ...HIDE.ochre, color: 0x4f7a1c, glow: 0.12 }, step(2.1, 1.25, Math.hypot(p[0] - spot.at[0], p[1] - spot.at[1], p[2] - spot.at[2]) / r) * 0.6);

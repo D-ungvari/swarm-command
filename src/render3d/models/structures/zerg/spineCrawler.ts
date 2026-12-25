@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
-import { ModelBuilder, noise3, smooth, TAU, type AnimState, type Model, type PartPose, type Vec3 } from '../../../kit';
+import { ModelBuilder, noise3, S, smooth, TAU, tint, type AnimState, type Model, type PartPose, type Vec3 } from '../../../kit';
 import { addFrame, addLegs, addVeins, bodyRings, C, CAP_COLUMNS, keeledSpike, poseFrame, poseLegs, STRIDE, swellUp, thorn, thornRing, turned, uprooted, type Ring } from './crawlerKit';
-import { addRoots, breath, grown, loft, mix, muscle, shell, step } from './shared';
+import { addRoots, breath, loft, mix, muscle, shell, step } from './shared';
 
 const JOINTS = ['arm0', 'arm1', 'arm2', 'arm3', 'arm4', 'arm5'] as const;
 const COUNT = JOINTS.length;
@@ -19,11 +19,15 @@ const LASH: Curl = [-6, 34, 72, 91, 99, 99, 97];
 const WRENCH: Curl = [-60, -46, -8, 30, 44, 62, 84];
 /** Folded low over the back for the march. */
 const CARRY: Curl = [-60, -44, 2, 56, 94, 112, 114];
-const FURLED: Curl = [-20, 30, 95, 165, 235, 300, 350];
+/** Under the skin of its cocoon the arm lies folded to and fro, and the spear stands upright through the crown: no other growth has that. */
+const FURLED: Curl = [68, -70, 70, -70, 70, -66, 3];
 const REAR: Curl = [-20, -8, 12, -6, 18, -14, 20];
 const LIMP: Curl = [38, 78, 104, 104, 97, 92, 88];
 /** How far each segment stretches in a full lash. */
 const STRETCH = 0.035;
+
+/** Plates along the back of the arm, in the owner's colour. */
+const SADDLE = tint(S.chitinTeam, 0xc48678, { team: 0.93, rough: 0.38 });
 
 const BASE: Vec3 = [0, 0.17, 0];
 
@@ -68,7 +72,7 @@ export function spineCrawler(): Model {
     b.addSculpt('body', thorn([Math.sin(a) * 0.4, 0.272 + n * 0.012, Math.cos(a) * 0.4], [Math.sin(a), 0.35, Math.cos(a)], 0.085 + n * 0.02, 0.026, [0, 0.45, 0], 6, 0.5));
   }
   addVeins(b, 'body');
-  addRoots(b, 'roots', 10, 0.3, 0.47, 0.024, 3.1, 0.2);
+  addRoots(b, 'roots', 8, 0.3, 0.47, 0.024, 3.1, 0.2);
   addLegs(b);
 
   // ---- Arm ----
@@ -127,7 +131,7 @@ export function spineCrawler(): Model {
     const c = curve.getPointAt(u0);
     b.addSculpt(JOINTS[i], shell([back(u0, w * 0.02), back(u0 + (u1 - u0) * 0.35, w * 0.16), back(u0 + (u1 - u0) * 0.7, w * 0.38), back(u1, w * 1.12)],
       [w * 1.02, w * 1.2, w * 1.1, w * 0.12], {
-        up: [up[0] - c.x, up[1] - c.y, up[2] - c.z], arch: 1.5, steps: 8, across: 8, keel: 0.035, rings: last ? 0 : 2, ringDepth: 0.014, thickness: 0.035, team: 0.95, base: C.shell, rim: C.rim,
+        up: [up[0] - c.x, up[1] - c.y, up[2] - c.z], arch: 1.5, steps: 8, across: 8, keel: 0.035, rings: last ? 0 : 2, ringDepth: 0.014, thickness: 0.035, team: 0.97, colour: SADDLE, base: C.shell, rim: C.rim,
       }));
     if (i > 0 && !last) {
       const root = back(u1 - 0.035, w * 1.2);
@@ -145,7 +149,7 @@ export function spineCrawler(): Model {
   const sleeve = (from: number, to: number, r0: number, r1: number): void => {
     b.addSculpt('spear', keeledSpike([S3(from, 0), S3((from + to) / 2, 0.012), S3(to, 0.012)],
       (u) => (u < 0.18 ? r0 * (0.7 + (u / 0.18) * 0.3) : r0 + (r1 - r0) * ((u - 0.18) / 0.82)) * (1 + 0.055 * (1 - (u * 4 - Math.floor(u * 4)))), {
-        segments: 12, steps: 12, up: outer, flat: 1.22, sharp: 1.45,
+        segments: 12, steps: 10, up: outer, flat: 1.22, sharp: 1.45,
         paint: (u, a) => mix(mix(C.shell, C.shellDeep, step(0, 0.5, noise3(a * 5, u * 1.5, from * 9)) * 0.6 + step(0.75, 1, u) * 0.6), C.rim,
           Math.max(step(0.24, 0.05, u), Math.max(0, Math.cos(a)) ** 8 * 0.7, Math.abs(Math.sin(a)) ** 12 * 0.5)),
       }));
@@ -153,7 +157,7 @@ export function spineCrawler(): Model {
   sleeve(-0.05, 0.17, 0.118, 0.07);
   sleeve(0.12, 0.31, 0.1, 0.06);
   b.addSculpt('spear', keeledSpike([S3(0.26, 0.012), S3(0.42, 0.014), S3(0.56, -0.004), S3(0.72, -0.05)], (u) => 0.068 * (1 - u) ** 0.75 * (0.82 + 0.5 * u), {
-    segments: 10, steps: 13, up: outer, flat: 1.35, sharp: 1.15,
+    segments: 10, steps: 11, up: outer, flat: 1.35, sharp: 1.15,
     paint: (u, a) => mix(mix(C.thornBase, { ...C.thornTip, color: 0xa87c50 }, step(0, 0.25, u)), C.thornTip, step(0.12, 0.6, u + Math.abs(Math.cos(a)) * 0.15)),
   }));
   // Hooks that keep the wound open
@@ -173,7 +177,7 @@ export function spineCrawler(): Model {
     b.addSculpt('spear', thorn(r, [0, e[1] - r[1], e[2] - r[2]], l * 1.15, 0.03, [0, -0.05, -0.12]));
     const q = S3(f + 0.02, side * 1.25);
     const g = S3(f - 0.55, side * 1.25 + 0.8);
-    b.addSculpt('spear', thorn(q, [0, g[1] - q[1], g[2] - q[2]], l * 0.75, 0.026));
+    b.addSculpt('spear', thorn(q, [0, g[1] - q[1], g[2] - q[2]], l * 0.75, 0.026, [0, 0, 0], 5));
   }
 
   return b.build({ fit: 1.65, height: 1.45, radius: 0.55, muzzles: [{ part: 'spear', at: S3(0.7, -0.045) }] }, animate);
@@ -212,7 +216,7 @@ function animate(p: Record<string, PartPose>, s: AnimState): void {
   const calm = (1 - s.combat) * alive;
   const walk = s.move * up;
   const w = s.time * 1.05 + s.seed * 6;
-  const furl = s.build < 1 ? 1 - smooth((s.build - 0.45) / 0.5) : 0;
+  const furl = s.build < 1 ? 1 - smooth((s.build - 0.58) / 0.38) : 0;
   const rear = s.death > 0 ? smooth(s.death / 0.18) * (1 - smooth((s.death - 0.22) / 0.33)) : 0;
   const limp = smooth((s.death - 0.22) / 0.38);
 
@@ -266,8 +270,10 @@ function animate(p: Record<string, PartPose>, s: AnimState): void {
     }
   }
   if (s.build < 1) {
-    const g = grown(s.build, 0.1, 0.92);
-    p.turret.sx = p.turret.sy = p.turret.sz = g;
+    // The spear breaks through at once and keeps its size, whatever the body below it still measures
+    const g = 0.2 + 0.8 * smooth(s.build / 0.07) + Math.sin(s.time * 5) * 0.02;
+    p.turret.sx = p.turret.sz = g / p.root.sx;
+    p.turret.sy = g / p.root.sy;
   }
 
   // The whole beast answers: it squats under the coil, is dragged forward by the blow and thrown back when the spear comes free

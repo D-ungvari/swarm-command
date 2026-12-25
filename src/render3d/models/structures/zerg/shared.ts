@@ -420,6 +420,8 @@ export interface ShellOptions {
   up?: Vec3;
   /** 0..1 share of the plate that carries the team colour. */
   team?: number;
+  /** What the owner's colour is painted on. */
+  colour?: Surface;
   base?: Surface;
   rim?: Surface;
   across?: number;
@@ -437,7 +439,7 @@ export function shell(points: ReadonlyArray<Vec3>, widths: ReadonlyArray<number>
   const team = o.team ?? 1;
   const base = o.base ?? Z.shellDark;
   const rim = o.rim ?? Z.shellRim;
-  const middle = mix(base, S.chitinTeam, team);
+  const middle = mix(base, o.colour ?? S.chitinTeam, team);
   const drop = Math.cos(arch);
   const lateral = (j: number): { v: number; inner: boolean } => (j <= across
     ? { v: (j / across) * 2 - 1, inner: false } : { v: 1 - ((j - across - 1) / across) * 2, inner: true });

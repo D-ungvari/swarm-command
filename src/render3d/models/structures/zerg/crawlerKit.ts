@@ -13,13 +13,13 @@ export const C = {
   /** Brown carapace, its deep seams and its worn edge. */
   shell: tint(S.chitin, 0x6a4531, { rough: 0.44 }),
   shellDeep: tint(S.chitin, 0x2a1a16, { rough: 0.55 }),
-  stained: tint(S.chitinTeam, 0x84507a, { team: 0.85, rough: 0.42 }),
+  stained: tint(S.chitinTeam, 0xb4766c, { team: 0.9, rough: 0.42 }),
   rim: tint(S.chitin, 0xb0865a, { rough: 0.44 }),
   thornBase: tint(S.bone, 0x4a2e1e, { rough: 0.4 }),
   thornTip: tint(S.bone, 0xe0c08e, { rough: 0.34 }),
   /** Taut wet hide in the owner's colour, and the same hide in the folds. */
-  hide: { ...S.flesh, color: 0x8a4a78, rough: 0.34, team: 0.76 },
-  hideDeep: { ...S.flesh, color: 0x3a1a30, rough: 0.42, team: 0.35 },
+  hide: { ...S.flesh, color: 0x84443e, rough: 0.36, team: 0.78 },
+  hideDeep: { ...S.flesh, color: 0x32141a, rough: 0.42, team: 0.35 },
   /** Bare muscle. */
   arm: tint(S.flesh, 0x7c3c46, { rough: 0.36 }),
   armDeep: tint(S.fleshDark, 0x391824, { rough: 0.42 }),

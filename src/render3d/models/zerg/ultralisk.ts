@@ -3,7 +3,7 @@ import {
   type Model, type Sculpt, type Surface, type Vec3,
 } from '../../kit';
 import { HORN, burrow, mix, mound, spike, tube } from './anatomy';
-import { greave, legRig, plant, profile, relief, scythe, slab } from './ultraliskParts';
+import { atSize, greave, legRig, plant, profile, relief, scythe, sized, slab } from './ultraliskParts';
 
 const FLESH = tint(S.flesh, 0x5f3a3d);
 const MUSCLE = tint(S.flesh, 0x824c46, { rough: 0.42 });
@@ -11,10 +11,13 @@ const DEEP = tint(S.fleshDark, 0x35191f);
 const BELLY = tint(S.fleshPale, 0xa9775f);
 const SHELL = tint(S.chitin, 0x46302c);
 const SHELL_DARK = tint(S.chitin, 0x2b1c20);
-const RIM = tint(HORN, 0x9c7c58);
+const RIM = tint(HORN, 0x85674a);
+/** The owner's colour lies in one broad band from hood to tail; a warm, pale base keeps it bright. */
+const TEAM = tint(S.chitinTeam, 0xb27c70, { team: 0.94, rough: 0.46 });
+const TEAM_DEEP = tint(S.chitinTeam, 0x5c302c, { team: 0.9, rough: 0.52 });
 const CLAW = tint(S.claw, 0x2a1f22);
-const IVORY = tint(S.bone, 0xc2ab80, { rough: 0.3 });
-const EDGE = tint(S.bone, 0xd2c3a0, { rough: 0.2 });
+const IVORY = tint(S.bone, 0xc4b188, { rough: 0.3 });
+const EDGE = tint(S.bone, 0xd8caa6, { rough: 0.2 });
 const STAIN = tint(S.bone, 0x6f5440);
 const MOUTH = tint(S.fleshDark, 0x5e1420, { rough: 0.25 });
 
@@ -60,7 +63,8 @@ function carapacePlate(front: number, rear: number, lift: number, band: number, 
       const wear = noise3(u * 7 + seed * 3, v * 4, seed) * 0.1;
       const groove = Math.max(0, -Math.cos(edge * 2.6 * Math.PI * 2)) * v;
       const side = mix(SHELL, SHELL_DARK, groove * 0.7 + wear * 2 + (0.5 - v) * 0.5 - (fract(v * 2.5 + edge * 0.35) - 0.5) * 0.5);
-      const body = mix(mix(S.chitinTeam, side, (edge - band + wear) * 14), SHELL_DARK, brow ? 0 : (0.3 - v) * 2.6);
+      const red = mix(TEAM, TEAM_DEEP, (brow ? 0 : 1 - v * 2.2) + wear * 2 + (Math.abs(u) < 0.03 ? -0.3 : 0));
+      const body = mix(mix(red, side, (edge - band * 1.45 + wear) * 14), SHELL_DARK, brow ? 0 : (0.16 - v) * 4);
       return mix(body, RIM, Math.max((edge - 0.93) * 11, (v - 0.9 + wear * 0.4) * 11, brow ? (0.12 - v) * 9 : 0));
     },
     core: [0, 1.1, (front + rear) / 2], grid: [26, brow ? 10 : 8], thickness: 0.05, rim: RIM, tuck: 0.16, closed: brow,
@@ -77,9 +81,11 @@ function claw(points: ReadonlyArray<Vec3>, r: number): Sculpt {
   return tube(points, [r * 0.4, r * 1.1, r * 0.75, r * 0.4, r * 0.02], (t) => mix(mix(SHELL, STAIN, t * 3 - 0.6), IVORY, t * 2.2 - 0.9), { segments: 6, steps: 4 });
 }
 
-/** Ground covered by one full cycle of steps, and the share of it each foot stands. */
-const STEP = 2;
-const STANCE = 0.52;
+/** It is drawn at the size of its bulk and brought down to the ground it occupies: the scythes may reach past the body the rules give it, the shell may not. */
+const SIZE = 0.85;
+/** Ground covered by one full cycle of steps at the drawn size, and the share of it each foot stands. */
+const STEP = 2.4;
+const STANCE = 0.5;
 /** Of a foot, from the ankle: claw tips ahead, heel behind, sole below; and how far it tips up as it leaves. */
 const TIPS = 0.46;
 const HEEL = -0.27;
@@ -140,7 +146,7 @@ function body(b: ModelBuilder): void {
 
   b.addSculpt('tail', tube([[0, 1.02, -0.86], [0, 0.94, -1.12], [0, 0.74, -1.36], [0, 0.6, -1.62]], [0.24, 0.19, 0.12, 0.05], (t) => mix(FLESH, SHELL_DARK, t * 1.6 - 0.5), { segments: 10, steps: 9 }));
   for (const [y, z, r, tilt] of [[1.04, -1.06, 0.21, 0.6], [0.9, -1.25, 0.16, 0.75], [0.75, -1.43, 0.11, 0.6]] as const) {
-    b.addSculpt('tail', greave({ from: [0, y - 0.04, z + 0.1], to: [0, y - 0.04 - tilt * 0.22, z - 0.14], radii: [r, r * 1.08, r * 0.8], facing: [0, 1, 0], wrap: 1.4, point: 0.09, flare: 0.05, thickness: 0.026, grid: [10, 4] }, SHELL, RIM, S.chitinTeam));
+    b.addSculpt('tail', greave({ from: [0, y - 0.04, z + 0.1], to: [0, y - 0.04 - tilt * 0.22, z - 0.14], radii: [r, r * 1.08, r * 0.8], facing: [0, 1, 0], wrap: 1.4, point: 0.09, flare: 0.05, thickness: 0.026, grid: [10, 4] }, SHELL, RIM, TEAM));
   }
   for (const side of [-1, 1]) b.addSculpt('tail', thorn([[0.03 * side, 0.63, -1.52], [0.12 * side, 0.6, -1.66], [0.17 * side, 0.68, -1.84]], 0.04, 6));
 }
@@ -193,7 +199,7 @@ function head(b: ModelBuilder): void {
     },
   }));
   // Helmet: three shields stepping down to the snout
-  const crest = (from: Vec3, to: Vec3, r: number, wrap: number, point: number): Sculpt => greave({ from, to, radii: [r * 0.94, r, r * 0.86], facing: [0, 1, 0.1], wrap, point, flare: 0.035, tuck: 0.06, keel: 0.03, thickness: 0.03, grid: [14, 4] }, SHELL, RIM, S.chitinTeam);
+  const crest = (from: Vec3, to: Vec3, r: number, wrap: number, point: number): Sculpt => greave({ from, to, radii: [r * 0.94, r, r * 0.86], facing: [0, 1, 0.1], wrap, point, flare: 0.035, tuck: 0.06, keel: 0.03, thickness: 0.03, grid: [14, 4] }, SHELL, RIM, TEAM);
   b.addSculpt('head', crest([0, 1.09, 0.84], [0, 1.09, 1.14], 0.36, 1.2, 0.1));
   b.addSculpt('head', crest([0, 1.08, 1.06], [0, 1.08, 1.34], 0.31, 1.0, 0.1));
   b.addSculpt('head', crest([0, 1.08, 1.26], [0, 1.045, 1.48], 0.235, 0.8, 0.1));
@@ -238,7 +244,7 @@ function arms(b: ModelBuilder): void {
   b.addSculpt('armL', muscle(blendAll(0.1, limb([0.44, 1.24, 0.56], [0.78, 1.3, 0.62], 0.2, 0.17), limb([0.78, 1.3, 0.62], [1.06, 1.22, 0.72], 0.17, 0.12), ball(0.72, 1.34, 0.58, 0.17)), [0.24, 0.98, 0.3], [1.24, 1.58, 0.92]), {}, { mirror: 'armR' });
   b.addSculpt('lowL', muscle(blendAll(0.08, limb([0.4, 0.98, 0.74], [0.64, 0.9, 0.86], 0.15, 0.13), limb([0.64, 0.9, 0.86], [0.84, 0.84, 0.98], 0.13, 0.095)), [0.22, 0.7, 0.54], [0.98, 1.16, 1.12]), {}, { mirror: 'lowR' });
   const guard = (from: Vec3, to: Vec3, r: number, crest: Surface): Sculpt => greave({ from, to, radii: [r * 0.9, r * 1.12, r], facing: [0.1, 1, 0.15], wrap: 1.25, point: 0.12, flare: 0.05, keel: 0.035, thickness: 0.034, grid: [12, 5] }, SHELL, RIM, crest);
-  b.addSculpt('armL', guard([0.52, 1.29, 0.57], [0.8, 1.32, 0.61], 0.215, S.chitinTeam), {}, { mirror: 'armR' });
+  b.addSculpt('armL', guard([0.52, 1.29, 0.57], [0.8, 1.32, 0.61], 0.215, TEAM), {}, { mirror: 'armR' });
   b.addSculpt('armL', guard([0.76, 1.29, 0.61], [1.0, 1.24, 0.69], 0.175, SHELL), {}, { mirror: 'armR' });
   b.addSculpt('lowL', guard([0.5, 0.94, 0.79], [0.74, 0.87, 0.92], 0.14, SHELL), {}, { mirror: 'lowR' });
   b.addSculpt('armL', thorn([[0.84, 1.46, 0.62], [0.95, 1.58, 0.56], [1.0, 1.74, 0.42]], 0.05), {}, { mirror: 'armR' });
@@ -309,7 +315,7 @@ function legs(b: ModelBuilder): void {
 
     const out: Vec3 = [1, 0.25, rear ? 0.12 : 0.42];
     // Plates down the outside of the thigh, a knee cap, greaves and a skirt over the foot
-    b.addSculpt(upper, greave({ from: [hip[0] + 0.05, hip[1] + 0.02, hip[2]], to: [knee[0] - 0.03, knee[1] + 0.12, knee[2] - 0.02], radii: [r * 0.95, r * 1.2, r * 1.02], facing: out, wrap: 1.05, point: 0.13, flare: 0.06, grid: [12, 5] }, SHELL, RIM, S.chitinTeam), {}, mirror.upper);
+    b.addSculpt(upper, greave({ from: [hip[0] + 0.05, hip[1] + 0.02, hip[2]], to: [knee[0] - 0.03, knee[1] + 0.12, knee[2] - 0.02], radii: [r * 0.95, r * 1.2, r * 1.02], facing: out, wrap: 1.05, point: 0.13, flare: 0.06, grid: [12, 5] }, SHELL, RIM, TEAM), {}, mirror.upper);
     b.addSculpt(upper, greave({ from: [knee[0] - 0.02, knee[1] + 0.17, knee[2] - 0.04], to: [knee[0], knee[1] - 0.02, knee[2]], radii: [r * 0.56, r * 0.92, r * 0.84], facing: [0.7, 0.1, 1], wrap: 1.15, point: 0.09, flare: 0.05, grid: [10, 4] }, SHELL, RIM), {}, mirror.upper);
     b.addSculpt(upper, thorn([[knee[0] + 0.1, knee[1] + 0.05, knee[2] + r * 0.62], [knee[0] + 0.15, knee[1] + 0.1, knee[2] + r * 1.05], [knee[0] + 0.17, knee[1] + 0.22, knee[2] + r * 1.3]], 0.042, 7), {}, mirror.upper);
     b.addSculpt(shin, greave({ from: [knee[0], knee[1] - 0.11, knee[2] - 0.05], to: [ankle[0], ankle[1] + 0.16, ankle[2]], radii: [r * 0.42, r * 0.86, r * 0.74], facing: [0.45, 0, 1], wrap: 1.2, point: 0.08, flare: 0.04, grid: [10, 4] }, SHELL, RIM), {}, mirror.shin);
@@ -326,7 +332,7 @@ function legs(b: ModelBuilder): void {
 
 /** Walking siege: a domed shield of layered shell on pillar legs, and four reaping scythes swung from the shoulders. */
 export function ultralisk(): Model {
-  const b = new ModelBuilder();
+  const b = sized(new ModelBuilder(), SIZE);
   b.part('body', BODY)
     .part('hips', HIPS, 'body')
     .part('shellF', [0, 1.3, 0.3], 'body').part('shellM', [0, 1.3, -0.05], 'body').part('shellR', [0, 1.3, -0.45], 'hips')
@@ -345,7 +351,7 @@ export function ultralisk(): Model {
   arms(b);
   legs(b);
 
-  return b.build({ height: 2.2, radius: 1.25, strikeReach: 2.26 }, (p, s) => {
+  return b.build({ height: 1.98, radius: 1.12, strikeReach: 2.27 }, atSize(SIZE, (p, s) => {
     const awake = 1 - smooth(s.alt);
     // Full strides at any speed, or planted feet would slide
     const go = smooth(s.move * 2.2);
@@ -388,12 +394,13 @@ export function ultralisk(): Model {
     const lean2 = Math.sin(a + 0.75) * go;
     const jolt = rattle(landed * 0.9 - 0.12) * go + (past > -HOLD ? rattle((past + HOLD) * 2.2) * s.combat * 1.2 : 0) + (snort > 0.35 ? rattle((snort - 0.35) * 1.4) * 0.6 * calm : 0);
     const twist = (windL - windR) * 0.2 - (hitL - hitR) * 0.2 - (throughL - throughR) * 0.14;
-    p.body.y = -(0.015 + front * 0.085) * go + breathe * 0.012 * awake * (1 - go) - s.combat * 0.035 - wind * 0.02 - hit * 0.05;
-    p.body.x = lean2 * 0.05 + (windL - windR) * 0.09 - (hitL - hitR) * 0.05 + (scrapeL - scrapeR) * lean * 0.03;
-    p.body.z = hit * 0.08 - wind * 0.09;
+    p.body.y = -(0.035 + front * 0.1) * go + breathe * 0.012 * awake * (1 - go) - s.combat * 0.035 - wind * 0.06 - hit * 0.07;
+    p.body.x = lean2 * 0.065 + (windL - windR) * 0.09 - (hitL - hitR) * 0.05 + (scrapeL - scrapeR) * lean * 0.03;
+    // The whole bulk is thrown behind the blade; the feet stay where they are
+    p.body.z = hit * 0.47 + through * 0.05 - wind * 0.2;
     p.body.rx = (front - sink(hind)) * 0.045 * go - wind * 0.07 + hit * 0.08 + lean * 0.03;
     p.body.ry = twist + Math.sin(a + 0.2) * 0.035 * go;
-    p.body.rz = -lean2 * 0.055 - s.turn * 0.02 - (windL - windR) * 0.075 + (hitL - hitR) * 0.06 - (scrapeL - scrapeR) * lean * 0.035;
+    p.body.rz = -lean2 * 0.07 - s.turn * 0.02 - (windL - windR) * 0.075 + (hitL - hitR) * 0.06 - (scrapeL - scrapeR) * lean * 0.035;
     p.hips.rz = Math.sin(a - 0.1) * 0.06 * go + (windL - windR) * 0.04;
     p.hips.ry = -Math.sin(a - 0.4) * 0.05 * go - s.turn * 0.04 - twist * 0.45;
 
@@ -451,16 +458,16 @@ export function ultralisk(): Model {
     let limp = 0;
     if (s.death > 0) {
       // A last heave, the front knees give, the chin hits the ground, then the haunches follow and it topples onto its flank
-      const heave = Math.sin(clamp01(s.death * 5) * Math.PI);
-      const front = smooth((s.death - 0.1) / 0.24) ;
-      const back = smooth((s.death - 0.36) / 0.24);
-      const roll = clamp01((s.death - 0.48) / 0.4) ** 2;
-      const thud = rattle((s.death - 0.33) * 2.4) + rattle((s.death - 0.88) * 4) * 1.4;
-      limp = smooth((s.death - 0.4) / 0.3);
-      p.body.y = 0.05 * heave - 0.24 * front - 0.22 * back + 0.08 * roll + thud * 0.02;
+      const heave = Math.sin(clamp01(s.death * 8) * Math.PI) * 0.5;
+      const front = smooth((s.death + 0.02) / 0.2);
+      const back = smooth((s.death - 0.24) / 0.24);
+      const roll = clamp01((s.death - 0.36) / 0.36) ** 2;
+      const thud = rattle((s.death - 0.24) * 2.4) + rattle((s.death - 0.72) * 4) * 1.4;
+      limp = smooth((s.death - 0.3) / 0.3);
+      p.body.y = 0.05 * heave - 0.26 * front - 0.3 * back - 0.06 * roll + thud * 0.02;
       p.body.x = 0; p.body.z = 0.12 * front;
       p.body.rx = -0.1 * heave + 0.34 * front - 0.28 * back;
-      p.body.ry = 0.12 * roll; p.body.rz = 1.12 * roll;
+      p.body.ry = 0.12 * roll; p.body.rz = 0.5 * roll;
       p.hips.rz = -0.08 * back; p.hips.ry = 0;
       p.shellF.y = thud * 0.05; p.shellM.y = thud * 0.045; p.shellR.y = thud * 0.04;
       p.shellF.rx = p.shellM.rx = 0; p.shellR.rx = thud * 0.05;
@@ -468,9 +475,9 @@ export function ultralisk(): Model {
       p.jaw.rx = 0.5 * Math.max(heave, 0.8 * front);
       p.armL.ry = 0.5 * heave + 0.25 * front; p.armR.ry = -0.5 * heave - 0.25 * front;
       p.armL.rx = -0.2 * front; p.armR.rx = -0.2 * front + 0.1 * roll;
-      p.armL.rz = 0.25 * heave + 0.2 * front - 0.75 * roll; p.armR.rz = -0.25 * heave - 0.2 * front - 0.95 * roll;
+      p.armL.rz = 0.25 * heave + 0.2 * front - 1.0 * roll; p.armR.rz = -0.25 * heave - 0.2 * front - 0.75 * roll;
       p.lowL.rx = p.lowR.rx = -0.3 * front;
-      p.lowL.rz = 0.15 * front - 0.35 * roll; p.lowR.rz = -0.15 * front - 0.75 * roll;
+      p.lowL.rz = 0.15 * front - 0.8 * roll; p.lowR.rz = -0.15 * front - 0.75 * roll;
       p.bladeL.ry = p.bladeR.ry = p.scytheL.ry = p.scytheR.ry = 0;
       p.tail.ry = 0.5 * roll; p.tail.rx = 0.25 * heave;
     }
@@ -511,5 +518,5 @@ export function ultralisk(): Model {
       }
     }
     burrow(p, p.body, s.alt, s.time, 1.66);
-  });
+  }));
 }

@@ -1,11 +1,36 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three';
-import { S, smooth, type PartPose, type Sculpt, type Sdf, type Surface, type Vec3 } from '../../kit';
+import { S, smooth, type Animator, type AnimState, type ModelBuilder, type PartPose, type Sculpt, type Sdf, type Surface, type Vec3 } from '../../kit';
 import { skeleton, stubSculpt } from '../../kit/skeleton';
 import { mix } from './anatomy';
 
 /** Armour, blades and leg motion of the Ultralisk. */
 
 const v3 = (p: Vec3): Vector3 => new Vector3(p[0], p[1], p[2]);
+
+const times = (p: Vec3, k: number): Vec3 => [p[0] * k, p[1] * k, p[2] * k];
+
+/** Everything that `b` is given from now on is made `k` times as large: joints, shapes and where they sit. */
+export function sized(b: ModelBuilder, k: number): ModelBuilder {
+  const { part, add, addSculpt } = b;
+  const placed = (at: Parameters<ModelBuilder['add']>[3] = {}): Parameters<ModelBuilder['add']>[3] => ({
+    ...at, at: times(at.at ?? [0, 0, 0], k), scale: typeof at.scale === 'object' ? times(at.scale, k) : (at.scale ?? 1) * k,
+  });
+  b.part = (name, pivot = [0, 0, 0], parent) => part.call(b, name, times(pivot, k), parent) as ModelBuilder;
+  b.add = (name, geometry, surface, at, mirror) => add.call(b, name, geometry, surface, placed(at), mirror) as ModelBuilder;
+  b.addSculpt = (name, sculpt, at, options) => addSculpt.call(b, name, sculpt, placed(at), options) as ModelBuilder;
+  return b;
+}
+
+const drawn = {} as AnimState;
+/** Motion that was written for the size as drawn, for a model made with `sized`. */
+export function atSize(k: number, animate: Animator): Animator {
+  return (p, s) => {
+    Object.assign(drawn, s);
+    drawn.stride = s.stride / k;
+    animate(p, drawn);
+    for (const name in p) { const pose = p[name]; pose.x *= k; pose.y *= k; pose.z *= k; }
+  };
+}
 
 function finish(positions: number[], indices: number[], surfaces: Surface[]): Sculpt {
   if (skeleton.on) return stubSculpt();

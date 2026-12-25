@@ -1,10 +1,10 @@
 import {
-  ball, blendAll, blow, carve, coil, Detail, displace, ellipsoid, limb, mirrorX, ModelBuilder, noise3, recoil, ring, S, sculpt, smooth, sphere, TAU, tint,
-  type Model, type Surface, type Vec3,
+  ball, blendAll, blow, carve, coil, Detail, displace, ellipsoid, footAhead, limb, mirrorX, ModelBuilder, noise3, recoil, ring, S, sculpt, smooth, sphere, TAU, tint,
+  type AnimState, type Model, type Poses, type Surface, type Vec3,
 } from '../../kit';
 import { BONE, burrow, mix, mound } from './anatomy';
 import {
-  hoofLeg, loft, plating, round, saw, standOn, streaks, team, thorn, through, walk, type LegRig,
+  hoofLeg, loft, plating, round, saw, stand, standOn, streaks, team, thorn, through, type LegRig,
 } from './roachKit';
 
 const FLESH = tint(S.flesh, 0x6d3f4c);
@@ -12,13 +12,13 @@ const FLESH_DARK = tint(S.fleshDark, 0x33191f);
 const SINEW = tint(S.fleshPale, 0xa06a54);
 const SHELL = tint(S.chitin, 0x5a3a2c, { rough: 0.56 });
 const SHELL_DARK = tint(S.chitin, 0x2f1c1b);
-const HIDE = tint(S.chitin, 0x74482f, { rough: 0.58 });
+const HIDE = tint(S.chitin, 0x673f30, { rough: 0.58 });
 const RIM = tint(S.chitin, 0xb07c4c, { rough: 0.44 });
 const EDGE = mix(RIM, SHELL_DARK, 0.45);
 /** Broken faces of the crater rim: pale, chalky inside of the shell. */
 const BROKEN = tint(S.chitin, 0xb89a78, { rough: 0.6 });
-const TEAM = tint(team(0x86506a, 0.8), 0x86506a, { rough: 0.6 });
-const TEAM_LIGHT = tint(team(0xb0707c, 0.7), 0xb0707c, { rough: 0.62 });
+const TEAM = tint(team(0xc88478, 0.94), 0xc88478, { rough: 0.58 });
+const TEAM_LIGHT = tint(team(0xdca294, 0.9), 0xdca294, { rough: 0.6 });
 /** Lime crust on knees, hooves and horns: the calcified parts that set the mutation apart. */
 const LIME = tint(S.claw, 0xe6e2d6, { metal: 0, rough: 0.5 });
 const LIME_ROOT = tint(S.claw, 0x7d766f, { metal: 0, rough: 0.45 });
@@ -31,8 +31,9 @@ const EMBER = tint(S.bile, 0xc83a10, { rough: 0.16, glow: 0.5 });
 const EYE = tint(S.eyeRed, 0xff3a1c, { glow: 2.2 });
 
 const BODY: Vec3 = [0, 0.36, 0];
-/** Ground covered in one step cycle, in tiles. */
-const STEP = 1.14;
+/** Ground covered in one step cycle, in tiles, and the share of it a hoof stands: the load never rests on fewer than four of the six. */
+const STEP = 1.46;
+const STANCE = 0.66;
 
 // The launcher is a crater in the shell whose axis leans back, so that its mouth faces the sky behind the head
 const LEAN = -0.24;
@@ -69,7 +70,7 @@ function slab(b: ModelBuilder, part: string, q: Slab): void {
       const r = through(q.r, t) + 0.028 * (1 - x) * (1 - t * 0.5) + (t > 0.45 && t < 0.62 ? 0.008 : 0);
       return around(q.phi + u * q.half * (q.skirt ? 0.78 + 0.3 * t : 1), r, q.from + top * t + (q.skirt ? 0.075 * x ** 1.5 * (1 - t) : 0));
     },
-    grid: q.skirt ? [6, 5] : [6, 6], thickness: q.thickness, rim: q.skirt ? EDGE : BROKEN, under: q.skirt ? undefined : LINING_DARK, worn: (u) => (Math.abs(u) < 0.05 ? 0.6 : 0),
+    grid: q.skirt ? [6, 4] : [6, 6], thickness: q.thickness, rim: q.skirt ? EDGE : BROKEN, under: q.skirt ? undefined : LINING_DARK, worn: (u) => (Math.abs(u) < 0.05 ? 0.6 : 0),
     paint: (u, v) => {
       const x = Math.abs(u);
       const brush = streaks(u * 0.5 + q.phi, v * 1.5);
@@ -78,6 +79,38 @@ function slab(b: ModelBuilder, part: string, q: Slab): void {
     },
     cavity: (_u, v) => 0.5 + 0.5 * smooth((q.skirt ? v : 1 - v) * 3 + 0.2),
   }));
+}
+
+/** Place in the gait at which a foreleg comes down. */
+const FRONT_LANDS = 0;
+/** Bile is lobbed with this clock running, the weapon has a slower one: the lob is thrown with all its might. */
+const WEAPON_PERIOD = 1.1;
+/** How far the hooves are stamped apart to fight. */
+const BRACE = 0.085;
+
+/**
+ * Six hooves on the ground. Planted ones stay where they are while the body moves over them; one that swings is carried high and
+ * comes down hard. `stance` plants them wide for the shot.
+ */
+function march(p: Poses, legs: ReadonlyArray<LegRig>, s: AnimState, going: number, stance: number): void {
+  const turning = Math.max(-1, Math.min(1, s.turn * 0.8)) * (1 - going);
+  const slack = smooth(s.death * 2.6);
+  const dug = smooth(s.alt);
+  // Hooves are lifted on their way out to the wide stance, never dragged
+  const stamp = stance * (1 - stance) * 0.3;
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    const cycle = s.stride / STEP + leg.phase;
+    const t = cycle - Math.floor(cycle);
+    const swing = t < STANCE ? 0 : Math.sin(((t - STANCE) / (1 - STANCE)) ** 1.25 * Math.PI);
+    // Fore and hind legs work on the side of their hips, or they could not reach
+    const ahead = footAhead(s.stride, STEP, leg.phase, STANCE) - Math.sign(leg.foot[2] + 0.02) * 0.07;
+    const angle = (footAhead(s.stride, STEP, leg.phase, STANCE) * turning) / 0.6;
+    const curl = slack > 0 ? slack * (0.3 + 0.3 * Math.sin(i * 2.4) + Math.sin(s.death * 30 + i) * 0.1 * (1 - s.death)) : 0;
+    const wide = stance * BRACE + slack * 0.1;
+    stand(p, leg, (1 - slack) * (1 - dug), leg.sin * wide + angle * leg.foot[2], swing * 0.15 * Math.max(going, Math.abs(turning)) + stamp,
+      ahead * going + leg.cos * wide - angle * leg.foot[0], curl + dug * 0.9);
+  }
 }
 
 /** Walking mortar: a crown of plates around a glowing cup, carried on lime-crusted legs. */
@@ -92,10 +125,11 @@ export function ravager(): Model {
   mound(b, 0.56, 0.12);
 
   const legs: LegRig[] = [];
+  // Steps run from the hind leg forward along either flank, the two flanks half a cycle apart
   for (const [name, hip, foot, knee, bend, size, spike, girth, phase] of [
-    ['F', [0.24, 0.35, 0.17], [0.475, 0.004, 0.37], 0.43, 0.6, 0.088, 0.17, 0.66, 0],
-    ['M', [0.25, 0.33, -0.02], [0.61, 0.004, -0.0], 0.38, 0.6, 0.07, 0.13, 0.6, 0.5],
-    ['B', [0.17, 0.32, -0.22], [0.45, 0.004, -0.43], 0.36, 0.55, 0.054, 0.09, 0.55, 0.08],
+    ['F', [0.24, 0.35, 0.17], [0.575, 0.004, 0.4], 0.475, 0.58, 0.096, 0.16, 0.62, 0],
+    ['M', [0.25, 0.33, -0.02], [0.7, 0.004, -0.02], 0.43, 0.58, 0.078, 0.13, 0.58, 0.33],
+    ['B', [0.17, 0.32, -0.22], [0.535, 0.004, -0.44], 0.42, 0.56, 0.066, 0.1, 0.55, 0.66],
   ] as const) {
     for (const side of [1, -1] as const) {
       const s = side > 0 ? 'L' : 'R';
@@ -114,7 +148,7 @@ export function ravager(): Model {
   // Short hind body in overlapping rings
   const RINGS = 5;
   b.addSculpt('rear', loft([[0, 0.27, -0.2], [0, 0.285, -0.35], [0, 0.29, -0.5], [0, 0.26, -0.59]], {
-    segments: 16, steps: RINGS * 4,
+    segments: 12, steps: RINGS * 4,
     shape: (t, a) => {
       const r = 0.2 * Math.max(0.05, Math.sin(Math.min(1, 0.32 + t * 0.78) * Math.PI)) ** 0.7 * (0.92 + 0.15 * saw(t * RINGS)) * (1 + 0.03 * Math.sin(a * 7 + t * 5));
       return [Math.cos(a) * r * 0.95, Math.sin(a) * r];
@@ -171,12 +205,12 @@ export function ravager(): Model {
       const phi = u * Math.PI;
       return around(phi, through([0.17, 0.225, 0.25], 1 - v) + 0.006 * Math.cos(phi * 13), 0.02 + (0.19 - 0.105 * smooth(Math.abs(u) * 3.4 - 1.85)) * (1 - v));
     },
-    grid: [30, 4], thickness: 0.02, rim: LINING, paint: SHELL_DARK, ribs: (u) => 0.014 * Math.max(0, Math.cos(u * Math.PI * 13)),
+    grid: [26, 3], thickness: 0.02, rim: LINING, paint: SHELL_DARK, ribs: (u) => 0.014 * Math.max(0, Math.cos(u * Math.PI * 13)),
     lining: (u, v) => mix(mix(LINING_DARK, LINING, 0.5 + 0.5 * Math.cos(u * Math.PI * 13)), EMBER, (v - 0.35) * 2),
   }));
   // The pool, almost up to the rim, with froth along its edge
   b.addSculpt('bile', loft([around(0, 0, 0), around(0, 0, 0.06), around(0, 0, 0.105), around(0, 0, 0.135)], {
-    segments: 22, steps: 10, up: [0, 0, 1], ease: 0.7,
+    segments: 20, steps: 9, up: [0, 0, 1], ease: 0.7,
     shape: (t, a) => { const r = 0.235 * Math.sqrt(Math.max(0.001, 1 - t ** 6)) * (1 + 0.02 * Math.sin(a * 5 + t * 6)); return [Math.cos(a) * r, Math.sin(a) * r * 1.13]; },
     paint: (t, a) => { const swirl = Math.sin(a * 3 + t * 9) * 0.5 + Math.sin(a * 7 - t * 5) * 0.3; const q = Math.sqrt(1 - t ** 6); return mix(mix(BILE, EMBER, (q - 0.35) * 1.4 + swirl * 1.1), CRUST, (q - 0.8) * 4 + swirl * 1.1); },
   }));
@@ -187,7 +221,7 @@ export function ravager(): Model {
   for (const [phi, top, down, size] of [[3.12, 0.1, 0.17, 0.042], [-2.4, 0.13, 0.17, 0.034], [0.78, 0.2, 0.2, 0.036]] as const) {
     const on = (h: number): Vec3 => around(phi, through([0.43, 0.368, 0.31], (h + 0.05) / 0.3), h);
     b.addSculpt('mortar', loft([around(phi, 0.262, top - 0.02), around(phi, 0.285, top - 0.002), on(top - 0.035), on(top - down * 0.6), on(top - down)], {
-      segments: 6, steps: 10, up: [Math.sin(phi), 0.6, -Math.cos(phi)],
+      segments: 6, steps: 9, up: [Math.sin(phi), 0.6, -Math.cos(phi)],
       shape: (t, a) => { const w = size * (t > 0.82 ? 1.25 * Math.sqrt(Math.max(0.01, 1 - ((t - 0.82) / 0.18) ** 2)) : 0.7 + 0.35 * t + 0.2 * Math.sin(t * 17 + phi)); return [Math.cos(a) * size * 0.32, Math.sin(a) * w]; },
       paint: (t) => mix(mix(BILE, EMBER, t * 2.6 - 0.4), CRUST, t * 1.6 - 0.7),
     }));
@@ -199,14 +233,19 @@ export function ravager(): Model {
     const awake = 1 - smooth(s.alt);
     const going = Math.min(1, s.move * 2) * awake;
     const c = (s.stride / STEP) * TAU;
-    const roll = Math.sin(c + 0.4);
-    const dip = Math.cos(c * 2 + 0.9);
+    // The load rolls onto the flank whose foreleg has just landed, and sinks at every such landing
+    const roll = Math.sin(c + 0.5);
+    const landing = (s.stride / STEP + FRONT_LANDS) * 2;
+    const beat = landing - Math.floor(landing);
+    const sag = smooth(beat / 0.22) * (1 - smooth((beat - 0.22) / 0.7));
     const late = Math.sin(c - 0.6);
     const breathe = Math.sin(s.time * 1.9 + s.seed * 6);
-    // Shot: forelegs apart, chest down and launcher pulled into the shell; then everything is thrown up and forward
-    const gather = coil(s, 0.6);
-    const hurl = blow(s, 0.42);
-    const after = recoil(s, 0.8);
+    // Shot: hooves stamped apart, chest pressed to the ground, crater drawn into the shell; the recoil drives it all back and down
+    const heavy = s.attackPeriod < WEAPON_PERIOD ? 1 : 0.7;
+    const gather = coil(s, 0.6) * heavy;
+    const hurl = blow(s, 0.36) * heavy;
+    const after = recoil(s, 0.95) * heavy;
+    const stance = s.combat * (1 - going) * awake;
     const idle = (1 - going) * (1 - s.combat) * awake;
     // Habit: the full crater gulps, swells and burps up its bile, and the head flinches
     const turnTaken = s.time * 0.17 + s.seed * 5;
@@ -214,57 +253,60 @@ export function ravager(): Model {
     const swell = idle * smooth(gulp * 9) * smooth((0.2 - gulp) * 16);
     const burp = idle * smooth((gulp - 0.17) * 34) * smooth((0.34 - gulp) * 8);
 
-    p.body.y = -0.012 * going + dip * 0.016 * going + breathe * 0.007 * awake - s.combat * 0.02 - gather * 0.085 + hurl * 0.035 - swell * 0.02;
-    p.body.x = roll * 0.024 * going;
-    p.body.z = -gather * 0.05 + hurl * 0.05 - after * 0.075;
-    p.body.rx = gather * 0.13 - hurl * 0.1 - after * 0.12 + dip * 0.018 * going;
-    p.body.ry = late * 0.035 * going;
-    p.body.rz = -roll * 0.06 * going - s.turn * 0.03 + Math.sin(s.time * 0.6 + s.seed * 3) * 0.012 * idle;
+    p.body.y = 0.012 * going - sag * 0.042 * going + breathe * 0.007 * awake - stance * 0.045 - gather * 0.13 + hurl * 0.085 - after * 0.05 - swell * 0.02 + (s.seed - 0.5) * 0.02 * idle;
+    p.body.x = roll * 0.03 * going + Math.sin(s.time * 0.5 + s.seed * 7) * 0.012 * idle;
+    p.body.z = -gather * 0.07 + hurl * 0.06 - after * 0.12;
+    p.body.rx = gather * 0.2 - hurl * 0.2 - after * 0.13 + (sag - 0.4) * 0.05 * going;
+    p.body.ry = late * 0.045 * going + (s.seed - 0.5) * 0.14 * idle;
+    p.body.rz = -roll * 0.055 * going - s.turn * 0.03 + Math.sin(s.time * 0.6 + s.seed * 3) * 0.014 * idle;
 
-    p.rear.ry = -Math.sin(c - 1) * 0.1 * going - s.turn * 0.07 + Math.sin(s.time * 0.9) * 0.03 * awake;
-    p.rear.rx = breathe * 0.025 - gather * 0.16 + after * 0.22 + Math.cos(c * 2 - 0.6) * 0.035 * going;
+    p.rear.ry = -Math.sin(c - 1) * 0.13 * going - s.turn * 0.07 + Math.sin(s.time * 0.9) * 0.03 * awake;
+    p.rear.rx = breathe * 0.025 - gather * 0.2 + after * 0.3 + sag * 0.07 * going;
     p.rear.y = -gather * 0.05;
-    p.head.rx = -gather * 0.02 - hurl * 0.12 + after * 0.1 + breathe * 0.02 - Math.cos(c * 2 - 0.5) * 0.045 * going + burp * 0.2;
+    p.head.rx = -gather * 0.24 - hurl * 0.08 + after * 0.14 + breathe * 0.02 + (sag - 0.4) * 0.09 * going + burp * 0.2;
     p.head.y = -gather * 0.02;
-    p.head.z = -gather * 0.03;
+    p.head.z = -gather * 0.05 + hurl * 0.02;
     p.head.rz = roll * 0.04 * going;
     p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle * (1 - burp) - p.body.ry * 1.3;
     p.jaw.rx = 0.06 + Math.max(0, breathe) * 0.07 + gather * 0.1 + Math.max(hurl, after * 0.7) * 0.5 + burp * 0.25;
 
-    p.mortar.y = -gather * 0.06 + hurl * 0.05 - swell * 0.015;
-    p.mortar.rx = breathe * 0.012 - late * 0.02 * going - gather * 0.17 + hurl * 0.52 - after * 0.05;
+    p.mortar.y = -gather * 0.055 + hurl * 0.03 - after * 0.035 - swell * 0.015;
+    p.mortar.rx = breathe * 0.012 - late * 0.02 * going - gather * 0.2 + hurl * 0.5 - after * 0.1;
     p.mortar.rz = -late * 0.05 * going;
     p.mortar.ry = Math.max(-0.45, Math.min(0.45, s.aim)) * s.combat;
-    const girth = 1 + breathe * 0.012 + gather * 0.09 + swell * 0.06 - hurl * 0.07 - burp * 0.03;
+    // Squat and wide while it fills, then squeezed empty; it never grows into a pipe
+    const girth = 1 + breathe * 0.012 + gather * 0.1 + swell * 0.06 - hurl * 0.08 + after * 0.05 - burp * 0.03;
     p.mortar.sx = p.mortar.sz = girth;
-    p.mortar.sy = 1 - gather * 0.14 + hurl * 0.2 - swell * 0.05 + burp * 0.06;
+    p.mortar.sy = 1 - gather * 0.16 + hurl * 0.12 - after * 0.08 - swell * 0.05 + burp * 0.06;
 
     // The pool lags behind every movement of the crater
     const jolt = after * Math.sin((s.sinceAttack - s.contactAt) * 17);
     p.bile.rz = Math.sin(c - 1.3) * 0.17 * going + Math.sin(s.time * 1.7 + s.seed * 8) * 0.045 * awake + s.turn * 0.05;
-    p.bile.rx = Math.cos(c * 2 - 1.4) * 0.12 * going + Math.sin(s.time * 1.3 + s.seed * 5) * 0.045 * awake + gather * 0.2 - hurl * 0.3 + jolt * 0.3;
-    p.bile.y = -gather * 0.03 + hurl * 0.05 + burp * 0.03 - after * 0.02 - s.alt * 0.02;
+    p.bile.rx = (sag - 0.4) * 0.24 * going + Math.sin(s.time * 1.3 + s.seed * 5) * 0.045 * awake + gather * 0.08 - hurl * 0.3 + jolt * 0.3;
+    // Half of it is gone with the shot and wells up again
+    p.bile.y = gather * 0.012 + hurl * 0.05 + burp * 0.03 - after * 0.05 - s.alt * 0.02;
     p.bile.sy = 1 + hurl * 0.5 + swell * 0.25 + burp * 0.6;
 
     burrow(p, p.body, s.alt, s.time, 0.44);
     if (s.death > 0) {
-      // The crater caves in while the bile wells up one last time, then it topples
-      const t = smooth(s.death * 1.8);
-      const gush = Math.sin(Math.min(1, s.death * 2.2) * Math.PI);
-      p.body.y = -0.15 * t + Math.sin(Math.min(1, s.death * 3) * Math.PI) * 0.03;
-      p.body.rz = 0.26 * t;
-      p.body.rx = 0.1 * gush;
-      p.head.rx = 0.35 * t; p.head.ry = 0.4 * t;
-      p.jaw.rx = 0.5 * t;
-      p.mortar.rx = -0.04 * t; p.mortar.rz = 0.06 * t;
-      p.mortar.sx = p.mortar.sz = 1 + 0.14 * gush + 0.08 * t;
-      p.mortar.sy = 1 + 0.1 * gush - 0.32 * t;
-      p.bile.y = 0.05 * gush - 0.02 * t; p.bile.sy = 1 + 0.6 * gush - 0.2 * t;
-      p.rear.y = -0.08 * t;
+      // The legs give way under the load, the crater bursts open along its seams and the bile runs out
+      const t = smooth(s.death * 2.8);
+      const cave = smooth((s.death - 0.12) * 2.2);
+      const gush = Math.sin(Math.min(1, s.death * 2.4) * Math.PI);
+      p.body.x = p.body.z = p.body.ry = 0;
+      p.body.y = -0.2 * t + Math.max(0, Math.sin(s.death * 9 - 3)) * 0.02 * (1 - s.death);
+      p.body.rz = 0.2 * t; p.body.rx = 0.12 * gush - 0.02 * cave;
+      p.head.rx = 0.12 * t; p.head.ry = 0.42 * t; p.head.y = 0; p.head.z = 0;
+      p.jaw.rx = 0.4 * t;
+      p.mortar.y = 0; p.mortar.rx = -0.05 * t; p.mortar.rz = 0.1 * cave;
+      p.mortar.sx = p.mortar.sz = 1 + 0.1 * gush + 0.16 * cave;
+      p.mortar.sy = 1 + 0.08 * gush - 0.52 * cave;
+      p.bile.y = 0.05 * gush - 0.15 * cave; p.bile.sy = 1 + 0.6 * gush - 0.5 * cave;
+      p.bile.sx = p.bile.sz = 1 - 0.3 * cave;
+      p.rear.y = -0.04 * t; p.rear.rx = 0.1 * t;
     }
     standOn(p.body, BODY);
-    const brace = Math.max(gather, hurl, after * 0.8);
-    walk(p, legs, s, STEP, 0.105, 1, 0.6, s.combat * 0.045 + brace * 0.05, Math.sin(Math.min(1, gather) * Math.PI) * 0.02);
+    march(p, legs, s, going, stance);
     // Folded knees must not come up through the crater
     const sunk = Math.max(smooth(s.alt) * 0.22, smooth(s.death * 2) * 0.1);
     if (sunk > 0) for (const leg of legs) p[leg.upper].y -= sunk;

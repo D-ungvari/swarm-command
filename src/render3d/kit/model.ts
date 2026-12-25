@@ -236,7 +236,9 @@ export class Model {
       g[o + 8] = p6 * a + p7 * d + p8 * h; g[o + 9] = p6 * b + p7 * e + p8 * k; g[o + 10] = p6 * c + p7 * f + p8 * l;
       g[o + 11] = p6 * tx + p7 * ty + p8 * tz + pz;
       // Vertices are stored in model space, so shift them back to the joint first
-      const [vx, vy, vz] = part.pivot;
+      const vx = part.pivot[0]; // read one by one: taking the array apart makes an iterator, for every part in every frame
+      const vy = part.pivot[1];
+      const vz = part.pivot[2];
       const w = offset + o;
       for (let row = 0; row < 3; row++) {
         const r = o + row * 4;

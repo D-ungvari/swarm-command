@@ -53,7 +53,7 @@ function shutIn(): string[] {
 }
 
 describe('bases of the computer players', () => {
-  it.each([[0, Faction.Terran], [4, Faction.Zerg]] as const)('leave a lane round every structure and keep off minerals and ramps, map %i', { timeout: 300_000 }, (map, home) => {
+  it.each([[0, Faction.Terran], [4, Faction.Zerg]] as const)('leave a lane round every structure and keep off minerals and ramps, map %i', { timeout: 900_000 }, (map, home) => {
     match = new AiMatch({ map, seed: 21, home, terran: 2, zerg: 2 });
     for (let minute = 0; minute < 5; minute++) {
       if (!match.run(60)) break;

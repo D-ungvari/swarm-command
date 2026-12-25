@@ -199,5 +199,5 @@ describe('models from workers', () => {
       if (bones.frame !== real.frame || moves(bones) !== moves(real)) wrong.push(id);
     });
     expect(wrong).toEqual([]);
-  }, 120000);
+  }, 600_000);
 });

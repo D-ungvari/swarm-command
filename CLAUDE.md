@@ -83,6 +83,7 @@ npm run build
 ```
 
 ## Rules
+- Commit and push directly to `master`: it deploys to GitHub Pages, where changes are play-tested. Run type check, tests and build first
 - All new code must be TypeScript (strict)
 - Never use `git add -A` — stage specific files
 - Always update PLAN.md status after implementing features

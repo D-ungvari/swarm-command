@@ -20,7 +20,7 @@ import {
 } from '../constants';
 import {
   POSITION, RESOURCE, WORKER, addBuildingComponents, addResourceComponents, addUnitComponents, addWorkerComponent, armorClass, atkCooldown,
-  atkDamage, atkHitCount, atkLastTime, atkRange, atkSplash, baseArmor, bodyRadius, bonusDmg, bonusVsTag, buildProgress, buildState,
+  atkDamage, atkLastTime, atkRange, atkSplash, baseArmor, bodyRadius, bonusDmg, bonusVsTag, buildProgress, buildState,
   buildTimeTotal, builderEid, buildingType, canTargetAir, canTargetGround, cargoCapacity, cloaked, commandMode, detectionRange, energy,
   faction, hpCurrent, hpMax, isAir, isDetector, killCount, larvaCount, larvaRegenTimer, lastCombatTime, movePathIndex, moveSpeed,
   pendingDamage, posX, posY, prodProgress, prodTimeTotal, prodUnitType, rallyX, rallyY, renderHeight, renderTint, renderWidth,
@@ -232,11 +232,6 @@ export class Spawner {
     atkSplash[eid] = def.splashRadius;
     atkLastTime[eid] = 0;
     // Multi-hit units: Reaper 4×2, Queen 4×2 (ground), Thor 6×4 (Javelin)
-    if (type === UnitType.Reaper) atkHitCount[eid] = 2;
-    else if (type === UnitType.Queen) atkHitCount[eid] = 2;
-    else if (type === UnitType.Thor) atkHitCount[eid] = 4;
-    else if (type === UnitType.Banshee || type === UnitType.BroodLord || type === UnitType.Viking || type === UnitType.Liberator) atkHitCount[eid] = 2;
-    else atkHitCount[eid] = 1;
     bonusDmg[eid] = def.bonusDamage;
     bonusVsTag[eid] = def.bonusVsTag;
     armorClass[eid] = def.armorClass | makeup(type, def.faction);

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { bodyGap } from '../../src/ecs/bodies';
 import {
-  atkLastTime, atkRange, commandMode, hpCurrent, hpMax, movePathIndex, moveTargetX, moveTargetY, patrolOriginX, patrolOriginY, posX, posY, resetComponents, targetEntity,
+  atkLastTime, atkRange, commandMode, hpCurrent, hpMax, movePathIndex, moveSpeed, moveTargetX, moveTargetY, patrolOriginX, patrolOriginY, posX, posY, resetComponents, targetEntity,
 } from '../../src/ecs/components';
 import { markEntityDead } from '../../src/ecs/EntityLifecycle';
 import { createWorld, type World } from '../../src/ecs/world';
@@ -52,6 +52,7 @@ function run(seconds: number, each?: () => void): void {
 function dummy(tiles: number, aside = 0): number {
   const eid = spawner.spawnUnitAt(UnitType.Overlord, Faction.Terran, X + tiles * TILE_SIZE, Y + aside * TILE_SIZE);
   hpCurrent[eid] = hpMax[eid] = 50_000;
+  moveSpeed[eid] = 0; // An Overlord flies away from who hurts it, also from a glaive that bounced
   return eid;
 }
 

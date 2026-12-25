@@ -369,9 +369,13 @@ describe('CombatSystem', () => {
 
       const gameTime = 5.0;
       combatSystem(world, 1 / 60, gameTime, map, resources);
+      expect(slowEndTime[enemy]).toBe(0);
+      // The grenade slows when it arrives
+      let now = gameTime;
+      while (slowEndTime[enemy] === 0 && now < gameTime + 1) combatSystem(world, 1 / 60, now += 1 / 60, map, resources);
 
       // SLOW_DURATION = 1.07, SLOW_FACTOR = 0.5
-      expect(slowEndTime[enemy]).toBeCloseTo(gameTime + 1.07);
+      expect(slowEndTime[enemy]).toBeCloseTo(now + 1.07);
       expect(slowFactor[enemy]).toBeCloseTo(0.5);
     });
 

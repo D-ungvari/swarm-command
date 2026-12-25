@@ -1,8 +1,8 @@
 import { casting, stunned } from '../ecs/casting';
 import { ArmorClass } from '../constants';
-import { armorLost, flingBroodlings, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
+import { armorLost, hatchBroodling, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
 import {
-  type Area, BANELING_AREA, FORTRESS_AREA, GLAIVE_JUMP, HELLBAT_AREA, HELLION_LINE, LIBERATOR_AREA, LURKER_LINE, SIEGE_AREA, THOR_AREA, ULTRALISK_AREA,
+  type Area, BANELING_AREA, FORTRESS_AREA, GLAIVE_JUMP, HELLBAT_AREA, HELLION_LINE, LIBERATOR_AREA, LURKER_LINE, MINE_AREA, SIEGE_AREA, THOR_AREA, ULTRALISK_AREA,
 } from '../data/areas';
 import { eachInArea } from './Areas';
 import { BuildingType, DEFENDER_ZONE } from '../constants';
@@ -17,11 +17,16 @@ import {
 } from '../ecs/components';
 import { findBestTarget, hidden, rankOf, scanReach, TOP_RANK } from './Targeting';
 import { CALL_FOR_HELP_PERIOD, CALL_FOR_HELP_RADIUS, FLEE_RANGE, FLEES, LEASH } from '../data/targeting';
-import { altForm, armorBonus, blowSlack, callOff, due, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponLevel, weaponRange, weaponStep, windUp } from './weapons';
+import {
+  flies, flyShots, load, passOn, send, shotAir, shotAway, shotBonus, shotBonusStep, shotDamage, shotForm, shotFrom, shotFromX, shotFromY, shotIndex, shotOwner, shotSkipA,
+  shotSkipB, shotStep, shotStructure, shotTarget, shotToX, shotToY, shotVersus, shotWeapon,
+} from './Shots';
+import { PACE } from '../data/missiles';
+import { altForm, armorBonus, blowSlack, callOff, due, levelOf, volleyBonus, volleyBonusTags, volleyDamage, volleyInUse, weaponCooldown, weaponLevel, weaponRange, weaponStep, windUp } from './weapons';
 import { BANELING_BUILDING_STEP } from '../data/upgrades';
 import { transforming } from './Transform';
 import { bodyGap, gapToPoint } from '../ecs/bodies';
-import { CommandMode, UnitType, SiegeMode, WorkerState, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
+import { CommandMode, UnitType, SiegeMode, WorkerState, TILE_SIZE, MAX_ENTITIES, MINE_DAMAGE, MINE_SPLASH_DAMAGE, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
 import { jumping } from '../ecs/jumping';
 import { sendTo } from '../map/Routes';
@@ -31,27 +36,6 @@ import { isTileVisible, sideSees } from './FogSystem';
 import { type PlayerResources } from '../types';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
-
-const PROJECTILE_SPEEDS: Partial<Record<UnitType, number>> = {
-  [UnitType.Marine]: 700,
-  [UnitType.Marauder]: 500,
-  [UnitType.SiegeTank]: 350,
-  [UnitType.SCV]: 600,
-  [UnitType.Zergling]: 0,    // melee — no projectile
-  [UnitType.Baneling]: 0,    // contact — no projectile
-  [UnitType.Hydralisk]: 550,
-  [UnitType.Roach]: 450,
-  [UnitType.Drone]: 400,
-  [UnitType.Mutalisk]: 600,
-  [UnitType.Ghost]: 650,
-  [UnitType.Hellion]: 550,
-  [UnitType.Reaper]: 700,
-  [UnitType.Viking]: 500,
-  [UnitType.Cyclone]: 600,
-  [UnitType.Thor]: 300,
-  [UnitType.Battlecruiser]: 400,
-  [UnitType.WidowMine]: 0, // no visual projectile (it's a mine)
-};
 
 /** How far a target must move before we re-path to chase it */
 const CHASE_REPATH_THRESHOLD = TILE_SIZE;
@@ -100,28 +84,37 @@ export const damageEvents: DamageEvent[] = [];
 const armorNow = (eid: number, gameTime: number, resources: Record<number, PlayerResources>): number =>
   baseArmor[eid] + armorBonus(eid, resources) - armorLost(eid, gameTime);
 
-/** What the weapon that it uses now does around its target. */
-function areaOf(eid: number, versusAir: boolean): Area | null {
-  if (buildingType[eid] === BuildingType.PlanetaryFortress) return FORTRESS_AREA;
-  switch (unitType[eid]) {
-    case UnitType.SiegeTank: return siegeMode[eid] === SiegeMode.Sieged ? SIEGE_AREA : null;
+/** What a shot does around its target. */
+function areaOf(i: number): Area | null {
+  if (shotStructure[i] === BuildingType.PlanetaryFortress) return FORTRESS_AREA;
+  const form = shotForm[i] === 1;
+  switch (shotWeapon[i]) {
+    case UnitType.SiegeTank: return form ? SIEGE_AREA : null;
     case UnitType.Baneling: return BANELING_AREA;
     case UnitType.Ultralisk: return ULTRALISK_AREA;
-    case UnitType.Hellion: return hellbatMode[eid] === 1 ? HELLBAT_AREA : null;
-    case UnitType.Thor: return versusAir && thorMode[eid] !== 0 ? THOR_AREA : null;
-    case UnitType.Liberator: return versusAir ? LIBERATOR_AREA : null;
+    case UnitType.Hellion: return form ? HELLBAT_AREA : null;
+    case UnitType.Thor: return shotAir[i] === 1 && form ? THOR_AREA : null;
+    case UnitType.Liberator: return form ? null : LIBERATOR_AREA;
     default: return null;
   }
 }
 
-/** A plain secondary hit: damage and bonus against armour, with upgrades, credit and the damage number. */
-function strike(world: World, eid: number, victim: number, damage: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
-  const dealt = Math.max(0.5, damage - armorNow(victim, gameTime, resources));
+/** Somebody loses health to a weapon: credit, the number that floats up, and the answer. `from` is 0 when the attacker is dead by now. */
+function wound(world: World, from: number, owner: number, victim: number, dealt: number, map: MapData, gameTime: number, events?: SimulationEventSink): void {
   hpCurrent[victim] -= dealt;
-  lastCombatTime[victim] = lastCombatTime[eid] = gameTime;
+  lastCombatTime[victim] = gameTime;
   events?.emit({ type: 'damage-indicator', damage: { x: posX[victim], y: posY[victim], amount: dealt, time: gameTime, color: faction[victim] === Faction.Terran ? 0xff4444 : 0xaaddff } });
-  if (hpCurrent[victim] <= 0) { killCount[eid]++; updateVeterancy(eid); }
-  else answer(world, victim, eid, map, gameTime);
+  if (hpCurrent[victim] <= 0) {
+    if (from > 0 && faction[victim] !== owner) { killCount[from]++; updateVeterancy(from); }
+    for (let a = 1; a < world.nextEid; a++) {
+      if (targetEntity[a] !== victim) continue;
+      targetEntity[a] = -1;
+      // The next one at once
+      nextAutoAcquireTime[a] = 0;
+      // Return to previous command mode (idle or resume attack-move)
+      if (commandMode[a] === CommandMode.AttackTarget) commandMode[a] = CommandMode.Idle;
+    }
+  } else if (from > 0 && faction[victim] !== owner) answer(world, victim, from, map, gameTime);
 }
 
 /** Carried, stunned, jammed, changing shape or busy: no weapon to use now. */
@@ -146,7 +139,7 @@ function fireIntoZone(world: World, eid: number, dt: number, map: MapData, gameT
   if (!due(eid, false, gameTime, dt)) return;
   blowTarget[eid] = 0;
   events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], form: true, toX: posX[target], toY: posY[target] });
-  strike(world, eid, target, DEFENDER_ZONE.damage + weaponStep(eid, false)[0] * weaponLevel(eid, resources), map, gameTime, resources, events);
+  shoot(world, eid, target, DEFENDER_ZONE.damage, map, gameTime, resources, events);
 }
 
 /** Lurker spines and Hellion flames run the full length of their reach and hit everything on the way; the target itself has been hit already. */
@@ -164,7 +157,7 @@ function impale(world: World, eid: number, target: number, range: number, halfWi
     if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > halfWidth * TILE_SIZE + bodyRadius[other]) continue;
     const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
     const growth = bonus > 0 ? weaponLevel(eid, resources) * weaponStep(eid, false)[1] : 0;
-    strike(world, eid, other, atkDamage[eid] + bonus + growth + weapon, map, gameTime, resources, events);
+    wound(world, eid, faction[eid], other, Math.max(0.5, atkDamage[eid] + bonus + growth + weapon - armorNow(other, gameTime, resources)), map, gameTime, events);
   }
 }
 
@@ -175,6 +168,8 @@ function impale(world: World, eid: number, target: number, range: number, halfWi
 export function combatSystem(world: World, dt: number, gameTime: number, map: MapData, resources: Record<number, PlayerResources> = {}, events?: SimulationEventSink): void {
 
   const combatBits = POSITION | HEALTH | ATTACK;
+
+  flyShots(world, dt, gameTime, (i) => hit(world, i, map, gameTime, resources, events));
 
   // Counted afresh every tick: attackers die and change their minds in too many places to keep books
   pendingDamage.fill(0, 0, world.nextEid);
@@ -354,191 +349,132 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
   burstDyingBanelings(world, map, gameTime, resources, events);
 }
 
-/** The damage point: shot, sound, damage, splash and credit all happen now. */
+/** The damage point: the weapon goes off. What it hits at once is hurt now, what flies does its harm on arrival. */
 function land(world: World, eid: number, tgt: number, range: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
   const versusAir = isAir[tgt] === 1;
   atkFlashTimer[eid] = FLASH_DURATION;
+  const flying = shoot(world, eid, tgt, volleyDamage(eid, versusAir), map, gameTime, resources, events);
   events?.emit({
-    type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], structureType: buildingType[eid], toX: posX[tgt], toY: posY[tgt], versusAir,
-    form: altForm(eid),
+    // The sound of what flies comes with its impact
+    type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], structureType: buildingType[eid], toX: flying ? undefined : posX[tgt],
+    toY: flying ? undefined : posY[tgt], versusAir, form: altForm(eid),
   });
-
-  if (siegeMode[eid] === SiegeMode.Sieged || unitType[eid] === UnitType.Baneling) {
-    events?.emit({ type: 'camera-shake', amount: atkSplash[eid] * 1.5 });
-  }
-
-  // Emit projectile visual (cosmetic only — damage already applied below)
-  const projSpeed = PROJECTILE_SPEEDS[unitType[eid] as UnitType] ?? 500;
-  if (projSpeed > 0) {
-    events?.emit({ type: 'projectile',
-      fromX: posX[eid], fromY: posY[eid],
-      toX: posX[tgt], toY: posY[tgt],
-      unitType: unitType[eid],
-      speed: projSpeed,
-      time: gameTime,
-      attacker: eid,
-    });
-  }
-
-  // Compute actual damage with SC2 bonus-damage model and armor reduction
-  // Multi-hit: armor applies per-hit (Reaper 4×2, Queen ground 4×2, Thor Javelin 6×4)
-  const hits = volleyShots(eid, versusAir);
-  const acid = unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING);
-  const baseDmg = acid ? BANELING_BUILDING_DAMAGE : volleyDamage(eid, versusAir);
-  const bonus = getBonusDamage(volleyBonus(eid, versusAir), volleyBonusTags(eid, versusAir), armorClass[tgt]);
-  const level = weaponLevel(eid, resources);
-  const [step, bonusStep] = weaponStep(eid, versusAir);
-  const vetBonus = veterancyEnabled ? veterancyLevel[eid] : 0; // 0-3 extra damage
-  const vetArmor = veterancyEnabled ? veterancyLevel[tgt] : 0; // 0-3 extra armor
-  // The acid of a Baneling does not care about the armor of a structure
-  const totalArmor = acid ? 0 : armorNow(tgt, gameTime, resources) + vetArmor;
-  // Multi-hit: split damage evenly, apply armor per hit
-  const perHitDmg = baseDmg / hits;
-  const perHitBonus = bonus / hits;
-  const perHitWeapon = level * (acid ? BANELING_BUILDING_STEP : step);
-  const perHitGrowth = bonus > 0 ? level * bonusStep : 0;
-  const perHitVet = vetBonus / hits;
-  let rawDmg = 0;
-  for (let h = 0; h < hits; h++) {
-    rawDmg += Math.max(0.5, (perHitDmg + perHitBonus + perHitGrowth + perHitWeapon + perHitVet) - totalArmor);
-  }
-
-  // Apply damage
-  hpCurrent[tgt] -= rawDmg;
-
-
-  // Push damage event for floating indicator
-  // Color based on victim faction: red if Terran got hit, blue-white if Zerg got hit
-  const victimFac = faction[tgt] as Faction;
-  const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-  events?.emit({ type: 'damage-indicator', damage: {
-    x: posX[tgt], y: posY[tgt], amount: rawDmg, time: gameTime, color: dmgColor,
-  } });
-
-  if (hpCurrent[tgt] <= 0) {
-    killCount[eid]++;
-    updateVeterancy(eid);
-    for (let a = 1; a < world.nextEid; a++) {
-      if (targetEntity[a] === tgt) {
-        targetEntity[a] = -1;
-        // Return to previous command mode (idle or resume attack-move)
-        if (commandMode[a] === CommandMode.AttackTarget) {
-          commandMode[a] = CommandMode.Idle;
-        }
-      }
-    }
-  }
-
-  // Mutalisk glaive bounce: two more targets, each for a third of the hit before, upgrades included
-  if (unitType[eid] === UnitType.Mutalisk) {
-    const bounceRange = GLAIVE_JUMP * TILE_SIZE;
-    let lastX = posX[tgt];
-    let lastY = posY[tgt];
-    let thrown = perHitDmg + perHitWeapon;
-    const bounced = new Set([eid, tgt]);
-
-    spatialHash.ensureBuilt(world);
-    const myFac = faction[eid];
-
-    for (let bounce = 0; bounce < 2; bounce++) {
-      thrown /= 3;
-      // Threats first, then by priority, then the nearest, and nobody twice (GlaiveWurm's TargetSorts)
-      let nearestEid = 0;
-      let nearestDist = Infinity;
-      let bestRank = -1;
-      const bounceCandidates = spatialHash.queryRadius(lastX, lastY, bounceRange + 3 * TILE_SIZE);
-      for (const other of bounceCandidates) {
-        if (bounced.has(other)) continue;
-        if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-        if (faction[other] === myFac || faction[other] === 0) continue;
-        if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-        if (hidden(other)) continue;
-        const gap = gapToPoint(other, lastX, lastY);
-        const rank = rankOf(eid, other);
-        if (gap <= bounceRange && (rank > bestRank || (rank === bestRank && gap < nearestDist))) {
-          bestRank = rank;
-          nearestDist = gap;
-          nearestEid = other;
-        }
-      }
-      if (nearestEid === 0) break;
-
-      // Emit bounce projectile from previous bounce position
-      events?.emit({ type: 'projectile',
-        fromX: lastX, fromY: lastY,
-        toX: posX[nearestEid], toY: posY[nearestEid],
-        unitType: UnitType.Mutalisk,
-        speed: 600,
-        time: gameTime,
-      });
-
-      const bounceDmg = Math.max(0.5, thrown - armorNow(nearestEid, gameTime, resources));
-      hpCurrent[nearestEid] -= bounceDmg;
-      bounced.add(nearestEid);
-      lastX = posX[nearestEid];
-      lastY = posY[nearestEid];
-      lastCombatTime[nearestEid] = gameTime;
-
-      // Floating damage indicator for bounce hit
-      const bounceVicFac = faction[nearestEid] as Faction;
-      const bounceColor = bounceVicFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-      events?.emit({ type: 'damage-indicator', damage: {
-        x: posX[nearestEid], y: posY[nearestEid], amount: bounceDmg, time: gameTime, color: bounceColor,
-      } });
-
-      if (hpCurrent[nearestEid] <= 0) {
-        killCount[eid]++;
-        updateVeterancy(eid);
-      }
-    }
-  }
-
-  answer(world, tgt, eid, map, gameTime);
-
+  if (siegeMode[eid] === SiegeMode.Sieged || unitType[eid] === UnitType.Baneling) events?.emit({ type: 'camera-shake', amount: atkSplash[eid] * 1.5 });
   // Track combat time for Roach regen
   lastCombatTime[eid] = gameTime;
-  lastCombatTime[tgt] = gameTime;
 
-  // Marauder: Concussive Shells — slow the target (requires research; massive units shrug it off)
-  if (unitType[eid] === UnitType.Marauder && (armorClass[tgt] & ArmorClass.Massive) === 0) {
-    const fac = faction[eid];
-    if (resources[fac]?.upgrades[UpgradeType.ConcussiveShells]) {
-      slowEndTime[tgt] = gameTime + SLOW_DURATION;
-      slowFactor[tgt] = SLOW_FACTOR;
-    }
-  }
-
-  if (unitType[eid] === UnitType.BroodLord) flingBroodlings(world, eid, tgt, gameTime);
   const line = unitType[eid] === UnitType.Lurker ? LURKER_LINE : unitType[eid] === UnitType.Hellion && hellbatMode[eid] === 0 ? HELLION_LINE : 0;
-  if (line > 0) impale(world, eid, tgt, range, line, perHitWeapon, map, gameTime, resources, events);
-  const area = areaOf(eid, versusAir);
-  if (area) {
-    // Banelings burst where they are, and the flames of a Hellbat start at its own body; everything else spreads from the target
-    const self = area === BANELING_AREA || area === HELLBAT_AREA;
-    const [x, y] = self ? [posX[eid], posY[eid]] : [posX[tgt], posY[tgt]];
-    eachInArea(world, area, faction[eid], x, y, map, (other, share) => {
-      if (other === eid) return;
-      const wall = area === BANELING_AREA && hasComponents(world, other, BUILDING);
-      const extra = getBonusDamage(volleyBonus(eid, versusAir), volleyBonusTags(eid, versusAir), armorClass[other]);
-      const armor = wall ? 0 : armorNow(other, gameTime, resources);
-      const each = (wall ? BANELING_BUILDING_DAMAGE : perHitDmg + extra / hits + (extra > 0 ? level * bonusStep : 0)) + level * (wall ? BANELING_BUILDING_STEP : step);
-      const dealt = Math.max(0.5, hits * Math.max(0.5, each - armor) * share);
-      hpCurrent[other] -= dealt;
-      lastCombatTime[other] = gameTime;
-      events?.emit({ type: 'damage-indicator', damage: {
-        x: posX[other], y: posY[other], amount: Math.round(dealt), time: gameTime, color: faction[other] === Faction.Terran ? 0xff4444 : 0xaaddff,
-      } });
-      if (faction[other] === faction[eid]) return;
-      if (hpCurrent[other] <= 0) { killCount[eid]++; updateVeterancy(eid); }
-      else answer(world, other, eid, map, gameTime);
-    }, tgt, Math.atan2(posY[tgt] - posY[eid], posX[tgt] - posX[eid]), area === HELLBAT_AREA ? bodyRadius[eid] : 0);
-  }
+  if (line > 0) impale(world, eid, tgt, range, line, weaponLevel(eid, resources) * weaponStep(eid, versusAir)[0], map, gameTime, resources, events);
 
   // Baneling: suicide unit — dies after attacking
   if (unitType[eid] === UnitType.Baneling) {
     hpCurrent[eid] = 0;
     burst.add(eid);
   }
+}
+
+/** Every shot of a volley: hits now, flies, or waits for its turn. Whether any of them flies. */
+function shoot(world: World, eid: number, target: number, damage: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): boolean {
+  const versusAir = isAir[target] === 1;
+  const type = unitType[eid] as UnitType;
+  const volley = volleyInUse(eid, versusAir);
+  const shots = volley.shots.length;
+  const [step, bonusStep] = weaponStep(eid, versusAir);
+  const versus = volleyBonusTags(eid, versusAir);
+  const bonus = zoneState[eid] !== Zone.None ? 0 : volleyBonus(eid, versusAir) / shots;
+  const each = (damage + (veterancyEnabled ? veterancyLevel[eid] : 0)) / shots;
+  for (let n = 0; n < shots; n++) {
+    const i = load(world, eid, target, volley, n, gameTime);
+    shotWeapon[i] = type;
+    shotStructure[i] = buildingType[eid];
+    shotForm[i] = altForm(eid) || thorMode[eid] !== 0 ? 1 : 0;
+    shotDamage[i] = each;
+    shotBonus[i] = bonus;
+    shotVersus[i] = versus;
+    shotStep[i] = step;
+    shotBonusStep[i] = bonusStep;
+    if ((shotAway[i] === 1 && !flies(i)) || !send(i, gameTime)) hit(world, i, map, gameTime, resources, events);
+  }
+  return volley.missile !== undefined;
+}
+
+/** Damage of a shot to somebody, against armour. The acid of a Baneling does not care about the armor of a structure. */
+function damageTo(world: World, i: number, victim: number, level: number, gameTime: number, resources: Record<number, PlayerResources>): number {
+  if (shotWeapon[i] === UnitType.Baneling && hasComponents(world, victim, BUILDING)) return BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP;
+  const bonus = getBonusDamage(shotBonus[i], shotVersus[i], armorClass[victim]);
+  const vetArmor = veterancyEnabled ? veterancyLevel[victim] : 0; // 0-3 extra armor
+  return Math.max(0.5, shotDamage[i] + bonus + level * (shotStep[i] + (bonus > 0 ? shotBonusStep[i] : 0)) - armorNow(victim, gameTime, resources) - vetArmor);
+}
+
+/** A shot arrives: at its target, or where that was. Upgrades and armour count as they are now. */
+function hit(world: World, i: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
+  const from = shotFrom[i];
+  const target = shotTarget[i];
+  const owner = shotOwner[i];
+  const type = shotWeapon[i];
+  const x = shotToX[i];
+  const y = shotToY[i];
+  if (flies(i) && (target > 0 || areaOf(i) || type === UnitType.WidowMine)) {
+    events?.emit({ type: 'sound', cue: 'hit-at', x, y, unitType: type, structureType: shotStructure[i], versusAir: shotAir[i] === 1, form: shotForm[i] === 1 });
+  }
+  if (type === UnitType.WidowMine) { sentinel(world, from, owner, target, x, y, map, gameTime, events); return; }
+
+  const level = levelOf(type, owner, resources);
+  if (type === UnitType.Mutalisk) {
+    // Each jump does a third of the hit before, upgrades included
+    if (target > 0) wound(world, from, owner, target, Math.max(0.5, (shotDamage[i] + level * shotStep[i]) / 3 ** shotIndex[i] - armorNow(target, gameTime, resources)), map, gameTime, events);
+    if (shotIndex[i] < 2) bounce(world, i, x, y, gameTime, events);
+    return;
+  }
+  if (target > 0) {
+    // Marauder: Concussive Shells — slow the target (requires research; massive units shrug it off)
+    if (type === UnitType.Marauder && (armorClass[target] & ArmorClass.Massive) === 0 && resources[owner]?.upgrades[UpgradeType.ConcussiveShells]) {
+      slowEndTime[target] = gameTime + SLOW_DURATION;
+      slowFactor[target] = SLOW_FACTOR;
+    }
+    wound(world, from, owner, target, damageTo(world, i, target, level, gameTime, resources), map, gameTime, events);
+  }
+  if (type === UnitType.BroodLord) hatchBroodling(world, owner, x, y, Math.atan2(shotFromY[i] - y, shotFromX[i] - x), shotIndex[i] === 0 ? -1 : 1, target, gameTime);
+
+  const area = areaOf(i);
+  if (!area) return;
+  // Banelings burst where they are, and the flames of a Hellbat start at its own body; everything else spreads from the target
+  const self = area === BANELING_AREA || area === HELLBAT_AREA;
+  eachInArea(world, area, owner, self ? posX[from] : x, self ? posY[from] : y, map, (other, share) => {
+    if (other !== from) wound(world, from, owner, other, Math.max(0.5, damageTo(world, i, other, level, gameTime, resources) * share), map, gameTime, events);
+  }, target, Math.atan2(y - shotFromY[i], x - shotFromX[i]), area === HELLBAT_AREA ? bodyRadius[from] : 0);
+}
+
+/** The glaive jumps on: threats first, then by priority, then the nearest, and to nobody twice (GlaiveWurm's TargetSorts). */
+function bounce(world: World, i: number, x: number, y: number, gameTime: number, events?: SimulationEventSink): void {
+  const reach = GLAIVE_JUMP * TILE_SIZE;
+  const last = shotTarget[i];
+  let next = 0;
+  let nearest = Infinity;
+  let best = -1;
+  spatialHash.ensureBuilt(world);
+  for (const other of spatialHash.queryRadius(x, y, reach + 3 * TILE_SIZE)) {
+    if (other === last || other === shotSkipA[i] || other === shotSkipB[i] || faction[other] === shotOwner[i] || faction[other] === 0 || hpCurrent[other] <= 0
+      || loadedInto[other] > 0 || hidden(other) || !hasComponents(world, other, POSITION | HEALTH)) continue;
+    const gap = gapToPoint(other, x, y);
+    const rank = shotFrom[i] > 0 ? rankOf(shotFrom[i], other) : 0;
+    if (gap <= reach && (rank > best || (rank === best && gap < nearest))) { best = rank; nearest = gap; next = other; }
+  }
+  if (next === 0) return;
+  const jump = passOn(world, i, next, x, y, gameTime);
+  shotSkipA[jump] = shotSkipB[i];
+  shotSkipB[jump] = last;
+  send(jump, gameTime);
+  events?.emit({ type: 'projectile', fromX: x, fromY: y, toX: posX[next], toY: posY[next], unitType: UnitType.Mutalisk, speed: 18.75 * PACE, time: gameTime });
+}
+
+/** The Sentinel Missile of a Widow Mine, which no armour stops: its target, and everyone near it, friends too, except the owner's other mines. */
+function sentinel(world: World, from: number, owner: number, target: number, x: number, y: number, map: MapData, gameTime: number, events?: SimulationEventSink): void {
+  if (target > 0) wound(world, from, owner, target, MINE_DAMAGE, map, gameTime, events);
+  eachInArea(world, MINE_AREA, owner, x, y, undefined, (other) => {
+    if (unitType[other] !== UnitType.WidowMine || faction[other] !== owner) wound(world, from, owner, other, MINE_SPLASH_DAMAGE, map, gameTime, events);
+  }, target);
+  events?.emit({ type: 'camera-shake', amount: 4 });
 }
 
 /** Pause between two looks around for something more worth shooting at. */

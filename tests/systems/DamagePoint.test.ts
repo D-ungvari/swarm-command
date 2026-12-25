@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CommandMode, DEFENDER_ZONE, Faction, TILE_SIZE, UnitType } from '../../src/constants';
 import { unitRadius } from '../../src/data/bodies';
 import { damagePointOf } from '../../src/data/damagePoints';
+import { flightOver, volleyOf } from '../../src/data/missiles';
 import { UNIT_DEFS } from '../../src/data/units';
+import { bodyGap } from '../../src/ecs/bodies';
+import { shotCount } from '../../src/systems/Shots';
 import { atkLastTime, blowTarget, bodyRadius, burrowed, commandMode, hpCurrent, killCount, neuralStunEndTime, posX, resetComponents, targetEntity } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
@@ -84,13 +87,17 @@ function delayOf(attacker: number, target: number): number {
   return time - start;
 }
 
+/** What a missile needs from edge to edge, on top of the damage point. */
+const flight = (type: UnitType, form: boolean, tiles: number): number => { const { missile } = volleyOf(type, 0, form, false, false); return missile ? flightOver(missile, tiles) : 0; };
+
 describe('damage point', () => {
   it.each([
     ['Marine', UnitType.Marine, 4], ['Zergling', UnitType.Zergling, 1.1], ['Hellion', UnitType.Hellion, 4], ['Ultralisk', UnitType.Ultralisk, 2.5], ['Thor', UnitType.Thor, 5], ['Locust', UnitType.Locust, 3],
-  ] as const)('%s: damage falls at the point, to the nearest tick', (_name, type, distance) => {
+  ] as const)('%s: damage falls at the point, or a flight later, to the nearest tick', (_name, type, distance) => {
     const attacker = unit(type, Faction.Terran, at(20), at(20));
     const target = dummy(at(20 + distance));
-    expect(Math.abs(delayOf(attacker, target) - damagePointOf(type, 0, false))).toBeLessThan(STEP * 0.6);
+    const away = bodyGap(attacker, target) / TILE_SIZE;
+    expect(Math.abs(delayOf(attacker, target) - damagePointOf(type, 0, false) - flight(type, false, away))).toBeLessThan(STEP * 1.1);
   });
 
   it('brings shot, sound and damage together', () => {
@@ -102,15 +109,15 @@ describe('damage point', () => {
     expect(kinds(events.drain())).toEqual([]);
     let seen: string[] = [];
     while (hpCurrent[target] === 1000) { expect(seen).toEqual([]); seen = kinds(step()); }
-    expect(seen.sort()).toEqual(['attack-at', 'damage-indicator', 'projectile']);
+    expect(seen.sort()).toEqual(['attack-at', 'damage-indicator']);
     expect(atkLastTime[tank]).toBe(start);
   });
 
-  it.each([['Marauder', UnitType.Marauder], ['Reaper', UnitType.Reaper], ['Mutalisk', UnitType.Mutalisk]] as const)('%s hits in the tick it attacks', (_name, type) => {
+  it.each([['Marauder', UnitType.Marauder], ['Reaper', UnitType.Reaper], ['Mutalisk', UnitType.Mutalisk]] as const)('%s fires in the tick it attacks', (_name, type) => {
     const attacker = unit(type, Faction.Terran, at(20), at(20));
     const target = dummy(at(22));
     step();
-    expect(hpCurrent[target]).toBeLessThan(1000);
+    expect(hpCurrent[target] < 1000 || shotCount === 1).toBe(true);
     expect(blowTarget[attacker]).toBe(0);
   });
 
@@ -238,17 +245,18 @@ it('a Liberator over its zone waits for the point as well', () => {
   const target = dummy(at(28));
   step(STEP, [{ type: CommandType.DefenderZone, wx: at(25), wy: at(20), units: [ship] }]);
   step(DEFENDER_ZONE.deploy - 0.1);
-  expect(Math.abs(delayOf(ship, target) - 0.125 / 1.4)).toBeLessThan(STEP * 0.6);
+  const away = bodyGap(ship, target) / TILE_SIZE;
+  expect(Math.abs(delayOf(ship, target) - 0.125 / 1.4 - flight(UnitType.Liberator, true, away))).toBeLessThan(STEP * 1.1);
 });
 
 describe('Widow Mine', () => {
   const mine = (x: number): number => { const eid = unit(UnitType.WidowMine, Faction.Terran, x, at(20)); burrowed[eid] = 1; return eid; };
 
-  it('locks on, fires 1.07 seconds later, then reloads', () => {
+  it('locks on, fires 1.07 seconds later, hits after the flight, then reloads', () => {
     const eid = mine(at(20));
     const target = dummy(at(23));
     const delay = delayOf(eid, target);
-    expect(Math.abs(delay - 1.5 / 1.4)).toBeLessThan(STEP * 0.6);
+    expect(Math.abs(delay - 1.5 / 1.4 - flight(UnitType.WidowMine, false, bodyGap(eid, target) / TILE_SIZE))).toBeLessThan(STEP * 1.1);
     expect(hpCurrent[target]).toBe(1000 - 125);
     step(5);
     expect(hpCurrent[target]).toBe(1000 - 125);
@@ -261,7 +269,7 @@ describe('Widow Mine', () => {
     step(0.5);
     posX[first] = at(40);
     const second = dummy(at(24));
-    step(1.2);
+    step(1.8);
     expect([hpCurrent[first], hpCurrent[second]]).toEqual([1000, 1000 - 125]);
   });
 

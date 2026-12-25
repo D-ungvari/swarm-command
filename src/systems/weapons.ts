@@ -1,8 +1,9 @@
 import { ArmorClass, Faction, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { damagePointOf, reachSlack } from '../data/damagePoints';
+import { volleyOf, type Volley } from '../data/missiles';
 import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrades';
 import {
-  aim, atkCooldown, atkDamage, atkHitCount, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, posX, posY,
+  aim, atkCooldown, atkDamage, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, posX, posY,
   siegeMode, thorMode, unitType, zoneState,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
@@ -11,11 +12,11 @@ import type { PlayerResources } from '../types';
 
 const QUEEN_GROUND_RANGE = 5 * TILE_SIZE;
 
-interface Weapon { damage: number; shots: number; bonus: number; versus: number; cooldown: number; range: number }
+interface Weapon { damage: number; bonus: number; versus: number; cooldown: number; range: number }
 /** Thors carry two sets of anti-air weapons: Explosive Payload (thorMode 1, with splash) and High Impact Payload (thorMode 0). */
 const THOR_AIR: readonly [Weapon, Weapon] = [
-  { damage: 25, shots: 1, bonus: 10, versus: ArmorClass.Massive, cooldown: 910, range: 11 * TILE_SIZE },
-  { damage: 24, shots: 4, bonus: 24, versus: ArmorClass.Light, cooldown: 2140, range: 10 * TILE_SIZE },
+  { damage: 25, bonus: 10, versus: ArmorClass.Massive, cooldown: 910, range: 11 * TILE_SIZE },
+  { damage: 24, bonus: 24, versus: ArmorClass.Light, cooldown: 2140, range: 10 * TILE_SIZE },
 ];
 const thorAir = (eid: number, air: boolean): Weapon | null => (air && unitType[eid] === UnitType.Thor ? THOR_AIR[thorMode[eid] === 0 ? 0 : 1] : null);
 
@@ -30,13 +31,9 @@ export function volleyDamage(eid: number, air: boolean): number {
 }
 
 /** Shots in a volley; armour counts against each one. */
-export function volleyShots(eid: number, air: boolean): number {
-  switch (unitType[eid]) {
-    case UnitType.Queen: return air ? 1 : atkHitCount[eid] || 1;
-    case UnitType.Thor: return thorAir(eid, air)?.shots ?? 2;
-    default: return atkHitCount[eid] || 1;
-  }
-}
+export const volleyShots = (eid: number, air: boolean): number => volleyInUse(eid, air).shots.length;
+/** The weapon in use, and how its shots leave. */
+export const volleyInUse = (eid: number, air: boolean): Volley => volleyOf(unitType[eid], buildingType[eid], altForm(eid), air, thorMode[eid] !== 0);
 
 /** Extra damage of a full volley against the tags in `volleyBonusTags`. */
 export function volleyBonus(eid: number, air: boolean): number {
@@ -68,9 +65,10 @@ export function weaponStep(eid: number, air: boolean): Step {
 }
 
 /** Finished levels of the upgrade that this unit's weapon follows. */
-export function weaponLevel(eid: number, resources: Record<number, PlayerResources>): number {
-  const weapon = WEAPON_STEPS[unitType[eid]];
-  return weapon ? resources[faction[eid]]?.upgrades[weapon.by] ?? 0 : 0;
+export const weaponLevel = (eid: number, resources: Record<number, PlayerResources>): number => levelOf(unitType[eid], faction[eid], resources);
+export function levelOf(type: number, owner: number, resources: Record<number, PlayerResources>): number {
+  const weapon = WEAPON_STEPS[type];
+  return weapon ? resources[owner]?.upgrades[weapon.by] ?? 0 : 0;
 }
 
 /** Armour from upgrades. */

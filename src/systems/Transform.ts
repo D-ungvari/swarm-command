@@ -1,7 +1,7 @@
 import { ArmorClass, CommandMode, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { Trait, TRANSFORM_TIMES } from '../data/upgrades';
 import {
-  atkCooldown, atkDamage, atkHitCount, atkRange, atkSplash, bonusDmg, bonusVsTag, canTargetAir, canTargetGround, commandMode, faction, hellbatMode, hpCurrent, hpMax, isAir,
+  atkCooldown, atkDamage, atkRange, atkSplash, bonusDmg, bonusVsTag, canTargetAir, canTargetGround, commandMode, faction, hellbatMode, hpCurrent, hpMax, isAir,
   loadedInto, movePathIndex, moveSpeed, renderHeight, renderWidth, siegeMode, targetEntity, thorMode, transformUntil, unitType, velX, velY,
 } from '../ecs/components';
 import type { World } from '../ecs/world';
@@ -55,7 +55,6 @@ export function vikingTransform(world: World, units: number[]): void {
       canTargetAir[eid] = 0;
       atkRange[eid] = 6 * TILE_SIZE;
       atkDamage[eid] = 12;
-      atkHitCount[eid] = 1;
       atkCooldown[eid] = 710;
       bonusDmg[eid] = 8;
       bonusVsTag[eid] = ArmorClass.Mechanical;
@@ -66,7 +65,6 @@ export function vikingTransform(world: World, units: number[]): void {
       canTargetAir[eid] = 1;
       atkRange[eid] = 9 * TILE_SIZE;
       atkDamage[eid] = 20;
-      atkHitCount[eid] = 2;
       atkCooldown[eid] = 1430;
       bonusDmg[eid] = 8;
       bonusVsTag[eid] = ArmorClass.Armored;

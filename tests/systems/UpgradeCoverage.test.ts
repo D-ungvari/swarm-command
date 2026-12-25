@@ -9,6 +9,8 @@ import { commandSystem } from '../../src/systems/CommandSystem';
 import { transformSystem } from '../../src/systems/Transform';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
 import type { PlayerResources } from '../../src/types';
+import { combatSystem } from '../../src/systems/CombatSystem';
+import { shotCount } from '../../src/systems/Shots';
 import { createTestMap, spawnUnit, strikeBy } from '../helpers';
 
 const player = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(32) });
@@ -26,6 +28,7 @@ describe('which upgrade a unit uses', () => {
     if (upgrade !== undefined) resources[owner as 1 | 2].upgrades[upgrade] = 1;
     const before = hpCurrent[enemy];
     strikeBy(world, 1 / 60, 100, map, resources);
+    for (let now = 100; shotCount > 0;) combatSystem(world, 1 / 60, now += 1 / 60, map, resources);
     const dealt = before - hpCurrent[enemy];
     resetComponents(attacker);
     resetComponents(enemy);

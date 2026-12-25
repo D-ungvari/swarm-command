@@ -1,4 +1,6 @@
-import { MINE_AREA, PARASITIC_AREA } from '../data/areas';
+import { PARASITIC_AREA } from '../data/areas';
+import { volleyOf } from '../data/missiles';
+import { load, send, shotForm, shotStructure, shotWeapon } from './Shots';
 import { eachInArea } from './Areas';
 import { blowTarget, commandMode, hellbatMode, movePathIndex, targetEntity } from '../ecs/components';
 import { castAbility, castStart } from '../ecs/components';
@@ -270,9 +272,6 @@ const locked = new Set<number>();
 
 /** Widow Mine Sentinel Missile: while burrowed it locks on to the nearest enemy and fires after its damage point, 29s cooldown. The lock breaks if the target gets out of reach or the mine digs up. */
 function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
-  const SENTINEL_DAMAGE = 125;
-  const SENTINEL_SPLASH_DAMAGE = 40;
-  const SENTINEL_PROJ_SPEED = 400;            // px/s for visual
 
   locked.clear();
   for (let eid = 1; eid < world.nextEid; eid++) if (unitType[eid] === UnitType.WidowMine && hpCurrent[eid] > 0 && blowTarget[eid] > 0) locked.add(blowTarget[eid]);
@@ -303,43 +302,15 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
       locked.add(nearest);
     }
     if (!due(eid, false, gameTime, dt)) continue;
-    const nearestEid = blowTarget[eid];
+    const victim = blowTarget[eid];
     blowTarget[eid] = 0;
 
-    // Deal 125 raw damage to primary target
-    hpCurrent[nearestEid] = Math.max(0, hpCurrent[nearestEid] - SENTINEL_DAMAGE);
-
-    // Push damage event for floating indicator
-    const victimFac = faction[nearestEid] as Faction;
-    const dmgColor = victimFac === Faction.Terran ? 0xff4444 : 0xaaddff;
-    emitDamageIndicator(events, {
-        x: posX[nearestEid],
-        y: posY[nearestEid],
-        amount: SENTINEL_DAMAGE,
-        time: gameTime,
-        color: dmgColor,
-    });
-
-    // Everyone near the target, friends included, except the owner's other mines
-    eachInArea(world, MINE_AREA, faction[eid], posX[nearestEid], posY[nearestEid], undefined, (other) => {
-      if (unitType[other] === UnitType.WidowMine && faction[other] === faction[eid]) return;
-      hpCurrent[other] = Math.max(0, hpCurrent[other] - SENTINEL_SPLASH_DAMAGE);
-      lastCombatTime[other] = gameTime;
-      emitDamageIndicator(events, { x: posX[other], y: posY[other], amount: SENTINEL_SPLASH_DAMAGE, time: gameTime, color: faction[other] === Faction.Terran ? 0xff4444 : 0xaaddff });
-    }, nearestEid);
-
-    // Emit projectile visual
-    events?.emit({ type: 'projectile',
-      fromX: mx, fromY: my,
-      toX: posX[nearestEid], toY: posY[nearestEid],
-      unitType: UnitType.WidowMine,
-      speed: SENTINEL_PROJ_SPEED,
-      time: gameTime,
-    });
-
-    // Sound + camera shake
-    events?.emit({ type: 'sound', cue: 'attack-at', x: mx, y: my, unitType: UnitType.WidowMine, toX: posX[nearestEid], toY: posY[nearestEid] });
-    events?.emit({ type: 'camera-shake', amount: 4 }); // Medium shake for sentinel missile
+    // Its damage follows on arrival (CombatSystem)
+    const shot = load(world, eid, victim, volleyOf(UnitType.WidowMine, 0, false, false, false), 0, gameTime);
+    shotWeapon[shot] = UnitType.WidowMine;
+    shotStructure[shot] = shotForm[shot] = 0;
+    send(shot, gameTime);
+    events?.emit({ type: 'sound', cue: 'attack-at', x: mx, y: my, unitType: UnitType.WidowMine });
   }
 }
 

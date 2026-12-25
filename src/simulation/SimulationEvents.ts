@@ -1,7 +1,7 @@
 export type SoundCue =
   | 'stim-activation' | 'siege-mode' | 'cloak-toggle' | 'yamato' | 'snipe' | 'transfuse'
   | 'gather' | 'production-complete' | 'death'
-  | 'bile-impact' | 'fungal-growth' | 'attack-at' | 'select-unit' | 'select'
+  | 'bile-impact' | 'fungal-growth' | 'attack-at' | 'hit-at' | 'select-unit' | 'select'
   | 'scan' | 'emp' | 'cloud' | 'abduct' | 'consume' | 'gadget' | 'hit-small';
 
 export interface DamageIndicatorEvent {
@@ -21,7 +21,7 @@ export interface SoundEvent {
   readonly faction?: number;
   readonly unitType?: number;
   readonly structureType?: number;
-  /** An attack made in the attacker's second shape, or against something in the air, and where it lands. */
+  /** An attack made in the attacker's second shape, or against something in the air, and where it lands; without that the impact is heard as 'hit-at' when it comes. */
   readonly form?: boolean;
   readonly versusAir?: boolean;
   readonly toX?: number;

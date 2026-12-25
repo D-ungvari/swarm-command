@@ -4,12 +4,13 @@ import { BUILDING_DEFS } from '../../src/data/buildings';
 import { CRAWLER_RADIUS, WEAPON_RADII } from '../../src/data/bodies';
 import { damagePointOf } from '../../src/data/damagePoints';
 import { UNIT_DEFS } from '../../src/data/units';
-import { armorClass, atkHitCount, baseArmor, bonusVsTag, energy, hpCurrent, resetComponents, snipeEnd, thorMode } from '../../src/ecs/components';
+import { armorClass, baseArmor, bonusVsTag, energy, hpCurrent, resetComponents, snipeEnd, thorMode } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType } from '../../src/input/CommandQueue';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
 import { abilitySystem } from '../../src/systems/AbilitySystem';
 import { combatSystem } from '../../src/systems/CombatSystem';
+import { shotCount } from '../../src/systems/Shots';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import { transformSystem } from '../../src/systems/Transform';
 import { getUpgradeCost } from '../../src/systems/UpgradeSystem';
@@ -165,13 +166,13 @@ describe('weapons', () => {
       x: 320, y, unitTypeId: type, factionId: side, damage: def.damage, range: def.range * 32, cooldown: def.attackCooldown,
       bonusDamage: def.bonusDamage, bonusVsTag: def.bonusVsTag, canTargetAirUnit: true, canTargetGroundUnit: true,
     });
-    if (type === UnitType.Thor) atkHitCount[shooter] = 4;
     const other = side === Faction.Terran ? Faction.Zerg : Faction.Terran;
     const victim = spawnUnit(world, { x: 400, y, unitTypeId: other === Faction.Zerg ? UnitType.Mutalisk : UnitType.Medivac, factionId: other, hp: 1000, armorClassId: tags, isAirUnit: air });
     const resources = { [Faction.Terran]: bank(), [Faction.Zerg]: bank() };
     resources[side as Faction.Terran].upgrades.fill(level, 0, 6);
     baseArmor[victim] = 0;
     strikeBy(world, 1 / 60, 5, map as never, resources);
+    for (let now = 5; shotCount > 0;) combatSystem(world, 1 / 60, now += 1 / 60, map as never, resources);
     return 1000 - hpCurrent[victim];
   }
 

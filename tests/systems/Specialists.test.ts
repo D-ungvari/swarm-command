@@ -126,8 +126,9 @@ describe('summoners', () => {
     owner = Faction.Zerg;
     unit(UnitType.BroodLord, Faction.Zerg, at(20), at(20));
     const target = dummy(27, 20, UnitType.Marauder);
-    step(1.2);
+    for (let i = 0; i < 90 && living(UnitType.Broodling).length === 0; i++) step(1 / 60);
     expect(living(UnitType.Broodling)).toHaveLength(2);
+    step(0.4);
     const before = hpCurrent[target];
     step(0.5);
     expect(hpCurrent[target]).toBeLessThan(before);

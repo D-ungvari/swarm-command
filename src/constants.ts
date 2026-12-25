@@ -443,6 +443,8 @@ export const RAVEN_ENERGY_MAX = 200;
 export const RAVEN_ENERGY_REGEN = 0.7875;
 /** Seconds a Widow Mine reloads. */
 export const MINE_COOLDOWN = 29;
+export const MINE_DAMAGE = 125;
+export const MINE_SPLASH_DAMAGE = 40;
 /** Seconds a Widow Mine or Lurker needs to dig in and to come up; the others are in `BURROW_TIMES` (data/upgrades.ts). */
 export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.23, [UnitType.Lurker]: 1.79 };
 export const UNBURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 0.8, [UnitType.Lurker]: 0.45 };

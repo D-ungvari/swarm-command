@@ -114,13 +114,10 @@ export function spawnLocusts(world: World, host: number, x: number, y: number, g
   return true;
 }
 
-/** Each brood lord shot lands two broodlings beside its target. */
-export function flingBroodlings(world: World, lord: number, target: number, gameTime: number): void {
-  const flight = Math.hypot(posX[target] - posX[lord], posY[target] - posY[lord]) / (11 * TILE_SIZE);
-  const angle = Math.atan2(posY[lord] - posY[target], posX[lord] - posX[target]);
-  for (const side of [-0.7, 0.7]) {
-    arrive(world, { type: UnitType.Broodling, owner: faction[lord], x: posX[target] + Math.cos(angle + side) * TILE_SIZE, y: posY[target] + Math.sin(angle + side) * TILE_SIZE, at: gameTime + flight, life: BROODLING.life, target });
-  }
+/** The young that a Brood Lord throws gets up beside its prey as soon as it has hit that, or where that was; `from` is the direction it came from. */
+export function hatchBroodling(world: World, owner: number, x: number, y: number, from: number, side: number, target: number, gameTime: number): void {
+  const angle = from + side * 0.7;
+  arrive(world, { type: UnitType.Broodling, owner, x: x + Math.cos(angle) * TILE_SIZE, y: y + Math.sin(angle) * TILE_SIZE, at: gameTime, life: BROODLING.life, target });
 }
 
 export function dropAutoTurret(world: World, raven: number, x: number, y: number, map: MapData, gameTime: number): boolean {

@@ -46,7 +46,6 @@ export const aim = new Float32Array(MAX_ENTITIES);
 export const blowBefore = new Float32Array(MAX_ENTITIES);
 export const atkSplash = new Float32Array(MAX_ENTITIES);
 export const atkMinRange = new Float32Array(MAX_ENTITIES);
-export const atkHitCount = new Uint8Array(MAX_ENTITIES);
 
 // ── Movement ──
 export const moveSpeed = new Float32Array(MAX_ENTITIES);
@@ -496,7 +495,7 @@ export function resetComponents(eid: number): void {
   hpCurrent[eid] = 0; hpMax[eid] = 0;
   atkDamage[eid] = 0; atkRange[eid] = 0; atkCooldown[eid] = 0;
   blowTarget[eid] = 0; blowStart[eid] = 0; blowBefore[eid] = 0; aim[eid] = 0; nextHelpCall[eid] = 0;
-  atkLastTime[eid] = 0; abilityReadyAt[eid] = 0; atkSplash[eid] = 0; atkMinRange[eid] = 0; atkHitCount[eid] = 1;
+  atkLastTime[eid] = 0; abilityReadyAt[eid] = 0; atkSplash[eid] = 0; atkMinRange[eid] = 0;
   bonusDmg[eid] = 0; bonusVsTag[eid] = -1; armorClass[eid] = 0; baseArmor[eid] = 0;
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;
   nextAutoAcquireTime[eid] = 0;

@@ -114,6 +114,11 @@ export class SoundManager {
         if (shot.hit && toX !== undefined && toY !== undefined) this.at(shot.hit, toX, toY, 0.8, 0.8, 0.08, Math.hypot(toX - x, toY - y) / TILE_SIZE / (shot.speed ?? 30));
         break;
       }
+      case 'hit-at': {
+        const shot = shotFor(event.unitType ?? 0, event.structureType ?? 0, event.form ?? false, event.versusAir ?? false);
+        if (shot.hit && x !== undefined && y !== undefined) this.at(shot.hit, x, y, 0.8, 0.8, 0.08);
+        break;
+      }
       case 'select-unit': if (event.unitType) this.speech.selected(event.unitType, event.recalled); break;
       case 'select': this.ui(event.structureType ? structureCue(event.structureType, event.faction === Faction.Zerg) : 'click'); break;
       case 'production-complete':

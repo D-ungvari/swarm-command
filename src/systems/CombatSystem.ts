@@ -23,6 +23,7 @@ import { transforming } from './Transform';
 import { bodyGap, gapToPoint } from '../ecs/bodies';
 import { CommandMode, UnitType, SiegeMode, WorkerState, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
+import { jumping } from '../ecs/jumping';
 import { sendTo } from '../map/Routes';
 import { closedByTank } from './SiegedGround';
 import { worldToTile, type MapData } from '../map/MapData';
@@ -130,7 +131,7 @@ function cannotFire(eid: number, gameTime: number): boolean {
     || transforming(eid)
     // A Lurker only attacks from the ground, and nobody else does
     || (unitType[eid] === UnitType.Lurker) !== (burrowed[eid] === 1)
-    || jammed(eid, gameTime) || casting(eid);
+    || jammed(eid, gameTime) || casting(eid) || jumping(eid);
 }
 
 function fireIntoZone(world: World, eid: number, dt: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {

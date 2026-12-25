@@ -6,7 +6,7 @@ export const UNIT_TEXT: Record<number, string> = {
   [UnitType.MULE]: 'Temporary robot that mines much faster than an SCV and can share a patch with one.',
   [UnitType.Marine]: 'Cheap ranged infantry that hits ground and air. Stimpack makes it far stronger with Medivac support.',
   [UnitType.Marauder]: 'Tough infantry with bonus damage to armored ground targets. Cannot shoot up.',
-  [UnitType.Reaper]: 'Fast scout and raider. Throws KD8 Charges to push units around. Cannot shoot up.',
+  [UnitType.Reaper]: 'Fast scout and raider that jumps up and down cliffs. Throws KD8 Charges to push units around. Cannot shoot up.',
   [UnitType.Ghost]: 'Specialist that cloaks, snipes biological targets and drains energy with EMP.',
   [UnitType.Hellion]: 'Very fast flamethrower car that burns light units. Transforms into the slower, tougher Hellbat.',
   [UnitType.WidowMine]: 'Buries itself and fires one heavy missile with splash, then reloads. Watch your own army nearby.',

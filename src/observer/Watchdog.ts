@@ -1,3 +1,4 @@
+import { jumping } from '../ecs/jumping';
 import { casting, stunned } from '../ecs/casting';
 import { BuildingType, BuildState, CommandMode, Faction, isTownHall, MAX_ENTITIES, Mobility, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -277,7 +278,7 @@ export class Watchdog {
     this.note('cast', eid, pendingCast(world, eid) !== undefined && still, time, () => `ability ${pendingCast(world, eid)}; ${facts()}`);
 
     const tile = worldToTile(posX[eid], posY[eid]);
-    const solid = isAir[eid] === 0 && loadedInto[eid] === 0 && map.walkable[tile.row * map.cols + tile.col] !== 1 && !closedByTank(map, tile.row * map.cols + tile.col) && !working;
+    const solid = isAir[eid] === 0 && !jumping(eid) && loadedInto[eid] === 0 && map.walkable[tile.row * map.cols + tile.col] !== 1 && !closedByTank(map, tile.row * map.cols + tile.col) && !working;
     this.note('wall', eid, solid, time, facts);
 
     if (mobility[eid] !== Mobility.Fixed) this.note('forgotten', eid, mode === CommandMode.Idle && !order && still, time, facts);

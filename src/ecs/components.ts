@@ -263,6 +263,13 @@ export const castY = new Float32Array(MAX_ENTITIES);
 export const draggedUntil = new Float32Array(MAX_ENTITIES);
 export const draggedSince = new Float32Array(MAX_ENTITIES);
 export const draggedBy = new Int16Array(MAX_ENTITIES);
+/** A jump over a cliff, see ecs/jumping.ts: seconds since its start, how long it takes (0 = none), and from where to where. */
+export const jumpTime = new Float32Array(MAX_ENTITIES);
+export const jumpLength = new Float32Array(MAX_ENTITIES);
+export const jumpFromX = new Float32Array(MAX_ENTITIES);
+export const jumpFromY = new Float32Array(MAX_ENTITIES);
+export const jumpToX = new Float32Array(MAX_ENTITIES);
+export const jumpToY = new Float32Array(MAX_ENTITIES);
 /** Fungal Growth eats at the unit until then. */
 export const fungalEnd = new Float32Array(MAX_ENTITIES);
 
@@ -554,6 +561,7 @@ export function resetComponents(eid: number): void {
   castAbility[eid] = 0; castStage[eid] = 0; castStart[eid] = 0; castLength[eid] = 0;
   castTarget[eid] = -1; castTargetGeneration[eid] = 0; castX[eid] = 0; castY[eid] = 0;
   draggedUntil[eid] = 0; draggedSince[eid] = 0; draggedBy[eid] = -1;
+  jumpTime[eid] = 0; jumpLength[eid] = 0;
   fungalEnd[eid] = 0;
   lockOnTarget[eid] = -1;
   lockOnEndTime[eid] = 0;

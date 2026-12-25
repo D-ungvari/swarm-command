@@ -1,4 +1,6 @@
 import { casting, stunned } from '../ecs/casting';
+import { jumping, jumpsCliffs } from '../ecs/jumping';
+import { fly, takeOff } from './CliffJump';
 import { rooted } from './SpecialistSystem';
 import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
@@ -10,7 +12,7 @@ import {
   patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
   loadedInto,
-  boostEndTime, gatherLegSpeed, workerState, unitType,
+  boostEndTime, draggedUntil, jumpLength, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -74,7 +76,13 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
 
     // Skip dead or loaded units
     if (hpCurrent[eid] <= 0) continue;
-    if (loadedInto[eid] > 0) continue;
+    if (loadedInto[eid] > 0) { jumpLength[eid] = 0; continue; }
+
+    // Whoever is over a cliff lands first, whatever happens to it
+    if (jumping(eid)) {
+      if (draggedUntil[eid] > gameTime) jumpLength[eid] = 0;
+      else { fly(eid, dt); lastMovedTime[eid] = gameTime; continue; }
+    }
 
     // Siege immobilization: sieged or transitioning tanks can't move
     const sm = siegeMode[eid] as SiegeMode;
@@ -311,6 +319,12 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       continue;
     }
 
+    if (map && jumpsCliffs(eid) && takeOff(eid, map)) {
+      fly(eid, dt);
+      lastMovedTime[eid] = gameTime;
+      continue;
+    }
+
     // Apply slow debuff: reduce effective speed
     let effectiveSpeed = slowFactor[eid] > 0
       ? moveSpeed[eid] * (1 - slowFactor[eid])
@@ -422,11 +436,11 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
   const bits = POSITION | MOVEMENT;
   spatialHash.ensureBuilt(world);
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, bits) || standsStill(world, eid)) continue;
+    if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || jumping(eid) || !hasComponents(world, eid, bits) || standsStill(world, eid)) continue;
     const gathering = isGathering(world, eid);
     if (map && !gathering && isAir[eid] === 0 && movePathIndex[eid] < 0 && commandMode[eid] !== CommandMode.Build) leaveSolidGround(eid, map, dt);
     for (const other of spatialHash.queryRadius(posX[eid], posY[eid], bodyRadius[eid] + MAX_UNIT_RADIUS)) {
-      if (other <= eid || bodyRadius[other] <= 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || isAir[eid] !== isAir[other]) continue;
+      if (other <= eid || bodyRadius[other] <= 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || jumping(other) || isAir[eid] !== isAir[other]) continue;
       if (!hasComponents(world, other, bits) || standsStill(world, other)) continue;
       // "Mineral walk": gathering workers pass through other units, as in SC2
       if (gathering || isGathering(world, other)) continue;

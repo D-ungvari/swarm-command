@@ -1,11 +1,13 @@
+import { CLIFF_JUMP } from '../data/cliffJump';
 import { castProgress, CastStage, inTransit, unfolding } from '../ecs/casting';
-import { castAbility, castStage, castTarget, digState, draggedSince, draggedUntil, jammedUntil, zoneState } from '../ecs/components';
+import { jumping } from '../ecs/jumping';
+import { castAbility, castStage, castTarget, digState, draggedSince, draggedUntil, jammedUntil, jumpFromX, jumpFromY, jumpLength, jumpTime, jumpToX, jumpToY, zoneState } from '../ecs/components';
 import { BILE_FLIGHT, faster } from '../data/castTimes';
 import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
-  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, UNBURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MINERAL_PER_PATCH, MULE_LIFETIME, ResourceType, SIEGE_PACK_TIME, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
+  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, UNBURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MINERAL_PER_PATCH, MULE_LIFETIME, ResourceType, SIEGE_PACK_TIME, SiegeMode, TILE_SIZE, UnitType, WorkerState,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { bodyGap } from '../ecs/bodies';
@@ -924,10 +926,15 @@ export class EntityRenderer implements Casters {
     return siege === SiegeMode.Sieged || siege === SiegeMode.Unpacking || (unitType[eid] === UnitType.Viking && isAir[eid] === 0) || burrowed[eid] === 1 || digState[eid] === 1 || zoneState[eid] === 1 || zoneState[eid] === 2 || hellbatMode[eid] === 1 ? 1 : 0;
   }
 
-  /** Reapers cross cliffs and rocks where nobody can walk. */
-  private overCliff(eid: number): boolean {
-    const i = Math.floor(posY[eid] / TILE_SIZE) * this.map.cols + Math.floor(posX[eid] / TILE_SIZE);
-    return this.map.walkable[i] !== 1 && this.map.tiles[i] === TileType.Unbuildable;
+  /** How high a Reaper is above the ground at this point of its jump: an arc between the heights it leaves and reaches. */
+  private hopOf(eid: number, ground: number): number {
+    if (!jumping(eid)) return 0;
+    const flight = jumpLength[eid] - CLIFF_JUMP.launch - CLIFF_JUMP.land;
+    const done = Math.max(0, Math.min(1, (jumpTime[eid] - CLIFF_JUMP.launch) / flight));
+    const from = this.field.heightAt(jumpFromX[eid] / TILE_SIZE, jumpFromY[eid] / TILE_SIZE), to = this.field.heightAt(jumpToX[eid] / TILE_SIZE, jumpToY[eid] / TILE_SIZE);
+    // Over the higher end by its clearance at the top
+    const arch = CLIFF_JUMP.clearance + Math.abs(to - from) / 2;
+    return Math.max(0, from + (to - from) * done + Math.sin(Math.PI * done) * arch - ground);
   }
 
   /** A tank is done with its legs when the rules let it fire or drive. */
@@ -1067,7 +1074,7 @@ export class EntityRenderer implements Casters {
         const jump = ability === CommandType.TacticalJump ? castProgress(eid, ctx.time) : 0;
         this.work[eid] = jump > 0 ? jump : approach(this.work[eid], 0, dt * 2.5);
       } else if (type === UnitType.Reaper) {
-        this.work[eid] = approach(this.work[eid], this.overCliff(eid) ? 1 : 0, dt * 8);
+        this.work[eid] = approach(this.work[eid], jumping(eid) ? 1 : 0, dt * 8);
       } else {
         this.work[eid] = approach(this.work[eid], hasWork(eid, this.constructing[eid]) ? 1 : 0, dt * 6);
         if (type === UnitType.SCV) this.busy[eid] = approach(this.busy[eid], workerState[eid] !== WorkerState.Mining && hasWork(eid, this.constructing[eid]) ? 1 : 0, dt * 6);
@@ -1075,7 +1082,7 @@ export class EntityRenderer implements Casters {
     }
 
     const ground = this.field.heightAt(x, z);
-    const y = this.elevation(eid, model.meta.hover, ground) + (dragged > 0 && isAir[eid] === 0 ? Math.sin(dragged * Math.PI) * DRAG_HEIGHT : 0);
+    const y = this.elevation(eid, model.meta.hover, ground) + (dragged > 0 && isAir[eid] === 0 ? Math.sin(dragged * Math.PI) * DRAG_HEIGHT : 0) + this.hopOf(eid, ground);
     this.remember(eid, model, y);
     // Workers vanish inside the refinery while they collect gas
     if (workerState[eid] === WorkerState.Mining && workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas) {
@@ -1139,8 +1146,8 @@ export class EntityRenderer implements Casters {
     const dark = this.spells.dark(eid, ctx.time);
     if (dark > 0) look.shimmer = -0.85 * dark;
     if (stimEndTime[eid] > ctx.time) this.effects.stimmed(x, y + model.meta.height * 0.8, z, model.meta.radius, dt);
-    const slopeX = isAir[eid] === 1 ? 0 : this.field.heightAt(x + 0.3, z) - this.field.heightAt(x - 0.3, z);
-    const slopeZ = isAir[eid] === 1 ? 0 : this.field.heightAt(x, z + 0.3) - this.field.heightAt(x, z - 0.3);
+    const slopeX = isAir[eid] === 1 || jumping(eid) ? 0 : this.field.heightAt(x + 0.3, z) - this.field.heightAt(x - 0.3, z);
+    const slopeZ = isAir[eid] === 1 || jumping(eid) ? 0 : this.field.heightAt(x, z + 0.3) - this.field.heightAt(x, z - 0.3);
     const yaw = this.yaw[eid];
     // Lean with the ramp
     let pitch = -Math.atan((slopeX * Math.sin(yaw) + slopeZ * Math.cos(yaw)) / 0.6) * 0.8;

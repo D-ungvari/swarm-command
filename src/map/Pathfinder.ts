@@ -1,3 +1,4 @@
+import { isCliffFace } from './Cliffs';
 import { type MapData, setPathfinderInvalidator } from './MapData';
 
 /**
@@ -71,22 +72,19 @@ function pop(): number {
   return top;
 }
 
-const OUTER_BORDER = 2;
-
 function isOpen(map: MapData, col: number, row: number, cliffJump: boolean): boolean {
   if (col < 0 || col >= map.cols || row < 0 || row >= map.rows) return false;
-  const i = row * map.cols + col;
-  if (map.walkable[i] === 1) return true;
-  // Reapers hop cliffs and rock formations, but not water, resources, buildings or the map edge.
-  return cliffJump && map.tiles[i] === 4 && col >= OUTER_BORDER && row >= OUTER_BORDER &&
-    col < map.cols - OUTER_BORDER && row < map.rows - OUTER_BORDER;
+  return map.walkable[row * map.cols + col] === 1 || (cliffJump && isCliffFace(map, col, row));
 }
+
+/** What a jump costs on top of its length, in tiles: nobody leaps along the edge of a cliff when walking beside it is as short. */
+const JUMP_COST = 1;
 
 /**
  * Find a path from (startCol, startRow) to (endCol, endRow).
  * Returns array of [col, row] waypoints (excluding start). When the goal is blocked or cut off, the
  * path leads to the closest tile that can be reached, as in SC2. Returns [] when no step helps.
- * Set cliffJump=true for Reaper units (can traverse cliff tiles).
+ * With cliffJump the way may lead over the faces of cliffs, as for Reapers, but never ends on one.
  */
 export function findPath(
   map: MapData,
@@ -102,16 +100,16 @@ export function findPath(
   endCol = clamp(endCol, 0, cols - 1);
   endRow = clamp(endRow, 0, rows - 1);
   if (startCol === endCol && startRow === endRow) return [];
-  if (hasLineOfSight(startCol, startRow, endCol, endRow, map, cliffJump)) return [[endCol, endRow]];
+  if (hasLineOfSight(startCol, startRow, endCol, endRow, map)) return [[endCol, endRow]];
 
   // Searching for a blocked tile would flood the whole map: aim for the open tile beside it
-  if (!isOpen(map, endCol, endRow, cliffJump)) {
-    const open = nearestOpenTile(map, endCol, endRow, startCol, startRow, cliffJump);
+  if (!isOpen(map, endCol, endRow, false)) {
+    const open = nearestOpenTile(map, endCol, endRow, startCol, startRow);
     if (open >= 0) {
       endCol = open % cols;
       endRow = (open - endCol) / cols;
       if (startCol === endCol && startRow === endRow) return [];
-      if (hasLineOfSight(startCol, startRow, endCol, endRow, map, cliffJump)) return [[endCol, endRow]];
+      if (hasLineOfSight(startCol, startRow, endCol, endRow, map)) return [[endCol, endRow]];
     }
   }
 
@@ -137,7 +135,7 @@ export function findPath(
     const col = node % cols;
     const row = (node - col) / cols;
     const h = octile(col - endCol, row - endRow);
-    if (h < bestH) { bestH = h; best = node; }
+    if (h < bestH && (!cliffJump || map.walkable[node] === 1)) { bestH = h; best = node; }
 
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
@@ -149,7 +147,7 @@ export function findPath(
         if (dc !== 0 && dr !== 0 && (!isOpen(map, c, row, cliffJump) || !isOpen(map, col, r, cliffJump))) continue;
         const next = r * cols + c;
         if (closedStamp[next] === stamp) continue;
-        const g = gScore[node] + (dc !== 0 && dr !== 0 ? SQRT2 : 1);
+        const g = gScore[node] + (dc !== 0 && dr !== 0 ? SQRT2 : 1) + (cliffJump && map.walkable[next] !== 1 ? JUMP_COST : 0);
         if (visitedStamp[next] === stamp && g >= gScore[next]) continue;
         visitedStamp[next] = stamp;
         gScore[next] = g;
@@ -172,14 +170,14 @@ export function findPath(
 }
 
 /** Open tile closest to a blocked goal, on the walker's side when several are equally close. -1 when none is near. */
-function nearestOpenTile(map: MapData, col: number, row: number, fromCol: number, fromRow: number, cliffJump: boolean): number {
+function nearestOpenTile(map: MapData, col: number, row: number, fromCol: number, fromRow: number): number {
   let best = -1;
   let bestCost = Infinity;
   for (let radius = 1; radius <= 10 && radius <= bestCost; radius++) {
     for (let r = row - radius; r <= row + radius; r++) {
       const edge = r === row - radius || r === row + radius;
       for (let c = col - radius; c <= col + radius; c += edge ? 1 : radius * 2) {
-        if (!isOpen(map, c, r, cliffJump)) continue;
+        if (!isOpen(map, c, r, false)) continue;
         const cost = Math.hypot(c - col, r - row) + Math.hypot(c - fromCol, r - fromRow) * 1e-3;
         if (cost < bestCost) { bestCost = cost; best = r * map.cols + c; }
       }
@@ -200,8 +198,11 @@ function pullString(path: Array<[number, number]>, map: MapData, cliffJump: bool
   let anchor = 0;
   while (anchor < path.length - 1) {
     let furthest = anchor + 1;
+    // A jump may be pulled straight, but none added
+    let jumps = cliffJump && map.walkable[path[furthest][1] * map.cols + path[furthest][0]] !== 1;
     for (let test = anchor + 2; test < path.length; test++) {
-      if (!hasLineOfSight(path[anchor][0], path[anchor][1], path[test][0], path[test][1], map, cliffJump)) break;
+      jumps ||= cliffJump && map.walkable[path[test][1] * map.cols + path[test][0]] !== 1;
+      if (!hasLineOfSight(path[anchor][0], path[anchor][1], path[test][0], path[test][1], map, jumps)) break;
       furthest = test;
     }
     result.push(path[furthest]);

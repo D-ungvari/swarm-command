@@ -230,3 +230,4 @@ src/
 | Repair button | Open |
 | Creep as last seen | Open |
 | Info panel at 1280x720 | Open |
+| Reapers jump up and down cliffs by themselves | Done |

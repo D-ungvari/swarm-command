@@ -1,5 +1,6 @@
 import { TILE_SIZE } from '../constants';
-import { isAir, posX, posY, setPath } from '../ecs/components';
+import { isAir, jumpToX, jumpToY, posX, posY, setPath } from '../ecs/components';
+import { jumping, jumpsCliffs } from '../ecs/jumping';
 import { findNearestWalkableTile, type MapData, tileToWorld, worldToTile } from './MapData';
 import { findPath } from './Pathfinder';
 import { closeAlong, closeForBody, reopen } from './TankGround';
@@ -62,14 +63,15 @@ export function routeTo(eid: number, x: number, y: number, map: MapData): Array<
 }
 
 function walkTo(eid: number, x: number, y: number, map: MapData): Array<[number, number]> {
-  const from = worldToTile(posX[eid], posY[eid]);
+  // Over a cliff the way begins where it will land
+  const from = jumping(eid) ? worldToTile(jumpToX[eid], jumpToY[eid]) : worldToTile(posX[eid], posY[eid]);
   const wanted = worldToTile(x, y);
   const to = open(map, wanted.col, wanted.row) ? wanted : findNearestWalkableTile(map, wanted.col, wanted.row, from) ?? wanted;
   const exact = to.col === wanted.col && to.row === wanted.row;
   const centre = tileToWorld(to.col, to.row);
   const goal: [number, number] = exact ? [x, y] : [centre.x, centre.y];
   if (from.col === to.col && from.row === to.row) return !exact && Math.hypot(goal[0] - posX[eid], goal[1] - posY[eid]) < TILE_SIZE / 2 ? [] : [goal];
-  const tiles = findPath(map, from.col, from.row, to.col, to.row);
+  const tiles = findPath(map, from.col, from.row, to.col, to.row, jumpsCliffs(eid));
   if (tiles.length === 0) return [];
   const path = tiles.map(([col, row]) => { const at = tileToWorld(col, row); return [at.x, at.y] as [number, number]; });
   const [col, row] = tiles[tiles.length - 1];

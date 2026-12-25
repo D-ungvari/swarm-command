@@ -1,4 +1,4 @@
-import { BuildState, BuildingType, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { BuildState, BuildingType, MAX_ENTITIES, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { MAX_BODY_REACH } from '../data/bodies';
 import {
   ALWAYS_THREATENS, BY_ANGLE, COCOON_PRIORITY, DEFENSIVE, LESSER_PRIORITY, minScan, structurePriority, UNIT_PRIORITY,
@@ -60,6 +60,8 @@ function rankAlone(me: number, other: number): number {
   return DEFENSIVE.has(unitType[other]) && buildingType[other] === 0 ? UNIT_PRIORITY - 0.5 : priority(other);
 }
 
+const near = new Int32Array(MAX_ENTITIES);
+
 /** Structures and everything below them, that is, nothing a unit would leave another target for. */
 const CROWDED = LESSER_PRIORITY + 0.25;
 
@@ -85,7 +87,9 @@ export function findBestTarget(world: World, eid: number, range: number, airRang
   let bestCost = Infinity;
 
   spatialHash.ensureBuilt(world);
-  for (const other of spatialHash.queryRadius(posX[eid], posY[eid], Math.max(range, airRange) + bodyRadius[eid] + MAX_BODY_REACH)) {
+  const count = spatialHash.queryInto(near, posX[eid], posY[eid], Math.max(range, airRange) + bodyRadius[eid] + MAX_BODY_REACH);
+  for (let i = 0; i < count; i++) {
+    const other = near[i];
     if (faction[other] === mine || faction[other] === 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || hidden(other)) continue;
     if (!hasComponents(world, other, POSITION | HEALTH)) continue;
     const flying = isAir[other] === 1;

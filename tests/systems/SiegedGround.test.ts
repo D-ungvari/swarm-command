@@ -5,6 +5,7 @@ import { spatialHash } from '../../src/ecs/SpatialHash';
 import { createWorld, type World } from '../../src/ecs/world';
 import { unitRadius } from '../../src/data/bodies';
 import type { MapData } from '../../src/map/MapData';
+import { closeForBody, reopen } from '../../src/map/TankGround';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS, unitOrders } from '../../src/simulation/Orders';
 import { issuePathCommand } from '../../src/systems/CommandSystem';
 import { movementSystem } from '../../src/systems/MovementSystem';
@@ -38,6 +39,38 @@ describe('ways past things that do not move', () => {
     bodyRadius[eid] = unitRadius(type);
     return eid;
   };
+
+  it('keeps the ground it closed for one body apart from that for another width, other tanks and tanks that have moved', () => {
+    const [marine, thor] = [unit(UnitType.Marine, 5, 5), unit(UnitType.Thor, 5, 8)];
+    const dig = (x: number, y: number): number => { const eid = unit(UnitType.SiegeTank, x, y); siegeMode[eid] = SiegeMode.Sieged; return eid; };
+    const tanks = [dig(20, 20), dig(22, 20)];
+    const closedFor = (eid: number): string => {
+      siegedGroundSystem(world, map);
+      const before = map.walkable.slice();
+      closeForBody(eid, map);
+      const now = map.walkable.slice();
+      reopen(map);
+      expect(map.walkable).toEqual(before);
+      return Array.from(now.keys()).filter((tile) => now[tile] !== before[tile]).join(' ');
+    };
+    const first = [closedFor(marine), closedFor(thor)];
+    expect(first[0].length).toBeLessThan(first[1].length);
+    expect([closedFor(marine), closedFor(thor)]).toEqual(first);
+    // Whoever stands there itself keeps its own tile
+    posX[marine] = at(21); posY[marine] = at(18);
+    const inside = closedFor(marine).split(' ');
+    expect(inside).not.toContain(String(18 * SIZE + 21));
+    posX[marine] = at(5); posY[marine] = at(5);
+    expect(closedFor(marine)).toBe(first[0]);
+    siegeMode[tanks[1]] = SiegeMode.Mobile;
+    const alone = closedFor(thor);
+    expect(alone.length).toBeLessThan(first[1].length);
+    posX[tanks[1]] = at(20); posY[tanks[1]] = at(22);
+    siegeMode[tanks[1]] = SiegeMode.Sieged;
+    const moved = closedFor(thor);
+    expect(moved).not.toBe(first[1]);
+    expect(moved).not.toBe(alone);
+  });
   function run(seconds: number, watch?: () => void): void {
     for (let i = 0; i < seconds * 60; i++) {
       time += STEP;

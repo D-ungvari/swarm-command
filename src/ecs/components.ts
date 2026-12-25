@@ -463,6 +463,10 @@ export function getPathWaypoint(eid: number, index: number): [number, number] | 
   return [paths[eid][index * 2], paths[eid][index * 2 + 1]];
 }
 
+/** One coordinate of a waypoint that exists; for hot paths, where `getPathWaypoint` would make an array each time. */
+export const waypointX = (eid: number, index: number): number => paths[eid][index * 2];
+export const waypointY = (eid: number, index: number): number => paths[eid][index * 2 + 1];
+
 /** Add all components for a unit entity */
 export function addUnitComponents(world: World, eid: number): void {
   world.mask[eid] |= POSITION | VELOCITY | HEALTH | ATTACK | MOVEMENT | SELECTABLE | RENDERABLE | UNIT_TYPE | ABILITY;

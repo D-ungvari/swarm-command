@@ -7,7 +7,7 @@ import {
   POSITION, MOVEMENT, WORKER, buildingType,
   posX, posY, velX, velY,
   moveSpeed, moveTargetX, moveTargetY,
-  movePathIndex, pathLengths, getPathWaypoint,
+  movePathIndex, pathLengths, getPathWaypoint, waypointX, waypointY,
   slowFactor, siegeMode, faction, hpCurrent, bodyRadius, burrowed,
   patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
@@ -34,6 +34,9 @@ const CORNER_REACH = 1.5 * TILE_SIZE;
 /** Where each unit last came to rest on an order, and whether it ran into friends already resting there. */
 const restX = new Float32Array(MAX_ENTITIES).fill(-1e6);
 const restY = new Float32Array(MAX_ENTITIES).fill(-1e6);
+/** Who is found near a unit, and near the spot it was sent to. */
+const neighbours = new Int32Array(MAX_ENTITIES);
+const around = new Int32Array(MAX_ENTITIES);
 /** The tick in which friends were found on the spot an order leads to, and that spot: it says nothing about any later order. */
 const crowdedAt = new Int32Array(MAX_ENTITIES).fill(-1);
 const jostledAt = new Int32Array(MAX_ENTITIES).fill(-1);
@@ -219,8 +222,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     }
 
     // Get current waypoint
-    const wp = getPathWaypoint(eid, pathIdx);
-    if (!wp) {
+    if (pathIdx < 0 || pathIdx >= pathLengths[eid]) {
       // Path complete
       movePathIndex[eid] = -1;
       velX[eid] = 0;
@@ -259,7 +261,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       }
     }
 
-    const [tx, ty] = wp;
+    const tx = waypointX(eid, pathIdx), ty = waypointY(eid, pathIdx);
     const dx = tx - posX[eid];
     const dy = ty - posY[eid];
     const distSq = dx * dx + dy * dy;
@@ -440,7 +442,9 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
     if (bodyRadius[eid] <= 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || jumping(eid) || !hasComponents(world, eid, bits) || standsStill(world, eid)) continue;
     const gathering = isGathering(world, eid);
     if (map && !gathering && isAir[eid] === 0 && movePathIndex[eid] < 0 && commandMode[eid] !== CommandMode.Build) leaveSolidGround(eid, map, dt);
-    for (const other of spatialHash.queryRadius(posX[eid], posY[eid], bodyRadius[eid] + MAX_UNIT_RADIUS)) {
+    const count = spatialHash.queryInto(neighbours, posX[eid], posY[eid], bodyRadius[eid] + MAX_UNIT_RADIUS);
+    for (let i = 0; i < count; i++) {
+      const other = neighbours[i];
       if (other <= eid || bodyRadius[other] <= 0 || hpCurrent[other] <= 0 || loadedInto[other] > 0 || jumping(other) || isAir[eid] !== isAir[other]) continue;
       if (!hasComponents(world, other, bits) || standsStill(world, other)) continue;
       // "Mineral walk": gathering workers pass through other units, as in SC2
@@ -487,18 +491,20 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
  * cannot be seen from there. After half a second the nearer one has reached it, which leaves it free for the next.
  */
 function jostle(eid: number, other: number, dt: number): void {
-  const mine = getPathWaypoint(eid, movePathIndex[eid]), theirs = getPathWaypoint(other, movePathIndex[other]);
-  if (!mine || !theirs || mine[0] !== theirs[0] || mine[1] !== theirs[1]) return;
-  const a = Math.hypot(mine[0] - posX[eid], mine[1] - posY[eid]), b = Math.hypot(mine[0] - posX[other], mine[1] - posY[other]);
+  const at = movePathIndex[eid], theirs = movePathIndex[other];
+  if (at < 0 || at >= pathLengths[eid] || theirs < 0 || theirs >= pathLengths[other]) return;
+  const x = waypointX(eid, at), y = waypointY(eid, at);
+  if (x !== waypointX(other, theirs) || y !== waypointY(other, theirs)) return;
+  const a = Math.hypot(x - posX[eid], y - posY[eid]), b = Math.hypot(x - posX[other], y - posY[other]);
   if (a >= bodyRadius[eid] * 1.5 || b >= bodyRadius[other] * 1.5) return;
   const nearer = a <= b ? eid : other;
-  if (jostledFor(eid, mine, dt) > 0.5 && nearer === eid) jostledAt[eid] = tick;
-  if (jostledFor(other, mine, dt) > 0.5 && nearer === other) jostledAt[other] = tick;
+  if (jostledFor(eid, x, y, dt) > 0.5 && nearer === eid) jostledAt[eid] = tick;
+  if (jostledFor(other, x, y, dt) > 0.5 && nearer === other) jostledAt[other] = tick;
 }
 
 /** Seconds this unit has been pushed about at this corner. */
-function jostledFor(eid: number, corner: readonly [number, number], dt: number): number {
-  if (Math.fround(corner[0]) !== jostleX[eid] || Math.fround(corner[1]) !== jostleY[eid]) { jostleTime[eid] = 0; jostleX[eid] = corner[0]; jostleY[eid] = corner[1]; }
+function jostledFor(eid: number, x: number, y: number, dt: number): number {
+  if (x !== jostleX[eid] || y !== jostleY[eid]) { jostleTime[eid] = 0; jostleX[eid] = x; jostleY[eid] = y; }
   return jostleTime[eid] += dt;
 }
 
@@ -508,8 +514,8 @@ function nearlyThere(world: World, eid: number): boolean {
   if (!order) {
     // Several who gave up a chase walk to where they last saw the same enemy, without any order
     if (commandMode[eid] !== CommandMode.Idle || targetEntity[eid] >= 1) return false;
-    const end = getPathWaypoint(eid, pathLengths[eid] - 1);
-    return end !== null && Math.hypot(end[0] - posX[eid], end[1] - posY[eid]) < bodyRadius[eid] * 1.5;
+    const end = pathLengths[eid] - 1;
+    return end >= 0 && Math.hypot(waypointX(eid, end) - posX[eid], waypointY(eid, end) - posY[eid]) < bodyRadius[eid] * 1.5;
   }
   return (order.kind === 'Move' || order.kind === 'AttackMove') && Math.hypot(order.x - posX[eid], order.y - posY[eid]) < bodyRadius[eid] * 1.5;
 }
@@ -554,7 +560,9 @@ function checkCrowded(world: World, mover: number, resting: number, dt: number):
   if (away > 8 * TILE_SIZE) return;
   // Settle once inside the disc the crowd needs; until then keep working around it, but not forever
   let resters = 0;
-  for (const eid of spatialHash.queryRadius(order.x, order.y, 5 * TILE_SIZE)) {
+  const count = spatialHash.queryInto(around, order.x, order.y, 5 * TILE_SIZE);
+  for (let i = 0; i < count; i++) {
+    const eid = around[i];
     if (movePathIndex[eid] < 0 && faction[eid] === faction[mover] && Math.hypot(order.x - restX[eid], order.y - restY[eid]) <= 1.5 * TILE_SIZE) resters++;
   }
   const crowdReach = bodyRadius[mover] * 1.25 * Math.sqrt(resters + 1);

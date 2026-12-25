@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "observe": "vite build --ssr tools/observe.ts --outDir .observe --logLevel error && node .observe/observe.js",
+    "profile": "vite build --ssr tools/profile.ts --outDir .observe --logLevel error && node .observe/profile.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.tests.json",

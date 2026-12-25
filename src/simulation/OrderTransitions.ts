@@ -5,13 +5,13 @@ import {
   workerCarrying, workerCountOnResource, workerState, workerTargetEid, unitType,
 } from '../ecs/components';
 import { entityRef, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
-import { UnitType, WorkerState } from '../constants';
+import { MAX_ENTITIES, UnitType, WorkerState } from '../constants';
 
 export type OrderRelationship = 'worker' | 'builder' | 'cargo' | 'target' | 'rally' | 'caustic' | 'lock-on' | 'neural';
 type Relationship = OrderRelationship;
 interface Reservation { readonly worker: EntityRef; readonly resource: EntityRef; readonly shares: boolean }
 interface TransitionState {
-  refs: Map<string, EntityRef>;
+  refs: Map<number, EntityRef>;
   reservations: Map<number, Reservation>;
   cargoIsGas: Map<number, { readonly worker: EntityRef; readonly isGas: boolean }>;
 }
@@ -27,7 +27,10 @@ function stateFor(world: World): TransitionState {
   return state;
 }
 
-function key(kind: Relationship, owner: number): string { return `${kind}:${owner}`; }
+const KINDS: readonly Relationship[] = ['worker', 'builder', 'cargo', 'target', 'rally', 'caustic', 'lock-on', 'neural'];
+const KIND_INDEX = Object.fromEntries(KINDS.map((kind, index) => [kind, index])) as Record<Relationship, number>;
+/** One number for each relationship and owner: these are looked up for every worker in every tick. */
+function key(kind: Relationship, owner: number): number { return KIND_INDEX[kind] * MAX_ENTITIES + owner; }
 
 function field(kind: Relationship, owner: number): number {
   switch (kind) {
@@ -147,6 +150,7 @@ export function cancelWorkerActivity(world: World, worker: number): void {
 /** Detach a builder from unfinished construction when a replacement order interrupts it. */
 export function releaseBuilderAssignment(world: World, worker: number): void {
   for (let building = 1; building < world.nextEid; building++) {
+    if (builderEid[building] !== worker) continue;
     if (resolveOrderRelationship(world, 'builder', building) !== worker) continue;
     setOrderRelationship(world, 'builder', building, -1);
   }
@@ -167,7 +171,7 @@ export function cancelChannels(world: World, owner: number): void {
 export function clearOrderRelationships(world: World, eid: number): void {
   const state = stateFor(world);
   releaseMiningReservation(world, eid);
-  for (const kind of ['worker', 'builder', 'cargo', 'target', 'rally', 'caustic', 'lock-on', 'neural'] as const) {
+  for (const kind of KINDS) {
     const relationKey = key(kind, eid);
     state.refs.delete(relationKey);
     const linked = field(kind, eid);
@@ -182,9 +186,8 @@ export function clearOrderRelationships(world: World, eid: number): void {
   const dyingGeneration = world.generation[eid];
   for (const [relationKey, ref] of state.refs) {
     if (ref.id !== eid || ref.generation !== dyingGeneration) continue;
-    const split = relationKey.indexOf(':');
-    const kind = relationKey.slice(0, split) as Relationship;
-    const owner = Number(relationKey.slice(split + 1));
+    const owner = relationKey % MAX_ENTITIES;
+    const kind = KINDS[(relationKey - owner) / MAX_ENTITIES];
     if (field(kind, owner) === eid) {
       writeField(kind, owner, kind === 'cargo' || kind === 'rally' ? 0 : -1);
       if (kind === 'cargo') cargoCount[eid] = Math.max(0, cargoCount[eid] - cargoSize(unitType[owner]));

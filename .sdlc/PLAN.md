@@ -237,3 +237,5 @@ src/
 | A right click on an own unit follows it, Medivacs take it in | Done |
 | Orders give away no hidden enemies | Done |
 | Command Centers carry SCVs; Load Nearby of Medivac and Overlord | Open |
+| No hitches: same results for less work, `npm run profile` | Done |
+| No hitches: one search per group, spread re-routes, warm-up, computer player | Open |

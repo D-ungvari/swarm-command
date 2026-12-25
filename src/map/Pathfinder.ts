@@ -94,7 +94,7 @@ export function findPath(
   endRow: number,
   cliffJump = false,
 ): Array<[number, number]> {
-  const { cols, rows } = map;
+  const { cols, rows, walkable } = map;
   startCol = clamp(startCol, 0, cols - 1);
   startRow = clamp(startRow, 0, rows - 1);
   endCol = clamp(endCol, 0, cols - 1);
@@ -137,6 +137,20 @@ export function findPath(
     const h = octile(col - endCol, row - endRow);
     if (h < bestH && (!cliffJump || map.walkable[node] === 1)) { bestH = h; best = node; }
 
+    if (!cliffJump && col > 0 && row > 0 && col < cols - 1 && row < rows - 1) {
+      // The same neighbours in the same order as below, without a look at the edge of the map for each
+      const g = gScore[node];
+      const up = walkable[node - cols] === 1, left = walkable[node - 1] === 1, right = walkable[node + 1] === 1, down = walkable[node + cols] === 1;
+      if (up && left && walkable[node - cols - 1] === 1) reach(node, node - cols - 1, g + SQRT2, col - 1 - endCol, row - 1 - endRow);
+      if (up) reach(node, node - cols, g + 1, col - endCol, row - 1 - endRow);
+      if (up && right && walkable[node - cols + 1] === 1) reach(node, node - cols + 1, g + SQRT2, col + 1 - endCol, row - 1 - endRow);
+      if (left) reach(node, node - 1, g + 1, col - 1 - endCol, row - endRow);
+      if (right) reach(node, node + 1, g + 1, col + 1 - endCol, row - endRow);
+      if (down && left && walkable[node + cols - 1] === 1) reach(node, node + cols - 1, g + SQRT2, col - 1 - endCol, row + 1 - endRow);
+      if (down) reach(node, node + cols, g + 1, col - endCol, row + 1 - endRow);
+      if (down && right && walkable[node + cols + 1] === 1) reach(node, node + cols + 1, g + SQRT2, col + 1 - endCol, row + 1 - endRow);
+      continue;
+    }
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
         if (dc === 0 && dr === 0) continue;
@@ -146,13 +160,7 @@ export function findPath(
         // Never cut a blocked corner
         if (dc !== 0 && dr !== 0 && (!isOpen(map, c, row, cliffJump) || !isOpen(map, col, r, cliffJump))) continue;
         const next = r * cols + c;
-        if (closedStamp[next] === stamp) continue;
-        const g = gScore[node] + (dc !== 0 && dr !== 0 ? SQRT2 : 1) + (cliffJump && map.walkable[next] !== 1 ? JUMP_COST : 0);
-        if (visitedStamp[next] === stamp && g >= gScore[next]) continue;
-        visitedStamp[next] = stamp;
-        gScore[next] = g;
-        parent[next] = node;
-        push(next, g + octile(c - endCol, r - endRow));
+        reach(node, next, gScore[node] + (dc !== 0 && dr !== 0 ? SQRT2 : 1) + (cliffJump && walkable[next] !== 1 ? JUMP_COST : 0), c - endCol, r - endRow);
       }
     }
   }
@@ -167,6 +175,15 @@ export function findPath(
   }
   raw.reverse();
   return pullString(raw, map, cliffJump);
+}
+
+/** A step from one tile to the next, this far from the goal. */
+function reach(node: number, next: number, g: number, dc: number, dr: number): void {
+  if (closedStamp[next] === stamp || (visitedStamp[next] === stamp && g >= gScore[next])) return;
+  visitedStamp[next] = stamp;
+  gScore[next] = g;
+  parent[next] = node;
+  push(next, g + octile(dc, dr));
 }
 
 /** Open tile closest to a blocked goal, on the walker's side when several are equally close. -1 when none is near. */

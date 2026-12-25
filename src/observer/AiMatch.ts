@@ -34,6 +34,8 @@ export class AiMatch {
   readonly resources: Record<number, PlayerResources>;
   readonly watchdog: Watchdog;
   time = 0;
+  /** Called after each part of every tick; for tools/profile.ts. */
+  lap?: (part: string) => void;
   private readonly simulation: Simulation;
   private readonly spawner: Spawner;
 
@@ -62,6 +64,7 @@ export class AiMatch {
         dt: STEP, gameTime: this.time, commands: [], viewport: {} as CameraView, playerFaction: Faction.Terran, fogEnabled: false,
         spawnUnit, spawnProducedUnit: spawnUnit, spawnBuilding,
         clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
+        lap: this.lap,
         afterDeath: () => aiSystem(this.world, STEP, this.time, this.map, this.resources),
       });
       this.watchdog.update(this.time);

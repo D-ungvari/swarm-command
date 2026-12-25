@@ -59,6 +59,8 @@ export interface SimulationStep {
   clearEntity: (eid: number) => void;
   afterGather?: (gatheredResources: number, damageDealt: number, damageTaken: number, gatheredGas: number) => void;
   afterDeath?: () => void;
+  /** Called whenever a part of the tick is done; for tools/profile.ts. */
+  lap?: (part: string) => void;
 }
 
 export interface SimulationStepResult {
@@ -97,7 +99,7 @@ export class Simulation {
   step(input: SimulationStep): SimulationStepResult {
     if (this.disposed || Simulation.activeSession !== this) throw new Error('Cannot step a disposed or inactive simulation');
     const { world, map, resources } = this.context;
-    const { dt, gameTime } = input;
+    const { dt, gameTime, lap } = input;
     let damageDealt = 0;
     let damageTaken = 0;
     const tickEvents: SimulationEventSink = {
@@ -110,6 +112,7 @@ export class Simulation {
       },
     };
     spatialHash.rebuild(world);
+    lap?.('hash');
     const executionTick = this.tick + 1;
     const commandBatch = this.commandGateway.execute(input.commands, executionTick, input.playerFaction, resources);
     this.tick = executionTick;
@@ -123,6 +126,7 @@ export class Simulation {
       const effect: CommandEffectResult | undefined = effects[dispatchedIndex++];
       return effect ? { ...result, effect } : result;
     });
+    lap?.('orders');
     // Commands such as cancel and lethal targeted abilities can kill an entity.
     // Make that death logical before build/production systems inspect it.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
@@ -133,18 +137,25 @@ export class Simulation {
     rallySystem(world);
     queuedOrderSystem(world, map, gameTime);
     unloadSystem(world, map, gameTime);
+    lap?.('build');
     movementSystem(world, dt, map, gameTime);
+    lap?.('movement');
     if (input.fogEnabled) fogSystem(world, map, input.fogViewer);
+    lap?.('fog');
 
     const playerResources = resources[input.playerFaction];
     const gasBefore = playerResources.gas;
     const resourcesBefore = playerResources.minerals + playerResources.gas;
     detectionSystem(world, gameTime);
+    lap?.('detection');
     combatSystem(world, dt, gameTime, map, resources, tickEvents);
+    lap?.('combat');
     // Make combat deaths logically dead before later ability, morph, or worker phases.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     abilitySystem(world, dt, gameTime, tickEvents, map, input.spawnBuilding && ((queen, x, y) => { plantTumor(world, queen, x, y, map, gameTime, input.spawnBuilding!); }));
+    lap?.('abilities');
     siegedGroundSystem(world, map);
+    lap?.('tank ground');
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
@@ -152,13 +163,18 @@ export class Simulation {
     transformSystem(world, gameTime, resources);
     salvageSystem(world, gameTime, resources);
     orbitalSystem(world, dt, gameTime, map, input.spawnUnit);
+    lap?.('specialists');
     gatherSystem(world, dt, map, resources, tickEvents);
+    lap?.('gather');
     const resourcesAfter = playerResources.minerals + playerResources.gas;
     const gatheredResources = resourcesAfter - resourcesBefore;
     input.afterGather?.(gatheredResources, damageDealt, damageTaken, playerResources.gas - gasBefore);
     deathSystem(world, gameTime, map, resources, dt, tickEvents);
+    lap?.('death');
     input.afterDeath?.();
+    lap?.('computer player');
     creepSystem(world, map, dt);
+    lap?.('creep');
 
     return { gatheredResources };
   }

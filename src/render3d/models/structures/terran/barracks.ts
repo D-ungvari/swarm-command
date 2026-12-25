@@ -11,7 +11,8 @@ const PLATE = tint(S.armor, S.armor.color, { pattern: Pattern.Bolted });
 const AMBER = tint(S.lightWarm, 0xff8a10, { glow: 1.7 });
 const CHASE = tint(S.lightBlue, 0x48b0ff, { glow: 2.4 });
 const DIM = tint(S.glass, 0x1d4f86, { glow: 0.25 });
-const HEAT = tint(S.lightWarm, 0xff6a18, { glow: 1.5 });
+/** Light of the crew decks, pale on purpose: fire is the sign of the Factory. */
+const HEAT = tint(S.lightWarm, 0xffe2b4, { glow: 0.95 });
 const CLOTH = tint(S.armor, S.armor.color, { rough: 0.8, wear: 0, pattern: Pattern.Plain });
 const JET = tint(S.thruster, 0x62b4ff, { glow: 3 });
 /** Flames are modelled this short, so they hide in their nozzles, and stretched in flight. */
@@ -297,7 +298,7 @@ export function barracks(): Model {
     // Troop door: heavy frame, roll-up shutter, lit hold behind it, ramp to the ground
     const gate = Face.between(jaw[1], jaw[2], 0);
     const hold = gate.plate(0.07, 0.04, 0.93, 0.92, { h: 0.012, bevel: 0.002, margin: 0 });
-    one(hold, T.furnace);
+    one(hold, HEAT);
     // Two troopers march past in file
     for (const o of [-0.06, 0.06]) {
       one(gate.seat(chip(0.065, 0.13, 0.004), o, 0.0, 0.014), T.black, 'squad');

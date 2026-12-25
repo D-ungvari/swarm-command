@@ -63,7 +63,7 @@ export function cycleOf(pose: string, facts: Facts, strideLength: number): numbe
     case 'walk': case 'cargo': case 'altwalk': return facts.speed > 0 ? strideLength / facts.speed : 1;
     case 'attack': case 'first': case 'altattack': return facts.attackPeriod;
     case 'turn': return Math.PI / facts.turnRate;
-    case 'death': return DEATH_SECONDS;
+    case 'death': case 'altdeath': return DEATH_SECONDS;
     case 'work': return 1.2;
     case 'busy': return 3;
     case 'open': return 1.8;
@@ -92,6 +92,7 @@ export function stateAt(pose: string, t: number, facts: Facts, moving = false): 
     case 'alt': s.alt = moving ? Math.max(0, Math.min(1, t)) : 1; break;
     case 'work': s.work = 1; break;
     case 'death': s.death = Math.max(0, Math.min(1, t / DEATH_SECONDS)); break;
+    case 'altdeath': s.alt = 1; s.death = Math.max(0, Math.min(1, t / DEATH_SECONDS)); break;
     case 'build': s.build = Math.max(0, Math.min(1, t)); break;
     case 'busy': s.busy = 1; break;
     case 'open': s.busy = 1; s.open = t < 0.17 ? Math.max(0, t / 0.17) : t < 1.1 ? 1 : Math.max(0, 1 - (t - 1.1) / 0.55); break;
@@ -105,7 +106,7 @@ function attack(s: AnimState, t: number): void {
   s.sinceAttack = ((t % s.attackPeriod) + s.attackPeriod) % s.attackPeriod;
 }
 
-const NAMES = ['idle', 'walk', 'first', 'attack', 'altattack', 'altwalk', 'alt', 'work', 'cargo', 'death', 'build', 'busy', 'open', 'scan', 'turn', 'contact', 'altcontact'];
+const NAMES = ['idle', 'walk', 'first', 'attack', 'altattack', 'altwalk', 'alt', 'work', 'cargo', 'death', 'build', 'busy', 'open', 'scan', 'turn', 'contact', 'altcontact', 'altdeath'];
 /** Attacks that peak are more telling than the moment they begin. */
 const FALLBACK = 0.35;
 
@@ -118,7 +119,7 @@ export function parsePose(text: string, time: number | null, facts: Facts, strid
   const cycle = cycleOf(name, facts, strideLength);
   if (seconds !== undefined) return { pose: name, t: Number(seconds) };
   if (share !== undefined) return { pose: name, t: (cycle * Number(share)) / 100 };
-  if (name === 'death') return { pose: name, t: (time ?? FALLBACK) % 1.4 };
+  if (name.endsWith('death')) return { pose: name, t: (time ?? FALLBACK) % 1.4 };
   return { pose: name, t: name === 'build' ? ((time ?? FALLBACK) % 4) / 4 : time ?? FALLBACK };
 }
 

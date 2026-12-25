@@ -163,6 +163,9 @@ The Mutalisk is one broad sail in the owner's colour, darker and thinner toward 
 ## Zerg structures, round three
 The Lair carries a large red bud behind its crown, out of which the spine of the Hive grows; the Lurker Den has a red hood of dark chevrons under a fan of pale horns; the Spore Crawler is a trumpet on four broad flippers; the Roach Warren glows amber, so green means Spawning Pool or Baneling Nest. The growth from one age to the next is drawn from `s.alt` and stays unseen until `EntityRenderer` sets it for hatcheries that upgrade.
 
+## Hellbat, Armory and Factory, round three
+The afterburners of the Hellion swing over its shoulders and become the two copper flame cannons of the Hellbat, a squat walker with the rear wheels lying flat as its shoulders; the Armory is a trip hammer that beats a glowing armour plate, one blow every 2.1 s while an upgrade runs; the Factory has a round blast furnace between its towers, shuttered at rest, open and tapped while it produces, and no chimneys. The light of the Barracks is pale, so fire in a roof means Factory. The viewer has a pose `altdeath`.
+
 ## Ghost and Liberator, round three
 The Ghost is a hooded sniper in cloth of the owner's colour, with a short mantle, a notched cape and a pale rifle with a line of light as its longest line, cloaked or not; it stands in three ways, none with the muzzle towards the camera, and walks on `footwork.ts` (foot slide 1 %, 2.4 cycles a second). The Liberator flies as an arrowhead with two broad blades in the owner's colour and red-tipped missiles beside the nose; over a zone the blades swing out, the prow splits, a long gun slides out and cooling fins and intake rings light up. Triangles: Ghost 11,608 to 11,096, Liberator 21,144 to 11,436. The Ghost joins `tests/render3d/Infantry.test.ts`; the world preview takes `cloak=1` and `form=1|2`, the duel viewer `form=1` for a Liberator.
 

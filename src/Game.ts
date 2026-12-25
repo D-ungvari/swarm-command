@@ -106,8 +106,8 @@ const ORDER_LINES: Partial<Record<CommandType, LineKind>> = {
   [CommandType.Move]: 'move', [CommandType.Patrol]: 'move', [CommandType.LoadTransport]: 'move', [CommandType.UnloadTransport]: 'move',
   [CommandType.AttackMove]: 'attack', [CommandType.AttackTarget]: 'attack', [CommandType.Gather]: 'work', [CommandType.ReturnCargo]: 'work', [CommandType.BuildPlace]: 'build',
 };
-/** Tiles above the ground at which a Battlecruiser flies. */
-const WARP_HEIGHT = 3.3;
+/** Their projectiles are spells, which `render3d/fx/Spells.ts` draws from the rules themselves. */
+const SPELL_THROWERS: ReadonlySet<UnitType> = new Set([UnitType.Battlecruiser, UnitType.Ghost, UnitType.Raven, UnitType.Viper, UnitType.Infestor]);
 const ATTACK_NOTICES: ReadonlySet<Notice> = new Set<Notice>(['base-attacked', 'workers-attacked', 'army-attacked']);
 
 const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
@@ -989,11 +989,7 @@ export class Game {
         case 'projectile':
           this.showProjectile(event);
           break;
-        case 'warp': {
-          const [x, z] = [event.x / TILE_SIZE, event.y / TILE_SIZE];
-          if (!this.fogEnabled || isTileVisible(event.x, event.y)) this.view.effects.warp(x, this.view.terrain.field.heightAtPx(event.x, event.y) + WARP_HEIGHT, z, event.leaves);
-          break;
-        }
+        case 'warp': break; // Read from the state of the ship, by the spells
         case 'warning':
           if (event.faction === this.playerFaction) this.hear('army-attacked', event.x, event.y);
           break;
@@ -1141,19 +1137,14 @@ export class Game {
     }
   }
 
-  /** Ability projectiles; weapon attacks are drawn from the attacker's own muzzle. */
+  /** Glaives that bounce on; weapon attacks are drawn from the attacker's own muzzle. */
   private showProjectile(event: { fromX: number; fromY: number; toX: number; toY: number; unitType: number; speed: number; attacker?: number }): void {
     // The mine's missile leaves the mine by itself, in time to arrive with its damage
-    if (event.attacker !== undefined || event.unitType === UnitType.WidowMine) return;
-    const tiles = 1 / TILE_SIZE;
-    if ((event.unitType === UnitType.Raven || event.unitType === UnitType.Battlecruiser || event.unitType === UnitType.Viper)
-      && this.view.entities.castBolt(event.unitType, event.fromX * tiles, event.fromY * tiles, event.toX * tiles, event.toY * tiles, event.speed * tiles)) return;
+    if (event.attacker !== undefined || event.unitType === UnitType.WidowMine || SPELL_THROWERS.has(event.unitType)) return;
     const { field } = this.view.terrain;
     const point = (px: number, py: number): { x: number; y: number; z: number } =>
       ({ x: px / TILE_SIZE, y: field.heightAtPx(px, py) + 0.8, z: py / TILE_SIZE });
-    // An Infestor has no throw of its own yet and spits like a Viper
-    const look = event.unitType === UnitType.Infestor ? UnitType.Viper : event.unitType;
-    this.view.effects.bolt(point(event.fromX, event.fromY), point(event.toX, event.toY), look, event.speed / TILE_SIZE);
+    this.view.effects.bolt(point(event.fromX, event.fromY), point(event.toX, event.toY), event.unitType, event.speed / TILE_SIZE);
   }
 
   private abilityRange(): RangePreview | null {

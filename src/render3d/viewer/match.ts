@@ -9,6 +9,7 @@ import { WorldView } from '../WorldView';
 /**
  * A computer match, played without a screen up to a chosen moment and then drawn, for `tools/match-shot.mjs`. URL parameters:
  *   match    map:number as in `npm run observe`; home=zerg puts the Zerg upper left
+ *   terran-build, zerg-build  opening/style as in `npm run observe`
  *   level    0..3 (default 2)        quality  low | medium | high (default) | ultra
  * `window.shoot(second, place, zoom)` plays on to that second and returns a picture. Seconds may only go up. Places: `terran` and `zerg`
  * (first town hall), `fight` (where most weapons fire) or `col,row`.
@@ -16,7 +17,7 @@ import { WorldView } from '../WorldView';
 const params = new URLSearchParams(location.search);
 const [map, seed] = params.get('match')!.split(':').map(Number);
 const level = Number(params.get('level') ?? 2) as 0 | 1 | 2 | 3;
-const match = new AiMatch({ map: map as MapType, seed, terran: level, zerg: level, home: params.get('home') === 'zerg' ? Faction.Zerg : Faction.Terran });
+const match = new AiMatch({ map: map as MapType, seed, terran: level, zerg: level, home: params.get('home') === 'zerg' ? Faction.Zerg : Faction.Terran, terranPlan: params.get('terran-build') ?? undefined, zergPlan: params.get('zerg-build') ?? undefined });
 const STEP = 1 / 60;
 /** Seconds played on screen before a picture, so that walks, shots and smoke are under way. */
 const LEAD = 1.5;

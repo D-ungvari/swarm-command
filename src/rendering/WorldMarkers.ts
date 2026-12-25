@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { DEFENDER_ZONE, NEURAL_PARASITE_DURATION } from '../constants';
+import { DEFENDER_ZONE } from '../constants';
 import { zoneState, zoneX, zoneY } from '../ecs/components';
 import { SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
@@ -8,9 +8,9 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { forEachPlannedSite, siteCentre } from '../systems/Construction';
 import { takesMoves } from '../systems/MobileStructures';
 import {
-  atkRange, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, blowStart, blowTarget, snipeEnd, snipeTarget, buildingType, buildState, causticTarget, commandMode, detectionRange, faction,
-  fungalLandTime, fungalLandX, fungalLandY, hpCurrent, isAir, isDetector, kd8LandTime, kd8LandX, kd8LandY, lockOnEndTime, lockOnTarget, movePathIndex,
-  MOVEMENT, neuralEndTime, neuralTarget, parasiticBombEndTime, pathLengths, paths, POSITION, rallyX, rallyY, selected,
+  atkRange, blowStart, blowTarget, buildingType, buildState, commandMode, detectionRange, faction,
+  fungalEnd, hpCurrent, isAir, isDetector, lockOnEndTime, lockOnTarget, movePathIndex,
+  MOVEMENT, pathLengths, paths, POSITION, rallyX, rallyY, selected,
   slowEndTime, targetEntity, unitType,
 } from '../ecs/components';
 import { damagePoint } from '../systems/weapons';
@@ -164,25 +164,10 @@ export class WorldMarkers {
     }
   }
 
-  /** Ability effects whose state lives on the unit that cast or suffers them. */
+  /** Ability effects whose state lives on the unit that has them. Spells are drawn by render3d/fx/Spells.ts. */
   private effects(eid: number, input: MarkerInput): void {
     const { time, dt } = input;
-    const { particles, decals, entities, effects } = this.view;
-    const incoming = (x: number, y: number, lands: number, radius: number, color: number, warning: number, thrown = false): void => {
-      if (lands <= time || lands - time > warning) return;
-      const tx = x / TILE_SIZE;
-      const tz = y / TILE_SIZE;
-      decals.add(Decal.Area, tx, tz, radius, color, 0.6 + 0.4 * (1 - (lands - time) / warning));
-      // What was thrown is drawn on its whole way from the thrower, by the entity renderer
-      if (thrown) return;
-      const ground = this.view.terrain.field.heightAt(tx, tz);
-      const height = ((lands - time) / warning) * 9;
-      particles.spawn(Sprite.Glow, { x: tx, y: ground + height, z: tz, life: 0.09, size: 0.9, color, gain: 2 });
-      if (lands - time <= dt * 1.5) effects.explosion({ x: tx, y: ground + 0.3, z: tz }, radius, true, color);
-    };
-    incoming(bileLandX[eid], bileLandY[eid], bileLandTime[eid], 0.75, 0xff7a30, 2.5, true);
-    incoming(fungalLandX[eid], fungalLandY[eid], fungalLandTime[eid], 2.25, 0x6dff5a, 2.5);
-    incoming(kd8LandX[eid], kd8LandY[eid], kd8LandTime[eid], 1.6, 0xff9a40, 2.5, true);
+    const { particles, entities } = this.view;
     if (unitType[eid] === UnitType.WidowMine && blowTarget[eid] > 0 && entities.drawn[blowTarget[eid]] === 1) this.mineLock(eid, blowTarget[eid], time);
     if (entities.drawn[eid] !== 1) return;
     const x = entities.x[eid];
@@ -195,28 +180,13 @@ export class WorldMarkers {
       particles.spawn(Sprite.Beam, { x: muzzle.x, y: muzzle.y, z: muzzle.z, toX: entities.x[target], toY: entities.y[target] + 0.4, toZ: entities.z[target], life: 0.025, size, color, gain: 1.6 });
     };
     if (lockOnEndTime[eid] > time) beam(lockOnTarget[eid], 0xff5040, 0.05);
-    if (snipeEnd[eid] > time) beam(snipeTarget[eid], 0x40d0ff, 0.035);
-    const mind = neuralEndTime[eid] > time ? neuralTarget[eid] : 0;
-    if (mind > 0 && entities.drawn[mind] === 1 && entities.muzzleOf(eid, 0, muzzle)) {
-      const out = Math.min(1, (time - neuralEndTime[eid] + NEURAL_PARASITE_DURATION) / 0.15);
-      const toY = entities.y[mind] + entities.height[mind] * 0.6;
-      effects.tongue(muzzle, entities.x[mind], toY, entities.z[mind], out, 0x3a1450, 0xb868e8);
-      // What it sends runs along the cord into the mind of its victim
-      for (let i = 0; i < 3; i++) {
-        const u = (time * 1.1 + i / 3) % 1;
-        if (u < out) particles.spawn(Sprite.Glow, { x: muzzle.x + (entities.x[mind] - muzzle.x) * u, y: muzzle.y + (toY - muzzle.y) * u - Math.sin(u * Math.PI) * 0.12, z: muzzle.z + (entities.z[mind] - muzzle.z) * u, life: 0.025, size: 0.34, color: 0xc060ff, gain: 0.9 });
-      }
-    }
-    if (causticTarget[eid] > 0) beam(causticTarget[eid], 0x9be82a, 0.14);
     if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0) this.healing(eid, targetEntity[eid], time, dt);
     const drip = (color: number, rate: number, alpha: number): void => {
       if (Math.random() > dt * rate) return;
       const r = entities.radius[eid];
       particles.spawn(Sprite.Smoke, { x: x + (Math.random() - 0.5) * r * 2, y: y + 0.2, z: z + (Math.random() - 0.5) * r * 2, vy: 0.5, life: 0.8, size: 0.25, endSize: 0.7, color, alpha, additive: 0.2 });
     };
-    if (blindingCloudEndTime[eid] > time) drip(0x5a3a8a, 14, 0.45);
-    if (parasiticBombEndTime[eid] > time) drip(0xd04a9a, 14, 0.5);
-    if (slowEndTime[eid] > time) drip(0x4aa84a, 6, 0.35);
+    if (slowEndTime[eid] > time && fungalEnd[eid] <= time) drip(0x4aa84a, 6, 0.35);
   }
 
   /** The healing stream of a Medivac: a soft thread that swells with every beat, light running down it, and motes that rise from the patient. */

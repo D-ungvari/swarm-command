@@ -16,6 +16,12 @@ export function contactTime(damagePoint: number, period: number): number {
   return Math.max(0.001, Math.min(damagePoint, period * 0.7));
 }
 
+/** Seconds a Reaper takes to throw its charge, and until its hand lets go of it. */
+export const THROW_TIME = 0.55;
+export const CHARGE_THROW = 0.33;
+/** Seconds until the mortar of a Ravager lets go of a bile. */
+export const BILE_THROW = 0.14;
+
 /** The simulation lands a blow on the tick nearest to its moment; whoever compares times with contactTime allows for half a tick. */
 export const HALF_TICK = 1 / 120;
 
@@ -40,7 +46,7 @@ export function frontSpeed(speed: number, reach: number): number { return Math.m
 /** Seconds from the muzzle to a target this far away; so much earlier than its damage a shot leaves, if its windup is long enough. */
 export function travelTime(delivery: Delivery, distance: number, speed: number, reach: number): number {
   switch (delivery) {
-    case 'melee': case 'burst': case 'tendril': return 0;
+    case 'melee': case 'burst': case 'lash': return 0;
     case 'flame': case 'spines': return distance / frontSpeed(speed, reach);
     case 'laser': return BEAM_TIME;
     default: return flightTime(distance, speed, delivery === 'streak');

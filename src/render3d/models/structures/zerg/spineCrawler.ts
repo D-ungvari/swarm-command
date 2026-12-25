@@ -13,7 +13,7 @@ type Curl = ReadonlyArray<number>;
 const REST: Curl = [-34, -30, -4, 34, 72, 100, 128];
 /** Drawn back and wound up, the spear levelled at the prey. */
 const COIL: Curl = [-58, -66, -42, 14, 72, 112, 104];
-/** Uncoiled: a flat arch that drives the spear in at body height. The tendril of the effects grows out of its point. */
+/** Uncoiled: a flat arch that drives the spear in at body height. The thorn of the effects shoots out of its point. */
 const LASH: Curl = [-6, 34, 72, 91, 99, 99, 97];
 /** Wrenched back out of the wound. */
 const WRENCH: Curl = [-60, -46, -8, 30, 44, 62, 84];
@@ -39,9 +39,9 @@ function restLine(): Vec3[] {
 /** Rest direction of every segment and of the spear: up, forward. */
 const DIRECTIONS = REST.map((d) => [Math.cos(d * DEG), Math.sin(d * DEG)] as const);
 
-/** Seconds. The blow is already on its way when the effects draw the tendril, 0.07 s before contact. */
+/** Seconds. The blow is already on its way when the effects draw the thorn, 0.07 s before contact. */
 const COIL_LEAD = 0.55;
-/** The spear stays in until the tendril has drawn back to its point. */
+/** The spear stays in until the thorn has drawn back to its point. */
 const HANG = 0.16;
 const TEAR = 0.26;
 const SETTLE = 0.7;

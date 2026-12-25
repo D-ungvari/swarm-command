@@ -54,7 +54,7 @@ export class WorldView {
     this.lines = new GroundLines(this.terrain.field);
     this.effects = new CombatEffects(this.particles, this.decals, this.terrain.field, EFFECT_DENSITY[this.stage.level]);
     this.entities = new EntityRenderer(this.models, this.camera);
-    this.entities.attach(map, this.terrain.field, this.effects, this.decals);
+    this.entities.attach(map, this.terrain.field, this.effects, this.decals, this.lines, this.particles);
     this.scenery = new Scenery(map, this.terrain.field, theme, profile.scenery, this.terrain.creepLevel);
     this.scenery.stones((x, z, radius) => this.terrain.rest(x, z, radius));
     this.weather = new Weather(theme);
@@ -110,7 +110,7 @@ export class WorldView {
     this.models.begin();
     this.scenery.draw(this.models, ctx.time, seen);
     // Effects read the clock for spawn times, so it must be current before entities fire
-    this.particles.update(ctx.time);
+    this.particles.begin(ctx.time);
     this.entities.render(ctx);
     this.effects.update();
     this.weather.update(this.particles, ctx.dt, seen);
@@ -118,7 +118,7 @@ export class WorldView {
     this.models.end();
     this.decals.end();
     this.lines.end();
-    this.particles.update(ctx.time);
+    this.particles.end();
 
     const half = Math.max(seen.right - seen.left, seen.bottom - seen.top) * 0.5 + 3;
     this.lighting.follow((seen.left + seen.right) / 2, (seen.top + seen.bottom) / 2 + 0.5, Math.ceil(half));

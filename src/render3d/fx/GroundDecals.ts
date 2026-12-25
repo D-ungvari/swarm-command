@@ -22,7 +22,12 @@ export const enum Decal {
   Tile = 6,
   /** Dashed ring, hovered unit. */
   Hover = 7,
+  /** Pale threads that run outwards over the ground. The whole part of `param` is a seed, the rest how far they have got. */
+  Web = 8,
+  /** Thick smoke that lies on the ground and rolls. Its rim is where the effect ends, at `CLOUD_RIM` of the radius. */
+  Cloud = 9,
 }
+export const CLOUD_RIM = 0.88;
 
 /** Flat markings laid on the terrain, rebuilt every frame. */
 export class GroundDecals {
@@ -71,6 +76,15 @@ export class GroundDecals {
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+        // Distance to the nearest border between irregular cells
+        float cells(vec2 p) {
+          vec2 i = floor(p), f = fract(p); float near = 9.0, next = 9.0;
+          for (float y = -1.0; y <= 1.0; y++) for (float x = -1.0; x <= 1.0; x++) {
+            vec2 o = vec2(x, y); float d = length(o + vec2(h2(i + o), h2(i + o + 57.0)) - f);
+            if (d < near) { next = near; near = d; } else next = min(next, d);
+          }
+          return next - near;
+        }
         void main() {
           float r = length(vQ);
           float px = fwidth(r) + 1e-5;
@@ -124,12 +138,44 @@ export class GroundDecals {
             vec2 e = 1.0 - abs(vQ); float border = min(e.x, e.y);
             a = 0.3 + smoothstep(0.1, 0.04, border) * 0.5;
             a *= smoothstep(0.0, 0.03, border);
+          } else if (vKind > 8.5) {
+            // Two layers of smoke turn against each other; lit from the upper left, so that it has a body
+            float t = uClock * 0.32 + vParam * 40.0;
+            float spin = uClock * 0.07 + vParam * 6.0;
+            vec2 q = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * vQ * vRadius;
+            vec2 w = vec2(n2(q * 1.1 + vec2(t, vParam * 9.0)), n2(q * 1.1 + vec2(4.7, -t)));
+            vec2 k = q * 1.35 + w * 2.0;
+            float n = n2(k + t * 0.4) * 0.62 + n2(k * 2.3 - t * 0.6) * 0.38;
+            vec2 sun = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * vec2(-0.16, -0.2);
+            float lit = n - (n2(k + sun * 1.35 + t * 0.4) * 0.62 + n2((k + sun * 1.35) * 2.3 - t * 0.6) * 0.38);
+            float edge = r / ${CLOUD_RIM.toFixed(2)} + (n - 0.5) * 0.2;
+            a = smoothstep(1.06, 0.93, edge) * (0.8 + 0.18 * n);
+            // The crest at the rim is lighter: there the danger ends
+            c *= 0.3 + 0.9 * smoothstep(0.35, 0.8, n) + lit * 1.7 + 1.5 * smoothstep(0.76, 0.95, edge);
+          } else if (vKind > 7.5) {
+            float grown = fract(vParam);
+            float seed = floor(vParam) * 7.31;
+            vec2 q = vQ * vRadius;
+            float n = n2(q * 1.7 + seed);
+            float front = grown * 1.12 - r - (n - 0.5) * 0.1;
+            float reach = smoothstep(0.0, 0.1, front);
+            q += (vec2(n2(q * 1.9 + seed), n2(q * 1.9 - seed)) - 0.5) * 0.7;
+            q += (vec2(n2(q * 5.3 + seed), n2(q * 5.3 - seed)) - 0.5) * 0.26;
+            // Strands between knots, and finer ones between those; thick where it came down
+            float strand = 0.085 * (1.25 - r * 0.7);
+            float web = smoothstep(strand + px * 2.0, strand * 0.3, cells(q * 1.25 + seed));
+            web = max(web, 0.62 * smoothstep(0.1, 0.02, cells(q * 3.3 - seed)) * smoothstep(0.3, 0.55, n));
+            // Its outermost thread shows how far it holds
+            web = max(web, 0.8 * smoothstep(0.03, 0.012, abs(r - 0.93 + (n - 0.5) * 0.05)));
+            float felt = smoothstep(0.85, 0.0, r + n * 0.4);
+            a = max(web * 0.92, 0.1 + felt * 0.5) * reach * rim;
+            c *= mix(0.5, 1.0, web);
           } else {
             float width = max(0.03 / vRadius, px);
             float dash = smoothstep(0.42, 0.5, abs(fract(atan(vQ.y, vQ.x) * 1.9099 + uClock * 0.4) - 0.5) + 0.22);
             a = smoothstep(width + px, width - px, abs(r - 0.93)) * dash;
           }
-          a *= vColor.a * (vKind > 0.5 && vKind < 3.5 ? smoothstep(0.05, 0.6, light) : 1.0);
+          a *= vColor.a * (vKind > 0.5 && vKind < 3.5 || vKind > 7.5 ? smoothstep(0.05, 0.6, light) : 1.0);
           if (a < 0.004) discard;
           gl_FragColor = vec4(c, a);
         }`,

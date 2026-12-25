@@ -6,6 +6,7 @@
  *   lineup  unit:2,unit:3,...: side by side at true relative size, close up and as in the game
  *   strip   film strip of one cycle of a pose; attacks have one frame exactly at contact and a dummy where the target's body begins
  *   duel    unit:11,unit:2: two units fight by the real rules with the real effects; see viewer/duel.ts
+ *   spell   yamato,emp,... or all: spells by the real rules at the size of the game, one row each; tools/spell-sheet.mjs, viewer/spell.ts
  *   clip    unit:2*8,unit:11*16: two armies attack each other; tools/film-clip.mjs makes a video of it, see viewer/clip.ts
  *   match   0:21: a computer match, photographed at chosen moments by tools/match-shot.mjs; see viewer/match.ts
  *   tour    0: a map at the start of a match, photographed by tools/world-tour.mjs; see viewer/tour.ts
@@ -27,7 +28,8 @@
  */
 async function open(): Promise<void> {
   const params = new URLSearchParams(location.search);
-  if (params.has('duel')) await import('./viewer/duel');
+  if (params.has('spell')) await import('./viewer/spell');
+  else if (params.has('duel')) await import('./viewer/duel');
   else if (params.has('clip')) await import('./viewer/clip');
   else if (params.has('tour')) await import('./viewer/tour');
   else if (params.has('match')) await import('./viewer/match');

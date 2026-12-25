@@ -18,8 +18,8 @@ export const enum Sprite {
   Tracer = 8,
   /** Jet of burning gas: rooted at the start point, tapering to the end point. */
   Tongue = 9,
-  /** Living rope that shoots out to the end point and draws back. */
-  Tendril = 10,
+  /** Piece of a solid round rope: `size` wide at its start and `endSize` at its end, `color` running into `endColor` on the way. */
+  Cord = 10,
   /** Solid thorn that thrusts up from the start to the end point and sinks back. */
   Thorn = 11,
   /** Uneven star, for muzzle flashes and hard hits. */
@@ -34,6 +34,8 @@ export const enum Sprite {
   Case = 16,
   /** Glossy drop, stretched along its flight. */
   Drop = 17,
+  /** Hollow ball of light, brightest where one looks along its skin. */
+  Shell = 18,
 }
 
 const isRibbon = (sprite: Sprite): boolean => sprite === Sprite.Beam || (sprite >= Sprite.Lightning && sprite <= Sprite.Thorn);
@@ -69,8 +71,12 @@ export interface ParticleOptions {
   length?: number;
 }
 
+/** Slots kept for what is drawn for one frame only, so that it never pushes out smoke that is still in the air. */
+const MOMENTS = 1024;
+
 const FLOATS = { aStart: 4, aMotion: 4, aColorA: 4, aColorB: 4, aShape: 4, aForce: 4 } as const;
 type AttributeName = keyof typeof FLOATS;
+const NAMES = Object.keys(FLOATS) as AttributeName[];
 
 const colorCache = new Map<number, Color>();
 function linear(hex: number): Color {
@@ -87,27 +93,31 @@ export class Particles {
   readonly mesh: Mesh;
   private readonly attributes = {} as Record<AttributeName, InstancedBufferAttribute>;
   private readonly deaths: Float32Array;
-  private cursor = 0;
-  private highWater = 0;
+  private cursor = MOMENTS;
+  private highWater = MOMENTS;
   private dirtyFrom = Infinity;
   private dirtyTo = -1;
+  /** One-frame sprites of this frame and of the one before. */
+  private moments = 0;
+  private lastMoments = 0;
   private time = 0;
   private readonly clock: IUniform<number> = { value: 0 };
   private readonly geometry: InstancedBufferGeometry;
 
-  constructor(uniforms: SharedUniforms, private readonly capacity = 8000) {
+  constructor(uniforms: SharedUniforms, private readonly capacity = 8000 + MOMENTS) {
     this.deaths = new Float32Array(capacity);
     const quad = new PlaneGeometry(1, 1);
     this.geometry = new InstancedBufferGeometry();
     this.geometry.index = quad.index;
     this.geometry.setAttribute('position', quad.attributes.position);
-    for (const name of Object.keys(FLOATS) as AttributeName[]) {
+    for (const name of NAMES) {
       const attribute = new InstancedBufferAttribute(new Float32Array(capacity * FLOATS[name]), FLOATS[name]);
       attribute.setUsage(DynamicDrawUsage);
       this.attributes[name] = attribute;
       this.geometry.setAttribute(name, attribute);
     }
     this.geometry.instanceCount = 0;
+    (this.attributes.aStart.array as Float32Array).fill(-99);
     const material = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
       uniforms: { uClock: this.clock, uFog: uniforms.uFog, uMapSize: uniforms.uMapSize },
@@ -130,16 +140,12 @@ export class Particles {
             vec3 a = (viewMatrix * vec4(aStart.xyz, 1.0)).xyz;
             vec3 b = (viewMatrix * vec4(aMotion.xyz, 1.0)).xyz;
             vec3 along = b - a;
-            // A tendril needs room to whip
-            vec3 side = normalize(cross(along, a)) * size * (vKind > 9.5 && vKind < 10.5 ? 6.0 : 1.0);
             float u = position.x + 0.5;
+            bool cord = vKind > 9.5 && vKind < 10.5;
+            if (cord) { size = mix(aShape.x, aShape.y, u); vColor.rgb = mix(aColorA.rgb, aColorB.rgb, u); }
+            vec3 side = normalize(cross(along, a)) * size;
             if (vKind > 7.5 && vKind < 8.5) u = mix(clamp((t - aForce.y) / aForce.x, 0.0, 1.0), min(1.0, t / aForce.x), u);
-            else if (vKind > 9.5) {
-              float reach = min(1.0, age * 6.0) * (1.0 - smoothstep(vKind > 10.5 ? 0.55 : 0.33, vKind > 10.5 ? 1.0 : 0.72, age));
-              u *= reach;
-              // How wide a tendril of this length may whip
-              if (vKind < 10.5) vForm.x = clamp(length(along) * reach / size * 0.11, 0.08, 1.0);
-            }
+            else if (vKind > 10.5) u *= min(1.0, age * 6.0) * (1.0 - smoothstep(0.55, 1.0, age));
             vec3 v = a + along * u + side * position.y;
             vTile = mix(aStart.xz, aMotion.xz, u);
             gl_Position = projectionMatrix * vec4(v, 1.0);
@@ -160,7 +166,7 @@ export class Particles {
             vec2 d = speed > 0.001 ? v.xy / speed : vec2(1.0, 0.0);
             vec2 e = vec2(position.x * size * (1.0 + min(speed * 0.35, 9.0)), position.y * size * 0.5);
             q = vec2(e.x * d.x - e.y * d.y, e.x * d.y + e.y * d.x);
-          } else if (vKind > 16.5) {
+          } else if (vKind > 16.5 && vKind < 17.5) {
             vec3 v = mat3(viewMatrix) * (aMotion.xyz * exp(-drag * t) - vec3(0.0, aForce.x * t, 0.0));
             float speed = length(v.xy);
             vec2 d = speed > 0.001 ? v.xy / speed : vec2(1.0, 0.0);
@@ -173,7 +179,7 @@ export class Particles {
             view = viewMatrix * vec4(p + vec3(e.y * sin(r) - e.x * cos(r), 0.0, e.y * cos(r) + e.x * sin(r)), 1.0);
             q = vec2(0.0);
           } else {
-            if (vKind > 15.5) q.y *= 0.45;
+            if (vKind > 15.5 && vKind < 16.5) q.y *= 0.45;
             float r = aShape.w + (still ? 0.0 : aForce.z * t);
             q = vec2(q.x * cos(r) - q.y * sin(r), q.x * sin(r) + q.y * cos(r));
           }
@@ -234,24 +240,12 @@ export class Particles {
             a = smoothstep(0.0, 0.7, s); c *= 0.6 + 2.0 * smoothstep(0.3, 1.0, s) * (1.0 - x);
           }
           else if (vKind < 10.5) {
-            // Muscle: whips out in an S, is drawn taut by the hit, and goes slack on its way back
-            float x = vUv.x;
-            float taut = smoothstep(0.1, 0.22, vAge) * (1.0 - smoothstep(0.36, 0.62, vAge));
-            float turn = vSeed > 0.5 ? 1.0 : -1.0;
-            float held = smoothstep(0.0, 0.12, x) * smoothstep(1.0, 0.86, x);
-            float mid = (sin(x * 6.2832 + vAge * 5.0) * turn * mix(0.42, 0.13, taut) + sin(x * 13.0 - vAge * 24.0) * mix(0.13, 0.05, taut)) * held * vForm.x;
-            float thick = mix(0.2, 0.075, smoothstep(0.0, 0.85, x)) * (1.0 + 0.16 * sin(x * 31.0 + vSeed * 9.0)) * mix(1.12, 1.0, taut);
-            // Comes out of the point of the arm
-            thick *= mix(0.3, 1.0, smoothstep(0.0, 0.18, x));
-            float barb = smoothstep(0.86, 0.89, x);
-            thick = mix(thick, 0.13 * (1.0 - smoothstep(0.88, 1.0, x)), barb);
-            float s = (q.y - mid) / max(0.004, thick);
-            a = smoothstep(1.0, 0.8, abs(s));
+            // Wet flesh, lit from above
+            float s = abs(q.y);
+            a = smoothstep(1.0, 0.82, s);
             float round = sqrt(max(0.0, 1.0 - s * s));
-            float fibre = 0.78 + 0.22 * n2(vec2(x * 46.0, s * 2.2 + vSeed * 20.0));
-            c *= (0.22 + 0.85 * round * (0.65 + 0.35 * s)) * fibre;
-            c += vec3(0.5, 0.34, 0.28) * pow(max(0.0, 1.0 - abs(s - 0.38) * 3.0), 2.0) * 0.55;
-            c = mix(c, vec3(0.86, 0.76, 0.6) * (0.35 + 0.75 * round), barb);
+            c *= 0.3 + 0.8 * round * (0.7 + 0.3 * q.y);
+            c += (c * 1.6 + 0.05) * pow(max(0.0, 1.0 - abs(q.y - 0.35) * 3.2), 2.0);
           }
           else if (vKind < 11.5) {
             float x = vUv.x;
@@ -294,6 +288,12 @@ export class Particles {
           }
           else if (vKind < 15.5) { a = pow(max(0.0, 1.0 - r), 1.6); }
           else if (vKind < 16.5) { float s = max(abs(q.x) * 0.95, abs(q.y)); a = step(s, 0.85); c *= 0.5 + 1.1 * smoothstep(0.7, 0.0, abs(q.y - 0.25)); }
+          else if (vKind > 17.5) {
+            float skin = r * r * r;
+            float n = n2(q * 3.0 + vSeed * 30.0) * 0.6 + n2(q * 7.0 - vSeed * 20.0) * 0.4;
+            a = smoothstep(1.0, 0.94, r) * (0.1 + 0.9 * skin * skin) * (0.45 + 0.8 * n);
+            c *= 0.8 + skin * 0.9;
+          }
           else {
             float s = length(vec2(q.x * (q.x < 0.0 ? 1.0 : 1.15), q.y / mix(0.5, 1.0, vUv.x)));
             a = smoothstep(0.95, 0.72, s); c *= 0.55 + 0.5 * smoothstep(-0.6, 0.7, q.y);
@@ -317,9 +317,38 @@ export class Particles {
   spawn(sprite: Sprite, o: ParticleOptions): number {
     // Oldest slot wins; effects are short, so stealing is rarely visible
     const i = this.cursor;
-    this.cursor = (this.cursor + 1) % this.capacity;
+    if (++this.cursor >= this.capacity) this.cursor = MOMENTS;
     this.respawn(i, sprite, o);
     return i;
+  }
+
+  /** A sprite for this frame only; call it every frame. Costs no object, unlike `spawn`. Not for Smoke and Flame, which need time to unfold. */
+  still(sprite: Sprite, x: number, y: number, z: number, size: number, color: number, gain = 1, alpha = 1, additive = 1, angle = 0): void {
+    if (this.moments >= MOMENTS) return;
+    const i = this.moments++;
+    const c = linear(color);
+    this.put('aStart', i, x, y, z, this.time);
+    this.put('aMotion', i, 0, 0, 0, 1);
+    this.put('aColorA', i, c.r * gain, c.g * gain, c.b * gain, alpha);
+    this.put('aColorB', i, c.r * gain, c.g * gain, c.b * gain, -99);
+    this.put('aShape', i, size, size, sprite, angle);
+    this.put('aForce', i, 0, 0, 0, additive);
+  }
+
+  /** The same for a ribbon: Beam, Cord, Lightning or Tongue. Only a Cord has two widths and two colours. */
+  link(
+    sprite: Sprite, x: number, y: number, z: number, toX: number, toY: number, toZ: number, size: number, color: number, gain = 1, alpha = 1, additive = 1, endSize = size, endColor = color,
+  ): void {
+    if (this.moments >= MOMENTS) return;
+    const i = this.moments++;
+    const a = linear(color);
+    const b = linear(endColor);
+    this.put('aStart', i, x, y, z, this.time);
+    this.put('aMotion', i, toX, toY, toZ, 1);
+    this.put('aColorA', i, a.r * gain, a.g * gain, a.b * gain, alpha);
+    this.put('aColorB', i, b.r * gain, b.g * gain, b.b * gain, 0);
+    this.put('aShape', i, size, endSize, sprite, 0);
+    this.put('aForce', i, 0, 0, 0, additive);
   }
 
   respawn(i: number, sprite: Sprite, o: ParticleOptions): void {
@@ -359,23 +388,35 @@ export class Particles {
     array[i * 4] = a; array[i * 4 + 1] = b; array[i * 4 + 2] = c; array[i * 4 + 3] = d;
   }
 
-  update(time: number): void {
+  /** A new frame: sets the clock and forgets what was drawn for the last one. */
+  begin(time: number): void {
     // Keep the clock small: float32 loses sub-frame precision after long matches
     this.time = time;
     this.clock.value = time;
-    if (this.dirtyTo >= 0) {
-      for (const name of Object.keys(FLOATS) as AttributeName[]) {
+    this.lastMoments = this.moments;
+    this.moments = 0;
+  }
+
+  /** End of the frame: hands everything that is new to the graphics card. */
+  end(): void {
+    const { time } = this;
+    const start = this.attributes.aStart.array as Float32Array;
+    for (let i = this.moments; i < this.lastMoments; i++) start[i * 4 + 3] = -99;
+    const moments = Math.max(this.moments, this.lastMoments);
+    if (this.dirtyTo >= 0 || moments > 0) {
+      for (const name of NAMES) {
         const attribute = this.attributes[name];
         attribute.clearUpdateRanges();
-        attribute.addUpdateRange(this.dirtyFrom * 4, (this.dirtyTo - this.dirtyFrom + 1) * 4);
+        if (moments > 0) attribute.addUpdateRange(0, moments * 4);
+        if (this.dirtyTo >= 0) attribute.addUpdateRange(this.dirtyFrom * 4, (this.dirtyTo - this.dirtyFrom + 1) * 4);
         attribute.needsUpdate = true;
       }
       this.dirtyFrom = Infinity;
       this.dirtyTo = -1;
     }
-    while (this.highWater > 0 && this.deaths[this.highWater - 1] <= time) this.highWater--;
-    if (this.highWater === 0) this.cursor = 0;
-    this.geometry.instanceCount = this.highWater;
-    this.mesh.visible = this.highWater > 0;
+    while (this.highWater > MOMENTS && this.deaths[this.highWater - 1] <= time) this.highWater--;
+    if (this.highWater === MOMENTS) this.cursor = MOMENTS;
+    this.geometry.instanceCount = this.highWater > MOMENTS ? this.highWater : this.moments;
+    this.mesh.visible = this.geometry.instanceCount > 0;
   }
 }

@@ -1,10 +1,11 @@
 import { BuildingType, UnitType } from '../../constants';
+import { CommandType } from '../../input/CommandQueue';
 import { Tint } from './HitFlash';
 
 export type Delivery =
   /** A streak that is gone in a moment: rifles, pistols, needles, cannon shells. */
   | 'streak'
-  | 'grenade' | 'missile' | 'glob' | 'glaive' | 'laser' | 'flame' | 'spines' | 'brood' | 'tendril' | 'melee' | 'burst';
+  | 'grenade' | 'missile' | 'glob' | 'glaive' | 'laser' | 'flame' | 'spines' | 'brood' | 'barb' | 'lash' | 'melee' | 'burst';
 
 export type Muzzle = 'none' | 'star' | 'cannon' | 'spit' | 'puff';
 export type Swing = 'scratch' | 'sweep' | 'weld' | 'peck';
@@ -37,8 +38,6 @@ export interface WeaponLook {
   solid?: boolean;
   /** Edge of the light of a streak, where it differs from its core. */
   rim?: number;
-  /** A glob that leaves a ribbon of plasma behind instead of drops. */
-  ribbon?: boolean;
   /** Leaves a thread of vapour in the air. */
   vapour?: boolean;
   /** Share of streaks that go wide and kick up dirt. */
@@ -110,7 +109,7 @@ const STRUCTURES: Partial<Record<number, WeaponLook>> = {
   [BuildingType.PlanetaryFortress]: {
     delivery: 'streak', color: 0xffb450, size: 0.22, length: 1.3, speed: 30, burst: 2, gap: 0.09, muzzle: 'cannon', flash: 1.15, blast: 0.75, splash: 1.25, weight: 0.9, tint: Tint.Hot, mark: 'crater',
   },
-  [BuildingType.SpineCrawler]: { delivery: 'tendril', color: 0xffa890, size: 0.17, speed: 0, muzzle: 'none', flash: 0, blast: 0, weight: 0.85, tint: Tint.Plain },
+  [BuildingType.SpineCrawler]: { delivery: 'lash', color: 0xffa890, size: 0.17, speed: 0, muzzle: 'none', flash: 0, blast: 0, weight: 0.85, tint: Tint.Plain },
   [BuildingType.SporeCrawler]: { delivery: 'glob', color: 0xc6f060, size: 0.2, speed: 20, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0.6, tint: Tint.Acid, arc: 0.03, mark: 'spore' },
 };
 
@@ -131,8 +130,9 @@ const THOR_FLAK: WeaponLook = {
   delivery: 'streak', color: 0xffb868, size: 0.19, length: 1.7, speed: 40, burst: 4, gap: 0.06, muzzle: 'cannon', flash: 0.8, blast: 0.42, weight: 0.8, tint: Tint.Hot,
   ports: [{ part: 'tubeL', at: [0.68, 2.5, -0.06] }, { part: 'tubeR', at: [-0.68, 2.5, -0.06] }, { part: 'tubeL', at: [0.39, 2.5, -0.01] }, { part: 'tubeR', at: [-0.39, 2.5, -0.01] }],
 };
-const QUEEN_DART: WeaponLook = {
-  delivery: 'streak', color: 0xd890ff, size: 0.11, length: 1.2, speed: 27, muzzle: 'spit', flash: 0.4, solid: true, vapour: true, blast: 0, weight: 0.55, tint: Tint.Acid,
+/** A barb off her crown, wet with acid. */
+const QUEEN_BARB: WeaponLook = {
+  delivery: 'barb', color: 0xb4e83a, size: 0.22, speed: 27, muzzle: 'spit', flash: 0.5, blast: 0, weight: 0.6, tint: Tint.Acid, mark: 'acid',
 };
 const DEFAULT: WeaponLook = { ...RIFLE, burst: 1 };
 
@@ -146,29 +146,20 @@ export function weaponLook(unitType: number, structureType: number, alternate: b
     if (unitType === UnitType.Viking) return WALKER_GATLING;
   }
   if (versusAir && unitType === UnitType.Thor) return alternate ? THOR_MISSILES : THOR_FLAK;
-  if (versusAir && unitType === UnitType.Queen) return QUEEN_DART;
+  if (versusAir && unitType === UnitType.Queen) return QUEEN_BARB;
   return UNITS[unitType] ?? DEFAULT;
 }
 
-/** Abilities that throw something without being an attack. */
-const YAMATO: WeaponLook = { delivery: 'glob', ribbon: true, color: 0xff6a2a, size: 0.75, speed: 0, muzzle: 'cannon', flash: 1.5, blast: 1.7, weight: 1, tint: Tint.Hot, mark: 'crater' };
-const SNIPE: WeaponLook = { ...UNITS[UnitType.Ghost]!, color: 0x50e0ff, size: 0.09, length: 4, flash: 0.45, weight: 1 };
-const BILE: WeaponLook = { ...UNITS[UnitType.Ravager]!, size: 0.34, blast: 0.5, weight: 1 };
-
-const CHARGE: WeaponLook = { delivery: 'grenade', color: 0xff9a40, size: 0.2, speed: 0, muzzle: 'none', flash: 0, blast: 0.65, weight: 1, tint: Tint.Hot, mark: 'ring' };
-
-/** What a Viper spits: a clot of dark violet. */
-const CLOT: WeaponLook = { delivery: 'glob', color: 0xa05ae0, size: 0.26, speed: 22, muzzle: 'spit', flash: 0.4, blast: 0.5, weight: 0.3, tint: Tint.Plain, arc: 0.05, mark: 'spore' };
-
-export function abilityLook(unitType: number): WeaponLook {
-  switch (unitType) {
-    case UnitType.Reaper: return CHARGE;
-    case UnitType.Battlecruiser: return YAMATO;
-    case UnitType.Viper: return CLOT;
-    case UnitType.Ghost: return SNIPE;
-    case UnitType.Ravager: return BILE;
-    default: return UNITS[unitType] ?? DEFAULT;
-  }
-}
+/** What is seen where a spell leaves its caster, and what its hit does to a body. The things in flight are drawn by Spells.ts. */
+export const SPELL_LOOKS: Partial<Record<number, WeaponLook>> = {
+  [CommandType.Yamato]: { delivery: 'glob', color: 0xff6a2a, size: 0.75, speed: 0, muzzle: 'cannon', flash: 1.5, blast: 1.7, weight: 1, tint: Tint.Hot, mark: 'crater' },
+  [CommandType.Snipe]: { ...UNITS[UnitType.Ghost]!, color: 0x50e0ff, size: 0.09, flash: 0.6, weight: 1 },
+  [CommandType.EMP]: { delivery: 'grenade', color: 0x7ab8ff, size: 0.3, speed: 0, muzzle: 'puff', flash: 0.6, blast: 0, weight: 0, tint: Tint.Cold },
+  [CommandType.InterferenceMatrix]: { delivery: 'missile', color: 0xffc040, size: 0.2, speed: 0, muzzle: 'puff', flash: 0.4, blast: 0, weight: 0, tint: Tint.Hot },
+  [CommandType.AntiArmorMissile]: { delivery: 'missile', color: 0xff6a30, size: 0.22, speed: 0, muzzle: 'puff', flash: 0.8, blast: 0.9, weight: 0.5, tint: Tint.Hot },
+  [CommandType.FungalGrowth]: { delivery: 'glob', color: 0xc8c080, size: 0.42, speed: 0, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0, tint: Tint.Acid },
+  [CommandType.ParasiticBomb]: { delivery: 'glob', color: 0xe03a9a, size: 0.4, speed: 0, muzzle: 'spit', flash: 0.6, blast: 0.5, weight: 0.4, tint: Tint.Plain },
+  [CommandType.CorrosiveBile]: { ...UNITS[UnitType.Ravager]!, size: 0.34, blast: 0.5, weight: 1 },
+};
 
 export const isMelee = (look: WeaponLook): boolean => look.delivery === 'melee' || look.delivery === 'burst';

@@ -1,16 +1,18 @@
-import { castProgress } from '../ecs/casting';
-import { blindingCloudEndTime, digState, jammedUntil, jumpChannelEnd, neuralEndTime, neuralTarget, parasiticBombEndTime, zoneState } from '../ecs/components';
+import { castProgress, CastStage } from '../ecs/casting';
+import { castAbility, castStage, castTarget, digState, draggedSince, draggedUntil, jammedUntil, zoneState } from '../ecs/components';
+import { BILE_FLIGHT, faster } from '../data/castTimes';
+import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
-  AUTO_TURRET, BLINDING_CLOUD_DURATION, BuildingType, BuildState, BURROW_TIME, NEURAL_PARASITE_DURATION, PARASITIC_BOMB_DURATION, TACTICAL_JUMP_CHANNEL, CommandMode, Faction, INJECT_LARVA_COST, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MULE_LIFETIME, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
+  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MULE_LIFETIME, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { bodyGap } from '../ecs/bodies';
 import { damagePoint, weaponCooldown, weaponRange } from '../systems/weapons';
 import {
-  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, bileLandTime, blowTarget, boostEndTime, cargoCount, lockOnEndTime, lockOnTarget, bileLandX, bileLandY, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
-  depotLowered, energy, expiresAt, faction, fungalLandTime, fungalLandX, fungalLandY, HEALTH, hellbatMode, hpCurrent, hpMax, injectQueue, injectTimer, isAir, kd8LandTime, kd8LandX, kd8LandY, labProgress, labResearch, labTimeTotal, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
+  addonPending, addonProgress, addonTimeTotal, addonType, atkCooldown, atkDamage, atkLastTime, bileLandTime, blowTarget, boostEndTime, cargoCount, lockOnEndTime, lockOnTarget, BUILDING, builderEid, buildingType, buildProgress, buildState, burrowed, cloaked, commandMode, deathTime,
+  depotLowered, energy, expiresAt, faction, HEALTH, hellbatMode, hpCurrent, hpMax, injectTimer, isAir, kd8LandTime, labProgress, labResearch, labTimeTotal, larvaCount, loadedInto, morphProgress, morphTarget, morphTimeTotal, moveSpeed,
   POSITION, posX, posY, PROD_QUEUE_MAX, prodProgress, prodQueue, prodQueueLen, prodQueueProgress, prodQueueTimeTotal, prodSlot2Progress, prodSlot2TimeTotal, prodSlot2UnitType, prodTimeTotal,
   prodUnitType, RESOURCE, vanished, resourceRemaining, resourceType, revealed, siegeMode, snipeEnd, stimEndTime, targetEntity, thorMode, unitType, UNIT_TYPE, upgradeProgress, upgradeTimeTotal, upgradingTo,
   workerCarrying, workerState, workerTargetEid, movePathIndex, RENDERABLE,
@@ -23,12 +25,15 @@ import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
 import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
 import { isZergStructure, LANDS_WHEN_ALTERNATE, propModel, SLOW_TURN, structureModel, TURRETED, unitModel } from './entityModels';
-import { chainedAttack, contactTime, HALF_TICK, lungeFor, squareEdge, STALE, travelTime, usualReach } from './fx/attackTiming';
-import type { AttackShot, Bodies, CombatEffects } from './fx/CombatEffects';
+import { chainedAttack, contactTime, HALF_TICK, lungeFor, squareEdge, STALE, THROW_TIME, travelTime, usualReach } from './fx/attackTiming';
+import type { AttackShot, CombatEffects } from './fx/CombatEffects';
 import { Decal, type GroundDecals } from './fx/GroundDecals';
+import type { GroundLines } from './fx/GroundLines';
 import { HitFlash, hitStrength, Tint } from './fx/HitFlash';
 import { substanceOf, type Substance } from './fx/matter';
+import type { Particles } from './fx/Particles';
 import { Ruins, Stuff } from './fx/Ruins';
+import { type Casters, Spells } from './fx/Spells';
 import { isMelee, weaponLook } from './fx/weapons';
 import { type AnimState, blow, coil, type Model, smooth, transformPoint } from './kit';
 import type { InstanceLook, ModelField } from './ModelField';
@@ -55,37 +60,22 @@ const FLIGHT_ALLOWANCE = 0.6;
 const TURN_STEP = 0.6;
 /** Tiles walked per radian of turning where the feet stand far outside the body. */
 const WIDE_STANCE: Readonly<Record<number, number>> = { [UnitType.Lurker]: 0.77 };
-/** Seconds from the order to the impact of Corrosive Bile. */
-const BILE_FLIGHT = 2;
 /** A Baneling's damage and splash come at once, so its skin is already tearing when they do. */
 const SKIN_TEARS = 0.05;
-/** Seconds a Reaper takes to throw its charge. */
-const THROW_TIME = 0.55;
-/** Share of the throw after which the hand lets go. */
-const LETS_GO = 0.6;
 /** Progress of the transformation at which the siege legs hit the ground, as in the model, and at which a Viking does. */
 const LEGS_DOWN = 0.34;
 const VIKING_DOWN = 0.94;
-/** Seconds from the order of a fungal to its landing. */
-const FUNGAL_DELAY = 1;
 /** Length of the movement with which something is thrown. */
 const CAST_PERIOD = 1;
-/** The main gun of a Battlecruiser stays out this long after its shot. The rules let it hit at once, so there is no time to charge. */
+/** The main gun of a Battlecruiser stays out this long after its shot. */
 const YAMATO_GLOW = 0.9;
-/** Energy that nobody loses but by casting. */
-const SPELL = 20;
-/** Seconds from a cast to the moment its movement lets go, where the rules know no windup. */
+/** Seconds from a cast to the moment its movement lets go. */
 const SPELL_CONTACT = 0.12;
+/** Seconds a Viper takes to rear up, spit and come down again. */
+const SPIT = 0.5;
 /** Seconds a Raven takes to lower a turret, and in which that unfolds, and folds up again at the end. */
 const LOWERING = 0.65;
 const TURRET_UNFOLDS = 0.6;
-/** A Viper pulls its prey in over this time, tongue included; the rules move it at once. */
-const DRAGGED = 0.5;
-/** Tiles from the Viper at which the prey arrives, in the rules. */
-const PREY_AT = 2;
-const SPITS = -1;
-/** Place of the big gun among the muzzles of a Battlecruiser. */
-const YAMATO_MUZZLE = 6;
 /** A kill waits this long at most for the shot that did it, and a hit this fresh was the one. */
 const DEATH_WAIT = 0.18;
 const JUST_NOW = 0.03;
@@ -93,8 +83,6 @@ const enum Care { None, Feed, Heal }
 /** Seconds a Queen is seen to feed a hatchery and to heal. */
 const FEED_TIME = 1.7;
 const HEAL_TIME = 1.1;
-/** Nothing but a transfusion gives this much health back within a frame. */
-const MENDED = 12;
 /** Seconds in which a blow that was called off is taken back. Short: whoever gave the order must not notice a delay. */
 const TAKEN_BACK = 0.08;
 /** Seconds the doors of a Medivac stay open after somebody went in or out. */
@@ -123,7 +111,7 @@ const AT_THE_SLITS = 1.4;
 /** Their tracers are finer than in the open. */
 const BUNKER_SLENDER = 0.8;
 const MOST_MUZZLES = 24;
-/** Their spells work at once, so the movement that goes with one is quick. */
+/** Their spells leave at once, so the movement that goes with one is quick. */
 const SPELLCASTERS = new Set<number>([UnitType.Viper, UnitType.Raven, UnitType.Infestor]);
 /** Engines that burn orange instead of blue, as their models show them. */
 const WARM_ENGINES = new Set<number>([UnitType.Battlecruiser, UnitType.Liberator, UnitType.SiegeTank, UnitType.Hellion, UnitType.Cyclone, UnitType.Thor]);
@@ -133,6 +121,27 @@ const HEAVY = new Set<number>([UnitType.Thor, UnitType.Ultralisk]);
 /** Joints of a Spine Crawler's arm, from the body to the spear. */
 const ARM = ['arm0', 'arm1', 'arm2', 'arm3', 'arm4', 'arm5'];
 const ARM_JOINTS = ARM.length;
+
+/** Abilities that hold something with the mouth or let it run out of it. */
+const HELD_OPEN = new Set<number>([CommandType.Abduct, CommandType.ViperConsume, CommandType.NeuralParasite, CommandType.CausticSpray]);
+/** Tiles that prey is lifted on its way to a Viper. */
+const DRAG_HEIGHT = 0.9;
+
+/**
+ * How a flyer gives way to a push: seconds until it does, radians for each tile per second forwards and sideways, and the most it leans. It comes on top of what the
+ * models do by themselves; those of the Terrans and the Mutalisk already pitch, so their share is smaller.
+ */
+interface Sway { after: number; pitch: number; bank: number; most: number }
+const USUAL_SWAY: Sway = { after: 0.2, pitch: 0.1, bank: 0.12, most: 0.26 };
+const SWAY: Partial<Record<number, Sway>> = {
+  [UnitType.Mutalisk]: { after: 0.1, pitch: 0.07, bank: 0.2, most: 0.42 }, [UnitType.Viking]: { after: 0.13, pitch: 0.12, bank: 0.17, most: 0.36 },
+  [UnitType.Banshee]: { after: 0.15, pitch: 0.06, bank: 0.14, most: 0.28 }, [UnitType.Medivac]: { after: 0.18, pitch: 0.04, bank: 0.1, most: 0.2 },
+  [UnitType.Raven]: { after: 0.18, pitch: 0.05, bank: 0.1, most: 0.2 }, [UnitType.Liberator]: { after: 0.22, pitch: 0.05, bank: 0.1, most: 0.2 },
+  [UnitType.Corruptor]: { after: 0.16, pitch: 0.12, bank: 0.13, most: 0.3 }, [UnitType.Viper]: { after: 0.15, pitch: 0.12, bank: 0.13, most: 0.3 },
+  [UnitType.BroodLord]: { after: 0.34, pitch: 0.12, bank: 0.1, most: 0.16 }, [UnitType.Overlord]: { after: 0.45, pitch: 0.12, bank: 0.1, most: 0.14 },
+  [UnitType.Battlecruiser]: { after: 0.55, pitch: 0.05, bank: 0.06, most: 0.07 },
+};
+const clamp = (v: number, most: number): number => Math.max(-most, Math.min(most, v));
 
 const enum Attack { None, Started, Swinging }
 
@@ -169,7 +178,7 @@ function wrapAngle(a: number): number {
 }
 
 /** Turns simulation state into posed, lit models, and answers "what is under the cursor". */
-export class EntityRenderer implements Bodies {
+export class EntityRenderer implements Casters {
   // Interpolated draw state, indexed by entity
   readonly x = new Float32Array(MAX_ENTITIES);
   readonly z = new Float32Array(MAX_ENTITIES);
@@ -200,30 +209,17 @@ export class EntityRenderer implements Bodies {
   private readonly doorsUntil = new Float32Array(MAX_ENTITIES);
   /** Where in the bone matrices of this frame the unit was written. */
   private readonly boneOffset = new Int32Array(MAX_ENTITIES);
-  /** What a Queen is doing for others: until when, which of the two, and for which hatchery. Read from her energy; the rules have no such state. */
+  /** What a Queen is doing for others: until when, which of the two, and for whom. */
   private readonly careUntil = new Float32Array(MAX_ENTITIES);
   private readonly care = new Uint8Array(MAX_ENTITIES);
   private readonly careFor = new Int32Array(MAX_ENTITIES);
   private readonly lastEnergy = new Float32Array(MAX_ENTITIES);
-  /** Spells without a clock of their own: when the last one was cast and where to, and when a Raven last lowered a turret. */
+  /** When the last spell was cast and where to, and when a Raven last lowered a turret. */
   private readonly castAt = new Float32Array(MAX_ENTITIES);
   private readonly castX = new Float32Array(MAX_ENTITIES);
   private readonly castZ = new Float32Array(MAX_ENTITIES);
   private readonly loweredAt = new Float32Array(MAX_ENTITIES);
-  /** Prey of a Viper: how far it still seemed to be from its new place when the pull began, when that was, and who pulls. */
-  private readonly dragX = new Float32Array(MAX_ENTITIES);
-  private readonly dragZ = new Float32Array(MAX_ENTITIES);
-  private readonly dragAt = new Float32Array(MAX_ENTITIES);
-  private readonly dragger = new Int32Array(MAX_ENTITIES);
-  /** Viper: whom it pulls, or `SPITS` while a clot waits for the frame in which its mouth has been posed. */
-  private readonly prey = new Int32Array(MAX_ENTITIES);
   private readonly lastInject = new Float32Array(MAX_ENTITIES);
-  private readonly lastInjectQueue = new Uint8Array(MAX_ENTITIES);
-  /** Hatchery that received eggs since the last frame, and somebody who got back much of their health at once. */
-  private fed = 0;
-  private mended = 0;
-  /** Landing time of the last bile or charge that was seen to leave. */
-  private readonly lastThrown = new Float32Array(MAX_ENTITIES);
   /** 1 for a Bunker with troops in it and for a gas building that workers gather from; and who of the crew fired last. */
   private readonly manned = new Uint8Array(MAX_ENTITIES);
   private readonly gunner = new Int32Array(MAX_ENTITIES);
@@ -252,6 +248,11 @@ export class EntityRenderer implements Bodies {
   /** Seconds by which the last shot left before its damage. */
   private readonly lead = new Float32Array(MAX_ENTITIES);
   private readonly attacks = new Uint16Array(MAX_ENTITIES);
+  /** Flyers: their speed as it was a moment ago, and that once more; what lies between the two is the push they feel. */
+  private readonly windX = new Float32Array(MAX_ENTITIES);
+  private readonly windZ = new Float32Array(MAX_ENTITIES);
+  private readonly lateX = new Float32Array(MAX_ENTITIES);
+  private readonly lateZ = new Float32Array(MAX_ENTITIES);
   /** Shift towards the target when a blow lands. */
   private readonly lungeX = new Float32Array(MAX_ENTITIES);
   private readonly lungeZ = new Float32Array(MAX_ENTITIES);
@@ -273,6 +274,7 @@ export class EntityRenderer implements Bodies {
   private corpses: Corpse[] = [];
   private effects!: CombatEffects;
   private decals!: GroundDecals;
+  private spells!: Spells;
   private field!: TerrainField;
   private map!: MapData;
   /** Tiles holding a gas building this frame; the geyser under it is not drawn. */
@@ -291,12 +293,13 @@ export class EntityRenderer implements Bodies {
     view.entityScreenBounds = (eid) => this.screenBounds(eid);
   }
 
-  attach(map: MapData, field: TerrainField, effects: CombatEffects, decals: GroundDecals): void {
+  attach(map: MapData, field: TerrainField, effects: CombatEffects, decals: GroundDecals, lines: GroundLines, particles: Particles): void {
     this.map = map;
     this.field = field;
     this.effects = effects;
     effects.attach(this);
     this.decals = decals;
+    this.spells = new Spells(particles, decals, lines, field, effects, this);
   }
 
   /** Call right before each simulation tick. */
@@ -320,13 +323,12 @@ export class EntityRenderer implements Bodies {
     this.flash.reset(eid);
     this.lastCargo[eid] = cargoCount[eid];
     this.boneOffset[eid] = -1;
-    this.aloft[eid] = this.lock[eid] = this.struckAt[eid] = this.dyingSince[eid] = this.doorsUntil[eid] = this.careUntil[eid] = this.care[eid] = this.careFor[eid] = this.lastThrown[eid] = 0;
+    this.aloft[eid] = this.lock[eid] = this.struckAt[eid] = this.dyingSince[eid] = this.doorsUntil[eid] = this.careUntil[eid] = this.care[eid] = this.careFor[eid] = 0;
     this.lastProduction[eid] = this.lastSecond[eid] = this.openUntil[eid] = this.open[eid] = this.research[eid] = this.larvaBurst[eid] = 0;
-    this.scannedAt[eid] = this.castAt[eid] = this.loweredAt[eid] = this.dragAt[eid] = this.calledOff[eid] = -99;
-    this.dragger[eid] = this.prey[eid] = 0;
+    this.scannedAt[eid] = this.castAt[eid] = this.loweredAt[eid] = this.calledOff[eid] = -99;
+    this.windX[eid] = this.windZ[eid] = this.lateX[eid] = this.lateZ[eid] = 0;
     this.lastEnergy[eid] = energy[eid];
     this.lastInject[eid] = injectTimer[eid];
-    this.lastInjectQueue[eid] = injectQueue[eid];
     this.expected[eid] = this.phase[eid] = this.victim[eid] = this.chained[eid] = this.attacks[eid] = 0;
     this.lastHp[eid] = hpCurrent[eid];
     this.lastAttack[eid] = atkLastTime[eid];
@@ -367,20 +369,16 @@ export class EntityRenderer implements Bodies {
     this.gunner.fill(0, 0, world.nextEid);
     this.sparkClock += ctx.dt;
     this.tapped.clear();
-    this.fed = this.mended = 0;
     const needed = POSITION | HEALTH;
     for (let eid = 1; eid < world.nextEid; eid++) {
       // Before anybody is drawn, so that a body knows that a visible blow is on its way when its health drops
       if (atkLastTime[eid] !== this.lastAttack[eid] && this.generation[eid] === world.generation[eid]) this.noteAttack(eid);
-      if (hpCurrent[eid] - this.lastHp[eid] > MENDED && this.lastHp[eid] > 0 && this.generation[eid] === world.generation[eid]) this.mended = eid;
       if (!hasComponentsIncludingDead(world, eid, BUILDING)) { if (hpCurrent[eid] > 0) this.noteCrew(eid); continue; }
       if (hpCurrent[eid] > 0 && (buildingType[eid] === BuildingType.Refinery || buildingType[eid] === BuildingType.Extractor)) {
         this.tapped.add(Math.floor(posY[eid] / TILE_SIZE) * this.map.cols + Math.floor(posX[eid] / TILE_SIZE));
       }
-      if (injectTimer[eid] > this.lastInject[eid] || injectQueue[eid] > this.lastInjectQueue[eid]) this.fed = eid;
       if (this.lastInject[eid] > 0 && injectTimer[eid] !== this.lastInject[eid] && ctx.time >= this.lastInject[eid] - 0.1) this.larvaBurst[eid] = 1;
       this.lastInject[eid] = injectTimer[eid];
-      this.lastInjectQueue[eid] = injectQueue[eid];
       if (buildState[eid] === BuildState.UnderConstruction && builderEid[eid] > 0 && hpCurrent[eid] > 0) this.constructing[builderEid[eid]] = 1;
     }
     const seen = this.view.visibleTiles(5);
@@ -407,6 +405,7 @@ export class EntityRenderer implements Bodies {
     }
     this.drawCorpses(ctx);
     this.effects.forEachThrown(this.drawThrown);
+    this.spells.render(world, ctx.time, ctx.dt, ctx.alpha);
   }
 
   private interpolate(eid: number, alpha: number): void {
@@ -414,12 +413,8 @@ export class EntityRenderer implements Bodies {
     const dy = posY[eid] - this.previousY[eid];
     const jump = Math.abs(dx) + Math.abs(dy) > TELEPORT_TILES * TILE_SIZE;
     const t = jump ? 1 : alpha;
-    const beforeX = this.x[eid];
-    const beforeZ = this.z[eid];
     this.x[eid] = (this.previousX[eid] + dx * t) / TILE_SIZE;
     this.z[eid] = (this.previousY[eid] + dy * t) / TILE_SIZE;
-    if (this.dragger[eid] > 0) this.pullIn(eid);
-    else if (Math.abs(this.x[eid] - beforeX) + Math.abs(this.z[eid] - beforeZ) > 1 && unitType[eid] > 0 && loadedInto[eid] === 0 && this.lastFrame[eid] >= this.frame - 2) this.leapt(eid, beforeX, beforeZ);
     // Even-sized footprints are centred on a tile corner; the simulation stores the tile centre
     const def = buildingType[eid] > 0 ? BUILDING_DEFS[buildingType[eid]] : undefined;
     if (def && def.tileWidth % 2 === 0) this.x[eid] -= 0.5;
@@ -428,105 +423,24 @@ export class EntityRenderer implements Bodies {
     this.velocityZ[eid] = jump ? 0 : (dy / TILE_SIZE) * 60;
   }
 
-  /** Something seen a moment ago is in a very different place: a tactical jump, or a Viper has caught it. */
-  private leapt(eid: number, fromX: number, fromZ: number): void {
-    const x = this.x[eid];
-    const z = this.z[eid];
-    if (unitType[eid] === UnitType.Battlecruiser) {
-      const from = !this.fogEnabled || faction[eid] === this.playerFaction || isTileVisible(fromX * TILE_SIZE, fromZ * TILE_SIZE);
-      if (from) this.effects.warp(fromX, this.y[eid] + 0.3, fromZ, true);
-      if (this.sees(eid)) this.effects.warp(x, this.elevation(eid, unitModel(UnitType.Battlecruiser)?.meta.hover, this.field.heightAt(x, z)) + 0.3, z, false);
-      return;
-    }
-    for (let viper = 1; viper < this.world.nextEid; viper++) {
-      if (unitType[viper] !== UnitType.Viper || hpCurrent[viper] <= 0) continue;
-      if (Math.abs(posX[viper] / TILE_SIZE + PREY_AT - x) > 0.6 || Math.abs(posY[viper] / TILE_SIZE - z) > 0.6) continue;
-      this.dragX[eid] = fromX - x;
-      this.dragZ[eid] = fromZ - z;
-      this.dragAt[eid] = this.time;
-      this.dragger[eid] = viper;
-      this.prey[viper] = eid;
-      this.castNow(viper, fromX, fromZ);
-      this.pullIn(eid);
-      return;
-    }
-  }
+  // ---- Casters, as the spells see them ----
 
-  /** First the tongue shoots out, then it brings its prey along. */
-  private pullIn(eid: number): void {
-    const u = (this.time - this.dragAt[eid] - SPELL_CONTACT) / (DRAGGED - SPELL_CONTACT);
-    if (u >= 1 || u < -1) { this.dragger[eid] = 0; return; }
-    const left = 1 - smooth(Math.max(0, u));
-    this.x[eid] += this.dragX[eid] * left;
-    this.z[eid] += this.dragZ[eid] * left;
-  }
-
-  private castNow(eid: number, x: number, z: number): void {
-    this.castAt[eid] = this.time;
+  casts(eid: number, x: number, z: number): void {
     this.castX[eid] = x;
     this.castZ[eid] = z;
+    const ability = castAbility[eid];
+    // They get ready in poses of their own; the shot of a Yamato is a new cast
+    if (unitType[eid] === UnitType.Queen || ability === CommandType.Yamato || ability === CommandType.TacticalJump || ability === CommandType.Snipe) return;
+    this.castAt[eid] = this.time;
   }
 
-  /**
-   * An ability projectile that names no attacker, from the place of its caster, in tiles. It leaves the gun of whoever stands there;
-   * false when nobody is seen there.
-   */
-  castBolt(type: number, fromX: number, fromZ: number, toX: number, toZ: number, speed: number): boolean {
-    // Nothing has been drawn before the first frame
-    if (this.frame === 1) return false;
-    for (let eid = 1; eid < this.world.nextEid; eid++) {
-      if (unitType[eid] !== type || hpCurrent[eid] <= 0 || Math.abs(posX[eid] / TILE_SIZE - fromX) + Math.abs(posY[eid] / TILE_SIZE - fromZ) > 0.2) continue;
-      this.castNow(eid, toX, toZ);
-      if (!this.muzzleOf(eid, type === UnitType.Battlecruiser ? YAMATO_MUZZLE : 0, this.point)) return false;
-      this.throwBolt(type, toX, toZ, speed);
-      return true;
-    }
-    return false;
-  }
+  watched(eid: number, x: number, z: number): boolean { return !this.fogEnabled || faction[eid] === this.playerFaction || isTileVisible(x * TILE_SIZE, z * TILE_SIZE); }
 
-  /** From `point` to whatever is at that spot. */
-  private throwBolt(type: number, toX: number, toZ: number, speed: number): void {
-    let y = this.field.heightAt(toX, toZ) + 0.3;
-    if (this.near(toX, toZ, 0.12, 0, -1) > 0) y = this.y[this.found[0]] + this.height[this.found[0]] * 0.5;
-    this.effects.bolt({ x: this.point.x, y: this.point.y, z: this.point.z }, { x: toX, y, z: toZ }, type, speed);
-  }
-
-  /** Spells show in the energy of the caster; where they went, in what they did. */
-  private noteSpell(eid: number, type: number): void {
+  /** A turret shows in the energy of the Raven, and in nothing else. */
+  private noteTurret(eid: number): void {
     const spent = this.lastEnergy[eid] - energy[eid];
     this.lastEnergy[eid] = energy[eid];
-    if (spent < SPELL) return;
-    if (type === UnitType.Raven) { if (spent < (AUTO_TURRET.energy + 75) / 2) this.loweredAt[eid] = this.time; return; }
-    // The prey has told already
-    if (type !== UnitType.Viper || this.castAt[eid] >= this.time - 0.05) return;
-    let x = 0;
-    let z = 0;
-    let hits = 0;
-    for (let other = 1; other < this.world.nextEid; other++) {
-      if (hpCurrent[other] <= 0) continue;
-      const fresh = this.time - 0.08;
-      if (parasiticBombEndTime[other] - PARASITIC_BOMB_DURATION < fresh && blindingCloudEndTime[other] - BLINDING_CLOUD_DURATION < fresh) continue;
-      if (Math.hypot(this.x[other] - this.x[eid], this.z[other] - this.z[eid]) > 14) continue;
-      x += this.x[other]; z += this.z[other]; hits++;
-    }
-    const yaw = this.yaw[eid];
-    if (hits === 0) { this.castNow(eid, this.x[eid] + Math.sin(yaw) * 4, this.z[eid] + Math.cos(yaw) * 4); return; }
-    this.castNow(eid, x / hits, z / hits);
-    this.prey[eid] = SPITS;
-  }
-
-  /** What comes out of the mouth of a Viper: a clot, or the tongue for as long as it holds its prey. */
-  private lash(viper: number): void {
-    const prey = this.prey[viper];
-    if (prey !== SPITS && this.dragger[prey] !== viper) { this.prey[viper] = 0; return; }
-    if (!this.muzzleOf(viper, 0, this.point)) return;
-    if (prey === SPITS) {
-      if (this.time - this.castAt[viper] < SPELL_CONTACT) return;
-      this.prey[viper] = 0;
-      this.throwBolt(UnitType.Viper, this.castX[viper], this.castZ[viper], 22);
-      return;
-    }
-    this.effects.tongue(this.point, this.x[prey], this.y[prey] + this.height[prey] * 0.5, this.z[prey], Math.min(1, (this.time - this.dragAt[prey]) / SPELL_CONTACT));
+    if (spent > AUTO_TURRET.energy * 0.8 && spent < (AUTO_TURRET.energy + 75) / 2) this.loweredAt[eid] = this.time;
   }
 
   private trackQuietly(eid: number): void {
@@ -534,7 +448,6 @@ export class EntityRenderer implements Bodies {
     this.lastEnergy[eid] = energy[eid];
     if (hpCurrent[eid] <= 0) return;
     this.releaseUnseen(eid);
-    if (this.throwDue(eid)) this.throwFrom(eid, this.x[eid], this.field.heightAt(this.x[eid], this.z[eid]) + 0.6, this.z[eid]);
   }
 
   /** The attacker is cloaked, dug in, in the fog or off the screen, but its shot still arrives where it can be seen. */
@@ -990,7 +903,9 @@ export class EntityRenderer implements Bodies {
     const vx = (posX[eid] - this.previousX[eid]) / TILE_SIZE * 60;
     const vz = (posY[eid] - this.previousY[eid]) / TILE_SIZE * 60;
     const speed = Math.hypot(vx, vz);
-    const travelling = speed > 0.25 && speed < 40;
+    // On the tongue of a Viper nobody walks
+    const dragged = draggedUntil[eid] > ctx.time ? share(draggedUntil[eid] - ctx.time, draggedUntil[eid] - draggedSince[eid]) : -1;
+    const travelling = speed > 0.25 && speed < 40 && dragged < 0;
     const full = Math.max(1, moveSpeed[eid] / TILE_SIZE);
     // Legs step round while the body turns on the spot
     const pivot = travelling || isAir[eid] === 1 ? 0 : Math.abs(this.turn[eid]);
@@ -1007,12 +922,12 @@ export class EntityRenderer implements Bodies {
     let targetYaw = this.yaw[eid];
     if (fighting) targetYaw = Math.atan2(this.x[target] - x, this.z[target] - z);
     let desired = this.yaw[eid];
-    if (type === UnitType.Viper || type === UnitType.Raven) this.noteSpell(eid, type);
+    if (type === UnitType.Raven) this.noteTurret(eid);
     const cast = this.castSince(eid);
     const casting = cast < CAST_PERIOD;
+    const ability = castAbility[eid];
     if (travelling) desired = Math.atan2(vx, vz);
-    else if (casting) desired = this.castYaw(eid);
-    else if (type === UnitType.Infestor && neuralEndTime[eid] > ctx.time && neuralTarget[eid] > 0) desired = Math.atan2(this.x[neuralTarget[eid]] - x, this.z[neuralTarget[eid]] - z);
+    else if (casting || ability !== 0) desired = this.castYaw(eid);
     else if (fighting && !TURRETED.has(type)) desired = targetYaw;
     else if (this.careFor[eid] > 0 && this.careUntil[eid] > ctx.time) desired = Math.atan2(this.x[this.careFor[eid]] - x, this.z[this.careFor[eid]] - z);
     else if (hasWork(eid, this.constructing[eid]) && workerTargetEid[eid] > 0) desired = Math.atan2(this.x[workerTargetEid[eid]] - x, this.z[workerTargetEid[eid]] - z);
@@ -1026,9 +941,9 @@ export class EntityRenderer implements Bodies {
       const aimAt = fighting ? wrapAngle(targetYaw - this.yaw[eid]) : 0;
       this.aim[eid] = wrapAngle(this.aim[eid] + wrapAngle(aimAt - this.aim[eid]) * (1 - Math.exp(-dt * 16)));
       const pose = (type === UnitType.Ghost && snipeEnd[eid] > ctx.time) || (type === UnitType.Thor && thorMode[eid] === 1) || (type === UnitType.Medivac && boostEndTime[eid] > ctx.time)
-        || (type === UnitType.Battlecruiser && cast < YAMATO_GLOW) ? 1 : this.alternate(eid);
+        || (type === UnitType.Battlecruiser && (ability === CommandType.Yamato || cast < YAMATO_GLOW)) ? 1 : this.alternate(eid);
       const dig = BURROW_TIME[type as UnitType];
-      const next = approach(this.alt[eid], pose, dt * (type === UnitType.SiegeTank ? 0.42 : type === UnitType.Ghost ? 5 : type === UnitType.Battlecruiser && pose === 1 ? 14 : dig ? 1 / dig : 1.6));
+      const next = approach(this.alt[eid], pose, dt * (type === UnitType.SiegeTank ? 0.42 : type === UnitType.Ghost ? 5 : type === UnitType.Battlecruiser && pose === 1 ? 2.4 : dig ? 1 / dig : 1.6));
       this.settle(eid, type, model, x, z, next);
       this.alt[eid] = next;
       if (type === UnitType.Queen) {
@@ -1041,7 +956,7 @@ export class EntityRenderer implements Bodies {
         this.lastCargo[eid] = cargoCount[eid];
         this.work[eid] = approach(this.work[eid], this.doorsUntil[eid] > ctx.time ? 1 : 0, dt * 4);
       } else if (type === UnitType.Battlecruiser) {
-        const jump = jumpChannelEnd[eid] > 0 ? Math.max(0, Math.min(1, 1 - (jumpChannelEnd[eid] - ctx.time) / TACTICAL_JUMP_CHANNEL)) : 0;
+        const jump = ability === CommandType.TacticalJump ? castProgress(eid, ctx.time) : 0;
         this.work[eid] = jump > 0 ? jump : approach(this.work[eid], 0, dt * 2.5);
       } else {
         this.work[eid] = approach(this.work[eid], hasWork(eid, this.constructing[eid]) ? 1 : 0, dt * 6);
@@ -1050,7 +965,7 @@ export class EntityRenderer implements Bodies {
     }
 
     const ground = this.field.heightAt(x, z);
-    const y = this.elevation(eid, model.meta.hover, ground);
+    const y = this.elevation(eid, model.meta.hover, ground) + (dragged > 0 && isAir[eid] === 0 ? Math.sin(dragged * Math.PI) * DRAG_HEIGHT : 0);
     this.remember(eid, model, y);
     // Workers vanish inside the refinery while they collect gas
     if (workerState[eid] === WorkerState.Mining && workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas) {
@@ -1082,7 +997,8 @@ export class EntityRenderer implements Bodies {
     s.health = hpMax[eid] > 0 ? hpCurrent[eid] / hpMax[eid] : 1;
     s.cargo = workerCarrying[eid] > 0 ? (workerTargetEid[eid] > 0 && resourceType[workerTargetEid[eid]] === ResourceType.Gas ? 2 : 1) : 0;
     this.applyAttack(ctx, eid, s, this.aim[eid]);
-    const channel = type === UnitType.Infestor && neuralEndTime[eid] > ctx.time && neuralTarget[eid] > 0;
+    // The mouth stays open as long as something hangs on it or runs out of it
+    const channel = HELD_OPEN.has(ability) && castStage[eid] !== CastStage.Prepare;
     if (casting || channel) s.contactAt = SPELLCASTERS.has(type) ? SPELL_CONTACT : this.damagePoint(eid);
     if (type === UnitType.Battlecruiser && cast < YAMATO_GLOW) s.sinceAttack = cast;
     else if (casting && type !== UnitType.Reaper && cast < s.sinceAttack) {
@@ -1092,11 +1008,15 @@ export class EntityRenderer implements Bodies {
       s.combat = Math.max(s.combat, Math.min(1, cast / (contactTime(s.contactAt, CAST_PERIOD) * 0.7)));
       this.combat[eid] = s.combat;
     }
-    // Neural parasite holds the arms where the cast put them for as long as it lasts
     if (channel) {
-      s.sinceAttack = Math.min(ctx.time - neuralEndTime[eid] + NEURAL_PARASITE_DURATION, SPELL_CONTACT * (1 + Math.sin(ctx.time * 9) * 0.03));
+      s.sinceAttack = s.contactAt * (1 + Math.sin(ctx.time * 9) * 0.03);
       s.attackPeriod = CAST_PERIOD;
       s.combat = this.combat[eid] = 1;
+    }
+    if (type === UnitType.Viper && (casting || ability !== 0)) {
+      // It rears up with an open mouth. The tongue of its model stays inside: that of the spells reaches its prey, and a spit needs none
+      s.sinceAttack = SPELL_CONTACT * 0.4;
+      s.combat = this.combat[eid] = ability !== 0 ? 1 : Math.sin(Math.PI * Math.min(1, cast / SPIT));
     }
     if (type === UnitType.Reaper && kd8LandTime[eid] > 0) {
       s.alt = Math.max(0, Math.min(1, (ctx.time - kd8LandTime[eid] + KD8_DELAY) / THROW_TIME));
@@ -1106,12 +1026,27 @@ export class EntityRenderer implements Bodies {
     // A burrowed unit is a disturbed patch of ground, not a ghost
     if (cloaked[eid] === 1 && burrowed[eid] === 0) { look.fade = 0.55; look.shimmer = 1; }
     if (jammedUntil[eid] > ctx.time) look.shimmer = 0.8;
+    const dark = this.spells.dark(eid, ctx.time);
+    if (dark > 0) look.shimmer = -0.85 * dark;
     if (stimEndTime[eid] > ctx.time) this.effects.stimmed(x, y + model.meta.height * 0.8, z, model.meta.radius, dt);
     const slopeX = isAir[eid] === 1 ? 0 : this.field.heightAt(x + 0.3, z) - this.field.heightAt(x - 0.3, z);
     const slopeZ = isAir[eid] === 1 ? 0 : this.field.heightAt(x, z + 0.3) - this.field.heightAt(x, z - 0.3);
     const yaw = this.yaw[eid];
     // Lean with the ramp
-    const pitch = -Math.atan((slopeX * Math.sin(yaw) + slopeZ * Math.cos(yaw)) / 0.6) * 0.8;
+    let pitch = -Math.atan((slopeX * Math.sin(yaw) + slopeZ * Math.cos(yaw)) / 0.6) * 0.8;
+    let roll = 0;
+    if (isAir[eid] === 1) {
+      const sway = SWAY[type] ?? USUAL_SWAY;
+      this.feelPush(eid, vx, vz, travelling || speed < 40 ? dt : 0, sway.after);
+      const pushX = this.windX[eid] - this.lateX[eid];
+      const pushZ = this.windZ[eid] - this.lateZ[eid];
+      pitch = clamp((pushX * Math.sin(yaw) + pushZ * Math.cos(yaw)) * sway.pitch, sway.most);
+      roll = clamp(-(pushX * Math.cos(yaw) - pushZ * Math.sin(yaw)) * sway.bank, sway.most);
+    }
+    if (dragged >= 0) {
+      pitch += Math.sin(ctx.time * 17 + eid) * 0.22;
+      roll += Math.sin(ctx.time * 13 + eid * 2) * 0.3;
+    }
 
     if (morphTarget[eid] > 0 && morphTimeTotal[eid] > 0) {
       const cocoon = propModel(isAir[eid] === 1 ? 'airCocoon' : 'cocoon');
@@ -1127,7 +1062,7 @@ export class EntityRenderer implements Bodies {
     const lunge = this.lunge(eid, model, s);
     const drawX = x + this.lungeX[eid] * lunge;
     const drawZ = z + this.lungeZ[eid] * lunge;
-    const offset = this.models.add(model, s, drawX, y, drawZ, yaw, look, 1, pitch);
+    const offset = this.models.add(model, s, drawX, y, drawZ, yaw, look, 1, pitch, roll);
     this.boneOffset[eid] = offset;
     const airborne = y - ground;
     this.decals.add(Decal.Contact, drawX, drawZ, model.meta.radius * (airborne > 1 ? 1.1 : 1.3), 0, airborne > 1 ? 0.45 : 0.9);
@@ -1135,13 +1070,6 @@ export class EntityRenderer implements Bodies {
     if (type === UnitType.Queen && this.care[eid] === Care.Heal && this.careUntil[eid] > ctx.time && this.careFor[eid] > 0) {
       transformPoint(this.models.matrices, offset + (model.partIndex.get('gland') ?? 0) * 12, QUEEN_POUCH, this.point);
       this.effects.transfusion(this.point, this.careFor[eid], HEAL_TIME - this.careUntil[eid] + ctx.time, dt);
-    }
-    if (type === UnitType.Viper && this.prey[eid] !== 0) this.lash(eid);
-    if (this.throwDue(eid)) {
-      const from = model.meta.muzzles?.[type === UnitType.Reaper ? 1 : 0];
-      if (from) transformPoint(this.models.matrices, offset + (model.partIndex.get(from.part) ?? 0) * 12, from.at, this.point);
-      else this.point.set(x, y + model.meta.height, z);
-      this.throwFrom(eid, this.point.x, this.point.y, this.point.z);
     }
     if (HEAVY.has(type)) {
       const step = model.meta.radius * 0.95;
@@ -1180,33 +1108,24 @@ export class EntityRenderer implements Bodies {
     for (let side = -1; side <= 1; side += 2) this.effects.slam(x + cos * side * radius * 1.15, z - sin * side * radius * 1.15, hard ? 0.62 : 0.45, hard);
   }
 
-  /** Her energy tells what a Queen has just done: eggs for a hatchery, a transfusion, or a tumor. */
   private noteCare(eid: number, time: number): void {
-    const spent = this.lastEnergy[eid] - energy[eid];
-    this.lastEnergy[eid] = energy[eid];
-    if (spent < INJECT_LARVA_COST * 0.8) return;
-    if (spent > INJECT_LARVA_COST * 1.5) { this.care[eid] = Care.Heal; this.careFor[eid] = this.mended; this.careUntil[eid] = time + HEAL_TIME; return; }
-    if (this.fed === 0) return;
-    this.care[eid] = Care.Feed;
-    this.careFor[eid] = this.fed;
-    this.careUntil[eid] = time + FEED_TIME;
+    const ability = castAbility[eid];
+    if (ability !== CommandType.InjectLarva && ability !== CommandType.Transfuse) return;
+    const care = ability === CommandType.InjectLarva ? Care.Feed : Care.Heal;
+    // The strength she gives flows on after she is free again
+    if (this.careUntil[eid] <= time) this.careUntil[eid] = time + (care === Care.Feed ? FEED_TIME : HEAL_TIME);
+    this.care[eid] = care;
+    this.careFor[eid] = castTarget[eid];
   }
 
-  /** The moment at which bile or charge leaves the thrower has come. */
-  private throwDue(eid: number): boolean {
-    const type = unitType[eid];
-    const lands = type === UnitType.Ravager ? bileLandTime[eid] : type === UnitType.Reaper ? kd8LandTime[eid] : 0;
-    if (lands <= 0 || lands === this.lastThrown[eid]) return false;
-    return this.time >= lands - (type === UnitType.Reaper ? KD8_DELAY - THROW_TIME * LETS_GO : BILE_FLIGHT - contactTime(this.damagePoint(eid), CAST_PERIOD));
-  }
-
-  private throwFrom(eid: number, x: number, y: number, z: number): void {
-    const bile = unitType[eid] === UnitType.Ravager;
-    const lands = bile ? bileLandTime[eid] : kd8LandTime[eid];
-    this.lastThrown[eid] = lands;
-    const toX = (bile ? bileLandX[eid] : kd8LandX[eid]) / TILE_SIZE;
-    const toZ = (bile ? bileLandY[eid] : kd8LandY[eid]) / TILE_SIZE;
-    if (lands > this.time) this.effects.lob(unitType[eid], x, y, z, toX, this.field.heightAt(toX, toZ), toZ, lands - this.time);
+  /** The push of speeding up, braking and turning, which comes late and wears off. `after` is the time it takes, longer for heavier bodies. */
+  private feelPush(eid: number, vx: number, vz: number, dt: number, after: number): void {
+    if (dt <= 0) return;
+    const k = 1 - Math.exp(-dt / after);
+    this.windX[eid] += (vx - this.windX[eid]) * k;
+    this.windZ[eid] += (vz - this.windZ[eid]) * k;
+    this.lateX[eid] += (this.windX[eid] - this.lateX[eid]) * k;
+    this.lateZ[eid] += (this.windZ[eid] - this.lateZ[eid]) * k;
   }
 
   /** Weapons come up when the target is almost in reach, so that the first blow has a windup. */
@@ -1240,23 +1159,18 @@ export class EntityRenderer implements Bodies {
     s.aim = aim;
   }
 
-  /** Seconds since the unit began to throw bile, a charge or a fungal; large when it did not. Abilities have clocks of their own. */
+  /** Seconds since the unit began to throw or to cast; large when it did not. */
   private castSince(eid: number): number {
     const type = unitType[eid];
-    if (type === UnitType.Viper || type === UnitType.Raven || type === UnitType.Battlecruiser) return this.time >= this.castAt[eid] ? this.time - this.castAt[eid] : 99;
-    const lands = type === UnitType.Ravager ? bileLandTime[eid] : type === UnitType.Reaper ? kd8LandTime[eid] : type === UnitType.Infestor ? fungalLandTime[eid] : 0;
-    if (lands <= 0) return 99;
-    const since = this.time - lands + (type === UnitType.Ravager ? BILE_FLIGHT : type === UnitType.Reaper ? KD8_DELAY : FUNGAL_DELAY);
+    const lands = type === UnitType.Ravager ? bileLandTime[eid] : type === UnitType.Reaper ? kd8LandTime[eid] : 0;
+    const since = lands > 0 ? this.time - lands + (type === UnitType.Ravager ? faster(BILE_FLIGHT) : KD8_DELAY) : this.time - this.castAt[eid];
     return since >= 0 ? since : 99;
   }
 
   /** Yaw towards the spot a cast is meant for. */
   private castYaw(eid: number): number {
-    const type = unitType[eid];
-    if (type === UnitType.Viper || type === UnitType.Raven || type === UnitType.Battlecruiser) return Math.atan2(this.castX[eid] - this.x[eid], this.castZ[eid] - this.z[eid]);
-    const toX = type === UnitType.Ravager ? bileLandX[eid] : type === UnitType.Reaper ? kd8LandX[eid] : fungalLandX[eid];
-    const toY = type === UnitType.Ravager ? bileLandY[eid] : type === UnitType.Reaper ? kd8LandY[eid] : fungalLandY[eid];
-    return Math.atan2(toX - posX[eid], toY - posY[eid]);
+    const target = castAbility[eid] !== 0 ? castTarget[eid] : 0;
+    return target > 0 ? Math.atan2(this.x[target] - this.x[eid], this.z[target] - this.z[eid]) : Math.atan2(this.castX[eid] - this.x[eid], this.castZ[eid] - this.z[eid]);
   }
 
   /** Notices the start of an attack. Its shot or blow follows at contact; see release. */

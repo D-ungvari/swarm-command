@@ -25,6 +25,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Console in the style of the genre: minimap, wireframes, portrait, 15-slot command card
 - [x] Control groups: set, add, steal, double-tap to centre, tabs, subgroups with Tab
 - [x] Eight camera saves on F5 to F8 with and without Shift, drawn above the minimap; Space for alerts, Backspace for town halls
+- [x] Every spell has a look of its own, drawn from the state of the rules (`render3d/fx/Spells.ts`); contact sheet with `tools/spell-sheet.mjs`
 - [x] Model viewer that shows motion: film strips, foot slide, weapon reach, duels with the real rules and effects (`tools/film-strip.mjs`)
 - [x] Real collision radii, edge-to-edge range, crowd settling, mutual defence
 - [x] Stats, weapons and upgrades match StarCraft II 5.0.17, from Blizzard's patch notes and two stat tables; `tests/data/Sc2Stats.test.ts` pins them. Not confirmed by a source: radius and slow of Fungal Growth, EMP and Interference Matrix numbers
@@ -163,7 +164,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - ~~Ghost Snipe~~ — 170 damage, 75 energy
 - ~~Queen Transfuse~~ — 75 HP heal, 50 energy
 - ~~Damage points~~ — an attack hits a moment after it starts (`data/damagePoints.ts`); moving earlier calls it off
-- ~~Cast times~~ — abilities prepare, channel, fly and recover as in Blizzard's data (`data/castTimes.ts`, `systems/CastSystem.ts`); open: effects for charge, tongue and cloud, flight of a planted Creep Tumor, landing pause of Locusts
+- ~~Cast times~~ — abilities prepare, channel, fly and recover as in Blizzard's data (`data/castTimes.ts`, `systems/CastSystem.ts`); open: flight of a planted Creep Tumor, landing pause of Locusts
 - ~~Lift-off, landing and crawlers that walk~~ — Command Center, Orbital Command, Barracks, Factory and Starport fly and leave their add-on behind; Spine and Spore Crawlers uproot and root again (`systems/MobileStructures.ts`). Open: a Command Center that carries SCVs, building an add-on from the air
 - ~~Overkill prevention~~ — pendingDamage tracking in combat
 - ~~Supply Depot lowering~~ — L key toggle, updates walkability

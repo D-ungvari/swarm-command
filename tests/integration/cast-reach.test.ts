@@ -31,6 +31,7 @@ function openField(): Field {
   }
   const pool = (): PlayerResources => ({ minerals: 5000, gas: 5000, supplyUsed: 0, supplyProvided: 200, upgrades: new Uint8Array(UpgradeType.COUNT) });
   const resources = { [Faction.Terran]: pool(), [Faction.Zerg]: pool() };
+  resources[Faction.Terran].upgrades[UpgradeType.WeaponRefit] = 1;
   const world = createWorld();
   const spawner = new Spawner(world, map, resources);
   const sim = new Simulation({ world, map, resources, unitOrderCapacity: 32 });

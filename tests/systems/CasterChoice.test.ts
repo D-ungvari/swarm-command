@@ -31,6 +31,7 @@ beforeEach(() => {
   configureUnitOrders(world, DEVELOPMENT_MAX_UNIT_ORDERS);
   time = 1;
   resources[Faction.Terran].upgrades[UpgradeType.StimPack] = 1;
+  resources[Faction.Terran].upgrades[UpgradeType.WeaponRefit] = 1;
   map = {
     tiles: new Uint8Array(SIZE * SIZE), walkable: new Uint8Array(SIZE * SIZE).fill(1), destructibleHP: new Uint16Array(SIZE * SIZE),
     creepMap: new Uint8Array(SIZE * SIZE), elevation: new Uint8Array(128 * 128), watchtowerPositions: [], cols: SIZE, rows: SIZE,

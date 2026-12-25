@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CommandMode, DEFENDER_ZONE, Faction, INTERFERENCE, LOCUST, TILE_SIZE, UnitType } from '../../src/constants';
+import { CommandMode, DEFENDER_ZONE, Faction, INTERFERENCE, LOCUST, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { UNIT_DEFS } from '../../src/data/units';
 import { bodyRadius, burrowed, commandMode, energy, faction, hpCurrent, hpMax, jammedUntil, posX, resetComponents, targetEntity, unitType, zoneState } from '../../src/ecs/components';
 import { createWorld, entityExists, type World } from '../../src/ecs/world';
@@ -26,8 +26,10 @@ beforeEach(() => {
     tiles: new Uint8Array(area), walkable: new Uint8Array(area).fill(1), destructibleHP: new Uint16Array(area),
     creepMap: new Uint8Array(area), elevation: new Uint8Array(area), watchtowerPositions: [], cols: SIZE, rows: SIZE,
   };
-  const player = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 50, upgrades: new Uint8Array(32) });
-  simulation = new Simulation({ world, map, resources: { [Faction.Terran]: player(), [Faction.Zerg]: player() } });
+  const player = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 50, upgrades: new Uint8Array(UpgradeType.COUNT) });
+  const resources = { [Faction.Terran]: player(), [Faction.Zerg]: player() };
+  resources[Faction.Terran].upgrades[UpgradeType.InterferenceMatrix] = 1;
+  simulation = new Simulation({ world, map, resources });
   time = 10;
   owner = Faction.Terran;
 });

@@ -1,5 +1,6 @@
 import { casting } from '../ecs/casting';
 import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
+import { isLevelled } from '../data/upgrades';
 import { buildProgress, siegeMode, stimEndTime } from '../ecs/components';
 import { SiegeMode } from '../constants';
 import { burrowed, isAir, zoneState } from '../ecs/components';
@@ -3035,7 +3036,7 @@ function attemptExpansion(
 /** Same buildings, prices and times as the player. Easy never gets past the single-step upgrades. */
 function runResearch(world: World, res: PlayerResources, gameTime: number): void {
   for (const [type, from] of brain.plan.style.research) {
-    if (gameTime < from || (brain.currentDifficulty === Difficulty.Easy && type < UpgradeType.StimPack)) continue;
+    if (gameTime < from || (brain.currentDifficulty === Difficulty.Easy && isLevelled(type))) continue;
     const cost = getUpgradeCost(type, res.upgrades[type]);
     if (cost === null) continue;
     for (let eid = 1; eid < world.nextEid; eid++) {

@@ -18,6 +18,14 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Structure footprints as in StarCraft II, with solid add-ons, 3x3 geysers, room round minerals and gas, lanes in the computer's bases and models that fill their ground. Evidence: typecheck PASS; `vitest` 880 passed; `test:integration` 97 passed; 12 computer matches of 12 minutes before and after, both with the movement fixes: supply at 5:00 Terran 51.2 and 50.7, Zerg 56.9 and 57.9; at 10:00 Terran 97.2 and 106.3, Zerg 117.9 and 115.7; 20 and 14 confused units, none stuck. Open: see the plan.
 - Model rework paused; see `.sdlc/model-wip/README.md`.
 
+## Every upgrade of Terran and Zerg
+All 40 upgrades of StarCraft II stand in `data/upgrades.ts` with Blizzard's prices, times, requirements and effects (UpgradeData, AbilData and RequirementData of patch 5.0.16, with the changes of 5.0.17 from its notes; pinned in `tests/data/Upgrades.test.ts`). New are 26: Ship Weapons, Hi-Sec Auto Tracking, Neosteel Armor, the research of Factory, Starport, Ghost Academy and Fusion Core, Flyer Attacks and Carapace, Burrow, Pneumatized Carapace, and those of Baneling Nest, Roach Warren, Lurker Den, Infestation Pit and Ultralisk Cavern.
+- Corrected: Vehicle Weapons no longer help ships, nor Ground Carapace flyers and structures, nor Infantry Armor structures. Each weapon gains per level what the data says, and workers, Widow Mines and Auto-Turrets gain nothing.
+- Locked until researched: cloaking of Ghosts and Banshees, Yamato Cannon, Interference Matrix, Neural Parasite, and Burrow for all Zerg ground units but Lurkers. Drills start with the research their tips call for, Stimpack included.
+- Research can wait in a queue of five, paid in advance and refunded when cancelled. Hatcheries research beside their larvae, but not beside a Queen.
+- Hellions, Vikings and Thors take a moment to change shape, less with Smart Servos. A Widow Mine lies open while it reloads until Drilling Claws are done.
+- Not done: Overlords that carry units, Microbial Shroud and Nanomuscular Swell (their abilities are missing), Hellbats only with an Armory, and Ultralisks with Anabolic Synthesis are still faster on creep than off it, which StarCraft II evens out.
+
 ## Current Phase
 BLOCKED — E06 parent awaits exact B02/B03 reference evidence for morph inheritance.
 

@@ -1,5 +1,5 @@
-import { volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponRange } from '../../systems/weapons';
-import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal } from '../../ecs/components';
+import { armorBonus, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponLevel, weaponRange, weaponStep } from '../../systems/weapons';
+import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal, RESEARCH_WAITING_MAX, researchWaiting, researchWaitingLen } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker } from '../../systems/CargoSystem';
 import { adrift, takesMoves } from '../../systems/MobileStructures';
@@ -19,7 +19,7 @@ import {
 import { hasComponents, type World } from '../../ecs/world';
 import { chordLabel } from '../../input/KeyChord';
 import type { Keymap } from '../../input/Keymap';
-import { type CardButton, type CardIcon } from '../../input/CommandCard';
+import { upgradeGlyph, type CardButton, type CardIcon } from '../../input/CommandCard';
 import type { Subgroup } from '../../input/Subgroups';
 import { UPGRADE_RESEARCH_OFFSET } from '../../systems/UpgradeSystem';
 import type { PlayerResources } from '../../types';
@@ -90,7 +90,7 @@ interface QueueEntry { subject: Subject | null; glyph?: string; label: string; f
 /** Armour tags as a list that starts with a comma. */
 const tagNames = (tags: number): string => (tags <= 0 ? '' : `${tags & ArmorClass.Light ? ', light' : ''}${tags & ArmorClass.Armored ? ', armored' : ''}${tags & ArmorClass.Biological ? ', biological' : ''}${tags & ArmorClass.Mechanical ? ', mechanical' : ''}${tags & ArmorClass.Psionic ? ', psionic' : ''}${tags & ArmorClass.Massive ? ', massive' : ''}`);
 
-type StatLine = (label: string, read: () => string) => void;
+type StatLine = (label: string, read: (state: ConsoleState) => string) => void;
 
 export class Console {
   readonly element = document.createElement('div');
@@ -314,7 +314,7 @@ export class Console {
     if (!hasComponents(world, eid, BUILDING) || faction[eid] !== this.owner || buildState[eid] !== BuildState.Complete) return [];
     const out: QueueEntry[] = [];
     const add = (type: number, left: number, total: number): void => {
-      if (type >= UPGRADE_RESEARCH_OFFSET) out.push({ subject: null, glyph: 'weapon', label: UPGRADE_NAMES[type - UPGRADE_RESEARCH_OFFSET] ?? 'Research', fraction: total > 0 ? 1 - left / total : 0, left });
+      if (type >= UPGRADE_RESEARCH_OFFSET) out.push({ subject: null, glyph: upgradeGlyph(type - UPGRADE_RESEARCH_OFFSET), label: UPGRADE_NAMES[type - UPGRADE_RESEARCH_OFFSET] ?? 'Research', fraction: total > 0 ? 1 - left / total : 0, left });
       else if (type > 0) out.push({ subject: { kind: 'unit', type }, label: UNIT_DEFS[type]?.name ?? '', fraction: total > 0 ? 1 - left / total : 0, left });
     };
     if (addonPending[eid] > 0) out.push({ subject: null, glyph: addonPending[eid] === AddonType.TechLab ? 'techlab' : 'reactor', label: 'Add-on', fraction: 1 - addonProgress[eid] / addonTimeTotal[eid], left: addonProgress[eid] });
@@ -326,6 +326,7 @@ export class Console {
       const slot = eid * PROD_QUEUE_MAX + i;
       add(prodQueue[slot], prodQueueProgress[slot], prodQueueTimeTotal[slot]);
     }
+    for (let i = 0; i < researchWaitingLen[eid]; i++) add(researchWaiting[eid * RESEARCH_WAITING_MAX + i] - 1 + UPGRADE_RESEARCH_OFFSET, 1, 1);
     return out;
   }
 
@@ -429,22 +430,23 @@ export class Console {
     return (label, read) => {
       el('span', '', stats).textContent = label;
       const value = el('b', '', stats);
-      this.live.push(() => { const text = read(); if (value.textContent !== text) value.textContent = text; });
+      this.live.push((state) => { const text = read(state); if (value.textContent !== text) value.textContent = text; });
     };
   }
 
   private weaponLines(eid: number, line: StatLine): void {
     if (atkDamage[eid] <= 0) return;
-    const damage = (air: boolean): string => {
+    const damage = (air: boolean, state?: ConsoleState): string => {
       const shots = volleyShots(eid, air);
       const bonus = volleyBonus(eid, air) > 0 ? ` (+${num(volleyBonus(eid, air) / shots)} vs ${tagNames(volleyBonusTags(eid, air)).slice(2)})` : '';
-      return `${num(volleyDamage(eid, air) / shots)}${shots > 1 ? ` ×${shots}` : ''}${bonus}`;
+      const more = state && faction[eid] === this.owner ? weaponLevel(eid, { [this.owner]: state.resources }) * weaponStep(eid, air)[0] : 0;
+      return `${num(volleyDamage(eid, air) / shots)}${more > 0 ? ` + ${num(more)}` : ''}${shots > 1 ? ` ×${shots}` : ''}${bonus}`;
     };
     const range = (air: boolean): string => num(weaponRange(eid, air) / TILE_SIZE);
     const ground = canTargetGround[eid] === 1;
     const twoWeapons = ground && canTargetAir[eid] === 1 && (damage(true) !== damage(false) || range(true) !== range(false));
-    line('Damage', () => damage(!ground));
-    if (twoWeapons) line('Damage to air', () => damage(true));
+    line('Damage', (state) => damage(!ground, state));
+    if (twoWeapons) line('Damage to air', (state) => damage(true, state));
     const pause = (air: boolean): string => num(weaponCooldown(eid, air) / 1000);
     line('Weapon cooldown', () => (twoWeapons && pause(true) !== pause(false) ? `${pause(false)} s, air ${pause(true)} s` : `${pause(!ground)} s`));
     line('Range', () => (twoWeapons && range(true) !== range(false) ? `${range(false)}, air ${range(true)}` : range(!ground)));
@@ -459,7 +461,10 @@ export class Console {
       sub.textContent = burrowed[eid] === 1 ? `${kind}, burrowed` : siegeMode[eid] === 1 ? `${kind}, sieged` : kind;
     });
     this.weaponLines(eid, line);
-    line('Armor', () => num(baseArmor[eid]));
+    line('Armor', (state) => {
+      const more = faction[eid] === this.owner ? armorBonus(eid, { [this.owner]: state.resources }) : 0;
+      return `${num(baseArmor[eid])}${more > 0 ? ` + ${num(more)}` : ''}`;
+    });
     line('Speed', () => num(moveSpeed[eid] / TILE_SIZE));
     if (cargoCapacity[eid] > 0) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
     line('Kills', () => String(killCount[eid]));

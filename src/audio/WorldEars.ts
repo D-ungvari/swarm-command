@@ -1,12 +1,14 @@
 import { BuildingType, BuildState, Faction, isTownHall, MAX_ENTITIES, Mobility, ResourceType, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
   addonPending, bileLandTime, boostEndTime, BUILDING, buildingType, buildProgress, buildState, burrowed, builderEid, castAbility, causticTarget, cloaked, depotLowered, energy, expiresAt, faction,
-  fungalLandTime, hellbatMode, hpCurrent, injectTimer, isAir, jammedUntil, jumpChannelEnd, kd8LandTime, lastCombatTime, loadedInto, lockOnTarget, mobility, morphTarget, movePathIndex, neuralTarget,
-  posX, posY, prodUnitType, RESOURCE, resourceRemaining, resourceType, siegeMode, snipeEnd, stimEndTime, thorMode, UNIT_TYPE, unitType, WORKER, workerState, workerTargetEid, zoneState,
+  fungalLandTime, hpCurrent, injectTimer, isAir, jammedUntil, jumpChannelEnd, kd8LandTime, lastCombatTime, loadedInto, lockOnTarget, mobility, morphTarget, movePathIndex, neuralTarget,
+  posX, posY, prodUnitType, RESOURCE, resourceRemaining, resourceType, siegeMode, snipeEnd, stimEndTime, transformUntil, UNIT_TYPE, unitType, WORKER, workerState, workerTargetEid, zoneState,
 } from '../ecs/components';
 import { CommandType } from '../input/CommandQueue';
 import { MOBILE_FORMS } from '../data/mobileStructures';
+import { isLevelled } from '../data/upgrades';
 import { hasComponents, type World } from '../ecs/world';
+import { inOtherForm } from '../systems/Transform';
 import type { Notice } from './Speech';
 
 export interface EarsHost {
@@ -27,9 +29,8 @@ const appears = (cue: string) => (_: number, now: number, before: number): strin
 /** Values that make a sound when they change, whoever changed them: the player, the computer or time. */
 const WATCHED: readonly Watched[] = [
   [siegeMode, (_, now) => now === SiegeMode.Unpacking ? 'siege-up' : now === SiegeMode.Packing ? 'siege-down' : null],
-  [isAir, (eid, now) => buildingType[eid] > 0 ? null : now === 1 ? 'transform-up' : 'transform-down'],
-  [hellbatMode, (_, now) => now === 1 ? 'transform-down' : 'transform-up'],
-  [thorMode, () => 'gadget'],
+  // Heard when the change begins
+  [transformUntil, (eid, now) => now === 0 ? null : unitType[eid] === UnitType.Thor ? 'gadget' : inOtherForm(eid) ? 'transform-up' : 'transform-down'],
   [cloaked, (eid, now) => unitType[eid] !== UnitType.Ghost && unitType[eid] !== UnitType.Banshee ? null : now === 1 ? 'cloak' : 'decloak'],
   [burrowed, (eid, now) => buildingType[eid] > 0 ? null : now === 1 ? 'burrow' : 'unburrow'],
   [stimEndTime, rises('stim')],
@@ -54,8 +55,6 @@ const WATCHED: readonly Watched[] = [
   [expiresAt, (eid, now, before) => buildingType[eid] === BuildingType.Bunker && before <= 0 && now > 0 ? 'salvage' : null],
 ];
 
-/** Upgrades that come in levels are announced as upgrades, the others as research. */
-const LEVELLED = 7;
 const QUIET_STRUCTURES: ReadonlySet<number> = new Set([BuildingType.SupplyDepot, BuildingType.CreepTumor, BuildingType.Refinery, BuildingType.Extractor]);
 
 /** Listens to the state of the match after every step and turns what changed into sounds and news. It never changes anything. */
@@ -127,7 +126,7 @@ export class WorldEars {
     }
     if (upgrades) {
       if (this.upgrades) {
-        for (let type = 0; type < upgrades.length; type++) if (upgrades[type] > this.upgrades[type]) host.notice(type < LEVELLED ? 'upgrade' : 'research', -1, -1);
+        for (let type = 0; type < upgrades.length; type++) if (upgrades[type] > this.upgrades[type]) host.notice(isLevelled(type) ? 'upgrade' : 'research', -1, -1);
         this.upgrades.set(upgrades);
       } else this.upgrades = upgrades.slice();
     }

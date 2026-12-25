@@ -74,6 +74,8 @@ export function removeQueued(eid: number, index: number): void {
 
 /** Take back the most recent order with a full refund. A cancelled egg becomes a larva again. */
 export function cancelLastProduction(eid: number, res: PlayerResources): boolean {
+  // Eggs are cancelled one by one in StarCraft II; what stands in the hatchery's own queue goes first
+  if (isHatchType(buildingType[eid]) && cancelResearch(eid, res)) return true;
   let type = 0;
   if (prodQueueLen[eid] > 0) {
     type = prodQueue[eid * PROD_QUEUE_MAX + prodQueueLen[eid] - 1];

@@ -2,13 +2,14 @@ import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType,
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
 import { MOBILE_FORMS } from '../data/mobileStructures';
+import { abilityUpgrade, isLevelled } from '../data/upgrades';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, burrowed, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { addonPending, addonType, buildState, burrowed, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { takesMoves, whyItStays } from '../systems/MobileStructures';
-import { canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
+import { canBuildingResearch, canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
 import { CommandType } from './CommandQueue';
 import { chordLabel, matches, type KeyPress } from './KeyChord';
@@ -107,25 +108,51 @@ const BUILD_PAGES: Record<'build' | 'advanced', Partial<Record<Faction, Readonly
   },
 };
 
-const RESEARCH: Partial<Record<number, ReadonlyArray<readonly [UpgradeType, string]>>> = {
-  [BuildingType.EngineeringBay]: [[UpgradeType.InfantryWeapons, 'E'], [UpgradeType.InfantryArmor, 'A']],
-  [BuildingType.Armory]: [[UpgradeType.VehicleWeapons, 'E'], [UpgradeType.VehicleArmor, 'V']],
+/** Upgrade, key and place on the card; without a place they follow one another. */
+type ResearchRow = readonly [upgrade: UpgradeType, letter: string, slot?: number];
+const HATCHERY_RESEARCH: readonly ResearchRow[] = [[UpgradeType.Burrow, 'B', 4], [UpgradeType.PneumatizedCarapace, 'P', 5]];
+const RESEARCH: Partial<Record<number, readonly ResearchRow[]>> = {
+  [BuildingType.EngineeringBay]: [[UpgradeType.InfantryWeapons, 'E'], [UpgradeType.InfantryArmor, 'A'], [UpgradeType.HiSecTracking, 'H', 5], [UpgradeType.BuildingArmor, 'B', 6]],
+  [BuildingType.Armory]: [[UpgradeType.VehicleWeapons, 'E'], [UpgradeType.VehicleArmor, 'V'], [UpgradeType.ShipWeapons, 'S', 5]],
+  [BuildingType.GhostAcademy]: [[UpgradeType.PersonalCloaking, 'C', 5]],
+  [BuildingType.FusionCore]: [[UpgradeType.WeaponRefit, 'R'], [UpgradeType.CaduceusReactor, 'A'], [UpgradeType.AdvancedBallistics, 'N']],
+  [BuildingType.Hatchery]: HATCHERY_RESEARCH, [BuildingType.Lair]: HATCHERY_RESEARCH, [BuildingType.Hive]: HATCHERY_RESEARCH,
   [BuildingType.EvolutionChamber]: [[UpgradeType.ZergMelee, 'M'], [UpgradeType.ZergRanged, 'A'], [UpgradeType.ZergCarapace, 'C']],
   [BuildingType.SpawningPool]: [[UpgradeType.MetabolicBoost, 'M'], [UpgradeType.AdrenalGlands, 'A']],
+  [BuildingType.BanelingNest]: [[UpgradeType.CentrifugalHooks, 'C']],
+  [BuildingType.RoachWarren]: [[UpgradeType.GlialReconstitution, 'G'], [UpgradeType.TunnelingClaws, 'T']],
   [BuildingType.HydraliskDen]: [[UpgradeType.GroovedSpines, 'G'], [UpgradeType.MuscularAugments, 'A']],
+  [BuildingType.LurkerDen]: [[UpgradeType.AdaptiveTalons, 'D'], [UpgradeType.SeismicSpines, 'S']],
+  [BuildingType.InfestationPit]: [[UpgradeType.NeuralParasite, 'E']],
+  [BuildingType.Spire]: [[UpgradeType.FlyerAttacks, 'A'], [UpgradeType.FlyerCarapace, 'C']],
+  [BuildingType.UltraliskCavern]: [[UpgradeType.ChitinousPlating, 'C'], [UpgradeType.AnabolicSynthesis, 'A']],
 };
-/** Only offered with a Tech Lab attached. The real keys clash with trainees here, so Combat Shield moves off C. */
-const LAB_RESEARCH: Partial<Record<number, ReadonlyArray<readonly [UpgradeType, string]>>> = {
-  [BuildingType.Barracks]: [[UpgradeType.StimPack, 'T'], [UpgradeType.CombatShield, 'V'], [UpgradeType.ConcussiveShells, 'E']],
-  [BuildingType.Factory]: [],
-  [BuildingType.Starport]: [],
+/**
+ * Only offered with a Tech Lab attached. StarCraft II shows them on the card of the lab itself; here they share one with the trainees and the add-ons.
+ * T, C, I and R are its own keys. Concussive Shells (G), Smart Servos (S), Hyperflight Rotors (B) and Interference Matrix (E) have to leave theirs to a
+ * unit until a Tech Lab can be selected. The third entry stands in for C while the card also offers a Reactor.
+ */
+type LabRow = readonly [upgrade: UpgradeType, letter: string, besideReactor?: string];
+const LAB_RESEARCH: Partial<Record<number, readonly LabRow[]>> = {
+  [BuildingType.Barracks]: [[UpgradeType.StimPack, 'T'], [UpgradeType.CombatShield, 'C', 'V'], [UpgradeType.ConcussiveShells, 'E']],
+  [BuildingType.Factory]: [[UpgradeType.InfernalPreIgniter, 'I'], [UpgradeType.MagFieldAccelerator, 'R'], [UpgradeType.DrillingClaws, 'C', 'W'], [UpgradeType.SmartServos, 'V']],
+  [BuildingType.Starport]: [[UpgradeType.HyperflightRotors, 'H'], [UpgradeType.InterferenceMatrix, 'M'], [UpgradeType.BansheeCloak, 'C', 'K']],
 };
+const labSlot = (building: number, i: number): number => 5 + i + (BUILDING_DEFS[building]!.produces.length > 5 ? 1 : 0);
 
 const UPGRADE_GLYPHS: Partial<Record<number, string>> = {
-  [UpgradeType.InfantryArmor]: 'shield', [UpgradeType.VehicleArmor]: 'shield', [UpgradeType.ZergCarapace]: 'shield', [UpgradeType.CombatShield]: 'shield',
+  [UpgradeType.InfantryArmor]: 'shield', [UpgradeType.VehicleArmor]: 'plating', [UpgradeType.ZergCarapace]: 'carapace', [UpgradeType.FlyerCarapace]: 'wingcase', [UpgradeType.CombatShield]: 'shield',
   [UpgradeType.StimPack]: 'stim', [UpgradeType.ConcussiveShells]: 'shell', [UpgradeType.MetabolicBoost]: 'boost',
-  [UpgradeType.MuscularAugments]: 'boost', [UpgradeType.ZergMelee]: 'claw', [UpgradeType.AdrenalGlands]: 'claw',
+  [UpgradeType.MuscularAugments]: 'boost', [UpgradeType.ZergMelee]: 'claw', [UpgradeType.AdrenalGlands]: 'claw', [UpgradeType.GroovedSpines]: 'spines', [UpgradeType.ZergRanged]: 'spit',
+  [UpgradeType.VehicleWeapons]: 'barrel', [UpgradeType.ShipWeapons]: 'shipgun', [UpgradeType.HiSecTracking]: 'tracking', [UpgradeType.BuildingArmor]: 'neosteel',
+  [UpgradeType.InfernalPreIgniter]: 'flame', [UpgradeType.MagFieldAccelerator]: 'magnet', [UpgradeType.DrillingClaws]: 'drill', [UpgradeType.SmartServos]: 'servo',
+  [UpgradeType.BansheeCloak]: 'cloak', [UpgradeType.PersonalCloaking]: 'cloak', [UpgradeType.HyperflightRotors]: 'rotor', [UpgradeType.InterferenceMatrix]: 'jammer',
+  [UpgradeType.WeaponRefit]: 'yamato', [UpgradeType.CaduceusReactor]: 'caduceus', [UpgradeType.AdvancedBallistics]: 'ballistics', [UpgradeType.FlyerAttacks]: 'wings',
+  [UpgradeType.CentrifugalHooks]: 'rolling', [UpgradeType.GlialReconstitution]: 'legs', [UpgradeType.TunnelingClaws]: 'tunnel', [UpgradeType.Burrow]: 'burrow',
+  [UpgradeType.PneumatizedCarapace]: 'bladder', [UpgradeType.NeuralParasite]: 'neural', [UpgradeType.AdaptiveTalons]: 'talons', [UpgradeType.SeismicSpines]: 'seismic',
+  [UpgradeType.ChitinousPlating]: 'chitin', [UpgradeType.AnabolicSynthesis]: 'muscle',
 };
+export const upgradeGlyph = (type: number): string => UPGRADE_GLYPHS[type] ?? 'weapon';
 
 interface AbilityDef {
   key: string;
@@ -138,6 +165,9 @@ interface AbilityDef {
   ids?: readonly string[];
 }
 
+const BURROW: readonly AbilityDef[] = [
+  { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2 },
+];
 const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   [UnitType.Marine]: [{ key: 'T', label: 'Use Stimpack', glyph: 'stim', slot: 10, command: CommandType.Stim }],
   [UnitType.Marauder]: [{ key: 'T', label: 'Use Stimpack', glyph: 'stim', slot: 10, command: CommandType.Stim }],
@@ -171,21 +201,16 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   ],
   [UnitType.Queen]: [
     { key: 'V', label: 'Spawn Larva', glyph: 'larva', slot: 10, target: 'inject' }, { key: 'T', label: 'Transfusion', glyph: 'heal', slot: 11, target: 'transfuse' },
-    { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 12, target: 'tumor' },
+    { key: 'C', label: 'Creep Tumor', glyph: 'tumor', slot: 12, target: 'tumor' }, ...BURROW,
   ],
-  [UnitType.Baneling]: [
-    { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.BanelingBurrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.BanelingBurrow, data: 2 },
-  ],
-  [UnitType.Roach]: [
-    { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.RoachBurrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.RoachBurrow, data: 2 },
-  ],
+  [UnitType.Drone]: BURROW, [UnitType.Zergling]: BURROW, [UnitType.Baneling]: BURROW, [UnitType.Roach]: BURROW, [UnitType.Hydralisk]: BURROW, [UnitType.Ultralisk]: BURROW,
   [UnitType.WidowMine]: [
     { key: 'E', label: 'Activate Mine', glyph: 'burrow', slot: 10, command: CommandType.Burrow, data: 1 }, { key: 'D', label: 'Deactivate Mine', glyph: 'unburrow', slot: 11, command: CommandType.Burrow, data: 2 },
   ],
   [UnitType.Lurker]: [
     { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1, ids: LURKER_BURROW }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2, ids: LURKER_UNBURROW },
   ],
-  [UnitType.SwarmHost]: [{ key: 'C', label: 'Spawn Locusts', glyph: 'locusts', slot: 10, target: 'locusts' }],
+  [UnitType.SwarmHost]: [{ key: 'C', label: 'Spawn Locusts', glyph: 'locusts', slot: 10, target: 'locusts' }, ...BURROW],
   [UnitType.Liberator]: [
     { key: 'E', label: 'Defender Mode', glyph: 'zone', slot: 10, target: 'zone' }, { key: 'D', label: 'Fighter Mode', glyph: 'fly', slot: 11, command: CommandType.FighterMode, ids: LIBERATOR_FIGHTER },
   ],
@@ -193,8 +218,8 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'T', label: 'Auto-Turret', glyph: 'turret', slot: 10, target: 'autoTurret' }, { key: 'C', label: 'Interference Matrix', glyph: 'neural', slot: 11, target: 'matrix' },
     { key: 'R', label: 'Anti-Armor Missile', glyph: 'shell', slot: 12, target: 'antiArmor' },
   ],
-  [UnitType.Ravager]: [{ key: 'C', label: 'Corrosive Bile', glyph: 'bile', slot: 10, target: 'corrosiveBile' }],
-  [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 10, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'neural', slot: 11, target: 'neuralParasite' }],
+  [UnitType.Ravager]: [{ key: 'C', label: 'Corrosive Bile', glyph: 'bile', slot: 10, target: 'corrosiveBile' }, ...BURROW],
+  [UnitType.Infestor]: [{ key: 'F', label: 'Fungal Growth', glyph: 'fungal', slot: 10, target: 'fungal' }, { key: 'E', label: 'Neural Parasite', glyph: 'neural', slot: 11, target: 'neuralParasite' }, ...BURROW],
   [UnitType.Corruptor]: [{ key: 'C', label: 'Caustic Spray', glyph: 'bile', slot: 10, target: 'causticSpray' }],
   [UnitType.Viper]: [
     { key: 'D', label: 'Abduct', glyph: 'abduct', slot: 10, target: 'abduct' }, { key: 'B', label: 'Blinding Cloud', glyph: 'cloud', slot: 11, target: 'blindingCloud' },
@@ -232,11 +257,12 @@ function researchButton(ctx: CardContext, group: Subgroup, upgrade: UpgradeType,
   const cost = getUpgradeCost(upgrade, level);
   // Gone from the card while under way, as in SC2
   if (!cost || isResearching(ctx.world, ctx.owner, upgrade)) return null;
-  const levelled = upgrade < UpgradeType.StimPack;
-  // One building researches; prefer an idle one
-  const actor = group.ids.find((eid) => canStartResearch(eid, upgrade)) ?? group.ids[0];
+  const levelled = isLevelled(upgrade);
+  // One building researches; prefer an idle one, then the shortest queue
+  const able = group.ids.filter((eid) => canBuildingResearch(eid, upgrade));
+  const actor = able.find((eid) => researchWaitingLen[eid] === 0 && canStartResearch(eid, upgrade)) ?? able.reduce((best, eid) => (researchWaitingLen[eid] < researchWaitingLen[best] ? eid : best), able[0] ?? group.ids[0]);
   return {
-    slot, ids: UPGRADE_IDS[upgrade], key: key(letter), label: `${UPGRADE_NAMES[upgrade]}${levelled ? ` Level ${level + 1}` : ''}`, icon: glyph(UPGRADE_GLYPHS[upgrade] ?? 'weapon'),
+    slot, ids: UPGRADE_IDS[upgrade], key: key(letter), label: `${UPGRADE_NAMES[upgrade]}${levelled ? ` Level ${level + 1}` : ''}`, icon: glyph(upgradeGlyph(upgrade)),
     locked: requirement(ctx, researchRequirement(upgrade, level)),
     minerals: cost.minerals, gas: cost.gas, time: cost.time, action: { kind: 'command', command: CommandType.Research, data: upgrade, actors: [actor] },
   };
@@ -318,13 +344,14 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     }
   }
 
-  (RESEARCH[group.type] ?? []).forEach(([upgrade, letter], i) => {
-    const button = researchButton(ctx, ready, upgrade, letter, i);
+  (RESEARCH[group.type] ?? []).forEach(([upgrade, letter, slot], i) => {
+    const button = researchButton(ctx, ready, upgrade, letter, slot ?? i);
     if (button) card.push(button);
   });
   if (finished.some((eid) => addonType[eid] === AddonType.TechLab)) {
-    (LAB_RESEARCH[group.type] ?? []).forEach(([upgrade, letter], i) => {
-      const button = researchButton(ctx, ready, upgrade, letter, 5 + i + (def.produces.length > 5 ? 1 : 0));
+    const reactor = finished.some((eid) => addonType[eid] === AddonType.None && addonPending[eid] === AddonType.None);
+    (LAB_RESEARCH[group.type] ?? []).forEach(([upgrade, letter, besideReactor], i) => {
+      const button = researchButton(ctx, ready, upgrade, reactor ? besideReactor ?? letter : letter, labSlot(group.type, i));
       if (button) card.push(button);
     });
   }
@@ -351,7 +378,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     for (let eid = 1; eid < ctx.world.nextEid; eid++) if (loadedInto[eid] > 0 && finished.includes(loadedInto[eid])) garrison.push(eid);
     const stimmed = garrison.filter((eid) => unitType[eid] === UnitType.Marine || unitType[eid] === UnitType.Marauder);
     if (stimmed.length > 0) {
-      card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: ctx.resources && !ctx.resources.upgrades[UpgradeType.StimPack] ? 'Requires Stimpack research' : undefined, action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
+      card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: abilityLock(ctx, UnitType.Marine, UNIT_ABILITIES[UnitType.Marine]![0]), action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
     }
     card.push({ slot: 10, key: key('L'), label: 'Load', icon: glyph('load'), action: { kind: 'target', target: 'load' } });
     if (garrison.length > 0) card.push({ slot: 11, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
@@ -465,10 +492,14 @@ function describe({ action, icon, label }: CardButton): string | undefined {
   return label.startsWith('Select Larva') ? 'Choose what the larvae turn into.' : label.startsWith('Salvage') ? 'Tear the Bunker down and get most of its price back.' : ORDER_TEXT[label];
 }
 
+/** Aimed abilities that wait for research. */
+const LOCKED_SPELLS: Partial<Record<CommandTarget, CommandType>> = { yamato: CommandType.Yamato, matrix: CommandType.InterferenceMatrix, neuralParasite: CommandType.NeuralParasite };
+
 function abilityLock(ctx: CardContext, type: number, ability: AbilityDef): string | undefined {
   if (!ctx.resources) return undefined;
-  if (ability.command === CommandType.Stim && !ctx.resources.upgrades[UpgradeType.StimPack]) return 'Requires Stimpack research';
-  return undefined;
+  const command = ability.command ?? (ability.target && LOCKED_SPELLS[ability.target]);
+  const upgrade = command === undefined ? null : abilityUpgrade(command, type, ability.data);
+  return upgrade === null || ctx.resources.upgrades[upgrade] ? undefined : `Requires ${UPGRADE_NAMES[upgrade]} research`;
 }
 
 /** Buttons for the current selection. Hotkeys, clicks and the drawn card all come from here. */
@@ -572,9 +603,9 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       ...(MOBILE_FORMS[def.type]?.air ? pair(order('Lift Off', 13, 'L'), order('Land', 13, 'L')) : []),
       ...(UPROOT_IDS[def.type] ? pair([show(UPROOT_IDS[def.type], 10, 'R'), 'Uproot'], [show(ROOT_IDS[def.type], 10, 'R'), 'Root']) : []),
       ...(LAB_RESEARCH[def.type] ? [[show([LAB_IDS[def.type]!], 10, 'X'), 'Tech Lab'], [show([REACTOR_IDS[def.type]!], 11, 'C'), 'Reactor']] as Array<readonly [string, string]> : []),
-      ...(RESEARCH[def.type] ?? []).map(([upgrade, letter], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], i, letter), UPGRADE_NAMES[upgrade]]),
-      ...(LAB_RESEARCH[def.type] ?? []).map(([upgrade, letter], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], 5 + i, letter), UPGRADE_NAMES[upgrade]]),
+      ...(RESEARCH[def.type] ?? []).map(([upgrade, letter, slot], i): readonly [string, string] => [show(UPGRADE_IDS[upgrade], slot ?? i, letter), UPGRADE_NAMES[upgrade]]),
     ]);
+    add(`${def.name} with a Tech Lab`, (LAB_RESEARCH[def.type] ?? []).map(([upgrade, letter], i) => [show(UPGRADE_IDS[upgrade], labSlot(def.type, i), letter), UPGRADE_NAMES[upgrade]]));
   }
   for (const def of Object.values(UNIT_DEFS)) {
     if (!def || def.faction !== owner) continue;

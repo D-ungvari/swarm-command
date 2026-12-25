@@ -15,6 +15,7 @@ import { commandSystem, issuePathCommand } from '../systems/CommandSystem';
 import type { CommandEffectResult } from './Commands';
 import { buildSystem } from '../systems/BuildSystem';
 import { productionSystem } from '../systems/ProductionSystem';
+import { transformSystem } from '../systems/Transform';
 import { upgradeSystem } from '../systems/UpgradeSystem';
 import { mobileStructureSystem } from '../systems/MobileStructures';
 import { movementSystem } from '../systems/MovementSystem';
@@ -133,7 +134,7 @@ export class Simulation {
     const playerResources = resources[input.playerFaction];
     const gasBefore = playerResources.gas;
     const resourcesBefore = playerResources.minerals + playerResources.gas;
-    detectionSystem(world);
+    detectionSystem(world, gameTime);
     combatSystem(world, dt, gameTime, map, resources, tickEvents);
     // Make combat deaths logically dead before later ability, morph, or worker phases.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
@@ -143,6 +144,7 @@ export class Simulation {
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
     morphSystem(world, dt, input.spawnUnit, input.clearEntity);
     specialistSystem(world, dt, gameTime, map, input.spawnUnit, (units, x, y, mode) => { issuePathCommand(world, units, x, y, map, mode); });
+    transformSystem(world, gameTime, resources);
     salvageSystem(world, gameTime, resources);
     orbitalSystem(world, dt, gameTime, map, input.spawnUnit);
     gatherSystem(world, dt, map, resources, tickEvents);

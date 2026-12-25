@@ -5,6 +5,7 @@ import { settleTumor } from './CreepTumorSystem';
 import { takeOverAddon } from './MobileStructures';
 import type { BuildingDef } from '../types';
 import { structureCargo } from '../data/cargo';
+import { upgradeStructure } from './UnitTraits';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
   POSITION, BUILDING, WORKER, ATTACK,
@@ -135,6 +136,7 @@ export function buildSystem(
       }
 
       if (def) armStructure(world, eid, def);
+      upgradeStructure(eid, resources[faction[eid]]?.upgrades);
 
       const bt = buildingType[eid];
       startDetecting(eid);

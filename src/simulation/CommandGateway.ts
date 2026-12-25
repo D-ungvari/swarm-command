@@ -4,11 +4,12 @@ import { adrift, takesMoves } from '../systems/MobileStructures';
 import { rooted } from '../systems/SpecialistSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
-  buildState, buildingType, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto, resourceType,
+  buildState, buildingType, burrowed, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto, resourceType,
 } from '../ecs/components';
 import { AddonType, BuildState, BuildingType, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, UpgradeType, MORPH_DEFS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { MOBILE_FORMS } from '../data/mobileStructures';
+import { abilityUpgrade, BURROW_TIMES } from '../data/upgrades';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import type { PlayerResources } from '../types';
@@ -85,6 +86,10 @@ const WORLD_POINT_COMMANDS = new Set<number>([
 const ADRIFT_ANSWERS = new Set<number>([
   CommandType.Move, CommandType.Stop, CommandType.HoldPosition, CommandType.Patrol, CommandType.AttackMove, CommandType.LeaveGround, CommandType.Settle, CommandType.Cancel,
 ]);
+/** All that a burrowed unit answers to. Whether it can move is up to `rooted`. */
+const BURROWED_ANSWERS = new Set<number>([
+  CommandType.Burrow, CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.Stop, CommandType.HoldPosition,
+]);
 /** Orders that dug-in and deployed units ignore. */
 const ROOTED_REFUSES = new Set<number>([CommandType.Move, CommandType.AttackMove, CommandType.Patrol]);
 const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
@@ -112,7 +117,7 @@ const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.UnloadTransport, [UnitType.Medivac]],
   [CommandType.MedivacBoost, [UnitType.Medivac]],
   [CommandType.TacticalJump, [UnitType.Battlecruiser]],
-  [CommandType.Burrow, [UnitType.WidowMine, UnitType.Lurker]],
+  [CommandType.Burrow, Object.keys(BURROW_TIMES).map(Number)],
   [CommandType.SpawnLocusts, [UnitType.SwarmHost]],
   [CommandType.DefenderZone, [UnitType.Liberator]],
   [CommandType.FighterMode, [UnitType.Liberator]],
@@ -461,7 +466,9 @@ export class CommandGateway {
     }
     if (!hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT)) return false;
     if (commandType === CommandType.Gather || commandType === CommandType.ReturnCargo) return hasComponents(this.world, eid, WORKER);
-    if (commandType === CommandType.Stim && !resources?.[playerFaction]?.upgrades[UpgradeType.StimPack]) return false;
+    const research = abilityUpgrade(commandType, unitType[eid], data);
+    if (research !== null && !resources?.[playerFaction]?.upgrades[research]) return false;
+    if (burrowed[eid] === 1 && !BURROWED_ANSWERS.has(commandType) && !(commandType === CommandType.SpawnLocusts && unitType[eid] === UnitType.SwarmHost)) return false;
     if (commandType === CommandType.Morph) {
       const morph = MORPH_DEFS.find((def) => def.to === data);
       return morph !== undefined && unitType[eid] === morph.from;

@@ -3,21 +3,25 @@ import {
   POSITION, HEALTH,
   posX, posY, faction, hpCurrent,
   cloaked, burrowed, revealed,
-  isDetector, detectionRange,
+  isDetector, detectionRange, atkLastTime, blowTarget, unitType,
 } from '../ecs/components';
-import { SCAN_RADIUS, TILE_SIZE } from '../constants';
+import { MINE_COOLDOWN, SCAN_RADIUS, TILE_SIZE, UnitType } from '../constants';
+import { Trait } from '../data/upgrades';
+import { hasTrait } from './UnitTraits';
 import { activeScans } from './OrbitalSystem';
 
 /**
  * Each tick: clear all revealed flags, then for each detector entity,
  * reveal cloaked/burrowed enemies within detection range.
  */
-export function detectionSystem(world: World): void {
+export function detectionSystem(world: World, gameTime = 0): void {
   const bits = POSITION | HEALTH;
 
   // Phase 1: clear all revealed flags
   for (let eid = 1; eid < world.nextEid; eid++) {
-    revealed[eid] = 0;
+    // Patch 5.0.13: a Widow Mine that reloads lies in the open until Drilling Claws are done
+    revealed[eid] = unitType[eid] === UnitType.WidowMine && burrowed[eid] === 1 && blowTarget[eid] === 0 && atkLastTime[eid] > 0
+      && gameTime - atkLastTime[eid] < MINE_COOLDOWN && !hasTrait(eid, Trait.DrillingClaws) ? 1 : 0;
   }
 
   const scans = activeScans(world);

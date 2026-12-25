@@ -10,11 +10,12 @@ import { UNIT_DEFS } from '../data/units';
 import { structureCargo } from '../data/cargo';
 import { unitRadius } from '../data/bodies';
 import { armStructure } from '../systems/BuildSystem';
+import { upgradeNewUnit, upgradeStructure } from '../systems/UnitTraits';
 import type { PlayerResources } from '../types';
 import { addEntity, hasComponents, type World } from '../ecs/world';
 import {
-  ADRENAL_COOLDOWN_MULT, ArmorClass, makeup, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
-  MAP_COLS, METABOLIC_BOOST_SPEED, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, MUSCULAR_AUGMENTS_SPEED, ResourceType,
+  ArmorClass, makeup, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
+  MAP_COLS, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, ResourceType,
   STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, UpgradeType, WorkerState, isHatchType,
 } from '../constants';
 import {
@@ -51,6 +52,7 @@ export class Spawner {
     hpCurrent[eid] = hpMax[eid];
     cargoCapacity[eid] = structureCargo(type);
     armStructure(this.world, eid, BUILDING_DEFS[type]);
+    upgradeStructure(eid, this.resources[fac]?.upgrades);
     const supply = BUILDING_DEFS[type].supplyProvided;
     supplyProvided[eid] = supply;
     this.resources[fac].supplyProvided += supply;
@@ -312,25 +314,7 @@ export class Spawner {
       res.supplyUsed += def.supply;
     }
 
-    // Apply already-researched stat buffs to newly spawned units
-    if (res) {
-      if (type === UnitType.Marine && res.upgrades[UpgradeType.CombatShield]) {
-        hpMax[eid] += 10;
-        hpCurrent[eid] += 10;
-      }
-      if (type === UnitType.Zergling && res.upgrades[UpgradeType.MetabolicBoost]) {
-        moveSpeed[eid] += METABOLIC_BOOST_SPEED * TILE_SIZE;
-      }
-      if (type === UnitType.Zergling && res.upgrades[UpgradeType.AdrenalGlands]) {
-        atkCooldown[eid] = Math.round(atkCooldown[eid] * ADRENAL_COOLDOWN_MULT);
-      }
-      if (type === UnitType.Hydralisk && res.upgrades[UpgradeType.GroovedSpines]) {
-        atkRange[eid] += 1 * TILE_SIZE;
-      }
-      if (type === UnitType.Hydralisk && res.upgrades[UpgradeType.MuscularAugments]) {
-        moveSpeed[eid] += MUSCULAR_AUGMENTS_SPEED * TILE_SIZE;
-      }
-    }
+    if (res) upgradeNewUnit(eid, res.upgrades);
 
     return eid;
   }

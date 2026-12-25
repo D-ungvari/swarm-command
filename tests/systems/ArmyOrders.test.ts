@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BuildingType, Difficulty, Faction, MAX_ENTITIES, STARTING_MINERALS, TILE_SIZE, UnitType, UpgradeType, WorkerState } from '../../src/constants';
-import { atkDamage, buildingType, burrowed, cloaked, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, resourceRemaining, stoppedAt, vanished, workerState, workerTargetEid } from '../../src/ecs/components';
+import { atkDamage, buildingType, burrowed, cloaked, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, resourceRemaining, stoppedAt, traits, vanished, workerState, workerTargetEid } from '../../src/ecs/components';
+import { Trait } from '../../src/data/upgrades';
 import { createWorld, type World } from '../../src/ecs/world';
 import type { CameraView } from '../../src/input/CameraView';
 import { generateMap, type MapData } from '../../src/map/MapData';
@@ -129,7 +130,11 @@ describe('orders of the Zerg computer player', () => {
     const row = Math.floor(posY[hall] / TILE_SIZE);
     const queens = [0, 1, 2].map((i) => unit(UnitType.Queen, Faction.Zerg, col - 6 + i, row - 6));
     for (let i = 0; i < 12; i++) unit(UnitType.Zergling, Faction.Zerg, col - 6 + i % 4, row - 8 + Math.floor(i / 4));
-    for (const eid of dummies(UnitType.WidowMine, 3, col - 9, row - 9)) burrowed[eid] = cloaked[eid] = 1;
+    for (const eid of dummies(UnitType.WidowMine, 3, col - 9, row - 9)) {
+      burrowed[eid] = cloaked[eid] = 1;
+      // Otherwise a mine lies open while it reloads
+      traits[eid] = Trait.DrillingClaws;
+    }
     run(25);
     expect(dog.reports.filter(({ kind, name }) => name === 'Queen' && (kind === 'torn' || kind === 'jitter')).map(({ kind, detail }) => `${kind}: ${detail}`)).toEqual([]);
     expect(getAIState().phase).not.toBe('defending');

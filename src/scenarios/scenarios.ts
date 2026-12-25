@@ -1,4 +1,4 @@
-import { Faction, UnitType } from '../constants';
+import { Faction, UnitType, UpgradeType } from '../constants';
 import { MapType } from '../map/MapData';
 import type { Scenario } from './ScenarioTypes';
 
@@ -54,6 +54,7 @@ export const SCENARIOS: Scenario[] = [
     setup: {
       playerFaction: Faction.Terran,
       mapType: MapType.Arena,
+      research: [UpgradeType.StimPack],
       playerUnits: Array.from({ length: 12 }, (_, i) => ({
         type: UnitType.Marine,
         col: 25 + (i % 4) * 2,
@@ -154,6 +155,7 @@ export const SCENARIOS: Scenario[] = [
     setup: {
       playerFaction: Faction.Terran,
       mapType: MapType.Arena,
+      research: [UpgradeType.PersonalCloaking],
       playerUnits: [
         ...Array.from({ length: 4 }, (_, i) => ({
           type: UnitType.Ghost,
@@ -199,6 +201,7 @@ export const SCENARIOS: Scenario[] = [
     setup: {
       playerFaction: Faction.Terran,
       mapType: MapType.Arena,
+      research: [UpgradeType.StimPack],
       playerUnits: [
         ...Array.from({ length: 14 }, (_, i) => ({
           type: UnitType.Marine,
@@ -251,6 +254,7 @@ export const SCENARIOS: Scenario[] = [
     setup: {
       playerFaction: Faction.Terran,
       mapType: MapType.ArenaCanyon,
+      research: [UpgradeType.StimPack],
       playerUnits: [
         ...Array.from({ length: 6 }, (_, i) => ({
           type: UnitType.Marine,

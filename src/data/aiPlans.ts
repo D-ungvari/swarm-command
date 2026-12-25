@@ -295,17 +295,24 @@ export interface Style {
 const LINGS: Style['research'] = [
   [UpgradeType.MetabolicBoost, 90], [UpgradeType.ZergMelee, 280], [UpgradeType.ZergCarapace, 390], [UpgradeType.AdrenalGlands, 480],
   [UpgradeType.GroovedSpines, 480], [UpgradeType.MuscularAugments, 520],
+  [UpgradeType.CentrifugalHooks, 360], [UpgradeType.GlialReconstitution, 450], [UpgradeType.ChitinousPlating, 540], [UpgradeType.FlyerAttacks, 560], [UpgradeType.AnabolicSynthesis, 640],
 ];
 const HYDRAS: Style['research'] = [
   [UpgradeType.MetabolicBoost, 90], [UpgradeType.GroovedSpines, 270], [UpgradeType.MuscularAugments, 330], [UpgradeType.ZergRanged, 280],
   [UpgradeType.ZergCarapace, 390], [UpgradeType.AdrenalGlands, 480], [UpgradeType.ZergMelee, 480],
+  [UpgradeType.GlialReconstitution, 340], [UpgradeType.SeismicSpines, 640], [UpgradeType.AdaptiveTalons, 720], [UpgradeType.ChitinousPlating, 660],
 ];
 const BIO: Style['research'] = [
   [UpgradeType.StimPack, 150], [UpgradeType.CombatShield, 220], [UpgradeType.ConcussiveShells, 330],
   [UpgradeType.InfantryWeapons, 280], [UpgradeType.InfantryArmor, 420], [UpgradeType.VehicleWeapons, 480],
 ];
+const MINES: Style['research'] = [...BIO, [UpgradeType.DrillingClaws, 540]];
 const MACHINES: Style['research'] = [
-  [UpgradeType.VehicleWeapons, 260], [UpgradeType.VehicleArmor, 330], [UpgradeType.CombatShield, 400], [UpgradeType.StimPack, 460],
+  [UpgradeType.VehicleWeapons, 260], [UpgradeType.VehicleArmor, 330], [UpgradeType.CombatShield, 400], [UpgradeType.StimPack, 460], [UpgradeType.InfernalPreIgniter, 360],
+];
+/** Banshees and Battlecruisers. Cloak and Yamato are left out while the computer does not use them. */
+const SHIPS: Style['research'] = [
+  [UpgradeType.HyperflightRotors, 260], [UpgradeType.ShipWeapons, 300], [UpgradeType.VehicleArmor, 360], [UpgradeType.CombatShield, 420], [UpgradeType.StimPack, 480],
 ];
 
 const ROACH_HYDRA: Style = {
@@ -340,7 +347,7 @@ const BIO_TANK: Style = {
   army: [[UnitType.SiegeTank, 0.3], [UnitType.Medivac, 0.13], [UnitType.Marauder, 0.28], [UnitType.Liberator, 0.1], [UnitType.Raven, 0.03]],
 };
 const BIO_MINE: Style = {
-  id: 'bio-mine', name: 'Marines, Medivacs and Widow Mines', patience: 0.9, research: BIO, production: BuildingType.Barracks, raiders: [UnitType.Hellion, 4],
+  id: 'bio-mine', name: 'Marines, Medivacs and Widow Mines', patience: 0.9, research: MINES, production: BuildingType.Barracks, raiders: [UnitType.Hellion, 4],
   schedule: schedule(TERRAN_BASICS, { [BuildingType.Barracks]: [20, 240], [BuildingType.EngineeringBay]: [240] }),
   army: [[UnitType.WidowMine, 0.18], [UnitType.Hellion, 0.08], [UnitType.Medivac, 0.18], [UnitType.Marauder, 0.18], [UnitType.Ghost, 0.06]],
 };
@@ -350,7 +357,7 @@ const MECH: Style = {
   army: [[UnitType.SiegeTank, 0.42], [UnitType.Thor, 0.2], [UnitType.Cyclone, 0.15], [UnitType.Hellion, 0.12], [UnitType.Viking, 0.06], [UnitType.Raven, 0.04]],
 };
 const SKY: Style = {
-  id: 'sky', name: 'Banshees, Liberators and Battlecruisers', patience: 1.2, research: MACHINES, production: BuildingType.Starport, raiders: [UnitType.Banshee, 2],
+  id: 'sky', name: 'Banshees, Liberators and Battlecruisers', patience: 1.2, research: SHIPS, production: BuildingType.Starport, raiders: [UnitType.Banshee, 2],
   schedule: schedule(TERRAN_BASICS, { [BuildingType.Refinery]: [35, 90], [BuildingType.Starport]: [150, 270], [BuildingType.FusionCore]: [390], [BuildingType.Armory]: [300] }),
   army: [[UnitType.Banshee, 0.2], [UnitType.Liberator, 0.22], [UnitType.Viking, 0.08], [UnitType.Battlecruiser, 0.3], [UnitType.SiegeTank, 0.14], [UnitType.Raven, 0.04]],
 };

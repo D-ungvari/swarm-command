@@ -2,7 +2,9 @@ import {
   ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_RANGE, CAUSTIC_SPRAY_RANGE, DEFENDER_ZONE, EMP_RANGE, INTERFERENCE, KD8_RANGE, LOCKON_RANGE, NEURAL_PARASITE_RANGE, PARASITIC_BOMB_RANGE,
   SNIPE_RANGE, TRANSFUSE_RANGE, VIPER_CONSUME_RANGE,
 } from '../constants';
+import { BALLISTICS_RANGE, Trait } from '../data/upgrades';
 import { CommandType } from '../input/CommandQueue';
+import { hasTrait } from './UnitTraits';
 
 /** Reach of the abilities that are aimed at something, in tiles. */
 export const CAST_RANGE: Partial<Record<CommandType, number>> = {
@@ -28,4 +30,6 @@ export const CAST_RANGE: Partial<Record<CommandType, number>> = {
   [CommandType.AntiArmorMissile]: ANTI_ARMOR.range,
   [CommandType.LoadTransport]: 1.2,
 };
-export const castRange = (ability: number): number => CAST_RANGE[ability as CommandType] ?? Infinity;
+/** With a caster, its upgrades count: Advanced Ballistics sets the circle of Defender Mode further away. */
+export const castRange = (ability: number, caster = 0): number =>
+  (CAST_RANGE[ability as CommandType] ?? Infinity) + (ability === CommandType.DefenderZone && caster > 0 && hasTrait(caster, Trait.Ballistics) ? BALLISTICS_RANGE : 0);

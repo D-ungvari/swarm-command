@@ -197,8 +197,8 @@ export class ObserverPanel {
     const { minerals, gas, supplyUsed, supplyProvided, upgrades } = resources[side];
     const [mineralIncome, gasIncome] = this.income[side];
     const levels = side === Faction.Terran
-      ? [upgrades[UpgradeType.InfantryWeapons], upgrades[UpgradeType.InfantryArmor]]
-      : [Math.max(upgrades[UpgradeType.ZergMelee], upgrades[UpgradeType.ZergRanged]), upgrades[UpgradeType.ZergCarapace]];
+      ? [Math.max(upgrades[UpgradeType.InfantryWeapons], upgrades[UpgradeType.VehicleWeapons], upgrades[UpgradeType.ShipWeapons]), Math.max(upgrades[UpgradeType.InfantryArmor], upgrades[UpgradeType.VehicleArmor])]
+      : [Math.max(upgrades[UpgradeType.ZergMelee], upgrades[UpgradeType.ZergRanged], upgrades[UpgradeType.FlyerAttacks]), Math.max(upgrades[UpgradeType.ZergCarapace], upgrades[UpgradeType.FlyerCarapace])];
     const cell = (label: string, value: string, note = ''): string => `<div><small>${label}</small>${value}${note ? `<i>${note}</i>` : ''}</div>`;
     const level = LEVEL_NAMES[side === Faction.Terran ? this.setup.terran : this.setup.zerg];
     return `<section class="${side === Faction.Terran ? 'terran' : 'zerg'}"><b>${side === Faction.Terran ? 'Terran' : 'Zerg'}<small>${level}</small><small>${getAIState(side).opening}</small></b>${[

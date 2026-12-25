@@ -89,7 +89,9 @@ const scenes = (wanted === 'all' ? Object.keys(SCENES) : wanted.split(',')).map(
 for (let eid = 0; eid < MAX_ENTITIES; eid++) resetComponents(eid); // component arrays outlive a world
 const world = createWorld();
 const map = generateMap(number('map', 6) as MapType);
-const pool = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(UpgradeType.COUNT) });
+/** Research that spells wait for. */
+const abilities: ReadonlySet<number> = new Set([UpgradeType.WeaponRefit, UpgradeType.InterferenceMatrix, UpgradeType.NeuralParasite]);
+const pool = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 100, upgrades: Uint8Array.from({ length: UpgradeType.COUNT }, (_, type) => (abilities.has(type) ? 1 : 0)) });
 const resources = { [Terran]: pool(), [Zerg]: pool() };
 const simulation = new Simulation({ world, map, resources, unitOrderCapacity: DEVELOPMENT_MAX_UNIT_ORDERS });
 const spawner = new Spawner(world, map, resources);

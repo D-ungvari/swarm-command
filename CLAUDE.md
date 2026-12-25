@@ -59,6 +59,7 @@ src/
 - **Computer builds live in `data/aiPlans.ts`**: an opening, then a style (schedule, army shares, patience, raiders, research). `addAI` draws one from the match's random numbers; `observe` takes `--terran-build opening/style --zerg-build ...`. Try a new plan against several others before keeping it.
 - **The computer player plays by the rules**: it gives the same commands as a person through `simulation/AiOrders.ts` and never sets paths or modes itself.
 - **Sound**: the simulation only emits events; `audio/WorldEars.ts` hears state changes by itself, so most new abilities need one line there and none in the rules. Clips and `manifest.json` are made by `tools/audio` (`pack.py` for effects, `voices.py`, `creatures.py`); never edit them by hand.
+- **Upgrades live in `data/upgrades.ts`**: price, place, requirement and what each does. `systems/UpgradeSystem.ts` pays and waits, `systems/UnitTraits.ts` puts them on living and new units, `weapons.ts` reads weapon and armour levels. An ability that needs research is locked in one place, `abilityUpgrade`. Append new types, recordings store the numbers.
 - **Quality tiers**: `?quality=low|medium|high|ultra` or the start screen; automatic mode steps down on slow machines.
 
 ## Test Command

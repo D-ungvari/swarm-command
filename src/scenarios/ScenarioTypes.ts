@@ -1,4 +1,4 @@
-import { Faction, UnitType } from '../constants';
+import { Faction, UnitType, UpgradeType } from '../constants';
 import { MapType } from '../map/MapData';
 
 export type ScenarioCategory = 'micro' | 'macro' | 'build-order' | 'timing' | 'survival';
@@ -28,6 +28,8 @@ export interface ScenarioSetup {
   disableAI?: boolean;        // no AI waves — static enemy units only
   disableBuilding?: boolean;  // cannot place buildings
   disableProduction?: boolean; // cannot train units
+  /** Finished upgrades the player starts with, for the abilities the drill is about. */
+  research?: readonly UpgradeType[];
   timeLimit?: number;         // seconds — scenario ends when exceeded
   countdownDuration?: number;  // pre-game countdown in seconds (default 10)
   /** Control groups and saved views handed to the player at the start of a hotkey drill. */

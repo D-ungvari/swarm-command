@@ -78,12 +78,28 @@ export const BUILDING_TEXT: Record<number, string> = {
 };
 
 export const UPGRADE_TEXT: Partial<Record<number, string>> = {
-  [UpgradeType.InfantryWeapons]: 'More damage for infantry.', [UpgradeType.InfantryArmor]: 'More armor for infantry.',
-  [UpgradeType.VehicleWeapons]: 'More damage for vehicles and ships.', [UpgradeType.VehicleArmor]: 'More armor for vehicles and ships.',
+  [UpgradeType.InfantryWeapons]: 'More damage for infantry.', [UpgradeType.InfantryArmor]: 'More armor for infantry and SCVs.',
+  [UpgradeType.VehicleWeapons]: 'More damage for vehicles.', [UpgradeType.ShipWeapons]: 'More damage for ships.', [UpgradeType.VehicleArmor]: 'More armor for vehicles and ships.',
   [UpgradeType.ZergMelee]: 'More damage for melee units.', [UpgradeType.ZergRanged]: 'More damage for ranged ground units.', [UpgradeType.ZergCarapace]: 'More armor for ground units.',
   [UpgradeType.StimPack]: 'Marines and Marauders can trade health for speed and rate of fire.', [UpgradeType.CombatShield]: 'Marines gain 10 health.',
   [UpgradeType.ConcussiveShells]: 'Marauder shots slow their target.', [UpgradeType.MetabolicBoost]: 'Zerglings move much faster.',
   [UpgradeType.AdrenalGlands]: 'Zerglings attack faster.', [UpgradeType.GroovedSpines]: 'Hydralisks gain attack range.', [UpgradeType.MuscularAugments]: 'Hydralisks move faster.',
+  [UpgradeType.HiSecTracking]: 'Missile Turrets, Planetary Fortresses and Auto-Turrets shoot 1 further.',
+  [UpgradeType.BuildingArmor]: 'Structures and Auto-Turrets gain 2 armor, and Bunkers hold 2 more.',
+  [UpgradeType.InfernalPreIgniter]: 'Against light units, Hellions do 5 more damage and Hellbats 12 more.',
+  [UpgradeType.MagFieldAccelerator]: 'Lock On does half as much damage again.',
+  [UpgradeType.DrillingClaws]: 'Widow Mines dig in much faster and stay hidden while they reload.',
+  [UpgradeType.SmartServos]: 'Hellions, Hellbats, Vikings and Thors change their shape much faster.',
+  [UpgradeType.BansheeCloak]: 'Banshees can cloak.', [UpgradeType.HyperflightRotors]: 'Banshees fly much faster.',
+  [UpgradeType.InterferenceMatrix]: 'Ravens can switch off an enemy machine or caster.', [UpgradeType.PersonalCloaking]: 'Ghosts can cloak.',
+  [UpgradeType.WeaponRefit]: 'Battlecruisers can use the Yamato Cannon.', [UpgradeType.CaduceusReactor]: 'Medivacs regain energy twice as fast.',
+  [UpgradeType.AdvancedBallistics]: 'Liberators in Defender Mode reach 2 further.',
+  [UpgradeType.FlyerAttacks]: 'More damage for Mutalisks, Corruptors and Brood Lords.', [UpgradeType.FlyerCarapace]: 'More armor for flyers.',
+  [UpgradeType.CentrifugalHooks]: 'Banelings roll faster and gain 5 health.', [UpgradeType.GlialReconstitution]: 'Roaches move faster.',
+  [UpgradeType.TunnelingClaws]: 'Roaches can move while burrowed.', [UpgradeType.Burrow]: 'Zerg ground units can burrow.',
+  [UpgradeType.PneumatizedCarapace]: 'Overlords and Overseers fly much faster.', [UpgradeType.NeuralParasite]: 'Infestors can take control of enemy units.',
+  [UpgradeType.AdaptiveTalons]: 'Lurkers burrow faster.', [UpgradeType.SeismicSpines]: 'Lurker spines reach 2 further.',
+  [UpgradeType.ChitinousPlating]: 'Ultralisks gain 2 armor.', [UpgradeType.AnabolicSynthesis]: 'Ultralisks move faster off creep.',
 };
 
 export const ADDON_TEXT: Partial<Record<number, string>> = {

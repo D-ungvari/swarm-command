@@ -17,6 +17,7 @@ import {
   plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround,
   canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg, bonusVsTag, abilityReadyAt, castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget,
   lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, morphTarget, morphProgress, morphTimeTotal, cargoCount,
+  digState, labResearch,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { canPlace, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -40,6 +41,8 @@ import type { CameraView } from '../input/CameraView';
 import { activateMedivacBoost } from './AbilitySystem';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { getUpgradeCost, startResearch } from './UpgradeSystem';
+import { abilityUpgrade } from '../data/upgrades';
+import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
 import { assignDropOff } from './DropOff';
 import { returnCargo } from './GatherSystem';
@@ -69,6 +72,18 @@ const TARGET_SPELLS: Partial<Record<CommandType, TargetSpell>> = {
   [CommandType.Transfuse]: { caster: UnitType.Queen, color: 0x44ff44, friends: true, fits: (_, __, other) => hpCurrent[other] < hpMax[other] },
 };
 
+/** Leaves out the units whose ability has not been researched. */
+function withoutLocked(command: GameCommand, resources: Record<number, PlayerResources> | undefined): GameCommand {
+  if (!resources || !command.units?.some((eid) => !unlocked(command.type, eid, command.data, resources))) return command;
+  return { ...command, units: command.units.filter((eid) => unlocked(command.type, eid, command.data, resources)) };
+}
+
+/** Whether `eid` has what research its ability needs. */
+export function unlocked(type: CommandType, eid: number, data: number | undefined, resources: Record<number, PlayerResources>): boolean {
+  const upgrade = abilityUpgrade(type, unitType[eid], data);
+  return upgrade === null || (resources[faction[eid]]?.upgrades[upgrade] ?? 0) > 0;
+}
+
 /**
  * Translates queued game commands into move/attack/attack-move commands for selected units.
  * Also handles ability commands (Stim, Siege), rally points, and production.
@@ -86,7 +101,7 @@ export function commandSystem(
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands, gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands.map((command) => withoutLocked(command, resources)), gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -128,7 +143,7 @@ export function commandSystem(
       }
 
       case CommandType.Stim:
-        if (cmd.units && resources && resources[playerFaction]?.upgrades[UpgradeType.StimPack]) {
+        if (cmd.units?.length && resources) {
           applyStim(world, cmd.units, gameTime);
           events?.emit({ type: 'sound', cue: 'stim-activation' });
         }
@@ -139,9 +154,8 @@ export function commandSystem(
           // data: 1 = into the special form, 2 = back out of it, absent = switch each unit
           const wanted = (inForm: boolean): boolean => cmd.data === undefined || (cmd.data === 1) !== inForm;
           toggleSiegeMode(world, cmd.units.filter((eid) => wanted(siegeMode[eid] !== SiegeMode.Mobile)), gameTime);
-          vikingTransform(world, cmd.units.filter((eid) => wanted(isAir[eid] === 1)));
-          hellionTransform(cmd.units.filter((eid) => wanted(hellbatMode[eid] === 1)));
-          thorModeSwitch(cmd.units.filter((eid) => wanted(thorMode[eid] === 1)));
+          // For Vikings the special form is the one in the air
+          for (const eid of cmd.units) if (wanted(inOtherForm(eid) !== (unitType[eid] === UnitType.Viking))) beginTransform(world, eid, gameTime);
           events?.emit({ type: 'sound', cue: 'siege-mode' });
         }
         break;
@@ -153,56 +167,6 @@ export function commandSystem(
             cloaked[eid] = cmd.data === undefined ? 1 - cloaked[eid] : cmd.data === 1 ? 1 : 0;
           }
           events?.emit({ type: 'sound', cue: 'cloak-toggle' });
-        }
-        break;
-
-      case CommandType.BanelingBurrow:
-        if (cmd.units) {
-          for (const eid of cmd.units) {
-            if (unitType[eid] !== UnitType.Baneling) continue;
-            if (hpCurrent[eid] <= 0) continue;
-            if (cmd.data !== undefined && burrowed[eid] === (cmd.data === 1 ? 1 : 0)) continue;
-            if (burrowed[eid] === 0) {
-              // Burrow: become invisible, stop movement
-              burrowed[eid] = 1;
-              cloaked[eid] = 1;
-              velX[eid] = 0;
-              velY[eid] = 0;
-              movePathIndex[eid] = -1;
-              pathLengths[eid] = 0;
-              commandMode[eid] = CommandMode.Idle;
-              targetEntity[eid] = -1;
-            } else {
-              // Unburrow: become visible
-              burrowed[eid] = 0;
-              cloaked[eid] = 0;
-            }
-          }
-        }
-        break;
-
-      case CommandType.RoachBurrow:
-        if (cmd.units) {
-          for (const eid of cmd.units) {
-            if (unitType[eid] !== UnitType.Roach) continue;
-            if (hpCurrent[eid] <= 0) continue;
-            if (cmd.data !== undefined && burrowed[eid] === (cmd.data === 1 ? 1 : 0)) continue;
-            if (burrowed[eid] === 0) {
-              // Burrow: become invisible, stop movement
-              burrowed[eid] = 1;
-              cloaked[eid] = 1;
-              velX[eid] = 0;
-              velY[eid] = 0;
-              movePathIndex[eid] = -1;
-              pathLengths[eid] = 0;
-              commandMode[eid] = CommandMode.Idle;
-              targetEntity[eid] = -1;
-            } else {
-              // Unburrow: become visible
-              burrowed[eid] = 0;
-              cloaked[eid] = 0;
-            }
-          }
         }
         break;
 
@@ -362,6 +326,7 @@ export function commandSystem(
           if (unitType[eid] !== morphDef.from) continue;
           if (hpCurrent[eid] <= 0) continue;
           if (morphTarget[eid] !== 0) continue; // already morphing
+          if (burrowed[eid] === 1 || digState[eid] !== 0) continue;
           if (res.minerals < morphDef.minerals || res.gas < morphDef.gas) break;
           res.minerals -= morphDef.minerals;
           res.gas -= morphDef.gas;
@@ -392,9 +357,15 @@ export function commandSystem(
         break;
       }
 
+      // Recordings from before all Zerg could burrow hold the first two
+      case CommandType.BanelingBurrow:
+      case CommandType.RoachBurrow:
       case CommandType.Burrow: {
-        const down = cmd.data !== 2;
-        for (const eid of cmd.units ?? []) setBurrow(world, eid, down, gameTime, allEvents, map);
+        for (const eid of cmd.units ?? []) {
+          // Mines and Lurkers go down unless told otherwise; an order without a direction from an old recording switches
+          const down = cmd.data !== undefined ? cmd.data !== 2 : cmd.type === CommandType.Burrow || burrowed[eid] === 0;
+          if (setBurrow(world, eid, down, gameTime, allEvents, map)) { cancelWorkerActivity(world, eid); releaseBuilderAssignment(world, eid); cancelChannels(world, eid); }
+        }
         break;
       }
 
@@ -796,84 +767,6 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
   }
 }
 
-export function vikingTransform(world: World, units: number[]): void {
-  for (const eid of units) {
-    if (unitType[eid] !== UnitType.Viking) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    if (isAir[eid] === 1) {
-      // Fighter (air) → Assault (ground)
-      isAir[eid] = 0;
-      canTargetGround[eid] = 1;
-      canTargetAir[eid] = 0;
-      atkRange[eid] = 6 * TILE_SIZE;
-      atkDamage[eid] = 12;
-      atkHitCount[eid] = 1;
-      atkCooldown[eid] = 710;
-      bonusDmg[eid] = 8;
-      bonusVsTag[eid] = ArmorClass.Mechanical;
-    } else {
-      // Assault (ground) → Fighter (air)
-      isAir[eid] = 1;
-      canTargetGround[eid] = 0;
-      canTargetAir[eid] = 1;
-      atkRange[eid] = 9 * TILE_SIZE;
-      atkDamage[eid] = 20;
-      atkHitCount[eid] = 2;
-      atkCooldown[eid] = 1430;
-      bonusDmg[eid] = 8;
-      bonusVsTag[eid] = ArmorClass.Armored;
-    }
-  }
-}
-
-/** Toggle Hellion ↔ Hellbat transformation */
-function hellionTransform(units: number[]): void {
-  for (const eid of units) {
-    if (unitType[eid] !== UnitType.Hellion) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    if (hellbatMode[eid] === 0) {
-      // Hellion → Hellbat (melee mode)
-      hellbatMode[eid] = 1;
-      const hpRatio = hpCurrent[eid] / hpMax[eid];
-      hpMax[eid] = 135;
-      hpCurrent[eid] = Math.min(135, Math.round(hpRatio * 135));
-      atkDamage[eid] = 18;
-      atkRange[eid] = 2 * TILE_SIZE;
-      atkCooldown[eid] = 1430;
-      moveSpeed[eid] = 3.15 * TILE_SIZE;
-      atkSplash[eid] = 1.0;
-      bonusDmg[eid] = 0; // +12 vs Light only with Infernal Pre-Igniter, which is not in the game
-      renderWidth[eid] = 20;
-      renderHeight[eid] = 16;
-    } else {
-      // Hellbat → Hellion (ranged mode)
-      hellbatMode[eid] = 0;
-      const hpRatio = hpCurrent[eid] / hpMax[eid];
-      hpMax[eid] = 90;
-      hpCurrent[eid] = Math.min(90, Math.round(hpRatio * 90));
-      atkDamage[eid] = 8;
-      atkRange[eid] = 5 * TILE_SIZE;
-      atkCooldown[eid] = 1790;
-      moveSpeed[eid] = 5.95 * TILE_SIZE;
-      atkSplash[eid] = 0;
-      bonusDmg[eid] = 6;
-      renderWidth[eid] = 16;
-      renderHeight[eid] = 12;
-    }
-  }
-}
-
-/** Toggle Thor anti-air mode: High Impact Payload (0) ↔ Explosive Payload (1) */
-function thorModeSwitch(units: number[]): void {
-  for (const eid of units) {
-    if (unitType[eid] !== UnitType.Thor) continue;
-    if (hpCurrent[eid] <= 0) continue;
-    thorMode[eid] = thorMode[eid] === 0 ? 1 : 0;
-  }
-}
-
 /** Point armed structures at `target` if they can hit it, and return the units, which walk there instead. */
 function focusStructures(world: World, actors: readonly number[], target: number): number[] {
   const units: number[] = [];
@@ -1057,10 +950,11 @@ function executeResearch(
   const type = cmd.data as UpgradeType;
   const res = resources?.[playerFaction];
   if (!res) return effectRejected('unavailable');
-  switch (startResearch(world, eid, type, res)) {
-    case 'started': return { status: 'applied' };
+  switch (startResearch(world, eid, type, res, true)) {
+    case 'started': case 'queued': return { status: 'applied' };
     case 'missing-tech': return effectRejected('missing-prerequisite');
     case 'busy': return effectRejected('invalid-state');
+    case 'queue-full': return effectRejected('queue-full');
     case 'done': return effectRejected('unavailable');
     case 'too-expensive': return effectRejected(shortOf(res, getUpgradeCost(type, res.upgrades[type])?.minerals ?? 0));
   }
@@ -1094,7 +988,7 @@ function executeBuildingUpgrade(
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
   if (!eid || (cmd.units?.length ?? 0) !== 1 || !hasComponents(world, eid, BUILDING) ||
-    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid) || upgradingTo[eid] !== 0) {
+    faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid) || upgradingTo[eid] !== 0 || labResearch[eid] > 0) {
     return effectRejected('invalid-state');
   }
   const type = cmd.data as BuildingType;

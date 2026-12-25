@@ -7,7 +7,7 @@ import { casting, CastStage } from '../ecs/casting';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { unitOrders } from '../simulation/Orders';
-import { CAST_RANGE } from './castRanges';
+import { CAST_RANGE, castRange } from './castRanges';
 import { briefly, readyAt } from './CasterChoice';
 import { breakOff } from './CastSystem';
 
@@ -45,7 +45,7 @@ function destination(world: World, command: GameCommand, target: EntityRef | nul
 /** Reach runs edge to edge against a target, as weapons do; a spot on the ground counts from the middle. */
 function inReach(type: CommandType, mover: number, at: { x: number; y: number; eid: number }, slack = 0): boolean {
   const gap = at.eid > 0 ? bodyGap(mover, at.eid) : Math.hypot(at.x - posX[mover], at.y - posY[mover]);
-  return gap <= CAST_RANGE[type]! * TILE_SIZE + slack;
+  return gap <= castRange(type, mover) * TILE_SIZE + slack;
 }
 
 /** Whether a unit is casting, or has a cast on its way: walking up to it, or queued behind other orders. */

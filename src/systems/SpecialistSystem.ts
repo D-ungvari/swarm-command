@@ -1,11 +1,12 @@
 import {
-  ANTI_ARMOR, AUTO_TURRET, BROODLING, BURROW_TIME, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN, UNBURROW_TIME,
+  ANTI_ARMOR, AUTO_TURRET, BROODLING, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN,
   ArmorClass, makeup, TILE_SIZE, UnitType,
 } from '../constants';
 import { UNIT_DEFS } from '../data/units';
+import { ADAPTIVE_TALONS, BURROW_TIMES, DRILLING_CLAWS, Trait } from '../data/upgrades';
 import {
   armorShredEnd, atkLastTime, BUILDING, burrowed, cloaked, commandMode, digState, digUntil, energy, expiresAt, faction, hpCurrent, isAir, jammedUntil, loadedInto,
-  movePathIndex, posX, posY, targetEntity, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
+  morphTarget, movePathIndex, posX, posY, targetEntity, transformUntil, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
 } from '../ecs/components';
 import { flightSeconds } from '../data/castTimes';
 import { bodyGap } from '../ecs/bodies';
@@ -16,17 +17,20 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { unitOrders } from '../simulation/Orders';
 import { sideSees } from './FogSystem';
 import { launch, meantFor } from './Projectiles';
+import { castRange } from './castRanges';
+import { hasTrait, setPace } from './UnitTraits';
 
 /** Abilities of the units that change the ground they stand on or bring others along. */
 
 export const enum Dig { None = 0, Down = 1, Up = 2 }
 export const enum Zone { None = 0, Deploying = 1, Active = 2, Leaving = 3 }
 
-const digs = (eid: number): boolean => unitType[eid] === UnitType.WidowMine || unitType[eid] === UnitType.Lurker;
+/** Roaches with Tunneling Claws and Infestors keep moving underground. */
+const tunnels = (eid: number): boolean => unitType[eid] === UnitType.Infestor || (unitType[eid] === UnitType.Roach && hasTrait(eid, Trait.Tunneling));
 
-/** Units that cannot move until they pull up again. */
+/** Units that cannot move until they pull up again or have changed their shape. */
 export function rooted(eid: number): boolean {
-  return zoneState[eid] !== Zone.None || digState[eid] !== Dig.None || (burrowed[eid] === 1 && digs(eid));
+  return zoneState[eid] !== Zone.None || digState[eid] !== Dig.None || (burrowed[eid] === 1 && !tunnels(eid)) || transformUntil[eid] > 0;
 }
 export const jammed = (eid: number, gameTime: number): boolean => jammedUntil[eid] > gameTime;
 
@@ -56,18 +60,21 @@ function warnOfMine(world: World, mine: number, map: MapData | undefined, events
 }
 
 export function setBurrow(world: World, eid: number, down: boolean, gameTime: number, events?: SimulationEventSink, map?: MapData): boolean {
-  if (!digs(eid) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || digState[eid] !== Dig.None || (burrowed[eid] === 1) === down) return false;
+  const times = BURROW_TIMES[unitType[eid]];
+  if (!times || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || digState[eid] !== Dig.None || morphTarget[eid] > 0 || (burrowed[eid] === 1) === down) return false;
   halt(world, eid);
   burrowed[eid] = cloaked[eid] = 0;
   if (down && unitType[eid] === UnitType.WidowMine) warnOfMine(world, eid, map, events);
   digState[eid] = down ? Dig.Down : Dig.Up;
-  digUntil[eid] = gameTime + ((down ? BURROW_TIME : UNBURROW_TIME)[unitType[eid] as UnitType] ?? 1);
+  const way = down ? 'down' : 'up';
+  const saved = hasTrait(eid, Trait.DrillingClaws) ? DRILLING_CLAWS[way] : hasTrait(eid, Trait.Talons) ? ADAPTIVE_TALONS[way] : 0;
+  digUntil[eid] = gameTime + times[way] - saved;
   return true;
 }
 
 export function deployZone(world: World, eid: number, x: number, y: number, gameTime: number): boolean {
   if (unitType[eid] !== UnitType.Liberator || hpCurrent[eid] <= 0 || zoneState[eid] !== Zone.None) return false;
-  if (Math.hypot(x - posX[eid], y - posY[eid]) > (DEFENDER_ZONE.range + 0.5) * TILE_SIZE) return false;
+  if (Math.hypot(x - posX[eid], y - posY[eid]) > (castRange(CommandType.DefenderZone, eid) + 0.5) * TILE_SIZE) return false;
   halt(world, eid);
   zoneX[eid] = x;
   zoneY[eid] = y;
@@ -177,6 +184,7 @@ export function specialistSystem(
 ): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hpCurrent[eid] <= 0) continue;
+    setPace(eid);
     if (digState[eid] !== Dig.None && gameTime >= digUntil[eid]) {
       if (digState[eid] === Dig.Down) burrowed[eid] = cloaked[eid] = 1;
       digState[eid] = Dig.None;

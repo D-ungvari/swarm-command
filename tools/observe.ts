@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { AddonType, BuildingType, type Difficulty, Faction, TILE_SIZE, TileType } from '../src/constants';
 import { BUILDING_DEFS } from '../src/data/buildings';
+import { UPGRADE_NAMES } from '../src/data/techTree';
 import { addonType, BUILDING, buildingType, faction, hpCurrent, mobility, posX, posY } from '../src/ecs/components';
 import { hasComponents } from '../src/ecs/world';
 import { enemyStart, type MapType, playerStart } from '../src/map/MapData';
@@ -11,7 +12,7 @@ import { getAIState } from '../src/systems/AISystem';
 import { TROUBLE_TEXT } from '../src/observer/Watchdog';
 
 /**
- * Plays computer against computer without a screen and lists the units that got confused.
+ * Plays computer against computer without a screen; prints builds, finished research and the units that got confused.
  *
  *   npm run observe -- 0:1 2:7:zerg --minutes 12 --level 2
  *
@@ -59,6 +60,8 @@ function play(name: string): string {
   const lines = [`== ${name}: ${getAIState(Faction.Terran).planName} against ${getAIState(Faction.Zerg).planName}`];
   const seen = new Set<number>();
   const built: Record<number, string[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
+  const levels: Record<number, number[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
+  const researched: Record<number, string[]> = { [Faction.Terran]: [], [Faction.Zerg]: [] };
   const count = (owner: Faction): string => {
     const { supplyUsed, supplyProvided, minerals, gas } = match.resources[owner];
     const { workers, army, bases } = match.census(owner);
@@ -72,6 +75,10 @@ function play(name: string): string {
       seen.add(eid);
       if (second > 1 && buildingType[eid] !== BuildingType.CreepTumor) built[faction[eid]].push(`${clock(match.time)} ${BUILDING_DEFS[buildingType[eid]]!.name}`);
     }
+    for (const owner of [Faction.Terran, Faction.Zerg]) match.resources[owner].upgrades.forEach((level, type) => {
+      if (level > (levels[owner][type] ?? 0)) researched[owner].push(`${clock(match.time)} ${UPGRADE_NAMES[type]}${level > 1 ? ` ${level}` : ''}`);
+      levels[owner][type] = level;
+    });
     if ((second % 60 === 0 && !values.brief) || !goesOn) lines.push(`${clock(match.time)} Terran ${count(Faction.Terran)} | Zerg ${count(Faction.Zerg)}`);
   }
   const plan = values.plan ? drawBases(match) : [];
@@ -79,6 +86,7 @@ function play(name: string): string {
   const winner = match.winner();
   lines.push(`${winner === null ? 'Nobody' : winner === Faction.Terran ? 'Terran' : 'Zerg'} won by ${clock(match.time)}`);
   if (!values.brief) for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} built ${built[owner].join(', ')}`);
+  for (const owner of [Faction.Terran, Faction.Zerg]) lines.push(`${owner === Faction.Terran ? 'Terran' : 'Zerg'} researched ${researched[owner].join(', ') || 'nothing'}`);
   for (const [kind, times] of [...match.watchdog.tally()].sort((a, b) => b[1] - a[1])) lines.push(`${times} x ${kind}: ${TROUBLE_TEXT[kind]}`);
   for (const report of match.watchdog.reports) lines.push(`  ${clock(report.since)} ${report.kind} ${report.name} #${report.eid}: ${report.detail}`);
   lines.push(...plan);

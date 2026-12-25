@@ -1,4 +1,4 @@
-import { Faction, UnitType } from '../constants';
+import { Faction, UnitType, UpgradeType } from '../constants';
 import { MapType } from '../map/MapData';
 import type { Scenario } from './ScenarioTypes';
 
@@ -15,6 +15,7 @@ export const TERRAN_CAMPAIGN: Scenario[] = [
     setup: {
       playerFaction: Faction.Terran,
       mapType: MapType.Arena,
+      research: [UpgradeType.StimPack],
       playerUnits: [
         ...Array.from({ length: 8 }, (_, i) => ({
           type: UnitType.Marine,

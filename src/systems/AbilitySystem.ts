@@ -4,7 +4,9 @@ import { bodyGap } from '../ecs/bodies';
 import { inTransit, stunned } from '../ecs/casting';
 import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
+import { CADUCEUS_REGEN, MAG_FIELD_DAMAGE, Trait } from '../data/upgrades';
 import { castSystem, type Plant } from './CastSystem';
+import { hasTrait } from './UnitTraits';
 import { jammed } from './SpecialistSystem';
 import { callOff, due, windUp } from './weapons';
 import { revealed } from '../ecs/components';
@@ -21,7 +23,7 @@ import {
   UnitType, Faction, SiegeMode, TILE_SIZE, SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
-  CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_RADIUS,
+  MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_RADIUS,
   PARASITIC_BOMB_DPS,
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
@@ -180,7 +182,7 @@ function processMedivacHeal(world: World, dt: number, gameTime: number): void {
   attended.clear();
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Medivac || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION | ABILITY | UNIT_TYPE | HEALTH) || hasComponents(world, eid, BUILDING)) continue;
-    energy[eid] = Math.min(MEDIVAC_ENERGY_MAX, energy[eid] + MEDIVAC_ENERGY_REGEN * dt);
+    energy[eid] = Math.min(MEDIVAC_ENERGY_MAX, energy[eid] + MEDIVAC_ENERGY_REGEN * (hasTrait(eid, Trait.Caduceus) ? CADUCEUS_REGEN : 1) * dt);
     // Out of energy: wait until there is enough for a worthwhile heal instead of flickering
     let patient = targetEntity[eid];
     if (!canHeal(world, eid, patient) || attended.has(patient) || energy[eid] <= 0.1) {
@@ -263,7 +265,6 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
   const SENTINEL_DAMAGE = 125;
   const SENTINEL_SPLASH = 1.5 * TILE_SIZE;
   const SENTINEL_SPLASH_DAMAGE = 40;
-  const SENTINEL_COOLDOWN = 29.0;             // seconds
   const SENTINEL_PROJ_SPEED = 400;            // px/s for visual
 
   locked.clear();
@@ -279,7 +280,7 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
     const my = posY[eid];
     if (blowTarget[eid] === 0) {
       // Cooldown check (atkLastTime stores gameTime of last fire)
-      if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < SENTINEL_COOLDOWN) continue;
+      if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < MINE_COOLDOWN) continue;
 
       // Find nearest enemy within range using spatial hash
       spatialHash.ensureBuilt(world);
@@ -453,7 +454,8 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
     }
 
     // Deal damage this tick
-    const dmg = DPS * dt;
+    const dps = DPS * (hasTrait(eid, Trait.MagField) ? MAG_FIELD_DAMAGE : 1);
+    const dmg = dps * dt;
     hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dmg);
 
     // Push damage event (throttled for visual clarity)
@@ -463,7 +465,7 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
       emitDamageIndicator(events, {
         x: posX[tgt],
         y: posY[tgt],
-        amount: Math.round(DPS),
+        amount: Math.round(dps),
         time: gameTime,
         color: dmgColor,
       });

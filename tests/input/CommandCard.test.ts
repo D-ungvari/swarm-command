@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, BuildState, Faction, isHatchType, Mobility, UnitType } from '../../src/constants';
+import { AddonType, BuildingType, BuildState, Faction, isHatchType, Mobility, UnitType, UpgradeType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { UNIT_DEFS } from '../../src/data/units';
 import { isAddon } from '../../src/data/mobileStructures';
@@ -15,7 +15,7 @@ import { subgroupsOf } from '../../src/input/Subgroups';
 import type { PlayerResources } from '../../src/types';
 import { spawnBuilding, spawnUnit, spawnWorker } from '../helpers';
 
-const rich = (): PlayerResources => ({ minerals: 5000, gas: 5000, supplyUsed: 0, supplyProvided: 200, upgrades: new Uint8Array(32) });
+const rich = (): PlayerResources => ({ minerals: 5000, gas: 5000, supplyUsed: 0, supplyProvided: 200, upgrades: new Uint8Array(UpgradeType.COUNT) });
 const playable = [Faction.Terran, Faction.Zerg] as const;
 const unitTypes = Object.values(UNIT_DEFS).filter((def) => def !== undefined);
 const structureTypes = Object.values(BUILDING_DEFS).filter((def) => def !== undefined && playable.includes(def.faction as typeof playable[number])).map((def) => def!);
@@ -68,6 +68,41 @@ describe('command card', () => {
       expectNoClashes(cardFor([building], owner), `${name} with add-on ${addon}`);
       if (isHatchType(type)) expectNoClashes(cardFor([building], owner, 'larva'), `${name} larvae`);
     }
+  });
+
+  it('gives Tech Lab research the keys of StarCraft II, and never one that is taken', () => {
+    const keysOf = (type: BuildingType, addons: AddonType[]): Record<string, string> => {
+      const ids = addons.map((addon) => { const eid = structure(type, Faction.Terran); addonType[eid] = addon; return eid; });
+      const card = cardFor(ids, Faction.Terran);
+      expectNoClashes(card, `${type} with ${addons.join()}`);
+      return Object.fromEntries(card.map((button) => [button.label, button.key]));
+    };
+    const { TechLab, None } = { TechLab: AddonType.TechLab, None: AddonType.None };
+    expect(keysOf(BuildingType.Barracks, [TechLab])).toMatchObject({ Stimpack: 'KeyT', 'Combat Shield': 'KeyC' });
+    expect(keysOf(BuildingType.Factory, [TechLab])).toMatchObject({ 'Infernal Pre-Igniter': 'KeyI', 'Mag-Field Accelerator': 'KeyR', 'Drilling Claws': 'KeyC' });
+    expect(keysOf(BuildingType.Starport, [TechLab])).toMatchObject({ 'Cloaking Field': 'KeyC' });
+    for (const type of [BuildingType.Barracks, BuildingType.Factory, BuildingType.Starport]) expect(keysOf(type, [TechLab, None])).toMatchObject({ 'Build Reactor': 'KeyC' });
+  });
+
+  it('locks what waits for research, says which, and opens it afterwards', () => {
+    const bank = rich();
+    const button = (type: UnitType, label: string): CardButton => {
+      const unit = spawnUnit(world, { unitTypeId: type, factionId: UNIT_DEFS[type]!.faction });
+      return commandCard({ world, owner: UNIT_DEFS[type]!.faction, page: 'main', groups: subgroupsOf(world, [unit]), resources: bank }).find((entry) => entry.label === label)!;
+    };
+    const cases = [
+      [UnitType.Marine, 'Use Stimpack', 'Stimpack', UpgradeType.StimPack], [UnitType.Ghost, 'Cloak', 'Personal Cloaking', UpgradeType.PersonalCloaking], [UnitType.Banshee, 'Cloak', 'Cloaking Field', UpgradeType.BansheeCloak],
+      [UnitType.Raven, 'Interference Matrix', 'Interference Matrix', UpgradeType.InterferenceMatrix], [UnitType.Battlecruiser, 'Yamato Cannon', 'Weapon Refit', UpgradeType.WeaponRefit],
+      [UnitType.Infestor, 'Neural Parasite', 'Neural Parasite', UpgradeType.NeuralParasite], [UnitType.Zergling, 'Burrow', 'Burrow', UpgradeType.Burrow],
+    ] as const;
+    for (const [type, label, research, upgrade] of cases) {
+      bank.upgrades[upgrade] = 0;
+      expect(button(type, label)?.locked, `${UNIT_DEFS[type]!.name}: ${label}`).toBe(`Requires ${research} research`);
+      bank.upgrades[upgrade] = 1;
+      expect(button(type, label).locked, label).toBeUndefined();
+    }
+    bank.upgrades[UpgradeType.Burrow] = 0;
+    expect(button(UnitType.Lurker, 'Burrow').locked).toBeUndefined();
   });
 
   it.each(playable)('builds every worker page of faction %i without clashes', (owner) => {

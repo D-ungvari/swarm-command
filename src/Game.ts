@@ -13,6 +13,7 @@ import {
 import { BUILDING_DEFS } from './data/buildings';
 import { generateMap, spawnRockEntities, tileToWorld, worldToTile, snapToGeyser, playerStart, type MapData, type MapType } from './map/MapData';
 import { MOBILE_FORMS } from './data/mobileStructures';
+import { BALLISTICS_RANGE } from './data/upgrades';
 import { siteAt, siteCentre } from './map/Footprint';
 import { canPlace, overlapsPlannedSite, roomForAddon } from './systems/Construction';
 import { adrift, waitingAddon } from './systems/MobileStructures';
@@ -559,6 +560,8 @@ export class Game {
     if (this.scenarioManager) {
       // Scenario mode: disable fog and spawn preset units, skip normal bases
       this.fogEnabled = false;
+      // Before the units appear, so that they have it
+      for (const type of this.scenarioManager.getScenario()?.setup.research ?? []) this.resources[this.playerFaction].upgrades[type] = 1;
       this.scenarioManager.applySetup(
         (type, fac, x, y) => this.spawner.spawnUnitAt(type, fac, x, y),
         (minerals, gas) => {
@@ -1154,7 +1157,10 @@ export class Game {
 
   private abilityRange(): RangePreview | null {
     const mode = this.getInteractionModeController().current;
-    return mode.kind === 'command-targeting' ? ABILITY_RANGES[mode.command] ?? null : null;
+    const preview = mode.kind === 'command-targeting' ? ABILITY_RANGES[mode.command] ?? null : null;
+    // Advanced Ballistics
+    return preview && mode.kind === 'command-targeting' && mode.command === 'zone' && this.resources[this.playerFaction].upgrades[UpgradeType.AdvancedBallistics] > 0
+      ? { ...preview, range: preview.range + BALLISTICS_RANGE * TILE_SIZE } : preview;
   }
 
   private abilityArea(): AreaPreview | null {

@@ -1,5 +1,6 @@
 import { type World, hasComponents } from '../ecs/world';
 import { armStructure } from './BuildSystem';
+import { upgradeStructure } from './UnitTraits';
 import {
   BUILDING, POSITION,
   buildState, buildingType,
@@ -12,7 +13,7 @@ import {
   WORKER,
   larvaCount, larvaRegenTimer, injectQueue, injectTimer,
   addonPending, addonProgress, addonType,
-  upgradingTo, upgradeProgress, upgradeTimeTotal, energy,
+  upgradingTo, upgradeProgress, upgradeTimeTotal, energy, labResearch,
 } from '../ecs/components';
 import { BuildState, BuildingType, CommandMode, UnitType, WorkerState, LARVA_MAX, LARVA_INJECT_MAX, LARVA_REGEN_TIME, INJECT_LARVA_BONUS, INJECT_LARVA_TIME, AddonType, isHatchType, ORBITAL_ENERGY_START } from '../constants';
 import type { PlayerResources } from '../types';
@@ -85,6 +86,7 @@ export function productionSystem(
         hpCurrent[eid] += targetDef.hp - hpMax[eid];
         hpMax[eid] = targetDef.hp;
         armStructure(world, eid, targetDef);
+        upgradeStructure(eid, resources[faction[eid]]?.upgrades);
       }
       if (targetType === BuildingType.OrbitalCommand) energy[eid] = ORBITAL_ENERGY_START;
       upgradingTo[eid] = 0;
@@ -219,9 +221,10 @@ export function productionSystem(
   /** Eggs all grow at once; Queens grow one after another. */
   function hatch(eid: number): void {
     const base = eid * PROD_QUEUE_MAX;
-    let queenGrowing = false;
-    if (prodUnitType[eid] !== 0 && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET) {
-      queenGrowing = prodUnitType[eid] === UnitType.Queen;
+    // Research and Queens share one queue in StarCraft II
+    let queenGrowing = labResearch[eid] > 0;
+    if (prodUnitType[eid] !== 0 && !(queenGrowing && prodUnitType[eid] === UnitType.Queen) && prodUnitType[eid] < UPGRADE_RESEARCH_OFFSET) {
+      queenGrowing ||= prodUnitType[eid] === UnitType.Queen;
       prodProgress[eid] -= dt;
       if (prodProgress[eid] <= 0) {
         const done = prodUnitType[eid];

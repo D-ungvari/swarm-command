@@ -1,6 +1,8 @@
-import { ArmorClass, SiegeMode, TILE_SIZE, UnitType } from '../constants';
+import { ArmorClass, Faction, SiegeMode, TILE_SIZE, UnitType, UpgradeType } from '../constants';
 import { damagePointOf, reachSlack } from '../data/damagePoints';
-import { atkCooldown, atkDamage, atkHitCount, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, hellbatMode, isAir, siegeMode, thorMode, unitType, zoneState } from '../ecs/components';
+import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrades';
+import { atkCooldown, atkDamage, atkHitCount, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, siegeMode, thorMode, unitType, zoneState } from '../ecs/components';
+import type { PlayerResources } from '../types';
 
 /** Units with a second weapon for flyers: what one volley does against ground (air = false) or air targets. */
 
@@ -53,12 +55,28 @@ export function weaponRange(eid: number, air: boolean): number {
   return thorAir(eid, air)?.range ?? atkRange[eid];
 }
 
-/** Weapon levels add to the bonus as well for these. Vikings, Hellbats and Banelings gain nothing extra. */
-const BONUS_GROWS: ReadonlySet<number> = new Set([UnitType.Marauder, UnitType.Ghost, UnitType.Hellion, UnitType.SiegeTank, UnitType.Lurker, UnitType.Corruptor, UnitType.Thor]);
+const NO_STEP: Step = [0, 0];
+/** What each weapon level adds to one shot of the weapon in use: to its damage, and to its bonus. */
+export function weaponStep(eid: number, air: boolean): Step {
+  const weapon = WEAPON_STEPS[unitType[eid]];
+  if (!weapon) return NO_STEP;
+  if (air && weapon.burst && thorMode[eid] !== 0) return weapon.burst;
+  return (air ? weapon.air : undefined) ?? (altForm(eid) ? weapon.alt : undefined) ?? weapon.ground;
+}
 
-/** What each weapon level adds to one shot's bonus. */
-export function bonusStep(eid: number): number {
-  return BONUS_GROWS.has(unitType[eid]) && hellbatMode[eid] === 0 ? 1 : 0;
+/** Finished levels of the upgrade that this unit's weapon follows. */
+export function weaponLevel(eid: number, resources: Record<number, PlayerResources>): number {
+  const weapon = WEAPON_STEPS[unitType[eid]];
+  return weapon ? resources[faction[eid]]?.upgrades[weapon.by] ?? 0 : 0;
+}
+
+/** Armour from upgrades. */
+export function armorBonus(eid: number, resources: Record<number, PlayerResources>): number {
+  const upgrades = resources[faction[eid]]?.upgrades;
+  if (!upgrades) return 0;
+  if (buildingType[eid] > 0 || unitType[eid] === UnitType.AutoTurret) return faction[eid] === Faction.Terran && upgrades[UpgradeType.BuildingArmor] > 0 ? NEOSTEEL.armor : 0;
+  const type = armorUpgrade(unitType[eid], faction[eid] === Faction.Zerg);
+  return type === null ? 0 : upgrades[type] ?? 0;
 }
 
 /** Sieged, Hellbat, landed Viking or a Liberator over its zone. */

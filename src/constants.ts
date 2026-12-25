@@ -242,7 +242,7 @@ export enum UpgradeType {
   ZergRanged      = 4,
   ZergCarapace    = 5,
   VehicleArmor    = 6,
-  // Unit-specific research (boolean: 0 = not researched, 1 = researched)
+  // Research with a single step (0 = not researched, 1 = researched)
   StimPack         = 7,
   CombatShield     = 8,
   ConcussiveShells = 9,
@@ -251,7 +251,34 @@ export enum UpgradeType {
   AdrenalGlands    = 12,
   GroovedSpines    = 13,
   MuscularAugments = 14,
-  COUNT            = 15,
+  // Appended in the order they came: recordings store the numbers. `isLevelled` in data/upgrades.ts tells which have levels.
+  ShipWeapons         = 15,
+  HiSecTracking       = 16,
+  BuildingArmor       = 17,
+  InfernalPreIgniter  = 18,
+  MagFieldAccelerator = 19,
+  DrillingClaws       = 20,
+  SmartServos         = 21,
+  BansheeCloak        = 22,
+  HyperflightRotors   = 23,
+  InterferenceMatrix  = 24,
+  PersonalCloaking    = 25,
+  WeaponRefit         = 26,
+  CaduceusReactor     = 27,
+  AdvancedBallistics  = 28,
+  FlyerAttacks        = 29,
+  FlyerCarapace       = 30,
+  CentrifugalHooks    = 31,
+  GlialReconstitution = 32,
+  TunnelingClaws      = 33,
+  Burrow              = 34,
+  PneumatizedCarapace = 35,
+  NeuralParasite      = 36,
+  AdaptiveTalons      = 37,
+  SeismicSpines       = 38,
+  ChitinousPlating    = 39,
+  AnabolicSynthesis   = 40,
+  COUNT               = 41,
 }
 
 // ── Morph definitions ──
@@ -329,12 +356,8 @@ export const TRANSFUSE_RANGE = 7; // tiles
 export const STIM_DURATION = 7.5;
 export const STIM_HP_COST = 10;            // Marine HP cost
 export const STIM_HP_COST_MARAUDER = 20;   // Marauder HP cost
-/** What finished research adds to a unit, in tiles per second or as a cooldown factor. */
-export const METABOLIC_BOOST_SPEED = 2.45;
-export const MUSCULAR_AUGMENTS_SPEED = 0.98;
 /** Hydralisks with Muscular Augments run at 4.13 and gain less from creep than others: 4.83. */
 export const MUSCULAR_AUGMENTS_ON_CREEP = 4.83 / 4.13;
-export const ADRENAL_COOLDOWN_MULT = 0.712;
 
 export const STIM_SPEED_MULT = 1.5;
 export const STIM_COOLDOWN_MULT = 1 / 1.5;
@@ -389,6 +412,9 @@ export const INTERFERENCE = { energy: 75, range: 9, duration: 8 } as const;
 export const ANTI_ARMOR = { energy: 75, range: 10, radius: 2.88, duration: 21, armor: 2 } as const;
 export const RAVEN_ENERGY_MAX = 200;
 export const RAVEN_ENERGY_REGEN = 0.7875;
+/** Seconds a Widow Mine reloads. */
+export const MINE_COOLDOWN = 29;
+/** Seconds a Widow Mine or Lurker needs to dig in and to come up; the others are in `BURROW_TIMES` (data/upgrades.ts). */
 export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.23, [UnitType.Lurker]: 1.79 };
 export const UNBURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 0.8, [UnitType.Lurker]: 0.45 };
 export const LURKER_SPINE_WIDTH = 0.5;

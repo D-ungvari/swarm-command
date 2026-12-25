@@ -11,7 +11,8 @@ import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simu
 import { abilitySystem } from '../../src/systems/AbilitySystem';
 import { combatSystem } from '../../src/systems/CombatSystem';
 import { commandSystem } from '../../src/systems/CommandSystem';
-import { getResearchCost, getUpgradeCost } from '../../src/systems/UpgradeSystem';
+import { transformSystem } from '../../src/systems/Transform';
+import { getUpgradeCost } from '../../src/systems/UpgradeSystem';
 import { weaponCooldown, weaponRange } from '../../src/systems/weapons';
 import type { PlayerResources } from '../../src/types';
 import { spawnUnit, strikeBy } from '../helpers';
@@ -90,7 +91,7 @@ describe('StarCraft II stats', () => {
     const price = (type: UpgradeType, level: number): number => getUpgradeCost(type, level)!.minerals;
     expect([0, 1, 2].map((level) => price(UpgradeType.InfantryWeapons, level))).toEqual([100, 150, 200]);
     expect([0, 1, 2].map((level) => price(UpgradeType.ZergCarapace, level))).toEqual([150, 200, 250]);
-    expect(getResearchCost(UpgradeType.GroovedSpines, 0)).toEqual({ minerals: 75, gas: 75, time: 50 });
+    expect(getUpgradeCost(UpgradeType.GroovedSpines, 0)).toEqual({ minerals: 75, gas: 75, time: 50 });
   });
 });
 
@@ -192,6 +193,7 @@ describe('weapons', () => {
   it('tells flesh from machines', () => {
     const viking = spawnUnit(world, { x: 100, y: 100, unitTypeId: UnitType.Viking, factionId: Faction.Terran, isAirUnit: true });
     commandSystem(world, [{ type: CommandType.SiegeToggle, units: [viking] }], null as never, map as never, 1, { [Faction.Terran]: bank(), [Faction.Zerg]: bank() }, Faction.Terran);
+    transformSystem(world, 4, {});
     expect(bonusVsTag[viking]).toBe(ArmorClass.Mechanical);
   });
 });

@@ -12,7 +12,9 @@ import {
   canTargetAir, thorMode, blindingCloudEndTime,
 } from '../ecs/components';
 import { findBestTarget } from '../ecs/queries';
-import { altForm, blowSlack, bonusStep, callOff, due, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponRange, windUp } from './weapons';
+import { altForm, armorBonus, blowSlack, callOff, due, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponLevel, weaponRange, weaponStep, windUp } from './weapons';
+import { BANELING_BUILDING_STEP } from '../data/upgrades';
+import { transforming } from './Transform';
 import { bodyGap } from '../ecs/bodies';
 import { CommandMode, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
@@ -90,39 +92,9 @@ export const MAX_DAMAGE_EVENTS = 64;
 export const DAMAGE_EVENT_LIFETIME = 0.8; // seconds
 export const damageEvents: DamageEvent[] = [];
 
-/** Units on the shared vehicle and ship upgrades. */
-const VEHICLES = new Set<number>([
-  UnitType.SiegeTank, UnitType.Hellion, UnitType.WidowMine, UnitType.Cyclone, UnitType.Thor, UnitType.Battlecruiser, UnitType.Viking,
-  UnitType.Banshee, UnitType.Liberator, UnitType.Medivac, UnitType.Raven,
-]);
-
-/** Returns the weapon upgrade bonus for an attacker based on faction and unit type. */
-function getWeaponBonus(resources: Record<number, PlayerResources>, attackerFaction: number, uType: UnitType): number {
-  const upgrades = resources[attackerFaction]?.upgrades;
-  if (!upgrades) return 0;
-  if (attackerFaction === Faction.Terran) {
-    if (VEHICLES.has(uType)) return upgrades[UpgradeType.VehicleWeapons];
-    return upgrades[UpgradeType.InfantryWeapons]; // Marine, Marauder, Ghost, Reaper, SCV
-  }
-  // Zerg
-  if (uType === UnitType.Zergling || uType === UnitType.Baneling || uType === UnitType.Ultralisk || uType === UnitType.Broodling) return upgrades[UpgradeType.ZergMelee];
-  return upgrades[UpgradeType.ZergRanged]; // Hydralisk, Roach, Drone
-}
-
-/** Returns the armor upgrade bonus for a defender based on faction and unit type. */
-function getArmorBonus(resources: Record<number, PlayerResources>, defenderFaction: number, uType?: UnitType): number {
-  const upgrades = resources[defenderFaction]?.upgrades;
-  if (!upgrades) return 0;
-  if (defenderFaction === Faction.Terran) {
-    if (uType !== undefined && VEHICLES.has(uType)) return upgrades[UpgradeType.VehicleArmor];
-    return upgrades[UpgradeType.InfantryArmor];
-  }
-  return upgrades[UpgradeType.ZergCarapace]; // all Zerg units
-}
-
 /** A plain secondary hit: damage and bonus against armour, with upgrades, credit and the damage number. */
 function strike(world: World, eid: number, victim: number, damage: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
-  const armor = baseArmor[victim] + getArmorBonus(resources, faction[victim], unitType[victim] as UnitType) - armorLost(victim, gameTime);
+  const armor = baseArmor[victim] + armorBonus(victim, resources) - armorLost(victim, gameTime);
   const dealt = Math.max(0.5, damage - armor);
   hpCurrent[victim] -= dealt;
   lastCombatTime[victim] = lastCombatTime[eid] = gameTime;
@@ -135,8 +107,9 @@ function strike(world: World, eid: number, victim: number, damage: number, gameT
 function cannotFire(eid: number, gameTime: number): boolean {
   return stowed(eid) || stunned(eid, gameTime) || atkDamage[eid] === 0
     || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking
-    // A Lurker only attacks from the ground
-    || (unitType[eid] === UnitType.Lurker && burrowed[eid] === 0)
+    || transforming(eid)
+    // A Lurker only attacks from the ground, and nobody else does
+    || (unitType[eid] === UnitType.Lurker) !== (burrowed[eid] === 1)
     || jammed(eid, gameTime) || casting(eid);
 }
 
@@ -153,7 +126,7 @@ function fireIntoZone(world: World, eid: number, dt: number, gameTime: number, r
   if (!due(eid, false, gameTime, dt)) return;
   blowTarget[eid] = 0;
   events?.emit({ type: 'sound', cue: 'attack-at', x: posX[eid], y: posY[eid], unitType: unitType[eid], form: true, toX: posX[target], toY: posY[target] });
-  strike(world, eid, target, DEFENDER_ZONE.damage + 5 * getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType), gameTime, resources, events);
+  strike(world, eid, target, DEFENDER_ZONE.damage + weaponStep(eid, false)[0] * weaponLevel(eid, resources), gameTime, resources, events);
 }
 
 /** Lurker spines and Hellion flames run the full length of their reach and hit everything on the way; the target itself has been hit already. */
@@ -170,7 +143,7 @@ function impale(world: World, eid: number, target: number, range: number, width:
     const along = dx * ux + dy * uy;
     if (along < 0 || along > length + bodyRadius[other] || Math.abs(dx * uy - dy * ux) > (width / 2) * TILE_SIZE + bodyRadius[other]) continue;
     const bonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
-    const growth = bonus > 0 ? getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType) * bonusStep(eid) : 0;
+    const growth = bonus > 0 ? weaponLevel(eid, resources) * weaponStep(eid, false)[1] : 0;
     strike(world, eid, other, atkDamage[eid] + bonus + growth + weapon, gameTime, resources, events);
   }
 }
@@ -384,20 +357,20 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
   // Compute actual damage with SC2 bonus-damage model and armor reduction
   // Multi-hit: armor applies per-hit (Reaper 4×2, Queen ground 4×2, Thor Javelin 6×4)
   const hits = volleyShots(eid, versusAir);
-  const baseDmg = unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING) ? BANELING_BUILDING_DAMAGE : volleyDamage(eid, versusAir);
+  const acid = unitType[eid] === UnitType.Baneling && hasComponents(world, tgt, BUILDING);
+  const baseDmg = acid ? BANELING_BUILDING_DAMAGE : volleyDamage(eid, versusAir);
   const thorSplashActive = unitType[eid] === UnitType.Thor && versusAir && thorMode[eid] !== 0;
   const bonus = getBonusDamage(volleyBonus(eid, versusAir), volleyBonusTags(eid, versusAir), armorClass[tgt]);
-  const weaponBonus = getWeaponBonus(resources, faction[eid], unitType[eid] as UnitType);
-  const armorBonus = getArmorBonus(resources, faction[tgt], unitType[tgt] as UnitType);
+  const level = weaponLevel(eid, resources);
+  const [step, bonusStep] = weaponStep(eid, versusAir);
   const vetBonus = veterancyEnabled ? veterancyLevel[eid] : 0; // 0-3 extra damage
   const vetArmor = veterancyEnabled ? veterancyLevel[tgt] : 0; // 0-3 extra armor
-  const totalArmor = baseArmor[tgt] + armorBonus + vetArmor - armorLost(tgt, gameTime);
+  const totalArmor = baseArmor[tgt] + armorBonus(tgt, resources) + vetArmor - armorLost(tgt, gameTime);
   // Multi-hit: split damage evenly, apply armor per hit
   const perHitDmg = baseDmg / hits;
   const perHitBonus = bonus / hits;
-  // Heavier shots gain more per weapon level: +1 below 15 damage, +2 below 25, +3 below 40
-  const perHitWeapon = weaponBonus * (perHitDmg < 15 ? 1 : perHitDmg < 25 ? 2 : perHitDmg < 40 ? 3 : 4);
-  const perHitGrowth = bonus > 0 ? weaponBonus * bonusStep(eid) : 0;
+  const perHitWeapon = level * (acid ? BANELING_BUILDING_STEP : step);
+  const perHitGrowth = bonus > 0 ? level * bonusStep : 0;
   const perHitVet = vetBonus / hits;
   let rawDmg = 0;
   for (let h = 0; h < hits; h++) {
@@ -430,20 +403,20 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
     }
   }
 
-  // Mutalisk glaive bounce — hits 2 additional targets at reduced damage (9→3→1)
+  // Mutalisk glaive bounce: two more targets, each for a third of the hit before, upgrades included
   if (unitType[eid] === UnitType.Mutalisk) {
     const bounceRange = 1.5 * TILE_SIZE; // 1.5 tiles
     const bounceRangeSq = bounceRange * bounceRange;
     let lastX = posX[tgt];
     let lastY = posY[tgt];
-    let lastDmg = rawDmg;
+    let thrown = perHitDmg + perHitWeapon;
     const bounced = new Set([eid, tgt]);
 
     spatialHash.ensureBuilt(world);
     const myFac = faction[eid];
 
     for (let bounce = 0; bounce < 2; bounce++) {
-      const bounceDmg = Math.max(1, Math.round(lastDmg / 3));
+      thrown /= 3;
       // Find nearest enemy NOT already bounced to
       let nearestEid = 0;
       let nearestDist = Infinity;
@@ -472,11 +445,11 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
         time: gameTime,
       });
 
+      const bounceDmg = Math.max(0.5, thrown - baseArmor[nearestEid] - armorBonus(nearestEid, resources) + armorLost(nearestEid, gameTime));
       hpCurrent[nearestEid] -= bounceDmg;
       bounced.add(nearestEid);
       lastX = posX[nearestEid];
       lastY = posY[nearestEid];
-      lastDmg = bounceDmg;
       lastCombatTime[nearestEid] = gameTime;
 
       // Floating damage indicator for bounce hit
@@ -547,9 +520,9 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
       const distSq = reached * reached;
       if (distSq <= splashRangeSq) {
         const sBonus = getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
-        const sArmorBonus = getArmorBonus(resources, faction[other], unitType[other] as UnitType);
-        const base = unitType[eid] === UnitType.Baneling && hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE : atkDamage[eid] + sBonus;
-        const fullDmg = Math.max(0.5, (base + (sBonus > 0 ? weaponBonus * bonusStep(eid) : 0) + perHitWeapon) - (baseArmor[other] + sArmorBonus));
+        const corrodes = unitType[eid] === UnitType.Baneling && hasComponents(world, other, BUILDING);
+        const base = corrodes ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP : atkDamage[eid] + sBonus + level * (step + (sBonus > 0 ? bonusStep : 0));
+        const fullDmg = Math.max(0.5, base - (baseArmor[other] + armorBonus(other, resources)));
         // SC2 splash zones: inner 100%, middle 50%, outer 25%
         // Banelings hit evenly; an ultralisk's cleave is a third
         const splashMult = unitType[eid] === UnitType.Baneling ? 1 : unitType[eid] === UnitType.Ultralisk ? 0.33 : distSq <= innerSq ? 1.0 : distSq <= middleSq ? 0.5 : 0.25;
@@ -592,8 +565,8 @@ function land(world: World, eid: number, tgt: number, range: number, gameTime: n
       const dSq = sdx * sdx + sdy * sdy;
       if (dSq <= thorSplashRangeSq) {
         const sBonus = getBonusDamage(volleyBonus(eid, true), volleyBonusTags(eid, true), armorClass[other]);
-        const sArmor = baseArmor[other] + getArmorBonus(resources, faction[other], unitType[other] as UnitType) - armorLost(other, gameTime);
-        const sDmg = hits * Math.max(0.5, perHitDmg + sBonus / hits + perHitWeapon + (sBonus > 0 ? weaponBonus : 0) - sArmor);
+        const sArmor = baseArmor[other] + armorBonus(other, resources) - armorLost(other, gameTime);
+        const sDmg = hits * Math.max(0.5, perHitDmg + sBonus / hits + perHitWeapon + (sBonus > 0 ? level * bonusStep : 0) - sArmor);
         hpCurrent[other] -= sDmg;
         lastCombatTime[other] = gameTime;
 
@@ -662,14 +635,14 @@ function burstDyingBanelings(world: World, gameTime: number, resources: Record<n
       || !hasComponents(world, eid, POSITION | HEALTH)) continue;
     burst.add(eid);
     const reach = atkSplash[eid] * TILE_SIZE;
-    const weapon = getWeaponBonus(resources, faction[eid], UnitType.Baneling) * 2;
+    const level = weaponLevel(eid, resources);
     for (let other = 1; other < world.nextEid; other++) {
       if (faction[other] === faction[eid] || faction[other] === Faction.None || hpCurrent[other] <= 0 || isAir[other] === 1
         || !hasComponents(world, other, POSITION | HEALTH)) continue;
       if (Math.hypot(posX[other] - posX[eid], posY[other] - posY[eid]) - bodyRadius[other] > reach) continue;
-      const base = hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]);
-      const armor = baseArmor[other] + getArmorBonus(resources, faction[other], unitType[other] as UnitType);
-      hpCurrent[other] -= Math.max(0.5, base + weapon - armor);
+      const base = hasComponents(world, other, BUILDING) ? BANELING_BUILDING_DAMAGE + level * BANELING_BUILDING_STEP
+        : atkDamage[eid] + getBonusDamage(bonusDmg[eid], bonusVsTag[eid], armorClass[other]) + level * weaponStep(eid, false)[0];
+      hpCurrent[other] -= Math.max(0.5, base - baseArmor[other] - armorBonus(other, resources));
       lastCombatTime[other] = gameTime;
       if (hpCurrent[other] <= 0) { killCount[eid]++; }
       events?.emit({ type: 'damage-indicator', damage: { x: posX[other], y: posY[other], amount: base, time: gameTime, color: 0xff4444 } });

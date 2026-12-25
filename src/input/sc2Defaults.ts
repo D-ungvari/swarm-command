@@ -27,5 +27,9 @@ export const OTHER_BASES: Readonly<Record<string, readonly [lefty: string, class
   'buildcreeptumorpropagate/creeptumorburrowed': ['I', ''], 'burrowup': ['U', 'U'], 'lurkerburrowup': ['U', 'U'], 'fungalgrowth/infestor': ['L', ''],
   'lift': ['F', ''], 'land': ['F', ''], 'spinecrawleruproot/spinecrawler': ['U', 'U'], 'spinecrawlerroot/spinecrawleruprooted': ['U', 'U'],
   'sporecrawleruproot/sporecrawler': ['U', 'U'], 'sporecrawlerroot/sporecrawleruprooted': ['U', 'U'],
-  'neuralparasite/infestor': ['N', ''], 'faceembrace/viper': ['U', ''], 'viperconsume/viper': ['I', ''],
+  'neuralparasite/infestor': ['N', ''],
+  'terranvehicleweaponslevel1/armory': ['A', 'W'], 'researchbansheecloak/starporttechlab': ['L', ''], 'researchpersonalcloaking/ghostacademy': ['L', ''],
+  'researchneuralparasite/infestationpit': ['N', ''], 'researchdrillclaws/factorytechlab': ['P', 'P'], 'researchbattlecruiserspecializations/fusioncore': ['', 'Y'],
+  'researchmedivacenergyupgrade/fusioncore': ['', 'D'], 'overlordspeed/hatchery': ['C', ''],
+  'faceembrace/viper': ['U', ''], 'viperconsume/viper': ['I', ''],
 };

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ArmorClass, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../../src/constants';
+import { ArmorClass, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { isLevelled } from '../../src/data/upgrades';
 import {
   abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, bodyRadius, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
   jumpCooldownEnd, loadedInto, neuralStunEndTime, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
@@ -29,7 +30,8 @@ let world: World;
 let time: number;
 let events: SimulationEvent[];
 let map: MapData;
-const player = (): PlayerResources => ({ minerals: 1000, gas: 1000, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(32) });
+/** Everything but the levels of weapons and armour is researched. */
+const player = (): PlayerResources => ({ minerals: 1000, gas: 1000, supplyUsed: 0, supplyProvided: 100, upgrades: Uint8Array.from({ length: UpgradeType.COUNT }, (_, type) => (isLevelled(type) ? 0 : 1)) });
 let resources: Record<number, PlayerResources>;
 
 beforeEach(() => {

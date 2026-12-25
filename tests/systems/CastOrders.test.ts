@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, TILE_SIZE, UnitType } from '../../src/constants';
+import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { abilityReadyAt, atkLastTime, bileLandTime, cargoCapacity, commandMode, energy, hpCurrent, injectQueue, injectTimer, kd8LandTime, loadedInto, lockOnEndTime, posX, posY, resetComponents, snipeEnd } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
@@ -26,6 +26,7 @@ describe('casts on something out of reach', () => {
   };
   const player = (): PlayerResources => ({ minerals: 1000, gas: 1000, supplyUsed: 0, supplyProvided: 100, upgrades: new Uint8Array(32) });
   const resources = { [Faction.Terran]: player(), [Faction.Zerg]: player() };
+  resources[Faction.Terran].upgrades[UpgradeType.WeaponRefit] = 1;
 
   beforeEach(() => {
     world = createWorld();

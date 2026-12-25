@@ -28,6 +28,7 @@ import {
   hpCurrent,
   armorClass,
   baseArmor,
+  unitType,
 } from '../../src/ecs/components';
 import type { World } from '../../src/ecs/world';
 import type { PlayerResources } from '../../src/types';
@@ -270,11 +271,12 @@ describe('upgrade combat bonus', () => {
     expect(hpCurrent[target]).toBeCloseTo(startHp - 8, 4);
   });
 
-  it('InfantryArmor level 2 on defender: Marine deals 4 damage = max(1, 6*1.0 - 2)', () => {
+  it('Ground Carapace level 2 on a Zergling: Marine deals 4 damage = max(1, 6*1.0 - 2)', () => {
     const attacker = spawnMarine(Faction.Terran, 100);
     const target   = spawnMarine(Faction.Zerg,   100);
     const startHp  = hpCurrent[target];
 
+    unitType[target] = UnitType.Zergling;
     resources[Faction.Zerg].upgrades[UpgradeType.ZergCarapace] = 2;
 
     const map = createTestMap();

@@ -14,6 +14,9 @@ export interface HudState {
   gasIncome: number;
 }
 
+const WEAPONS = [UpgradeType.InfantryWeapons, UpgradeType.VehicleWeapons, UpgradeType.ShipWeapons, UpgradeType.ZergMelee, UpgradeType.ZergRanged, UpgradeType.FlyerAttacks];
+const ARMOR = [UpgradeType.InfantryArmor, UpgradeType.VehicleArmor, UpgradeType.ZergCarapace, UpgradeType.FlyerCarapace];
+
 /** Resources in the top right, match clock and macro readouts in the top left. */
 export class HudRenderer {
   private readonly values: Record<'minerals' | 'gas' | 'supply', HTMLElement>;
@@ -65,8 +68,9 @@ export class HudRenderer {
     const parts = [`<b>${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}</b>`, `APM <i>${state.apm}</i>`, `Workers <i>${state.workers}</i>`];
     if (state.speed !== 1) parts.push(`Speed <i>${state.speed}x</i>`);
     const { upgrades } = state;
-    const levels = upgrades[UpgradeType.InfantryWeapons] + upgrades[UpgradeType.ZergMelee] + upgrades[UpgradeType.ZergRanged];
-    const armor = upgrades[UpgradeType.InfantryArmor] + upgrades[UpgradeType.ZergCarapace];
+    const sum = (types: readonly UpgradeType[]): number => types.reduce((total, type) => total + upgrades[type], 0);
+    const levels = sum(WEAPONS);
+    const armor = sum(ARMOR);
     if (levels + armor > 0) parts.push(`Upgrades <i>${levels} / ${armor}</i>`);
     const html = parts.map((part) => `<span>${part}</span>`).join('');
     if (html !== this.lastMatch) { this.lastMatch = html; this.match.innerHTML = html; }

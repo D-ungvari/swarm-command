@@ -134,7 +134,7 @@ export const deathTime = new Float32Array(MAX_ENTITIES);
 export const energy = new Float32Array(MAX_ENTITIES);
 /** 1 = cloaked, 0 = visible */
 export const cloaked = new Uint8Array(MAX_ENTITIES);
-/** 1 = burrowed (Lurker, WidowMine), 0 = unburrowed. Separate from cloak. */
+/** 1 = burrowed, 0 = above ground. Separate from cloak. */
 export const burrowed = new Uint8Array(MAX_ENTITIES);
 
 // ── Detection ──
@@ -373,6 +373,10 @@ export const zoneState = new Uint8Array(MAX_ENTITIES);
 export const zoneUntil = new Float32Array(MAX_ENTITIES);
 export const zoneX = new Float32Array(MAX_ENTITIES);
 export const zoneY = new Float32Array(MAX_ENTITIES);
+/** Finished upgrades that the rules ask about on the unit itself: `Trait` bits from data/upgrades.ts. */
+export const traits = new Uint16Array(MAX_ENTITIES);
+/** Game time at which a Hellion, Viking or Thor has changed its shape, or 0. */
+export const transformUntil = new Float32Array(MAX_ENTITIES);
 /** Raven effects: cannot attack or cast; loses armour. */
 export const jammedUntil = new Float32Array(MAX_ENTITIES);
 export const armorShredEnd = new Float32Array(MAX_ENTITIES);
@@ -380,6 +384,10 @@ export const armorShredEnd = new Float32Array(MAX_ENTITIES);
 export const labResearch = new Uint8Array(MAX_ENTITIES);
 export const labProgress = new Float32Array(MAX_ENTITIES);
 export const labTimeTotal = new Float32Array(MAX_ENTITIES);
+/** Research that waits behind the one under way, in the structure or its Tech Lab: upgrade type + 1. */
+export const RESEARCH_WAITING_MAX = 4;
+export const researchWaiting = new Uint8Array(MAX_ENTITIES * RESEARCH_WAITING_MAX);
+export const researchWaitingLen = new Uint8Array(MAX_ENTITIES);
 export const expiresAt = new Float32Array(MAX_ENTITIES);
 /** Speed cap (px/s) for the current mining leg; 0 = no cap. */
 export const gatherLegSpeed = new Float32Array(MAX_ENTITIES);
@@ -585,6 +593,9 @@ export function resetComponents(eid: number): void {
   supplyProvided[eid] = 0;
   expiresAt[eid] = 0;
   labResearch[eid] = 0; labProgress[eid] = 0; labTimeTotal[eid] = 0;
+  researchWaitingLen[eid] = 0;
+  traits[eid] = 0;
+  transformUntil[eid] = 0;
   digState[eid] = 0;
   digUntil[eid] = 0;
   zoneState[eid] = 0;

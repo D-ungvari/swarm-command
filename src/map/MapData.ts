@@ -163,15 +163,14 @@ export function getElevationAtWorld(map: MapData, x: number, y: number): number 
   return getElevation(map, col, row);
 }
 
-/** Where resources stand: every mineral tile, and the middle tile of every geyser. */
+/** Where resources stand: the right tile of every 2x1 mineral field, whose left edge is the field's middle, and the middle tile of every geyser. */
 export function getResourceTiles(map: MapData): Array<{ col: number; row: number; type: TileType }> {
   const result: Array<{ col: number; row: number; type: TileType }> = [];
   for (let r = 0; r < map.rows; r++) {
     for (let c = 0; c < map.cols; c++) {
       const t = map.tiles[r * map.cols + c] as TileType;
-      if (t === TileType.Minerals || isGeyserMiddle(map, c, r)) {
-        result.push({ col: c, row: r, type: t });
-      }
+      if (isGeyserMiddle(map, c, r)) result.push({ col: c, row: r, type: t });
+      else if (t === TileType.Minerals && map.tiles[r * map.cols + c + 1] === TileType.Minerals) result.push({ col: ++c, row: r, type: t });
     }
   }
   return result;

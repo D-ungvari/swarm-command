@@ -19,7 +19,7 @@ import {
   labResearch,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
-import { canPlace, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
+import { siteProblem, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
 import { cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -831,7 +831,8 @@ function executeBuildPlacement(
 
   let tile = worldToTile(cmd.wx!, cmd.wy!);
   if (type === BuildingType.Refinery || type === BuildingType.Extractor) tile = snapToGeyser(map, tile.col, tile.row, 3) ?? tile;
-  if (!canPlace(map, playerFaction, type, tile.col, tile.row)) return effectRejected('invalid-location');
+  const problem = siteProblem(map, playerFaction, type, tile.col, tile.row);
+  if (problem) return effectRejected(problem);
   if (cmd.shiftHeld && overlapsPlannedSite(world, playerFaction, type, tile.col, tile.row)) return effectRejected('invalid-location');
   // A Drone becomes what it builds, so nothing can wait behind that
   if (cmd.shiftHeld && playerFaction === Faction.Zerg && commandMode[builder] === CommandMode.Build) return effectRejected('invalid-state');
@@ -1016,7 +1017,8 @@ function executeSettle(world: World, cmd: GameCommand, map: MapData): CommandEff
     if (score < bestScore) { best = eid; bestScore = score; }
   }
   if (best === 0) return effectRejected('invalid-state');
-  if (!canPlace(map, faction[best] as Faction, buildingType[best], tile.col, tile.row)) return effectRejected('invalid-location');
+  const problem = siteProblem(map, faction[best] as Faction, buildingType[best], tile.col, tile.row);
+  if (problem) return effectRejected(problem);
   const at = siteCentre(buildingType[best], tile.col, tile.row);
   const queued = issueSemanticOrder(world, best, 'Settle', at.x, at.y, cmd.shiftHeld ?? false);
   if (!queued.accepted) return effectRejected('queue-full');

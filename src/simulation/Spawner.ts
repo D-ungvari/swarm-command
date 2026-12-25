@@ -131,6 +131,7 @@ export class Spawner {
       posY[eid] = wp.y;
 
       if (t.type === TileType.Minerals) {
+        posX[eid] = t.col * TILE_SIZE;
         resourceType[eid] = ResourceType.Mineral;
         // SC2: 4 rich (1800) + 4 normal (1500) per base, repeating
         const amount = (mineralIdx % 8) < 4 ? MINERAL_PER_PATCH_RICH : MINERAL_PER_PATCH;
@@ -138,8 +139,8 @@ export class Spawner {
         resourceRemaining[eid] = amount;
         hpCurrent[eid] = amount;
         hpMax[eid] = amount;
-        renderWidth[eid] = TILE_SIZE - 6;
-        renderHeight[eid] = TILE_SIZE - 10;
+        renderWidth[eid] = TILE_SIZE * 2 - 6;
+        renderHeight[eid] = TILE_SIZE - 6;
         renderTint[eid] = MINERAL_COLOR;
       } else {
         resourceType[eid] = ResourceType.Gas;

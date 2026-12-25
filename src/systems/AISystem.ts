@@ -49,6 +49,7 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { rng } from '../utils/SeededRng';
 import { fightingWorth, forceNear, fullPrice } from './ArmyWorth';
 import { windingUp } from './weapons';
+import { keepWall, waitingBuilder, wallSite } from './AiWall';
 import { sightOf } from './FogSystem';
 import { choosePlan, planId, planName, type BuildOrderStep, type CompositionTarget, type Plan, type Share } from '../data/aiPlans';
 
@@ -529,11 +530,12 @@ function assignIdleWorkers(world: World, res: PlayerResources, map: MapData): vo
   const landing = bases.length === 0 ? landingSite(world) : null;
   const shelter = bases.length > 0 || hasQuietHall(world);
   const crews = new Map<number, number[]>();
+  const ahead = waitingBuilder(world, brain.cachedGameTime);
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, WORKER | POSITION)) continue;
     if (faction[eid] !== brain.currentAIFaction) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (brain.ordered.has(eid) || brain.militia.has(eid) || (!freed.has(eid) && (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build))) continue;
+    if (brain.ordered.has(eid) || brain.militia.has(eid) || eid === ahead || (!freed.has(eid) && (workerState[eid] !== WorkerState.Idle || commandMode[eid] === CommandMode.Build))) continue;
 
     // Gas first if a Refinery needs workers
     const refinery = isMule(eid) ? 0 : unsaturatedRefineries.find((b) => (gasWorkerCounts.get(b) || 0) < brain.gasCrew && mayGoTo(eid, b)) ?? 0;
@@ -718,7 +720,7 @@ function aiBuildBuilding(
     placeRow = spot.row;
   } else {
     // A Bunker guards one base and is of no use at another
-    const spot = (bType === BuildingType.Bunker ? findOpenSite : findSiteAtBases)(world, map, bType, col, row);
+    const spot = wallSite(world, map, brain.currentAIFaction, bType, brain.cachedGameTime, brain.sites) ?? (bType === BuildingType.Bunker ? findOpenSite : findSiteAtBases)(world, map, bType, col, row);
     if (!spot) return false;
     placeCol = spot.col;
     placeRow = spot.row;
@@ -736,6 +738,8 @@ function aiBuildBuilding(
 
 /** Closest worker free to build something, or 0. */
 function findAIBuilder(world: World, x: number, y: number): number {
+  const ahead = waitingBuilder(world, brain.cachedGameTime);
+  if (ahead > 0 && brain.currentAIFaction === Faction.Terran) return ahead;
   let best = 0;
   let bestDist = Infinity;
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -2268,6 +2272,7 @@ export function aiSystem(
     const res = resources[brain.currentAIFaction];
     if (res) for (const site of brain.sites) reserve(res, BUILDING_DEFS[site.type]!.costMinerals, BUILDING_DEFS[site.type]!.costGas);
     think(world, dt, gameTime, map, resources);
+    keepWall(world, map, brain.currentAIFaction, gameTime, res?.minerals ?? 0);
     releaseMoney(res);
   }
 }

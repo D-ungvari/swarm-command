@@ -15,19 +15,25 @@ const BENCH_DIM = tint(S.lightBlue, 0x1c6f9c, { glow: 0.7 });
 const HUB_BLUE = tint(S.lightBlue, 0x4fc4ff, { glow: 1.3 });
 
 const HEAD_X = -0.36;
-const POD: readonly [number, number, number] = [0.43, 0.56, 0.5];
-const DRUM: Vec3 = [0.05, 0.94, -0.5];
-const RADAR: Vec3 = [-0.46, 0.92, -0.49];
-const DISC: Vec3 = [-0.86, 0.66, -0.24];
+/** How far the face of the building, with the cab and the boring tool, stands before the middle of the hull's front slope. */
+const FACE = 0.27;
+/** Middle and depth of the hull. */
+const MID_Z = -0.015;
+const DEEP = 1.7;
+const POD: readonly [number, number, number] = [0.43, 0.56, 0.5 + FACE];
+const DRUM: Vec3 = [0.05, 0.94, -0.62];
+const RADAR: Vec3 = [-0.46, 0.92, -0.62];
+const DISC: Vec3 = [-0.86, 0.66, -0.46];
 /** The saddle's middle line, and the pit under its two roof doors. */
-const SADDLE_Z = 0.05;
-const STRAP = 0.2;
-const PIT = { half: 0.43, floor: 0.83, table: 0.965 };
+const SADDLE_Z = 0.04;
+const STRAP = 0.31;
+const PIT = { half: 0.43, deep: 0.52, floor: 0.83, table: 0.965 };
 const LAMPS = 9;
 /** Middle of the hull's side slope and the way it faces. */
 const SLOPE: Vec3 = [0.7, 0.79, SADDLE_Z];
 const SLOPE_DIR: Vec3 = [0.32, 0.29, 0];
-const FEET = [[1.1, 0.62], [-1.1, 0.62], [1.1, -0.62], [-1.1, -0.62]] as const;
+const FOOT = 1.09;
+const FEET = [[FOOT, FOOT], [-FOOT, FOOT], [FOOT, -FOOT], [-FOOT, -FOOT]] as const;
 /** Right welding arm at work: shoulder, elbow and tip. The left one mirrors it. */
 const SHOULDER: Vec3 = [0.36, 0.93, 0.07];
 const ELBOW: Vec3 = [0.29, 1.27, 0.06];
@@ -42,7 +48,7 @@ export function engineeringBay(): Model {
   const b = new ModelBuilder();
   b.part('body').part('hubs', [0, 0.2, 0]).part('hull').part('lit', [0, 0.55, 0], 'hull')
     .part('drum', DRUM, 'hull').part('heat', DRUM, 'hull').part('radar', RADAR, 'hull')
-    .part('disc', DISC, 'hull').part('tool', POD, 'hull').part('bit', POD, 'tool').part('lens', [POD[0], POD[1], 0.85], 'bit')
+    .part('disc', DISC, 'hull').part('tool', POD, 'hull').part('bit', POD, 'tool').part('lens', [POD[0], POD[1], 0.85 + FACE], 'bit')
     .part('runner', [0, 1.06, SADDLE_Z + STRAP], 'hull').part('bench', [0, PIT.table, SADDLE_Z], 'hull').part('job', [0, 1.01, SADDLE_Z], 'bench');
   for (const i of [0, 1]) {
     const x = i ? -1 : 1;
@@ -55,10 +61,10 @@ export function engineeringBay(): Model {
   const r = ground.on('hull');
 
   undercarriage(ground);
-  leg(ground.on('leg0').sub([1.1, 0, 0.62], [0, 1.0, 0]));
-  leg(ground.on('leg1').flip().sub([1.1, 0, 0.62], [0, 1.0, 0]));
-  leg(ground.on('leg2').sub([1.1, 0, -0.62], [0, Math.PI - 1.0, 0]));
-  leg(ground.on('leg3').flip().sub([1.1, 0, -0.62], [0, Math.PI - 1.0, 0]));
+  leg(ground.on('leg0').sub([FOOT, 0, FOOT], [0, Math.PI / 4, 0]));
+  leg(ground.on('leg1').flip().sub([FOOT, 0, FOOT], [0, Math.PI / 4, 0]));
+  leg(ground.on('leg2').sub([FOOT, 0, -FOOT], [0, (Math.PI * 3) / 4, 0]));
+  leg(ground.on('leg3').flip().sub([FOOT, 0, -FOOT], [0, (Math.PI * 3) / 4, 0]));
   hull(r);
   cab(r);
   saddle(r);
@@ -70,7 +76,7 @@ export function engineeringBay(): Model {
 
   return b.build({
     height: 1.4, radius: 1.5,
-    exhausts: [{ part: 'hull', at: [0.46, 1.0, -0.7] }, { part: 'hull', at: [0.64, 1.0, -0.7] }],
+    exhausts: [{ part: 'hull', at: [0.5, 1.0, -0.86] }, { part: 'hull', at: [0.68, 1.0, -0.86] }],
     welds: [{ part: 'spark0', at: TIP }, { part: 'spark1', at: [-TIP[0], TIP[1], TIP[2]] }],
   }, animate);
 }
@@ -144,8 +150,8 @@ function collapse(p: Poses, death: number, t: number): void {
   for (let i = 0; i < 4; i++) {
     // Hips follow the hull down, so the pads tip up on their outer edge
     const splay = drop * (FEET[i][0] > 0 ? 0.42 : 0.3);
-    p[LEGS[i]].rx = -splay * 0.54 * Math.sign(FEET[i][1]);
-    p[LEGS[i]].rz = splay * 0.84 * Math.sign(FEET[i][0]);
+    p[LEGS[i]].rx = -splay * 0.7 * Math.sign(FEET[i][1]);
+    p[LEGS[i]].rz = splay * 0.7 * Math.sign(FEET[i][0]);
   }
   const tear = smooth((death - 0.28) / 0.45);
   p.drum.x = 0.16 * tear;
@@ -159,9 +165,11 @@ function collapse(p: Poses, death: number, t: number): void {
 }
 
 /** Dark belly pan with a boarding dock, so the hull never seems to hang in the air. */
-function undercarriage(r: Frame): void {
-  r.add(loft([[0, 1.0, 0.86, 0.16, 0, -0.06], [0.1, 1.06, 0.92, 0.16, 0, -0.06], [0.3, 1.4, 1.12, 0.2, 0, -0.06]]), S.gunmetal);
+function undercarriage(ground: Frame): void {
+  let r = ground;
+  r.add(loft([[0, 1.0, 1.1, 0.16, 0, MID_Z], [0.1, 1.06, 1.16, 0.16, 0, MID_Z], [0.3, 1.4, 1.46, 0.16, 0, MID_Z]]), S.gunmetal);
   // Boarding dock under the cab
+  r = ground.sub([0, 0, FACE]);
   r.add(loft([[0, 0.74, 0.44, 0.08, HEAD_X, 0.69], [0.1, 0.74, 0.44, 0.08, HEAD_X, 0.69], [0.125, 0.69, 0.39, 0.07, HEAD_X, 0.69]]), S.gunmetal);
   r.add(chip(0.36, 0.012, 0.13), T.mid, [HEAD_X, 0.13, 0.77]);
   hazard(r, [HEAD_X, 0.132, 0.845], 0.46, 0.04);
@@ -212,40 +220,40 @@ function leg(f: Frame): void {
 
 /** Body shell: worn lower armour, then sloping roof plates in team colour with real seams between them. */
 function hull(r: Frame): void {
-  const o = -0.06;
-  r.add(loft([[0.26, 1.36, 1.08, 0.2, 0, o], [0.36, 1.62, 1.28, 0.24, 0, o], [0.6, 1.6, 1.26, 0.24, 0, o], [0.63, 1.54, 1.2, 0.22, 0, o]]), PALE_WORN);
-  r.add(loft([[0.42, 1.65, 1.31, 0.24, 0, o], [0.44, 1.67, 1.33, 0.24, 0, o], [0.48, 1.67, 1.33, 0.24, 0, o], [0.5, 1.65, 1.31, 0.24, 0, o]]), S.gunmetal);
-  r.add(loft([[0.62, 1.5, 1.18, 0.23, 0, o], [0.82, 1.18, 0.88, 0.17, 0, o]]), S.frame);
+  const o = MID_Z;
+  r.add(loft([[0.26, 1.36, DEEP - 0.25, 0.14, 0, o], [0.36, 1.62, DEEP - 0.05, 0.18, 0, o], [0.6, 1.6, DEEP - 0.07, 0.18, 0, o], [0.63, 1.54, DEEP - 0.13, 0.17, 0, o]]), PALE_WORN);
+  r.add(loft([[0.42, 1.65, DEEP - 0.02, 0.18, 0, o], [0.44, 1.67, DEEP, 0.18, 0, o], [0.48, 1.67, DEEP, 0.18, 0, o], [0.5, 1.65, DEEP - 0.02, 0.18, 0, o]]), S.gunmetal);
+  r.add(loft([[0.62, 1.5, DEEP - 0.15, 0.23, 0, o], [0.82, 1.18, DEEP - 0.45, 0.17, 0, o]]), S.armorDark);
   // Rim round the workshop pit
-  r.add(block(1.0, 0.18, 0.2, { bevel: 0.02, taper: [0.94, 0.6], shear: [0, -0.03] }), S.frame, [0, 0.87, 0.3]);
-  r.add(block(1.0, 0.16, 0.34, { bevel: 0.02, taper: [0.94, 0.9] }), S.frame, [0, 0.87, -0.31]);
-  for (const x of [-0.49, 0.49]) r.add(block(0.12, 0.17, 0.4, { bevel: 0.02 }), S.frame, [x, 0.87, SADDLE_Z]);
+  r.add(block(1.0, 0.18, 0.3, { bevel: 0.02, taper: [0.94, 0.34], shear: [0, -0.05] }), S.armor, [0, 0.87, 0.42]);
+  r.add(block(1.0, 0.16, 0.38, { bevel: 0.02, taper: [0.94, 0.9] }), S.frame, [0, 0.87, -0.42]);
+  for (const x of [-0.49, 0.49]) r.add(block(0.12, 0.17, PIT.deep + 0.1, { bevel: 0.02 }), S.frame, [x, 0.87, SADDLE_Z]);
   // Overlapping roof plates on the slopes, one per facet
   const mid = 0.785;
-  const front = r.sub([0, mid, 0.41], along([0, 0.24, 0.31]));
-  const rear = r.sub([0, mid, -0.53], along([0, 0.24, -0.31]));
+  const front = r.sub([0, mid, o + DEEP / 2 - 0.195], along([0, 0.24, 0.31]));
+  const rear = r.sub([0, mid, o - DEEP / 2 + 0.195], along([0, 0.24, -0.31]));
   for (const [f, spans] of [[front, [[0.065, 0, 0.28, 0.37], [0.43, -0.085, 0.4, 0.2]]], [rear, [[-0.36, 0, 0.42, 0.37], [0.2, 0, 0.62, 0.37]]]] as const) {
     for (const [x, z, w, d] of spans) roofTile(f, x, z, w, d);
   }
   for (const f of [r, r.flip()]) {
     // Corner facets
     for (const z of f === r ? [1, -1] : [-1]) { // the cab stands where the fourth would be
-      const c = f.sub([0.56, mid, o + z * 0.42], along([0.24, 0.31, z * 0.24]));
+      const c = f.sub([0.56, mid, o + z * (DEEP / 2 - 0.245)], along([0.24, 0.31, z * 0.24]));
       c.add(slab(0.27, 0.035, 0.34, 0.05, 0.012), S.armor, [0, 0.012, 0]);
       c.add(slab(0.15, 0.016, 0.16, 0.025, 0.005), S.armorDark, [0, 0.034, 0.03]);
       for (const x of [-0.1, 0.1]) c.add(rod(0.012, 0.016, 6), T.pale, [x, 0.034, -0.12]);
     }
     // Side facets fore and aft of the saddle
     const s = f.sub([0.62, mid, 0], along([0.31, 0.27, 0]));
-    s.add(slab(0.17, 0.035, 0.38, 0.025, 0.012), S.armor, [0.29, 0.012, 0]);
+    s.add(slab(0.17, 0.035, 0.38, 0.025, 0.012), S.armor, [0.46, 0.012, 0]);
   }
   // Plain collar where the cab runs into the roof
-  r.add(slab(0.44, 0.04, 0.1, 0.025, 0.012), S.armorDark, [HEAD_X, 0.9, 0.335], [0.5, 0, 0]);
+  r.add(slab(0.44, 0.04, 0.1, 0.025, 0.012), S.armorDark, [HEAD_X, 0.9, 0.335 + FACE], [0.5, 0, 0]);
   // Roof deck around the drums
-  r.add(slab(0.3, 0.04, 0.34, 0.05, 0.012), S.armor, [-0.36, 0.955, -0.26]);
-  r.add(slab(0.24, 0.04, 0.34, 0.05, 0.012), S.armor, [0.4, 0.955, -0.26]);
+  r.add(slab(0.3, 0.04, 0.34, 0.05, 0.012), S.armor, [-0.36, 0.955, -0.4]);
+  r.add(slab(0.24, 0.04, 0.34, 0.05, 0.012), S.armor, [0.4, 0.955, -0.4]);
   // Lower wall panels between the legs
-  const wall = r.sub([0.43, 0.5, 0.585], [Math.PI / 2, 0, 0]);
+  const wall = r.sub([0.43, 0.5, o + DEEP / 2 - 0.02], [Math.PI / 2, 0, 0]);
   louvre(wall, [0.27, 0, 0.06], 0.14, 0.12, 4);
 }
 
@@ -258,7 +266,7 @@ function roofTile(f: Frame, x: number, z: number, w: number, d: number): void {
 
 /** Cab at the front: broad pale face with a slanted visor and two green lamps over a shuttered door. */
 function cab(r: Frame): void {
-  const f = r.sub([HEAD_X, 0, 0]);
+  const f = r.sub([HEAD_X, 0, FACE]);
   // Side profile, [z, y]
   const side: [number, number][] = [[0.2, 0.18], [0.74, 0.18], [0.83, 0.26], [0.83, 0.5], [0.8, 0.56], [0.62, 0.79], [0.54, 0.82], [0.2, 0.86]];
   f.add(plate(side, 0.52, 0.02), S.gunmetal, [0, 0, 0], [0, -Math.PI / 2, 0]);
@@ -310,12 +318,12 @@ function saddle(r: Frame): void {
     f.add(plate(strap, 0.1, 0.018), OCHRE, [0, 0, z + STRAP]);
     f.add(plate(strap, 0.1, 0.018), OCHRE, [0, 0, z - STRAP]);
     // Skirt box the straps are anchored in
-    f.add(loft([[0.3, 0.2, 0.56, 0.05, 0.86, z], [0.46, 0.24, 0.62, 0.06, 0.88, z], [0.55, 0.22, 0.6, 0.06, 0.87, z], [0.57, 0.18, 0.56, 0.05, 0.86, z]]), S.gunmetal);
+    f.add(loft([[0.3, 0.2, 0.78, 0.05, 0.86, z], [0.46, 0.24, 0.84, 0.06, 0.88, z], [0.55, 0.22, 0.82, 0.06, 0.87, z], [0.57, 0.18, 0.78, 0.05, 0.86, z]]), S.gunmetal);
     const skirt = f.sub([1.0, 0.45, z], [Math.PI / 2, Math.PI / 2, 0]);
     skirt.add(slab(0.24, 0.02, 0.09, 0.02, 0.006), T.mid);
     grab(skirt, [0, 0.01, 0], 0.13, 0.03, S.steel);
     const s = f.sub(SLOPE, along(SLOPE_DIR));
-    for (const x of [-0.17, 0.17]) for (const d of [-0.13, 0.13]) {
+    for (const x of [-0.28, 0.28]) for (const d of [-0.13, 0.13]) {
       s.add(block(0.05, 0.03, 0.07, { bevel: 0.01 }), S.gunmetal, [x, 0.03, d]);
       s.add(rod(0.012, 0.014, 6), T.pale, [x, 0.05, d]);
     }
@@ -348,9 +356,9 @@ function workshop(f: Frame, i: number): void {
   // Door leaf, hinged on its outer edge; the inside is striped
   const d = f.on(`door${i}`).sub([PIT.half + 0.01, 1.035, z]);
   const mid = -PIT.half / 2 - 0.002;
-  d.add(block(PIT.half - 0.006, 0.03, 0.29, { bevel: 0.008 }), i ? S.armor : T.pale, [mid, 0, 0]);
-  d.add(cylinder(0.018, 0.018, 0.27, 10, 0.004), S.gunmetal, [0, 0, 0], [Math.PI / 2, 0, 0]);
-  hazard(d, [mid, -0.02, 0], PIT.half * 0.86, 0.2, [Math.PI, 0, 0]);
+  d.add(block(PIT.half - 0.006, 0.03, PIT.deep - 0.01, { bevel: 0.008 }), i ? S.armor : T.pale, [mid, 0, 0]);
+  d.add(cylinder(0.018, 0.018, PIT.deep - 0.03, 10, 0.004), S.gunmetal, [0, 0, 0], [Math.PI / 2, 0, 0]);
+  hazard(d, [mid, -0.02, 0], PIT.half * 0.86, PIT.deep * 0.7, [Math.PI, 0, 0]);
   if (i) {
     d.add(slab(0.24, 0.014, 0.18, 0.02, 0.005), S.armorDark, [mid, 0.018, 0]);
     d.add(chip(0.16, 0.01, 0.03), S.frame, [mid, 0.026, 0]);
@@ -359,7 +367,7 @@ function workshop(f: Frame, i: number): void {
     const tool: [number, number][] = [[-0.018, -0.085], [0.018, -0.085], [0.018, 0.02], [0.046, 0.045], [0.046, 0.09], [0.02, 0.09], [0.02, 0.058], [-0.02, 0.058], [-0.02, 0.09], [-0.046, 0.09], [-0.046, 0.045], [-0.018, 0.02]];
     d.add(plate(tool, 0.01, 0.001), S.gunmetal, [mid, 0.018, 0.01], [-Math.PI / 2, 0, -1.1]);
   }
-  for (const x of [-0.05, -PIT.half + 0.04]) for (const e of [-0.115, 0.115]) d.add(rod(0.011, 0.012, 6), S.gunmetal, [x, 0.02, e]);
+  for (const x of [-0.05, -PIT.half + 0.04]) for (const e of [-0.22, 0.22]) d.add(rod(0.011, 0.012, 6), S.gunmetal, [x, 0.02, e]);
 
   // The lit cap of the warning light, with a halo ring
   const lamp = f.on(`beacon${i}`).sub([0.52, 1.05, z + STRAP]);
@@ -389,12 +397,12 @@ function workshop(f: Frame, i: number): void {
 /** The pit, and in it a light table that lifts the armour plate the arms work on. */
 function bench(r: Frame): void {
   const z = SADDLE_Z;
-  r.add(chip(PIT.half * 2, 0.014, 0.3), S.frame, [0, PIT.floor, z]);
-  for (const x of [-0.42, 0.42]) r.add(chip(0.014, 0.19, 0.3), T.mid, [x, PIT.floor + 0.09, z]);
+  r.add(chip(PIT.half * 2, 0.014, PIT.deep), S.frame, [0, PIT.floor, z]);
+  for (const x of [-0.42, 0.42]) r.add(chip(0.014, 0.19, PIT.deep), T.mid, [x, PIT.floor + 0.09, z]);
   const table = r.on('bench').sub([0, PIT.table, z]);
-  table.add(slab(0.62, 0.03, 0.28, 0.03, 0.008), S.gunmetal, [0, -0.02, 0]);
-  table.add(slab(0.6, 0.012, 0.26, 0.03, 0.004), BENCH_DIM);
-  for (const x of [-0.2, 0, 0.2]) table.add(slab(0.175, 0.01, 0.23, 0.02, 0.003), BENCH, [x, 0.008, 0]);
+  table.add(slab(0.62, 0.03, PIT.deep - 0.02, 0.03, 0.008), S.gunmetal, [0, -0.02, 0]);
+  table.add(slab(0.6, 0.012, PIT.deep - 0.04, 0.03, 0.004), BENCH_DIM);
+  for (const x of [-0.2, 0, 0.2]) table.add(slab(0.175, 0.01, PIT.deep - 0.08, 0.02, 0.003), BENCH, [x, 0.008, 0]);
   const job = r.on('job').sub([0, 1.01, z]);
   job.add(slab(0.21, 0.05, 0.14, 0.035, 0.014), T.pale);
   job.add(slab(0.13, 0.03, 0.09, 0.02, 0.008), S.armor, [0, 0.035, 0]);
@@ -445,20 +453,20 @@ function roof(r: Frame): void {
 
   // Stern: paired exhausts, vent and whip aerial
   for (const x of [0.46, 0.64]) {
-    const e = r.sub([x, 0.8, -0.56], [-0.62, 0, 0]);
+    const e = r.sub([x + 0.04, 0.8, -0.72], [-0.62, 0, 0]);
     e.add(cylinder(0.06, 0.068, 0.26, 16, 0.01), S.gunmetal, [0, 0.06, 0]);
     e.add(cylinder(0.074, 0.074, 0.04, 16, 0.01), S.steel, [0, 0.0, 0]);
     e.add(lathe([[0.066, 0.19], [0.076, 0.2], [0.076, 0.235], [0.056, 0.24], [0.046, 0.2]], 16, true), S.steel);
     e.add(cylinder(0.05, 0.05, 0.012, 14, 0.002), T.black, [0, 0.205, 0]);
   }
-  vent(r, [0.42, 0.985, -0.32], 0.14, 0.16, 4);
-  duct(r, [[0.36, 0.9, -0.42], [0.42, 0.98, -0.48], [0.44, 0.86, -0.56]], 0.03, S.brass, { segments: 8, cuffs: [0.2, 0.7] });
-  antenna(r, [-0.68, 0.76, -0.46], 0.4);
+  vent(r, [0.42, 0.985, -0.42], 0.14, 0.16, 4);
+  duct(r, [[0.4, 0.9, -0.54], [0.46, 0.98, -0.62], [0.48, 0.86, -0.72]], 0.03, S.brass, { segments: 8, cuffs: [0.2, 0.7] });
+  antenna(r, [-0.68, 0.76, -0.62], 0.4);
 }
 
 /** Boring tool slung beside the cab, under an arched cowl. */
 function pod(r: Frame): void {
-  const f = r.sub([POD[0], POD[1], 0]);
+  const f = r.sub([POD[0], POD[1], FACE]);
   // Cowl: arched housing in team colour with a pale hoop
   const arch = (w: number, h: number): [number, number][] => [[-w, -0.2], [w, -0.2], [w, h * 0.35], [w * 0.62, h * 0.86], [w * 0.3, h], [-w * 0.3, h], [-w * 0.62, h * 0.86], [-w, h * 0.35]];
   f.add(plate(arch(0.215, 0.25), 0.34, 0.02), S.armor, [0, 0, 0.42]);
@@ -473,11 +481,11 @@ function pod(r: Frame): void {
   for (const x of [-0.15, 0.15]) f.add(block(0.05, 0.16, 0.12, { bevel: 0.014 }), OCHRE_DARK, [x, 0, 0.665]);
   boltCircle(f.sub([0, 0, 0.672], [Math.PI / 2, 0, 0]), [0, 0, 0], 0.15, 8, 0.012);
   // Telescoping barrel
-  const t = r.on('tool').sub([POD[0], POD[1], 0.64], [Math.PI / 2, 0, 0]);
+  const t = r.on('tool').sub([POD[0], POD[1], 0.64 + FACE], [Math.PI / 2, 0, 0]);
   t.add(cylinder(0.115, 0.125, 0.16, 24, 0.01), S.steel, [0, 0.05, 0]);
   for (const y of [0.02, 0.055, 0.09]) t.add(cylinder(0.128, 0.128, 0.014, 24, 0.004), S.gunmetal, [0, y, 0]);
   // Turning head: split jaws round a green lens
-  const bit = r.on('bit').sub([POD[0], POD[1], 0.64], [Math.PI / 2, 0, 0]);
+  const bit = r.on('bit').sub([POD[0], POD[1], 0.64 + FACE], [Math.PI / 2, 0, 0]);
   segments(bit, band(0.07, 0.122, 0.13, 0.235, 0.018), 3, 0.24, S.gunmetal, [0, 0, 0], 0, 7);
   bit.add(cylinder(0.095, 0.095, 0.1, 20, 0.006), S.frame, [0, 0.17, 0]);
   bit.add(lathe([[0.066, 0.215], [0.066, 0.236], [0.05, 0.236], [0.048, 0.222]], 20, true), T.pale);
@@ -493,11 +501,11 @@ function flanks(r: Frame): void {
   w.add(cylinder(0.14, 0.14, 0.05, 24, 0.01), S.gunmetal, [0, 0.01, 0]);
   w.add(cylinder(0.05, 0.065, 0.12, 14, 0.012), S.steel, [0, 0.03, 0]);
   radial(8, 0, (a) => w.add(chip(0.03, 0.012, 0.07), S.frame, [Math.sin(a) * 0.19, 0.051, Math.cos(a) * 0.19], [0, a, 0]));
-  for (const [z, h] of [[-0.42, 0.2], [0.36, 0.16]] as const) {
+  for (const [z, h] of [[-0.6, 0.2], [0.52, 0.16]] as const) {
     const c = r.sub([0.82, 0.62, z]);
     c.add(cylinder(0.06, 0.06, h, 16, 0.02), S.gunmetal, [0, h / 2 - 0.05, 0]);
     c.add(cylinder(0.066, 0.066, 0.03, 16, 0.006), OCHRE, [0, 0.03, 0]);
     c.add(cylinder(0.03, 0.04, 0.04, 10, 0.008), S.steel, [0, h - 0.04, 0]);
   }
-  duct(r, [[0.82, 0.77, -0.42], [0.76, 0.86, -0.42], [0.62, 0.86, -0.44]], 0.024, S.brass, { segments: 8, cuffs: [0.8] });
+  duct(r, [[0.82, 0.77, -0.6], [0.76, 0.86, -0.6], [0.62, 0.86, -0.6]], 0.024, S.brass, { segments: 8, cuffs: [0.8] });
 }

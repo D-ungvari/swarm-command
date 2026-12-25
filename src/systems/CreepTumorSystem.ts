@@ -6,7 +6,7 @@ import { BUILDING, buildingType, buildState, energy, faction, hpCurrent, loadedI
 import { hasComponents, type World } from '../ecs/world';
 import { CommandType } from '../input/CommandQueue';
 import { tileToWorld, worldToTile, type MapData } from '../map/MapData';
-import { canPlace, type CreateBuilding } from './Construction';
+import { canPlace, siteProblem, type CreateBuilding, type SiteProblem } from './Construction';
 import { launch } from './Projectiles';
 
 export const isTumor = (eid: number): boolean => buildingType[eid] === BuildingType.CreepTumor;
@@ -19,7 +19,7 @@ export function tumorReady(eid: number, gameTime: number): boolean {
 /** Called when a tumor finishes growing. */
 export function settleTumor(eid: number, gameTime: number): void { tumorReadyAt[eid] = gameTime + CREEP_TUMOR_COOLDOWN; }
 
-export type TumorRefusal = 'insufficient-energy' | 'on-cooldown' | 'invalid-location' | 'unavailable';
+export type TumorRefusal = 'insufficient-energy' | 'on-cooldown' | SiteProblem | 'unavailable';
 
 /** Why no tumor can come from this Queen or older tumor now, or null. */
 export function refusesTumor(world: World, source: number, x: number, y: number, map: MapData, gameTime: number): TumorRefusal | null {
@@ -29,7 +29,7 @@ export function refusesTumor(world: World, source: number, x: number, y: number,
   const tile = worldToTile(x, y);
   const at = tileToWorld(tile.col, tile.row);
   if (!queen && Math.hypot(at.x - posX[source], at.y - posY[source]) > (CREEP_TUMOR_RANGE + 0.5) * TILE_SIZE) return 'invalid-location';
-  return canPlace(map, Faction.Zerg, BuildingType.CreepTumor, tile.col, tile.row) ? null : 'invalid-location';
+  return siteProblem(map, Faction.Zerg, BuildingType.CreepTumor, tile.col, tile.row);
 }
 
 /** Plant a tumor from a Queen, who puts it down at her feet, or from an older tumor, which throws it. Returns null on success. */

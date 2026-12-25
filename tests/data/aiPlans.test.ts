@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BuildingType, Difficulty, Faction } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { choosePlan, OPENINGS, planId, stylesOf } from '../../src/data/aiPlans';
+import { answerTo } from '../../src/data/openingAnswers';
 import { UNIT_DEFS } from '../../src/data/units';
 import { getAIState, initAI } from '../../src/systems/AISystem';
 import { seedRng } from '../../src/utils/SeededRng';
@@ -19,6 +20,10 @@ describe('computer build orders', () => {
       expect(OPENINGS.filter(({ owner }) => owner === race).length).toBeGreaterThanOrEqual(5);
       expect(stylesOf(race).length).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  it('has an answer to every opening for the end of the match', () => {
+    for (const { id } of OPENINGS) expect(answerTo(`${id}/anything`), id).not.toBe('');
   });
 
   it('draws every combination, each opening equally often', () => {

@@ -3,7 +3,7 @@ import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_BUILDING, ADDON_OFFSET } from '../data/mobileStructures';
 import { ADDON_DEFS } from '../data/techTree';
 import {
-  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, mobility, MOVEMENT, movePathIndex, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
+  addonPending, addonProgress, addonTimeTotal, BUILDING, buildingType, commandMode, faction, hpCurrent, isAir, mobility, MOVEMENT, getPathWaypoint, movePathIndex, pathLengths, plannedBuilding, plannedCol, plannedRow, posX, posY, setPath, targetEntity, unitType, UNIT_TYPE, vanished, velX, velY, workerState,
 } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import { hasComponents, type EntityRef, type World } from '../ecs/world';
@@ -32,21 +32,37 @@ export function inBuildRange(worker: number, type: number, col: number, row: num
   return Math.abs(posX[worker] - at.x) <= (def.tileWidth * TILE_SIZE) / 2 + reach && Math.abs(posY[worker] - at.y) <= (def.tileHeight * TILE_SIZE) / 2 + reach;
 }
 
-/** Terrain, geyser and creep rules for a footprint, and the room town halls leave around minerals and gas. */
-export function canPlace(map: MapData, owner: Faction, type: number, col: number, row: number): boolean {
-  const { tileWidth, tileHeight } = BUILDING_DEFS[type]!;
-  if (isGasBuilding(type)) return isOpenGeyser(map, col, row);
-  if (!isBuildable(map, col, row, tileWidth, tileHeight)) return false;
+/** Why a structure cannot stand somewhere. */
+export type SiteProblem = 'invalid-location' | 'on-creep' | 'needs-creep' | 'near-resources';
+
+/**
+ * What is wrong with one tile under a structure. By StarCraft II's masks (FootprintData.xml) creep keeps every footprint out except those that
+ * need it, which is all of the Zerg's but the Hatchery, and gas works, which may stand anywhere; town halls stay away from minerals and gas.
+ */
+export function tileProblem(map: MapData, owner: Faction, type: number, col: number, row: number): SiteProblem | null {
+  if (!isBuildable(map, col, row, 1, 1)) return 'invalid-location';
   const hall = isTownHall(type);
-  if (!hall && owner !== Faction.Zerg) return true;
+  if (hall && isKeptForMining(map, col, row)) return 'near-resources';
+  const creep = map.creepMap[row * map.cols + col] === 1;
+  if (owner === Faction.Zerg) return hall || creep ? null : 'needs-creep';
+  return creep ? 'on-creep' : null;
+}
+
+/** Terrain, geyser and creep rules for a footprint, and the room town halls leave around minerals and gas. Null where it fits. */
+export function siteProblem(map: MapData, owner: Faction, type: number, col: number, row: number): SiteProblem | null {
+  const { tileWidth, tileHeight } = BUILDING_DEFS[type]!;
+  if (isGasBuilding(type)) return isOpenGeyser(map, col, row) ? null : 'invalid-location';
+  if (!isBuildable(map, col, row, tileWidth, tileHeight)) return 'invalid-location';
   for (let r = row - (tileHeight >> 1); r < row - (tileHeight >> 1) + tileHeight; r++) {
     for (let c = col - (tileWidth >> 1); c < col - (tileWidth >> 1) + tileWidth; c++) {
-      // Every tile of a Zerg structure needs creep, not only the middle one
-      if (hall ? isKeptForMining(map, c, r) : map.creepMap[r * map.cols + c] !== 1) return false;
+      const problem = tileProblem(map, owner, type, c, r);
+      if (problem) return problem;
     }
   }
-  return true;
+  return null;
 }
+
+export const canPlace = (map: MapData, owner: Faction, type: number, col: number, row: number): boolean => siteProblem(map, owner, type, col, row) === null;
 
 /** Pay for a structure and break ground. The worker must be on site. */
 export function startConstruction(
@@ -59,7 +75,8 @@ export function startConstruction(
   if (!def || !res || unitType[worker] !== (owner === Faction.Zerg ? UnitType.Drone : UnitType.SCV)) return { status: 'rejected', reason: 'unavailable' };
   if (UPGRADE_ONLY.has(def.type)) return { status: 'rejected', reason: 'unavailable' };
   if (def.requires !== null && !hasCompletedBuilding(world, owner, def.requires)) return { status: 'rejected', reason: 'missing-prerequisite' };
-  if (!canPlace(map, owner, type, col, row)) return { status: 'rejected', reason: 'invalid-location' };
+  const problem = siteProblem(map, owner, type, col, row);
+  if (problem) return { status: 'rejected', reason: problem };
   if (res.minerals < def.costMinerals) return { status: 'rejected', reason: 'insufficient-minerals' };
   if (res.gas < def.costGas) return { status: 'rejected', reason: 'insufficient-gas' };
   const building = createBuilding(type, owner, col, row);
@@ -117,10 +134,12 @@ export function addonSite(eid: number): { col: number; row: number } {
   return { col: col + ADDON_OFFSET.col, row: row + ADDON_OFFSET.row };
 }
 
-/** Whether an add-on could go up beside a structure of this kind on this site. */
-export function roomForAddon(map: MapData, col: number, row: number): boolean {
-  const { tileWidth, tileHeight } = BUILDING_DEFS[BuildingType.TechLab]!;
-  return isBuildable(map, col + ADDON_OFFSET.col, row + ADDON_OFFSET.row, tileWidth, tileHeight);
+/** What keeps an add-on from going up beside a structure on this site. Creep that has crept under the structure itself does too (`Footprint3x3AddOn2x2`). */
+export function addonProblem(map: MapData, col: number, row: number): SiteProblem | null {
+  const problem = siteProblem(map, Faction.Terran, BuildingType.TechLab, col + ADDON_OFFSET.col, row + ADDON_OFFSET.row);
+  if (problem) return problem;
+  for (let r = row - 1; r <= row + 1; r++) for (let c = col - 1; c <= col + 1; c++) if (map.creepMap[r * map.cols + c] === 1) return 'on-creep';
+  return null;
 }
 
 /** Pay for an add-on, take the ground beside the structure and start the timer. */
@@ -128,7 +147,8 @@ export function startAddon(world: World, eid: number, addon: AddonType.TechLab |
   const def = ADDON_DEFS[addon];
   const { col, row } = worldToTile(posX[eid], posY[eid]);
   if (mobility[eid] !== Mobility.Fixed) return { status: 'rejected', reason: 'invalid-state' };
-  if (!roomForAddon(map, col, row)) return { status: 'rejected', reason: 'invalid-location' };
+  const problem = addonProblem(map, col, row);
+  if (problem) return { status: 'rejected', reason: problem };
   if (res.minerals < def.minerals) return { status: 'rejected', reason: 'insufficient-minerals' };
   if (res.gas < def.gas) return { status: 'rejected', reason: 'insufficient-gas' };
   res.minerals -= def.minerals;
@@ -202,7 +222,32 @@ export function overlapsPlannedSite(world: World, owner: number, type: number, c
   return overlaps;
 }
 
-/** Walk ground units off a site where a structure has just gone up, come down or taken root. */
+/** Whether the way a unit still has to go leads through a box around a point. */
+function leadsThrough(eid: number, x: number, y: number, halfWidth: number, halfHeight: number): boolean {
+  let fromX = posX[eid];
+  let fromY = posY[eid];
+  for (let i = movePathIndex[eid]; i < pathLengths[eid]; i++) {
+    const [toX, toY] = getPathWaypoint(eid, i)!;
+    // The part of this leg that is inside the box, between 0 and 1 of its length
+    let enter = 0;
+    let leave = 1;
+    const clip = (from: number, way: number, low: number, high: number): void => {
+      if (way === 0) { if (from <= low || from >= high) leave = -1; return; }
+      const a = (low - from) / way;
+      const b = (high - from) / way;
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    };
+    clip(fromX, toX - fromX, x - halfWidth, x + halfWidth);
+    clip(fromY, toY - fromY, y - halfHeight, y + halfHeight);
+    if (enter < leave) return true;
+    fromX = toX;
+    fromY = toY;
+  }
+  return false;
+}
+
+/** Walk ground units off a site where a structure has just gone up, come down or taken root, and send those around it whose way led through. */
 export function clearFootprint(world: World, worker: number, type: number, col: number, row: number, map: MapData): void {
   const def = BUILDING_DEFS[type]!;
   const at = siteCentre(type, col, row);
@@ -210,7 +255,12 @@ export function clearFootprint(world: World, worker: number, type: number, col: 
   const halfHeight = (def.tileHeight * TILE_SIZE) / 2;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (eid === worker || isAir[eid] === 1 || hpCurrent[eid] <= 0 || !hasComponents(world, eid, MOVEMENT)) continue;
-    if (Math.abs(posX[eid] - at.x) > halfWidth || Math.abs(posY[eid] - at.y) > halfHeight) continue;
+    if (Math.abs(posX[eid] - at.x) > halfWidth || Math.abs(posY[eid] - at.y) > halfHeight) {
+      if (movePathIndex[eid] < 0 || !leadsThrough(eid, at.x, at.y, halfWidth - 1, halfHeight - 1)) continue;
+      const [x, y] = getPathWaypoint(eid, pathLengths[eid] - 1)!;
+      if (!sendTo(eid, x, y, map)) movePathIndex[eid] = -1;
+      continue;
+    }
     const tile = worldToTile(posX[eid], posY[eid]);
     const exit = findNearestWalkableTile(map, tile.col, tile.row);
     if (!exit) continue;

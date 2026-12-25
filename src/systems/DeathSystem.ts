@@ -158,7 +158,7 @@ export function deathSystem(
     // Where a mineral field is used up the way is free
     if (map && hasComponentsIncludingDead(world, eid, RESOURCE) && !hasComponentsIncludingDead(world, eid, BUILDING)) {
       const tile = worldToTile(posX[eid], posY[eid]);
-      clearBuildingTiles(map, tile.col, tile.row, 1, 1);
+      clearBuildingTiles(map, tile.col, tile.row, 2, 1);
     }
 
     if (resources && !hasComponentsIncludingDead(world, eid, BUILDING) && (unitType[eid] === UnitType.Overlord || unitType[eid] === UnitType.Overseer)) {

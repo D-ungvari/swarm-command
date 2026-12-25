@@ -10,14 +10,14 @@ export const TOOLS: Partial<Record<UnitType, Tool>> = {
 };
 
 /** Half width and half depth of a mineral patch, where a tool meets it. */
-const PATCH_HALF_WIDTH = 0.62;
+const PATCH_HALF_WIDTH = 0.76;
 const PATCH_HALF_DEPTH = 0.3;
 /** Nobody is drawn further than this from where the rules have it. */
 const MOST_FORWARD = 1;
 const MOST_BACK = 0.35;
 
-/** Each patch lies a little askew. */
-export function patchYaw(eid: number): number { return ((eid * 29) % 7) * 0.12 - 0.36; }
+/** Each patch lies a little askew, within the two tiles it covers. */
+export function patchYaw(eid: number): number { return ((eid * 29) % 7) * 0.03 - 0.09; }
 
 /** Tiles from the middle of a patch to its rim in the direction (ux, uz). */
 export function patchRim(yaw: number, ux: number, uz: number): number {

@@ -105,7 +105,7 @@ export class GameOverRenderer {
     this.statsEl.innerHTML = html;
   }
 
-  setStats(stats: GameStatsSnapshot, macroHtml = '', enemyBuild = ''): void {
+  setStats(stats: GameStatsSnapshot, macroHtml = '', enemyBuild = '', answer = ''): void {
     const totalSec = Math.floor(stats.duration);
     const min = Math.floor(totalSec / 60);
     const sec = totalSec % 60;
@@ -122,7 +122,8 @@ export class GameOverRenderer {
     ];
     if (enemyBuild) rows.push(['Enemy build', enemyBuild]);
     const summary = rows.map(([label, value]) => `<div class="over-row"><span>${label}</span><b>${value}</b></div>`).join('');
-    this.statsEl.innerHTML = `<div><h3>Match</h3>${summary}</div>${macroHtml ? `<div><h3>Macro and control</h3>${macroHtml}</div>` : ''}`;
+    const advice = answer ? `<p class="over-answer"><b>Next time</b> ${answer}</p>` : '';
+    this.statsEl.innerHTML = `<div><h3>Match</h3>${summary}${advice}</div>${macroHtml ? `<div><h3>Macro and control</h3>${macroHtml}</div>` : ''}`;
   }
 
   /** Called by Game when a game ends — stores replay JSON and wires Save button. */

@@ -100,9 +100,10 @@ export class MinimapRenderer {
         const x = posX[eid] * scale;
         const y = posY[eid] * scale;
         if (resource) {
-          ctx.fillStyle = resourceType[eid] === ResourceType.Gas ? '#5de08a' : '#59c8ff';
-          const half = resourceType[eid] === ResourceType.Gas ? 3 : 2;
-          ctx.fillRect(x - half, y - half * 0.75, half * 2, half * 1.5);
+          const gas = resourceType[eid] === ResourceType.Gas;
+          ctx.fillStyle = gas ? '#5de08a' : '#59c8ff';
+          if (gas) ctx.fillRect(x - 3, y - 2.25, 6, 4.5);
+          else ctx.fillRect(x - 2.5, y - 1.25, 5, 2.5);
           continue;
         }
         const owner = faction[eid];

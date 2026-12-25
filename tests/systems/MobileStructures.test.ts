@@ -459,7 +459,7 @@ describe('crawlers', () => {
     const spine = crawler(BuildingType.SpineCrawler, 25, 20);
     step(0.8, lift(spine));
     step(STEP, land(spine, 45, 45));
-    expect(lastEffect()).toBe('invalid-location');
+    expect(lastEffect()).toBe('needs-creep');
     step(4, land(spine, 27, 20));
     expect(mobility[spine]).toBe(Mobility.Settling);
     expect(open(27, 20)).toBe(false);

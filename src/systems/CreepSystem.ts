@@ -1,6 +1,6 @@
 import { type World, hasComponents } from '../ecs/world';
-import { POSITION, BUILDING, posX, posY, faction, buildingType, buildState, hpCurrent } from '../ecs/components';
-import { BuildingType, Faction, BuildState, MAX_ENTITIES, isHatchType } from '../constants';
+import { POSITION, BUILDING, posX, posY, faction, buildingType, buildState, hpCurrent, mobility } from '../ecs/components';
+import { BuildingType, Faction, BuildState, MAX_ENTITIES, Mobility, isHatchType } from '../constants';
 import { worldToTile, type MapData } from '../map/MapData';
 
 /** How far a hatchery carries creep, in tiles. */
@@ -8,6 +8,16 @@ const HATCHERY_RADIUS = 12;
 const TUMOR_RADIUS = 10;
 /** Seconds for creep to advance or recede by one tile. */
 const CREEP_STEP = 0.8;
+
+/**
+ * Structures that feed on creep lose this many hit points a second without it: 1 every 0.3332 s of StarCraft II's own time (`ZergBuildingNotOnCreep`).
+ * Hatcheries, Creep Tumors, Nydus Worms and Extractors do without.
+ */
+const STARVING = 4.2;
+const FEEDS_ON_CREEP: ReadonlySet<number> = new Set([
+  BuildingType.SpawningPool, BuildingType.EvolutionChamber, BuildingType.RoachWarren, BuildingType.BanelingNest, BuildingType.HydraliskDen, BuildingType.LurkerDen,
+  BuildingType.InfestationPit, BuildingType.UltraliskCavern, BuildingType.Spire, BuildingType.SpineCrawler, BuildingType.SporeCrawler,
+]);
 
 const reach = new Float32Array(MAX_ENTITIES);
 let covered = new Uint8Array(0);
@@ -31,6 +41,7 @@ export function creepSystem(world: World, map: MapData, dt: number): void {
   }
 
   const { creepMap, cols, rows } = map;
+  if (!opening) starve(world, map);
   covered.fill(0);
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, POSITION | BUILDING) || faction[eid] !== Faction.Zerg || hpCurrent[eid] <= 0
@@ -50,6 +61,14 @@ export function creepSystem(world: World, map: MapData, dt: number): void {
     }
   }
   recede(map);
+}
+
+function starve(world: World, map: MapData): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!FEEDS_ON_CREEP.has(buildingType[eid]) || hpCurrent[eid] <= 0 || mobility[eid] !== Mobility.Fixed || !hasComponents(world, eid, POSITION | BUILDING)) continue;
+    const { col, row } = worldToTile(posX[eid], posY[eid]);
+    if (map.creepMap[row * map.cols + col] !== 1) hpCurrent[eid] -= STARVING * CREEP_STEP;
+  }
 }
 
 function recede(map: MapData): void {

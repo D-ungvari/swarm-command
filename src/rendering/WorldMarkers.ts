@@ -24,10 +24,14 @@ import { Decal } from '../render3d/fx/GroundDecals';
 import { Sprite } from '../render3d/fx/Particles';
 import type { WorldView } from '../render3d/WorldView';
 
+const BLOCKED = 0xff3a2a;
+
 export interface RangePreview { range: number; unitType: number; color: number }
 export interface AreaPreview { x: number; y: number; radius: number; color: number }
 export interface PlacementPreview {
   type: number; x: number; y: number; valid: boolean; faction: Faction;
+  /** Whether this very tile, counted from the upper left one, will not do. */
+  blocked: (col: number, row: number) => boolean;
   /** There is room for an add-on beside it, or one waits there. */
   addon: boolean;
 }
@@ -285,10 +289,13 @@ export class WorldMarkers {
     if (!def) return;
     const x = p.x / TILE_SIZE;
     const z = p.y / TILE_SIZE;
-    const color = p.valid ? 0x3dff5a : 0xff3a2a;
+    const color = p.valid ? 0x3dff5a : BLOCKED;
+    let partly = false;
+    for (let r = 0; r < def.tileHeight; r++) for (let c = 0; c < def.tileWidth; c++) partly ||= p.blocked(c, r);
     for (let r = 0; r < def.tileHeight; r++) {
       for (let c = 0; c < def.tileWidth; c++) {
-        this.view.decals.add(Decal.Tile, x - def.tileWidth / 2 + c + 0.5, z - def.tileHeight / 2 + r + 0.5, 0.48, color, 0.9);
+        const tile = p.valid ? color : p.blocked(c, r) ? BLOCKED : partly ? 0x3dff5a : color;
+        this.view.decals.add(Decal.Tile, x - def.tileWidth / 2 + c + 0.5, z - def.tileHeight / 2 + r + 0.5, 0.48, tile, 0.9);
       }
     }
     // Room an add-on would take: yellow where something is in its way

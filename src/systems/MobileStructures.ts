@@ -13,7 +13,7 @@ import { worldToTile, type MapData } from '../map/MapData';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { armStructure, startDetecting } from './BuildSystem';
-import { addonSite, canPlace, clearFootprint, type CreateBuilding } from './Construction';
+import { addonSite, canPlace, clearFootprint, siteProblem, type CreateBuilding } from './Construction';
 import { queuedCount } from './ProductionQueue';
 import { clearRally } from './Rally';
 import { rooted } from './SpecialistSystem';
@@ -189,7 +189,8 @@ export function mobileStructureSystem(world: World, dt: number, gameTime: number
       if (settle(world, eid, map, col, row, gameTime)) { finishActiveOrder(world, eid); commandMode[eid] = CommandMode.Idle; continue; }
     }
     // Something stands there by now, or no way leads to it
-    events?.emit({ type: 'build-failed', faction: faction[eid], reason: 'invalid-location' });
+    const { col, row } = worldToTile(order.x, order.y);
+    events?.emit({ type: 'build-failed', faction: faction[eid], reason: siteProblem(map, faction[eid] as Faction, buildingType[eid], col, row) ?? 'invalid-location' });
     if (finishActiveOrder(world, eid)) activateUnitOrder(world, eid, map);
   }
 }

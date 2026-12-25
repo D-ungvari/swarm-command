@@ -28,9 +28,12 @@ export function mirrorTile(tile: TilePos): TilePos {
   return { col: LAST_COL - tile.col, row: LAST_ROW - tile.row };
 }
 
-/** Mineral and geyser offsets from a town hall whose resources sit toward the top-left. */
-const PATCHES: ReadonlyArray<readonly [number, number]> = [
-  [-7, 2], [-7, 0], [-7, -2], [-6, -4], [-4, -6], [-2, -7], [0, -7], [2, -7],
+/**
+ * Left tiles of the 2x1 mineral fields, from a town hall whose resources sit toward the top-left. Six stand as close as StarCraft II lets a hall
+ * stand to them, with three free tiles between (their middles are 6 tiles above or 6.5 beside the hall), and two stand one tile further back.
+ */
+const FIELDS: ReadonlyArray<readonly [number, number]> = [
+  [-7, 2], [-8, 0], [-7, -2], [-7, -4], [-5, -6], [-3, -7], [-1, -6], [1, -6],
 ];
 /** Middles of the 3x3 geysers: seven tiles out like in StarCraft II, which leaves its three free tiles before the hall. */
 const GEYSERS: ReadonlyArray<readonly [number, number]> = [[-7, 5], [5, -7]];
@@ -167,7 +170,7 @@ class LayoutBuilder {
     });
     const place = (dc: number, dr: number, type: TileType): void =>
       this.both(col - dc * sx, row - dr * sy, (i) => { this.tiles[i] = type; this.elevation[i] = level; });
-    for (const [dc, dr] of PATCHES) place(dc, dr, TileType.Minerals);
+    for (const [dc, dr] of FIELDS) for (let c = 0; c <= 1; c++) place(dc + c, dr, TileType.Minerals);
     for (const [dc, dr] of GEYSERS) {
       for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) place(dc + c, dr + r, TileType.Gas);
     }

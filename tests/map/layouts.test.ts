@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BuildingType, Faction, TileType } from '../../src/constants';
-import { enemyStart, generateMap, isGeyserMiddle, isOpenGeyser, markBuildingTiles, playerStart, SKIRMISH_MAPS, type MapData, type MapType } from '../../src/map/MapData';
+import { enemyStart, generateMap, getResourceTiles, isGeyserMiddle, isOpenGeyser, markBuildingTiles, playerStart, SKIRMISH_MAPS, type MapData, type MapType } from '../../src/map/MapData';
 import { mirrorTile } from '../../src/map/layouts';
 import { canPlace } from '../../src/systems/Construction';
 
@@ -39,7 +39,8 @@ describe.each(SKIRMISH_MAPS.map((entry) => [entry.name, entry.type] as const))('
     for (const site of [enemyStart(map), ...sites]) expect(seen[site.row * map.cols + site.col], JSON.stringify(site)).toBe(1);
   });
 
-  it('gives every base 8 mineral patches, 2 geysers and room for a town hall', () => {
+  it('gives every base 8 mineral fields of two tiles, 2 geysers and room for a town hall', () => {
+    const fields = getResourceTiles(map).filter((tile) => tile.type === TileType.Minerals);
     for (const { col, row } of sites) {
       let minerals = 0;
       let gas = 0;
@@ -58,7 +59,11 @@ describe.each(SKIRMISH_MAPS.map((entry) => [entry.name, entry.type] as const))('
           if (Math.abs(c - col) <= 3 && Math.abs(r - row) <= 3) expect(tile, `${col},${row} blocked at ${c},${r}`).toBe(GROUND);
         }
       }
-      expect(minerals, `${col},${row}`).toBe(8);
+      expect(minerals, `${col},${row}`).toBe(16);
+      // Free tiles between the hall and each field: three, the nearest a hall may stand, and four at the two that stand back
+      const free = fields.map((field) => ({ dc: Math.min(Math.abs(field.col - col), Math.abs(field.col - 1 - col)), dr: Math.abs(field.row - row) }))
+        .filter(({ dc, dr }) => dc < 10 && dr < 10).map(({ dc, dr }) => Math.max(dc, dr) - 3).sort();
+      expect(free, `${col},${row}`).toEqual([3, 3, 3, 3, 3, 3, 4, 4]);
       expect(gas, `${col},${row}`).toBe(18);
       expect(geysers, `${col},${row}`).toHaveLength(2);
       expect(canPlace(map, Faction.Terran, BuildingType.CommandCenter, col, row), `hall at ${col},${row}`).toBe(true);

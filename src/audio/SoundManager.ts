@@ -11,7 +11,7 @@ interface Place { gain: number; pan: number }
 const GAP = 0.055;
 const REFUSALS: Partial<Record<string, Notice>> = {
   'insufficient-minerals': 'minerals', 'insufficient-gas': 'gas', 'insufficient-resources': 'minerals', 'insufficient-supply': 'supply', 'insufficient-energy': 'energy',
-  'queue-full': 'queue', 'no-larva': 'larva', 'missing-prerequisite': 'tech', 'invalid-location': 'placement',
+  'queue-full': 'queue', 'no-larva': 'larva', 'missing-prerequisite': 'tech', 'invalid-location': 'placement', 'on-creep': 'placement', 'needs-creep': 'placement', 'near-resources': 'placement',
 };
 /** Units that call out as they fall, and how often. */
 const LAST_WORDS = 0.4;

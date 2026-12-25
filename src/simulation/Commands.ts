@@ -71,6 +71,9 @@ export type CommandEffectRejectionReason =
   | 'queue-full'
   | 'missing-prerequisite'
   | 'invalid-location'
+  | 'on-creep'
+  | 'needs-creep'
+  | 'near-resources'
   | 'invalid-state'
   | 'unavailable';
 

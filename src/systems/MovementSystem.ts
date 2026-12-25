@@ -14,7 +14,7 @@ import {
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { spatialHash } from '../ecs/SpatialHash';
-import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MEDIVAC_HEAL_RANGE, MUSCULAR_AUGMENTS_ON_CREEP } from '../constants';
+import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MEDIVAC_HEAL_RANGE, MUSCULAR_AUGMENTS_ON_CREEP, ARRIVAL_THRESHOLD } from '../constants';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
@@ -25,8 +25,6 @@ import { closedByTank } from './SiegedGround';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
 
 let tick = 0;
-
-const ARRIVAL_THRESHOLD = 8; // px — close enough to waypoint (generous to prevent oscillation)
 
 /** Within this distance of a corner a unit may squeeze past it. */
 const CORNER_REACH = 1.5 * TILE_SIZE;

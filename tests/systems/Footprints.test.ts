@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AddonType, BuildingType, Faction, ResourceType, TILE_SIZE, TileType, UnitType } from '../../src/constants';
+import { AddonType, BuildingType, Faction, ResourceType, TILE_SIZE, TileType, UnitType, WorkerState } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import {
-  addonPending, addonType, buildingType, depotLowered, hpCurrent, posX, posY, RESOURCE, resetComponents, resourceRemaining, resourceType,
+  addonPending, addonType, buildingType, depotLowered, hpCurrent, hpMax, posX, posY, RESOURCE, resetComponents, resourceRemaining, resourceType,
+  workerState, workerTargetEid,
 } from '../../src/ecs/components';
 import { createWorld, entityExists, hasComponents, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
@@ -11,7 +12,7 @@ import { generateMap, isBuildable, SKIRMISH_MAPS, worldToTile, type MapData, typ
 import { findPath } from '../../src/map/Pathfinder';
 import { Simulation } from '../../src/simulation/Simulation';
 import { Spawner } from '../../src/simulation/Spawner';
-import { canPlace } from '../../src/systems/Construction';
+import { canPlace, siteProblem } from '../../src/systems/Construction';
 import type { PlayerResources } from '../../src/types';
 
 const STEP = 1 / 60;
@@ -98,16 +99,75 @@ describe('sites', () => {
   });
 });
 
+describe('creep', () => {
+  const creep = (left: number, top: number, right: number, bottom: number, on = 1): void => {
+    for (let row = top; row <= bottom; row++) for (let col = left; col <= right; col++) map.creepMap[row * map.cols + col] = on;
+  };
+  const problem = (type: BuildingType, col: number, row: number, side = Faction.Terran): string | null => siteProblem(map, side, type, col, row);
+
+  it('keeps out every Terran structure that touches it, except gas works', () => {
+    creep(20, 0, 63, 63);
+    for (const type of [BuildingType.Barracks, BuildingType.SupplyDepot, BuildingType.CommandCenter, BuildingType.MissileTurret]) {
+      const reach = Math.ceil(BUILDING_DEFS[type]!.tileWidth / 2);
+      expect([type, problem(type, 20 - reach, 18)]).toEqual([type, null]);
+      expect([type, problem(type, 21 - reach, 18)]).toEqual([type, 'on-creep']);
+    }
+    expect(problem(BuildingType.Hatchery, 21, 18, Faction.Zerg)).toBeNull();
+    expect(problem(BuildingType.SpawningPool, 18, 18, Faction.Zerg)).toBe('needs-creep');
+    for (let row = 29; row <= 31; row++) for (let col = 29; col <= 31; col++) { map.tiles[row * 64 + col] = TileType.Gas; map.walkable[row * 64 + col] = 0; }
+    expect(problem(BuildingType.Refinery, 30, 30)).toBeNull();
+    expect(problem(BuildingType.CommandCenter, 36, 45)).toBe('on-creep');
+    creep(20, 0, 63, 63, 0);
+    expect(problem(BuildingType.CommandCenter, 36, 30)).toBe('near-resources');
+  });
+
+  it('is the reason a worker, a landing structure and an add-on are turned away', () => {
+    const scv = spawner.spawnUnitAt(UnitType.SCV, Faction.Terran, at(16), at(20));
+    const barracks = terran(BuildingType.Barracks, 30, 30);
+    const flying = terran(BuildingType.Barracks, 40, 40);
+    creep(18, 18, 22, 22);
+    step(STEP, { type: CommandType.BuildPlace, units: [scv], data: BuildingType.SupplyDepot, wx: 20 * TILE_SIZE, wy: 20 * TILE_SIZE });
+    expect(reason()).toBe('on-creep');
+    // Creep that comes under a standing Barracks does it no harm, but its add-on would need the ground clean
+    creep(28, 28, 29, 29);
+    step(STEP, { type: CommandType.Addon, units: [barracks], data: AddonType.TechLab });
+    expect(reason()).toBe('on-creep');
+    step(5);
+    expect(hpCurrent[barracks]).toBe(hpMax[barracks]);
+    creep(28, 28, 29, 29, 0);
+    step(STEP, { type: CommandType.Addon, units: [barracks], data: AddonType.TechLab });
+    expect(reason()).toBe('applied');
+    step(STEP, { type: CommandType.LeaveGround, units: [flying] });
+    step(3);
+    creep(18, 18, 22, 22);
+    step(STEP, { type: CommandType.Settle, units: [flying], data: BuildingType.Barracks, wx: at(20), wy: at(20) });
+    expect(reason()).toBe('on-creep');
+  });
+
+  it('starves the structures that feed on it once it is gone, but no hatchery and no tumor', () => {
+    const zerg = (type: BuildingType, col: number): number => spawner.spawnCompletedBuilding(type, Faction.Zerg, col, 20);
+    const hatchery = zerg(BuildingType.Hatchery, 10);
+    const near = zerg(BuildingType.SpawningPool, 16);
+    const far = zerg(BuildingType.SpawningPool, 50);
+    const works = zerg(BuildingType.Extractor, 40);
+    step(20);
+    expect([hatchery, near, works].map((eid) => hpMax[eid] - hpCurrent[eid])).toEqual([0, 0, 0]);
+    // 1 hit point every 0.3332 s of StarCraft II's own time
+    expect((hpMax[far] - hpCurrent[far]) / 20).toBeCloseTo(4.2, 0);
+  });
+});
+
 describe('town halls and what is mined', () => {
   // The mask of FootprintMineralsRounded and FootprintGeyserRounded, layer NearResources
   it('stay three tiles away from minerals, but for the corners', () => {
-    map.tiles[30 * 64 + 30] = TileType.Minerals;
-    map.walkable[30 * 64 + 30] = 0;
+    for (const col of [29, 30]) { map.tiles[30 * 64 + col] = TileType.Minerals; map.walkable[30 * 64 + col] = 0; }
     // A hall covers two tiles to each side of its middle
     expect(fits(BuildingType.CommandCenter, 35, 30)).toBe(false);
     expect(fits(BuildingType.CommandCenter, 36, 30)).toBe(true);
     expect(fits(BuildingType.CommandCenter, 35, 34)).toBe(false);
     expect(fits(BuildingType.CommandCenter, 35, 35)).toBe(true);
+    expect([fits(BuildingType.CommandCenter, 24, 30), fits(BuildingType.CommandCenter, 23, 30)]).toEqual([false, true]);
+    expect([fits(BuildingType.CommandCenter, 29, 35), fits(BuildingType.CommandCenter, 29, 36)]).toEqual([false, true]);
     // Everything else may stand right beside them
     expect(fits(BuildingType.Barracks, 32, 30)).toBe(true);
   });
@@ -125,11 +185,49 @@ describe('town halls and what is mined', () => {
     spawner.spawnResourceNodes();
     const field = find((eid) => resourceType[eid] === ResourceType.Mineral && hasComponents(world, eid, RESOURCE))[0];
     const { col, row } = worldToTile(posX[field], posY[field]);
-    expect(open(col, row)).toBe(false);
+    // Two tiles, with the middle of the field on the edge between them
+    expect(posX[field]).toBe(col * TILE_SIZE);
+    expect([open(col - 1, row), open(col, row)]).toEqual([false, false]);
     resourceRemaining[field] = 0;
     hpCurrent[field] = 0;
     step(FALL);
-    expect([open(col, row), isBuildable(map, col, row, 1, 1)]).toEqual([true, true]);
+    expect([open(col - 1, row), open(col, row), isBuildable(map, col, row, 2, 1)]).toEqual([true, true, true]);
+  });
+
+  it('are mined by one worker each from places of their own, the nearer ones faster', () => {
+    start(generateMap(0));
+    spawner.spawnResourceNodes();
+    terran(BuildingType.CommandCenter, 18, 17);
+    const fields = find((eid) => resourceType[eid] === ResourceType.Mineral && Math.hypot(posX[eid] - at(18), posY[eid] - at(17)) < 10 * TILE_SIZE);
+    expect(fields).toHaveLength(8);
+    const workers = fields.map((field, i) => {
+      const eid = spawner.spawnUnitAt(UnitType.SCV, Faction.Terran, at(15 + i % 6), at(13));
+      workerTargetEid[eid] = field;
+      workerState[eid] = WorkerState.MovingToResource;
+      return eid;
+    });
+    const places = new Map<number, string>();
+    const begun = new Map<number, number[]>();
+    for (let i = 0; i < 40 / STEP; i++) {
+      const before = workers.map((eid) => workerState[eid]);
+      step();
+      workers.forEach((eid, k) => {
+        if (workerState[eid] !== WorkerState.Mining || before[k] === WorkerState.Mining) return;
+        expect(workerTargetEid[eid]).toBe(fields[k]);
+        const { col, row } = worldToTile(posX[eid], posY[eid]);
+        places.set(eid, `${col},${row}`);
+        begun.set(eid, [...begun.get(eid) ?? [], time]);
+      });
+    }
+    expect(new Set(places.values()).size).toBe(8);
+    const trip = (col: number, row: number): number => {
+      const times = begun.get(workers[fields.findIndex((field) => posX[field] === col * TILE_SIZE && posY[field] === at(row))])!;
+      return (times.at(-1)! - times[1]) / (times.length - 2);
+    };
+    // 2.35 s at the field and twice the way with the start and the braking of an SCV: 2.25 tiles straight above the hall, 3.55 to the back
+    expect(trip(20, 11)).toBeCloseTo(5.1, 0);
+    expect(trip(16, 10)).toBeCloseTo(5.8, 0);
+    expect(trip(16, 10) - trip(20, 11)).toBeGreaterThan(0.5);
   });
 
   it('leave the geyser and its gas when the gas works fall', () => {

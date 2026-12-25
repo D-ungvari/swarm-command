@@ -79,6 +79,7 @@ describe('revival integration: order lifecycle', () => {
     expect(workerState[worker]).toBe(WorkerState.ReturningToBase);
     expect(workerCarrying[worker]).toBe(1);
     disposeEntity(world, resource);
+    gatherSystem(world, 0.5, map, resources); // it picks the load up
     gatherSystem(world, 0, map, resources);
 
     expect(resources[Faction.Terran].minerals).toBe(mineralsBefore + 1);

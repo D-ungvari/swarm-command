@@ -443,12 +443,14 @@ export const WORKER_CARRY_MINERALS = 5;
 export const WORKER_CARRY_GAS = 4;
 export const MINE_DURATION = 1.99; // seconds a mineral patch is occupied per trip (2.786 "normal" seconds / 1.4)
 export const GAS_MINE_DURATION = 1.42; // seconds a geyser is occupied per trip
-/**
- * Seconds one leg (base -> resource, or back) takes for a worker mining beside its town hall.
- * Our maps place minerals closer than SC2 does, so near-base trips are paced by time rather than
- * by raw unit speed. Calibrated in tests/integration/economy-calibration.test.ts.
- */
-export const GATHER_LEG_SECONDS = 1.75;
+/** Seconds a worker stands at the minerals with its load before it turns home (`ReturnDelay` 0.5 / 1.4). The next one can mine by then. */
+export const MINERAL_RETURN_DELAY = 0.357;
+/** Workers are the slowest starters of all: `Acceleration` 2.5 of SCV, Probe and Drone, in tiles per real second squared (x 1.4 x 1.4). */
+export const WORKER_ACCELERATION = 4.9;
+/** Tiles of the way between a mineral field and the middle of a town hall that a worker need not walk: `Radius` 2.5 of the hall and 0.375 of its own at both ends. */
+export const GATHER_REACH = 3.25;
+/** Pixels short of a waypoint at which it counts as reached. */
+export const ARRIVAL_THRESHOLD = 8;
 export const STARTING_MINERALS = 50;
 export const STARTING_GAS = 0;
 export const WORKER_MINE_RANGE = 48; // px (~1.5 tiles)

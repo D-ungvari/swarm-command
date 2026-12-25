@@ -64,11 +64,13 @@ function addGem(out: Facets, base: Vec3, height: number, r: number, lean: readon
   });
 }
 
+/** A field covers 2x1 tiles: how much wider it stands than the crystals are laid out here. */
+const SPREAD = 1.22;
 /** [base x, base z, height, radius], the heart of the patch first: the outer ones are mined out first. */
 const GEMS: ReadonlyArray<readonly [number, number, number, number]> = [
   [0.0, -0.06, 1.0, 0.13], [-0.27, 0.0, 0.86, 0.118], [0.29, -0.02, 0.82, 0.115], [0.1, 0.17, 0.56, 0.095],
   [-0.52, -0.05, 0.64, 0.1], [0.55, 0.02, 0.6, 0.095], [-0.2, 0.22, 0.44, 0.082], [0.36, 0.22, 0.38, 0.075],
-];
+].map(([x, z, h, r]) => [x * SPREAD, z, h, r]);
 
 /** A number from 0 to 1 that belongs to one patch and one question about it. */
 const pick = (seed: number, question: number): number => { const v = Math.sin(seed * 97 * 12.9898 + question * 78.233) * 43758.5453; return v - Math.floor(v); };
@@ -82,10 +84,11 @@ export function minerals(): Model {
   b.part('bed');
   const bed = new Facets();
   // Low, broken rock shelf the crystals grow from
-  addBoulder(bed, [0, -0.02, 0], 0.62, 0.15, 0.36, 3, BED, 7);
+  addBoulder(bed, [0, -0.02, 0], 0.62 * SPREAD, 0.15, 0.36, 3, BED, 7);
   addFacets(b, 'bed', bed);
   const lumps: ReadonlyArray<readonly [number, number, number, number, number]> = [[-0.52, 0.06, 0.3, 0.13, 0.27], [0.52, -0.05, 0.3, 0.14, 0.28], [0.16, 0.3, 0.22, 0.1, 0.14]];
-  lumps.forEach(([x, z, rx, ry, rz], i) => {
+  lumps.forEach(([along, z, rx, ry, rz], i) => {
+    const x = along * SPREAD;
     b.part(`lump${i}`, [x, 0, z], 'bed');
     const lump = new Facets();
     addBoulder(lump, [x, -0.02, z], rx, ry, rz, 4 + i, BED, 5);
@@ -111,7 +114,7 @@ export function minerals(): Model {
   });
   const names = GEMS.map((_, i) => `c${i}`);
   const n = names.length;
-  return b.build({ height: 1.1, radius: 0.8 }, (p, s) => {
+  return b.build({ height: 1.1, radius: 1 }, (p, s) => {
     const { seed } = s;
     // The tallest stands left, right or in the middle, and some patches are broad where others are steep
     const summit = (pick(seed, 1) - 0.5) * 0.9;
@@ -130,7 +133,7 @@ export function minerals(): Model {
       const x = gx + (pick(seed, q) - 0.5) * 0.2;
       const z = gz + (pick(seed, q + 1) - 0.5) * 0.14;
       // What the outline of this patch asks of a crystal in this place
-      const wanted = (1.2 - Math.abs(x - summit) * steep * 1.25) * (z > 0.1 ? 0.55 : 1) * (0.82 + pick(seed, q + 2) * 0.36);
+      const wanted = (1.2 - Math.abs(x / SPREAD - summit) * steep * 1.25) * (z > 0.1 ? 0.55 : 1) * (0.82 + pick(seed, q + 2) * 0.36);
       const tall = Math.max(0.55, Math.min(1.3, wanted / gh)) * size;
       const wide = (0.82 + pick(seed, q + 3) * 0.36) * (0.9 + s.alt * 0.1);
       // Broken off one after another, the heart of the patch last

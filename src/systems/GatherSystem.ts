@@ -8,12 +8,12 @@ import {
   movePathIndex, setPath,
   resourceRemaining, resourceType, hpCurrent, hpMax,
   buildingType, buildState,
-  workerCountOnResource, gatherLegSpeed, unitType,
+  workerCountOnResource, gatherLegSpeed, moveSpeed, unitType,
 } from '../ecs/components';
 import { balanceMineralTarget, findNearestMineral, findLeastSaturatedMineral } from '../ecs/queries';
 import {
   WorkerState, BuildState, TILE_SIZE,
-  WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, GATHER_LEG_SECONDS, WORKER_MINE_RANGE,
+  WORKER_CARRY_MINERALS, WORKER_CARRY_GAS, MINE_DURATION, GAS_MINE_DURATION, MINERAL_RETURN_DELAY, WORKER_ACCELERATION, GATHER_REACH, ARRIVAL_THRESHOLD, WORKER_MINE_RANGE,
   REPAIR_RATE, REPAIR_COST_RATIO, ResourceType, MULE_CARRY, MULE_MINE_MULT, UnitType,
 } from '../constants';
 import { bodyGap } from '../ecs/bodies';
@@ -74,7 +74,7 @@ export function gatherSystem(
         tickMining(world, eid, dt, map);
         break;
       case WorkerState.ReturningToBase:
-        tickReturningToBase(world, eid, map, resources);
+        tickReturningToBase(world, eid, dt, map, resources);
         break;
       case WorkerState.Repairing:
         tickRepairing(world, eid, dt, map, resources);
@@ -224,6 +224,7 @@ export function returnCargo(world: World, eid: number, map: MapData): void {
     return;
   }
   workerState[eid] = WorkerState.ReturningToBase;
+  workerMineTimer[eid] = 0;
   pathToBase(eid, map);
 }
 
@@ -237,29 +238,41 @@ function startMining(world: World, eid: number, target: number, events?: Simulat
 
 const APPROACH_SEARCH_RINGS = 3;
 
-/** Walkable tile beside a resource, on the side facing the worker's town hall. */
+/** Tiles from the middle of a town hall to its wall. */
+const HALL_REACH = 2;
+
+/**
+ * Walkable tile beside a resource where the way to the worker's town hall is shortest, and of several the one straight in front of the resource, so
+ * that the workers of two neighbouring fields do not share a place.
+ */
 function resourceApproachTile(eid: number, target: number, map: MapData): { col: number; row: number } | null {
-  return approachTile(map, worldToTile(posX[target], posY[target]), worldToTile(workerBaseX[eid], workerBaseY[eid]));
+  const hall = worldToTile(workerBaseX[eid], workerBaseY[eid]);
+  // A mineral field is two tiles wide, with its middle on the edge between them
+  const left = Math.ceil(posX[target] / TILE_SIZE - 1);
+  const right = Math.floor(posX[target] / TILE_SIZE);
+  const row = Math.floor(posY[target] / TILE_SIZE);
+  return approachTile(map, left, right, row, (c, r) => {
+    const dc = Math.abs(c - hall.col);
+    const dr = Math.abs(r - hall.row);
+    const aside = c < left || c > right ? r !== row : false;
+    return Math.hypot(Math.max(0, dc - HALL_REACH), Math.max(0, dr - HALL_REACH)) + (aside ? 0.1 : 0) + Math.hypot(dc, dr) * 0.01;
+  });
 }
 
-/** Nearest ring of walkable tiles around an obstacle, picking the one closest to `from`. */
+/** Nearest ring of walkable tiles around an obstacle (tiles `left` to `right` of a row), picking the one of least cost. */
 function approachTile(
-  map: MapData,
-  tile: { col: number; row: number },
-  from: { col: number; row: number },
+  map: MapData, left: number, right: number, middleRow: number, cost: (col: number, row: number) => number,
 ): { col: number; row: number } | null {
   for (let ring = 1; ring <= APPROACH_SEARCH_RINGS; ring++) {
     let bestCol = -1;
     let bestRow = -1;
     let bestDist = Infinity;
-    for (let dr = -ring; dr <= ring; dr++) {
-      for (let dc = -ring; dc <= ring; dc++) {
-        if (Math.max(Math.abs(dr), Math.abs(dc)) !== ring) continue;
-        const col = tile.col + dc;
-        const row = tile.row + dr;
+    for (let row = middleRow - ring; row <= middleRow + ring; row++) {
+      const edge = Math.abs(row - middleRow) === ring;
+      for (let col = left - ring; col <= right + ring; col += edge ? 1 : right - left + ring * 2) {
         if (col < 0 || col >= map.cols || row < 0 || row >= map.rows) continue;
         if (map.walkable[row * map.cols + col] !== 1) continue;
-        const dist = (col - from.col) ** 2 + (row - from.row) ** 2;
+        const dist = cost(col, row);
         if (dist < bestDist) {
           bestDist = dist;
           bestCol = col;
@@ -269,7 +282,7 @@ function approachTile(
     }
     if (bestCol >= 0) return { col: bestCol, row: bestRow };
   }
-  return findNearestWalkableTile(map, tile.col, tile.row);
+  return findNearestWalkableTile(map, right, middleRow);
 }
 
 /** Workers jostle each other, so standing next to the approach tile counts as having arrived. */
@@ -313,14 +326,25 @@ function tickMining(world: World, eid: number, dt: number, map: MapData): void {
   }
 
   returnCargo(world, eid, map);
+  if (!isGasCargo && movePathIndex[eid] >= 0) {
+    // A moment to pick up the load; the field is free for the next worker meanwhile
+    movePathIndex[eid] = -1;
+    workerMineTimer[eid] = MINERAL_RETURN_DELAY;
+  }
 }
 
 function tickReturningToBase(
   world: World,
   eid: number,
+  dt: number,
   map: MapData,
   resources: Record<number, PlayerResources>,
 ): void {
+  if (workerMineTimer[eid] > 0) {
+    workerMineTimer[eid] -= dt;
+    if (workerMineTimer[eid] <= 0) returnCargo(world, eid, map);
+    return;
+  }
   const dx = workerBaseX[eid] - posX[eid];
   const dy = workerBaseY[eid] - posY[eid];
   // Deposit once the trip ends, i.e. at the town hall wall or as close as this worker can get
@@ -446,7 +470,10 @@ function tickRepairing(
   res.minerals -= actualRestore * REPAIR_COST_RATIO;
 }
 
-/** Follow a mining leg, paced so short trips last one SC2-length leg. Longer trips run at full speed. */
+/**
+ * Follow a mining leg at the average speed of a worker that gathers way and brakes again, which it does all the way on a leg this short.
+ * That, and not the distance, makes a trip in StarCraft II last as long as it does.
+ */
 function setGatherPath(eid: number, tilePath: Array<[number, number]>): void {
   let length = 0;
   let x = posX[eid];
@@ -459,7 +486,23 @@ function setGatherPath(eid: number, tilePath: Array<[number, number]>): void {
     return [wp.x, wp.y];
   });
   setPath(eid, worldPath);
-  gatherLegSpeed[eid] = Math.max(TILE_SIZE / 4, length / GATHER_LEG_SECONDS);
+  gatherLegSpeed[eid] = Math.max(TILE_SIZE / 4, (length - ARRIVAL_THRESHOLD) / legSeconds(Math.max(length, wayToHall(eid)), moveSpeed[eid]));
+}
+
+/** Pixels a worker walks in StarCraft II between the wall of what it mines and its town hall, which is round to it: from tile to tile it would be less. */
+function wayToHall(eid: number): number {
+  const target = workerTargetEid[eid];
+  if (target < 1 || resourceType[target] === 0) return 0;
+  const gas = resourceType[target] === ResourceType.Gas;
+  const dx = Math.abs(posX[target] - workerBaseX[eid]) - (gas ? 1.5 : 1) * TILE_SIZE;
+  const dy = Math.abs(posY[target] - workerBaseY[eid]) - (gas ? 1.5 : 0.5) * TILE_SIZE;
+  return Math.hypot(Math.max(0, dx), Math.max(0, dy)) - GATHER_REACH * TILE_SIZE;
+}
+
+/** Seconds for a way of so many pixels from standing to standing, with a top speed in pixels per second. */
+function legSeconds(way: number, topSpeed: number): number {
+  const gain = WORKER_ACCELERATION * TILE_SIZE;
+  return way * gain < topSpeed * topSpeed ? 2 * Math.sqrt(way / gain) : way / topSpeed + topSpeed / gain;
 }
 
 function pathToEntity(eid: number, target: number, map: MapData): void {
@@ -489,7 +532,7 @@ function pathToBase(eid: number, map: MapData): void {
   const baseTile = worldToTile(workerBaseX[eid], workerBaseY[eid]);
   const startTile = worldToTile(posX[eid], posY[eid]);
   // The town hall occupies its own tiles — walk to the edge nearest the worker
-  const walkable = approachTile(map, baseTile, startTile);
+  const walkable = approachTile(map, baseTile.col, baseTile.col, baseTile.row, (col, row) => (col - startTile.col) ** 2 + (row - startTile.row) ** 2);
   if (!walkable) return;
 
   // Already at the base tile — no path needed, deposit will happen immediately

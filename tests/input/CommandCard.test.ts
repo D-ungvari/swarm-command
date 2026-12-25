@@ -252,10 +252,10 @@ describe('command card', () => {
       mobility[barracks] = Mobility.Loose;
       press('L');
       expect(processor.interactionMode.current).toEqual({ kind: 'build-placement', buildingType: BuildingType.Barracks, settle: true });
-      processor.canPlaceAt = () => false;
+      processor.siteProblem = () => 'on-creep';
       click('leftdown', 300, 200);
-      expect(refused).toEqual([['invalid-location', undefined]]);
-      processor.canPlaceAt = () => true;
+      expect(refused).toEqual([['on-creep', undefined]]);
+      processor.siteProblem = () => null;
       click('leftdown', 300, 200);
       expect(orders.flush()).toEqual([{ type: CommandType.Settle, data: BuildingType.Barracks, wx: 300, wy: 200, units: [barracks] }]);
       expect(processor.interactionMode.current).toEqual({ kind: 'normal' });

@@ -6,11 +6,12 @@ import { addonPending, addonType, BUILDING, buildingType, faction, hpCurrent, is
 import { hasComponents } from '../../src/ecs/world';
 import { worldToTile } from '../../src/map/MapData';
 import { AiMatch } from '../../src/observer/AiMatch';
+import { wallParts } from '../../src/systems/AiWall';
 
 let match: AiMatch;
 afterEach(() => match.dispose());
 
-interface Box { name: string; left: number; top: number; right: number; bottom: number }
+interface Box { name: string; /** Part of the wall at the ramp, which is meant to leave no lane */ wall: boolean; left: number; top: number; right: number; bottom: number }
 
 /** Ground under every standing structure, with the place of its add-on. */
 function boxes(): Box[] {
@@ -25,7 +26,8 @@ function boxes(): Box[] {
     const left = col - (tileWidth >> 1);
     const top = row - (tileHeight >> 1);
     const addon = takesAddon(type) && (addonType[eid] !== AddonType.None || addonPending[eid] > 0) ? 2 : 0;
-    found.push({ name: `${name} at ${col},${row}`, left, top, right: left + tileWidth - 1 + addon, bottom: top + tileHeight - 1 });
+    const wall = ([0, 1] as const).some((start) => wallParts(match.map, start).some((part) => part.type === type && part.col === col && part.row === row));
+    found.push({ wall, name: `${name} at ${col},${row}`, left, top, right: left + tileWidth - 1 + addon, bottom: top + tileHeight - 1 });
   }
   return found;
 }
@@ -61,13 +63,14 @@ describe('bases of the computer players', () => {
     }
     const all = boxes();
     expect(all.length).toBeGreaterThan(12);
+    if (map === 0) expect(all.filter(({ wall }) => wall)).toHaveLength(3);
     for (const a of all) {
       for (let row = a.top - 1; row <= a.bottom + 1; row++) {
-        for (let col = a.left - 1; col <= a.right + 1; col++) expect([TileType.Minerals, TileType.Ramp], a.name).not.toContain(match.map.tiles[row * match.map.cols + col]);
+        for (let col = a.left - 1; col <= a.right + 1; col++) expect(a.wall ? [TileType.Minerals] : [TileType.Minerals, TileType.Ramp], a.name).not.toContain(match.map.tiles[row * match.map.cols + col]);
       }
       for (const b of all) {
         const gap = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom) - 1;
-        if (a !== b) expect(gap, `${a.name} and ${b.name}`).toBeGreaterThanOrEqual(1);
+        if (a !== b && !(a.wall && b.wall)) expect(gap, `${a.name} and ${b.name}`).toBeGreaterThanOrEqual(1);
       }
     }
   });

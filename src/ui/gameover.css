@@ -8,6 +8,7 @@
 .over-stats > div:only-child { grid-column: 1 / -1; }
 .over-row { display: flex; justify-content: space-between; gap: 20px; padding: 4px 0; } .over-row span { color: var(--dim); } .over-row b { font-weight: 600; text-align: right; }
 .over-row + .over-row { border-top: 1px solid rgba(140, 180, 220, .08); }
+.over-answer { margin: 10px 0 0; max-width: 340px; line-height: 1.4; color: var(--dim); } .over-answer b { color: var(--ink); font-weight: 600; }
 .over-buttons { display: flex; gap: 14px; margin-top: 26px; }
 .drill-card { width: 560px; padding: 30px 38px 34px; display: grid; grid-template-columns: 150px 1fr; gap: 4px 30px; align-items: center; }
 .drill-card .grade { grid-row: span 3; font: 700 130px/1 var(--display); text-align: center; text-shadow: 0 0 50px currentColor; }

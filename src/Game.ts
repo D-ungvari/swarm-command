@@ -13,9 +13,10 @@ import {
 import { BUILDING_DEFS } from './data/buildings';
 import { generateMap, spawnRockEntities, tileToWorld, worldToTile, snapToGeyser, playerStart, type MapData, type MapType } from './map/MapData';
 import { MOBILE_FORMS } from './data/mobileStructures';
+import { answerTo } from './data/openingAnswers';
 import { BALLISTICS_RANGE } from './data/upgrades';
 import { siteAt, siteCentre } from './map/Footprint';
-import { canPlace, overlapsPlannedSite, roomForAddon } from './systems/Construction';
+import { addonProblem, isGasBuilding, overlapsPlannedSite, siteProblem, tileProblem, type SiteProblem } from './systems/Construction';
 import { adrift, waitingAddon } from './systems/MobileStructures';
 import { BUILD_ORDERS } from './training/buildOrders';
 import { MacroTracker } from './training/MacroTracker';
@@ -97,6 +98,7 @@ const FAILURE_TEXT: Record<string, string> = {
   'insufficient-minerals': 'Not enough minerals', 'insufficient-gas': 'Not enough gas', 'insufficient-resources': 'Not enough resources',
   'insufficient-supply': 'Not enough supply', 'insufficient-energy': 'Not enough energy', 'on-cooldown': 'Cooldown is active', 'queue-full': 'Queue is full',
   'no-larva': 'No larvae left', 'no-worker': 'Select a worker to build', 'missing-prerequisite': 'Requires more tech', 'invalid-location': "Can't build there",
+  'on-creep': "Can't place on Creep", 'needs-creep': 'Must place on Creep', 'near-resources': 'Too close to minerals or gas',
   'invalid-target': 'Not a valid target', 'invalid-state': "Can't do that right now", 'incapable-actor': "Can't do that right now", 'unavailable': 'Not available',
 };
 const NO_UNITS: ReadonlySet<number> = new Set();
@@ -453,10 +455,7 @@ export class Game {
       const tile = this.siteTile(type, wx, wy);
       return siteCentre(type, tile.col, tile.row);
     };
-    this.inputProcessor.canPlaceAt = (type, wx, wy, queued) => {
-      const tile = this.siteTile(type, wx, wy);
-      return this.siteFree(type, tile, queued ?? false);
-    };
+    this.inputProcessor.siteProblem = (type, wx, wy, queued) => this.problemAt(type, this.siteTile(type, wx, wy), queued ?? false);
     this.inputProcessor.cardSettings = () => {
       const setup = this.scenarioManager?.getScenario()?.setup;
       return {
@@ -1401,7 +1400,7 @@ export class Game {
     if (!wasShown && this.gameOverRenderer.isShown && !this.gameEnded && !this.observer) {
       this.gameEnded = true;
       soundManager.announce(this.gameOverRenderer.won ? 'victory' : 'defeat');
-      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime), getAIState().planName);
+      this.gameOverRenderer.setStats(snapshot, macroReportHtml(this.macro.report(), this.playerFaction === Faction.Zerg) + controlReportHtml(this.controls, this.gameTime), getAIState().planName, answerTo(getAIState().plan));
       this.recorder.stopRecording();
       this.gameOverRenderer.setReplay(this.recorder.toJSON(), this.recorder.frameCount);
 
@@ -1473,9 +1472,13 @@ export class Game {
     const mode = this.getInteractionModeController().current;
     switch (mode.kind) {
       case 'command-targeting': return TARGET_HINTS[mode.command];
-      case 'build-placement':
+      case 'build-placement': {
+        const at = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
+        const problem = this.problemAt(mode.buildingType, this.siteTile(mode.buildingType, at.x, at.y), this.input.state.shiftHeld);
+        if (problem !== null && problem !== 'invalid-location') return `${BUILDING_DEFS[mode.buildingType]?.name ?? 'Structure'}: ${FAILURE_TEXT[problem].toLowerCase()}.`;
         if (mode.settle) return `${MOBILE_FORMS[mode.buildingType]?.air ? 'Land' : 'Root'} the ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. ${MOBILE_FORMS[mode.buildingType]?.air ? 'It needs room.' : 'It needs creep.'}`;
         return `Place ${BUILDING_DEFS[mode.buildingType]?.name ?? 'structure'}. Hold Shift to line up several.`;
+      }
       default: return '';
     }
   }
@@ -1488,8 +1491,9 @@ export class Game {
   }
 
   /** Sites lined up with Shift may not lie on top of each other. */
-  private siteFree(type: number, tile: { col: number; row: number }, queued: boolean): boolean {
-    return canPlace(this.map, this.playerFaction, type, tile.col, tile.row) && !(queued && overlapsPlannedSite(this.world, this.playerFaction, type, tile.col, tile.row));
+  private problemAt(type: number, tile: { col: number; row: number }, queued: boolean): SiteProblem | null {
+    return siteProblem(this.map, this.playerFaction, type, tile.col, tile.row)
+      ?? (queued && overlapsPlannedSite(this.world, this.playerFaction, type, tile.col, tile.row) ? 'invalid-location' : null);
   }
 
   private placementPreview(): PlacementPreview | null {
@@ -1501,8 +1505,12 @@ export class Game {
     const at = this.toWorld(this.input.state.mouse.x, this.input.state.mouse.y);
     const tile = this.siteTile(type, at.x, at.y);
     const { x, y } = siteCentre(type, tile.col, tile.row);
-    const valid = this.siteFree(type, tile, this.input.state.shiftHeld);
-    return { type, x, y, valid, addon: roomForAddon(this.map, tile.col, tile.row) || waitingAddon(this.world, this.playerFaction, tile.col, tile.row) > 0, faction: this.playerFaction };
+    const valid = this.problemAt(type, tile, this.input.state.shiftHeld) === null;
+    const left = tile.col - (def.tileWidth >> 1);
+    const top = tile.row - (def.tileHeight >> 1);
+    // Where only a part of the ground will not do, the preview shows which
+    const blocked = (c: number, r: number): boolean => !valid && !isGasBuilding(type) && tileProblem(this.map, this.playerFaction, type, left + c, top + r) !== null;
+    return { type, x, y, valid, blocked, addon: addonProblem(this.map, tile.col, tile.row) === null || waitingAddon(this.world, this.playerFaction, tile.col, tile.row) > 0, faction: this.playerFaction };
   }
 
   /** Keep camera movement responsive while a minimap pointer remains held. */
@@ -1620,7 +1628,7 @@ export class Game {
     const { cols, rows, walkable, creepMap } = this.map;
     if (col < 0 || row < 0 || col >= cols || row >= rows) return 'Must target visible location';
     const at = row * cols + col;
-    if (target === 'tumor') return creepMap[at] === 0 ? 'Must place on Creep' : this.siteFree(BuildingType.CreepTumor, { col, row }, false) ? null : 'Unsuitable placement location';
+    if (target === 'tumor') return creepMap[at] === 0 ? 'Must place on Creep' : this.problemAt(BuildingType.CreepTumor, { col, row }, false) === null ? null : 'Unsuitable placement location';
     if (target === 'autoTurret') return walkable[at] === 1 ? null : 'Unsuitable placement location';
     if (target === 'mule') return !this.fogEnabled || isTileVisible(wx, wy) ? null : 'Must target visible ground or minerals';
     return null;

@@ -6,7 +6,7 @@ import { wrongAim } from '../systems/Aim';
 import { RALLY_UNITS, RALLY_WORKERS } from '../systems/Rally';
 import { CASTERS, readyAt, unfit, type Unfit } from '../systems/CasterChoice';
 import { canBoard } from '../systems/CargoSystem';
-import { waitingBuilds } from '../systems/Construction';
+import { waitingBuilds, type SiteProblem } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
   BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, hpCurrent, isAir, loadedInto, plannedBuilding, posX, posY, resourceType, selected, unitType,
@@ -35,7 +35,7 @@ interface DoubleClickTarget {
   unitType: number;
 }
 
-export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | 'invalid-location';
+export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | SiteProblem;
 
 export interface CardSettings {
   resources?: PlayerResources;
@@ -87,8 +87,8 @@ export class InputProcessor {
   cardSettings: () => CardSettings = () => ({});
   /** An order that could not even be started, with the reason and any detail for the player. */
   onRefused?: (reason: Refusal, detail?: string) => void;
-  /** Whether a structure fits at a world point. A bad spot is refused without leaving placement. */
-  canPlaceAt: (type: number, wx: number, wy: number, queued?: boolean) => boolean = () => true;
+  /** What keeps a structure from standing at a world point. A bad spot is refused without leaving placement. */
+  siteProblem: (type: number, wx: number, wy: number, queued?: boolean) => SiteProblem | null = () => null;
   /** Why an ability cannot be used on this ground, in the words for the player, or null. */
   wrongPlace: (target: CommandTarget, wx: number, wy: number) => string | null = () => null;
   /** Middle of the site a structure would take when placed at a point. */
@@ -399,7 +399,8 @@ export class InputProcessor {
     if (mode.settle) {
       const units = this.snapshotSelection().filter((eid) => takesMoves(eid) && buildingType[eid] === mode.buildingType);
       if (units.length === 0) { this.mode.reset(); return; }
-      if (!this.canPlaceAt(mode.buildingType, at.x, at.y)) { this.onRefused?.('invalid-location'); return; }
+      const problem = this.siteProblem(mode.buildingType, at.x, at.y);
+      if (problem) { this.onRefused?.(problem); return; }
       this.pushSimulation({ type: CommandType.Settle, data: mode.buildingType, wx: at.x, wy: at.y, units, ...(shiftHeld ? { shiftHeld: true } : {}) });
       if (!shiftHeld) this.mode.reset();
       this.lastCompletedClickTarget = null;
@@ -413,7 +414,8 @@ export class InputProcessor {
     const score = (eid: number): number => jobs(eid) * 1e12 + (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
     const worker = workers.reduce((best, eid) => (best === 0 || score(eid) < score(best) ? eid : best), 0);
     if (worker === 0) { this.onRefused?.('no-worker'); this.mode.reset(); return; }
-    if (!this.canPlaceAt(mode.buildingType, at.x, at.y, shiftHeld)) { this.onRefused?.('invalid-location'); return; }
+    const problem = this.siteProblem(mode.buildingType, at.x, at.y, shiftHeld);
+    if (problem) { this.onRefused?.(problem); return; }
     this.pushSimulation({ type: CommandType.BuildPlace, data: mode.buildingType, wx: at.x, wy: at.y, units: [worker], ...(shiftHeld ? { shiftHeld: true } : {}) });
     if (!shiftHeld) this.mode.reset();
     this.lastCompletedClickTarget = null;

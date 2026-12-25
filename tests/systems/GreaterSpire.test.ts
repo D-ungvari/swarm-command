@@ -81,7 +81,8 @@ describe('Greater Spire', () => {
     step(1.5);
     expect(buildingType[spire]).toBe(BuildingType.GreaterSpire);
     expect(hpMax[spire]).toBe(1000);
-    expect(hpCurrent[spire]).toBeCloseTo(900, 0);
+    // The 100 that the Spire lacked, less what it grew back while it mutated
+    expect(hpCurrent[spire]).toBeCloseTo(927, 0);
     expect(button(spire, 'Mutate')).toBeUndefined();
   });
 

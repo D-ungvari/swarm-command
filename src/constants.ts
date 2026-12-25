@@ -379,6 +379,9 @@ export const EXTRA_SUPPLIES = 8;
 export const EXTRA_SUPPLIES_HP = 500;
 
 // Queen Transfuse
+/** Life a Zerg unit or structure grows back each second (LifeRegenRate, times the game speed). */
+export const ZERG_REGEN = 0.2734 * 1.4;
+export const MUTALISK_REGEN = 1 * 1.4;
 export const TRANSFUSE_HEAL = 75;
 /** And this much more, spread over ten normal seconds. */
 export const TRANSFUSE_OVER = 50;

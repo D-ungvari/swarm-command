@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CommandMode, Faction, SiegeMode, TILE_SIZE, UnitType } from '../../src/constants';
+import { BuildingType, CommandMode, Faction, SiegeMode, TILE_SIZE, UnitType } from '../../src/constants';
 import * as C from '../../src/ecs/components';
 import { CommandType } from '../../src/input/CommandQueue';
 import { unitOrders } from '../../src/simulation/Orders';
@@ -165,5 +165,20 @@ describe('Transfuse', () => {
     bench.run(8);
     expect(C.hpCurrent[patient]).toBeGreaterThan(224);
     expect(C.hpCurrent[patient]).toBeLessThan(240);
+  });
+});
+
+describe('Zerg life', () => {
+  it('grows back in units and structures, and in nobody else', () => {
+    const ling = dummy(UnitType.Zergling, 20, 30, Faction.Zerg, 100);
+    const muta = dummy(UnitType.Mutalisk, 24, 30, Faction.Zerg, 100);
+    const marine = dummy(UnitType.Marine, 20, 50, Faction.Terran, 100);
+    const hatchery = bench.structure(BuildingType.Hatchery, 40, 30, Faction.Zerg);
+    for (const eid of [ling, muta, marine, hatchery]) C.hpCurrent[eid] = 50;
+    bench.run(10);
+    expect(C.hpCurrent[ling]).toBeCloseTo(53.8, 0);
+    expect(C.hpCurrent[muta]).toBeCloseTo(64, 0);
+    expect(C.hpCurrent[marine]).toBe(50);
+    expect(C.hpCurrent[hatchery]).toBeCloseTo(53.8, 0);
   });
 });

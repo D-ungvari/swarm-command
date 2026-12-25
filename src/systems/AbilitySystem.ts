@@ -4,7 +4,7 @@ import { bodyGap } from '../ecs/bodies';
 import { inTransit, stunned } from '../ecs/casting';
 import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
-import { castSystem } from './CastSystem';
+import { castSystem, type Plant } from './CastSystem';
 import { jammed } from './SpecialistSystem';
 import { callOff, due, windUp } from './weapons';
 import { revealed } from '../ecs/components';
@@ -36,7 +36,7 @@ function emitDamageIndicator(events: SimulationEventSink | undefined, damage: { 
  * Processes all unit abilities each tick.
  * Runs after CombatSystem and before DeathSystem.
  */
-export function abilitySystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData): void {
+export function abilitySystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData, plant?: Plant): void {
   processStimExpiry(world, gameTime);
   processSlowExpiry(world, gameTime);
   processSiegeTransitions(world, gameTime);
@@ -48,7 +48,7 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processWidowMineSentinel(world, dt, gameTime, events);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
-  castSystem(world, dt, gameTime, events, map);
+  castSystem(world, dt, gameTime, events, map, plant);
   processFungalDamage(world, dt, gameTime);
   processCausticSpray(world, dt, gameTime, events);
   processLockOn(world, dt, gameTime, events);

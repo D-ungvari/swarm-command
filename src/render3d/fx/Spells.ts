@@ -6,6 +6,7 @@ import {
   armorShredEnd, blindingCloudEndTime, castAbility, castLength, castStage, castStart, castTarget, castX, castY, draggedBy, draggedSince, draggedUntil, faction, fungalEnd, hpCurrent, isAir,
   jammedUntil, jumpTargetX, jumpTargetY, loadedInto, parasiticBombEndTime, posX, posY, unitType,
 } from '../../ecs/components';
+import { BILE_RADIUS } from '../../data/castTimes';
 import { CastStage, inTransit } from '../../ecs/casting';
 import type { World } from '../../ecs/world';
 import { CommandType } from '../../input/CommandQueue';
@@ -77,6 +78,8 @@ const MOST_HELD = 40;
 const ARCS: Partial<Record<number, number>> = {
   [CommandType.FungalGrowth]: 0.16, [CommandType.EMP]: 0.06, [CommandType.ParasiticBomb]: 0.05, [CommandType.AntiArmorMissile]: 0.07,
 };
+/** The same for what the rules land at a set time and that is simply tossed there. */
+const LOBS: Partial<Record<number, number>> = { [CommandType.PlantTumor]: 0.3, [CommandType.AutoTurret]: 0.1 };
 /** Light that is spilt when a cast is broken off. */
 const SPILL: Partial<Record<number, number>> = {
   [CommandType.Yamato]: 0xff6a2a, [CommandType.TacticalJump]: 0x7ab8ff, [CommandType.Snipe]: 0x40e0ff, [CommandType.EMP]: 0x7ab8ff, [CommandType.Abduct]: 0xa8525e,
@@ -237,6 +240,17 @@ export class Spells {
     const toX = flight.toX * TILE;
     const toZ = flight.toY * TILE;
     const ground = this.field.heightAt(toX, toZ);
+    const lob = LOBS[flight.ability];
+    if (lob !== undefined) {
+      if (!track.released) this.release(track, flight);
+      const u = clamp01((this.time - track.born) / Math.max(0.05, flight.at - track.born));
+      const fromX = flight.x * TILE + track.offX;
+      const fromZ = flight.y * TILE + track.offZ;
+      track.x = fromX + (toX - fromX) * u;
+      track.z = fromZ + (toZ - fromZ) * u;
+      track.y = track.offY + (ground + 0.15 - track.offY) * u + Math.sin(u * Math.PI) * Math.hypot(toX - fromX, toZ - fromZ) * lob;
+      return;
+    }
     if (flight.at > 0) {
       const charge = flight.ability === CommandType.KD8Charge;
       if (!track.released) {
@@ -358,7 +372,7 @@ export class Spells {
         p.still(Sprite.Glow, x, y, z, size * 2.7, 0xff7a1a, 0.8);
         p.still(Sprite.Drop, x, y, z, size * (1 + Math.sin(time * 40) * 0.1), 0xffa030, 1.1, 1, 0.1);
         if (moved) p.spawn(Sprite.Beam, { x: px, y: py, z: pz, toX: x, toY: y, toZ: z, life: falls ? 0.3 : 0.2, size: size * 0.7, endSize: 0.03, color: 0xff8a2a, endColor: 0x8a2404, gain: 0.85, alpha: 0.7, additive: 0.6 });
-        this.marker(flight, 0xff7a30, 0.75);
+        this.marker(flight, 0xff7a30, BILE_RADIUS);
         break;
       }
       case CommandType.KD8Charge: {
@@ -372,6 +386,11 @@ export class Spells {
         this.marker(flight, 0xff9a40, KD8_RADIUS);
         break;
       }
+      case CommandType.PlantTumor:
+        p.still(Sprite.Glow, x, y, z, 0.7, 0xa040c0, 0.6);
+        p.still(Sprite.Drop, x, y, z, 0.34 * (1 + Math.sin(time * 26) * 0.08), 0x6a2a7a, 1, 1, 0.1);
+        break;
+      case CommandType.AutoTurret: p.still(Sprite.Glow, x, y, z, 0.5, 0x9ad0ff, 0.9); break;
       default: p.still(Sprite.Glow, x, y, z, 0.6, 0xffffff, 1);
     }
     track.px = x; track.py = y; track.pz = z;

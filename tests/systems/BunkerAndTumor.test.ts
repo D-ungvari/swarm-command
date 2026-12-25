@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildingType, BuildState, CommandMode, CREEP_TUMOR_COOLDOWN, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import {
-  bodyRadius, buildingType, buildState, buildTimeTotal, burrowed, cargoCapacity, cargoCount, commandMode, energy, hpCurrent, hpMax, loadedInto, posX, posY, resetComponents, stimEndTime, tumorReadyAt, UNIT_TYPE,
+  bodyRadius, buildingType, buildProgress, buildState, buildTimeTotal, burrowed, cargoCapacity, cargoCount, commandMode, energy, hpCurrent, hpMax, loadedInto, posX, posY, resetComponents, stimEndTime, tumorReadyAt, UNIT_TYPE,
 } from '../../src/ecs/components';
 import { createWorld, entityExists, hasComponents, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import { isBuildable, markBuildingTiles, type MapData } from '../../src/map/MapData';
+import { giveOrder } from '../../src/simulation/AiOrders';
 import { Simulation } from '../../src/simulation/Simulation';
 import type { PlayerResources } from '../../src/types';
 import { spawnBuilding, spawnUnit } from '../helpers';
@@ -151,6 +152,25 @@ describe('Creep tumor', () => {
     expect(isBuildable(map, 22, 25, 1, 1)).toBe(false);
   });
 
+  it('takes the Queen 1.43 seconds, and nothing if she is called away', () => {
+    const mother = queen(50);
+    step();
+    step(1.3, [plant(mother, 18, 26)]);
+    expect(tumors()).toHaveLength(0);
+    step(0.2);
+    expect(tumors()).toHaveLength(1);
+    step(1, [plant(mother, 18, 24)]);
+    step(3, [{ type: CommandType.Move, units: [mother], wx: at(20), wy: at(25) }]);
+    expect(tumors()).toHaveLength(1);
+    expect(energy[mother]).toBeGreaterThan(25);
+    // The computer waits for itself
+    posX[mother] = at(18);
+    step(1, [plant(mother, 18, 24)]);
+    giveOrder(world, { type: CommandType.Move, units: [mother], wx: at(20), wy: at(25) });
+    step(1);
+    expect(tumors()).toHaveLength(2);
+  });
+
   it('burrows, carries creep further and spreads exactly once', () => {
     step();
     const first = structure(BuildingType.CreepTumor, Faction.Zerg, 23, 25, BuildState.UnderConstruction);
@@ -166,6 +186,17 @@ describe('Creep tumor', () => {
     step(STEP, [plant(first, 32, 25)]);
     expect(tumors()).toHaveLength(2);
     expect(tumorReadyAt[first]).toBe(0);
+    // Nine tiles at 5.6 a second: out of reach until it lands, and hardly growing
+    const second = tumors().find((eid) => eid !== first)!;
+    step(1.5);
+    expect(loadedInto[second]).toBe(second);
+    expect(buildProgress[second]).toBeLessThan(0.02);
+    step(0.2);
+    expect(loadedInto[second]).toBe(0);
+    step(10.3);
+    expect(buildState[second]).toBe(BuildState.UnderConstruction);
+    step(0.4);
+    expect(buildState[second]).toBe(BuildState.Complete);
     step(STEP, [plant(first, 26, 25)]);
     expect(tumors()).toHaveLength(2);
   });

@@ -316,7 +316,7 @@ export const MULE_DROP_TIME = 2.86;          // seconds until the pod is down, a
 export const MULE_CARRY = 25;
 export const MULE_MINE_MULT = 2.05;          // times an SCV's mining time
 export const SCAN_RADIUS = 13;               // tiles
-export const SCAN_DURATION = 9;              // seconds
+export const SCAN_DURATION = 8.77;           // seconds
 export const EXTRA_SUPPLIES = 8;
 export const EXTRA_SUPPLIES_HP = 500;
 
@@ -344,7 +344,9 @@ export const SLOW_DURATION = 1.07;
 export const SLOW_FACTOR = 0.5;
 
 // Siege Mode (Siege Tank)
-export const SIEGE_PACK_TIME = 2.7;
+/** Seconds to dig in and to get up again: SiegeMode 0.5 + 3.5417 and Unsiege 3.5417 of the data. */
+export const SIEGE_PACK_TIME = 2.89;
+export const SIEGE_UNPACK_TIME = 2.53;
 export const SIEGE_DAMAGE = 40;
 export const SIEGE_RANGE = 13;
 export const SIEGE_SPLASH = 1.25;
@@ -380,14 +382,15 @@ export const QUEEN_ENERGY_MAX = 200;
 export const QUEEN_ENERGY_REGEN = 0.7875;  // per second
 /** Ranges and radii in tiles, times in seconds. */
 export const DEFENDER_ZONE = { range: 10, radius: 5, damage: 75, cooldown: 1.14, deploy: 2.86, leave: 1.07 } as const;
-export const LOCUST = { cooldown: 42.86, life: 18, flight: 0.36 } as const;
+export const LOCUST = { cooldown: 42.86, life: 17.86, flight: 0.36, unfold: 1.43 } as const;
 export const BROODLING = { life: 3.57 } as const;
-export const AUTO_TURRET = { energy: 50, range: 2, life: 7.9 } as const;
+export const AUTO_TURRET = { energy: 50, range: 2, life: 7.86 } as const;
 export const INTERFERENCE = { energy: 75, range: 9, duration: 8 } as const;
 export const ANTI_ARMOR = { energy: 75, range: 10, radius: 2.88, duration: 21, armor: 2 } as const;
 export const RAVEN_ENERGY_MAX = 200;
 export const RAVEN_ENERGY_REGEN = 0.7875;
-export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.14, [UnitType.Lurker]: 1.43 };
+export const BURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 2.23, [UnitType.Lurker]: 1.79 };
+export const UNBURROW_TIME: Partial<Record<UnitType, number>> = { [UnitType.WidowMine]: 0.8, [UnitType.Lurker]: 0.45 };
 export const LURKER_SPINE_WIDTH = 0.5;
 export const HELLION_FLAME_WIDTH = 0.3;
 export const CREEP_TUMOR_COST = 25;

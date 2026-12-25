@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ArmorClass, BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../../src/constants';
 import {
-  abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
+  abilityReadyAt, armorClass, bileLandTime, blindingCloudEndTime, bodyRadius, burrowed, castAbility, commandMode, digState, draggedUntil, energy, fungalEnd, hpCurrent, injectTimer, isAir, jammedUntil,
   jumpCooldownEnd, loadedInto, neuralStunEndTime, neuralTarget, parasiticBombEndTime, posX, posY, resetComponents,
 } from '../../src/ecs/components';
 import { castProgress, inTransit } from '../../src/ecs/casting';
@@ -255,6 +255,15 @@ describe('spells that fly', () => {
     hpCurrent[eid] = 0;
     disposeEntity(world, eid);
     expect(until(() => hpCurrent[prey] < 5000)).toBeCloseTo(2.14, 1);
+  });
+
+  it('Corrosive Bile hits half a tile around its spot, counted to the edge of a body', () => {
+    const eid = unit(UnitType.Ravager, Faction.Terran, 20);
+    const [hit, brushed, missed] = [dummy(27), dummy(27, 21), dummy(27, 22)];
+    for (const other of [hit, brushed, missed]) bodyRadius[other] = 0.6 * TILE_SIZE;
+    step([spot(CommandType.CorrosiveBile, eid, 27)]);
+    run(2.3);
+    expect([hit, brushed, missed].map((other) => hpCurrent[other])).toEqual([4940, 4940, 5000]);
   });
 
   it('Parasitic Bomb hits after its flight and bites 0.71 seconds later', () => {

@@ -291,7 +291,7 @@ describe('command card', () => {
       expect(processor.interactionMode.current).toEqual({ kind: 'build-placement', buildingType: BuildingType.EvolutionChamber });
     });
 
-    it('sends one spellcaster per click: the nearest with energy', () => {
+    it('offers those with the energy to the rules, which pick one, and says so when there are none', () => {
       setUp(Faction.Terran);
       const ghosts = [100, 300, 500].map((x) => spawnUnit(world, { x, y: 100, unitTypeId: UnitType.Ghost }));
       energy[ghosts[0]] = energy[ghosts[1]] = 100;
@@ -299,7 +299,7 @@ describe('command card', () => {
       selection = ghosts;
       press('E');
       click('leftdown', 600, 100);
-      expect(orders.flush()).toEqual([{ type: CommandType.EMP, wx: 600, wy: 100, units: [ghosts[1]] }]);
+      expect(orders.flush()).toEqual([{ type: CommandType.EMP, wx: 600, wy: 100, units: [ghosts[0], ghosts[1]] }]);
       energy[ghosts[0]] = energy[ghosts[1]] = 0;
       press('E');
       click('leftdown', 600, 100);

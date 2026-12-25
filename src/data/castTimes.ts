@@ -58,6 +58,9 @@ export const CAST_TIMES: Partial<Record<CommandType, CastTimes>> = {
   [CommandType.BlindingCloud]: {},
   [CommandType.ParasiticBomb]: { missile: { speed: 13 } },
   [CommandType.ViperConsume]: { missile: { speed: 18.75 }, tethered: true, channel: 20, cooldown: 1, slop: 1 },
+  // QueenBuild, Delay 2; the missile is that of a tumor that spreads
+  [CommandType.PlantTumor]: { prep: 2, missile: { speed: 4 } },
+  [CommandType.AutoTurret]: { missile: { speed: 12 } },
   // The cooldown counts from the end of the spray
   [CommandType.CausticSpray]: { channel: 6, endless: true, cooldown: 45, slop: 2 },
 };
@@ -68,6 +71,10 @@ export const JUMP_INTERRUPTED_COOLDOWN = 120;
 export const ABDUCT_PULL = { delay: 0.1, flight: 1 } as const;
 /** From the shot of a Corrosive Bile to its landing: 2 to climb, 1 to fall from 30 up at 30. */
 export const BILE_FLIGHT = 3;
+/** Tiles around the spot that a Corrosive Bile hits; a unit counts as far as its body reaches. */
+export const BILE_RADIUS = 0.5;
+/** How fast a Creep Tumor grows while it is still in the air, against its usual pace (PrecursorCreepTumor). */
+export const TUMOR_FLIGHT_GROWTH = 0.1;
 /** Between the hit of a Parasitic Bomb and its first damage. */
 export const PARASITIC_BOMB_DELAY = 1;
 

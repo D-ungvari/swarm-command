@@ -1,11 +1,11 @@
 import {
-  ABDUCT_COST, ANTI_ARMOR, ArmorClass, BLINDING_CLOUD_COST, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_RADIUS, BLINDING_CLOUD_TIME, CommandMode, EMP_ENERGY_COST, EMP_ENERGY_DRAIN,
-  EMP_RADIUS, FUNGAL_COST, FUNGAL_RADIUS, INJECT_LARVA_COST, INJECT_LARVA_TIME, INTERFERENCE, KD8_DAMAGE, KD8_DELAY, KD8_RADIUS, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
-  PARASITIC_BOMB_DURATION, SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_PSIONIC_BONUS, TILE_SIZE, TRANSFUSE_ENERGY_COST, TRANSFUSE_HEAL, UnitType, VIPER_CONSUME_STEP, YAMATO_DAMAGE,
+  ANTI_ARMOR, ArmorClass, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_RADIUS, BLINDING_CLOUD_TIME, CommandMode, EMP_ENERGY_DRAIN, EMP_RADIUS, FUNGAL_RADIUS,
+  INJECT_LARVA_TIME, INTERFERENCE, KD8_DAMAGE, KD8_DELAY, KD8_RADIUS, PARASITIC_BOMB_DURATION, SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_PSIONIC_BONUS, TILE_SIZE,
+  TRANSFUSE_HEAL, UnitType, VIPER_CONSUME_STEP, YAMATO_DAMAGE,
 } from '../constants';
-import { ABDUCT_PULL, BILE_FLIGHT, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../data/castTimes';
+import { ABDUCT_PULL, BILE_FLIGHT, BILE_RADIUS, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../data/castTimes';
 import {
-  abilityReadyAt, armorClass, armorShredEnd, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, BUILDING, burrowed, castAbility, castLength, castStage,
+  abilityReadyAt, armorClass, armorShredEnd, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, bodyRadius, BUILDING, burrowed, castAbility, castLength, castStage,
   castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy, faction, fungalEnd,
   fungalLandTime, fungalLandX, fungalLandY, HEALTH, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
   kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime, neuralStunEndTime, neuralTarget, parasiticBombCasterFaction,
@@ -19,6 +19,7 @@ import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from 
 import { cancelChannels, cancelWorkerActivity, setOrderRelationship } from '../simulation/OrderTransitions';
 import { unitOrders } from '../simulation/Orders';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
+import { energyCost, readyAt } from './CasterChoice';
 import { castRange } from './castRanges';
 import { stowed } from './CargoSystem';
 import { sideSees } from './FogSystem';
@@ -32,20 +33,14 @@ import { callOff } from './weapons';
  * goes out at the start. What flies is a projectile with a life of its own. Which orders wait and which break a cast off is settled in CastOrders.
  */
 
-const ENERGY: Partial<Record<CommandType, number>> = {
-  [CommandType.EMP]: EMP_ENERGY_COST, [CommandType.Snipe]: SNIPE_ENERGY_COST, [CommandType.Transfuse]: TRANSFUSE_ENERGY_COST, [CommandType.InjectLarva]: INJECT_LARVA_COST,
-  [CommandType.FungalGrowth]: FUNGAL_COST, [CommandType.NeuralParasite]: NEURAL_PARASITE_COST, [CommandType.Abduct]: ABDUCT_COST, [CommandType.BlindingCloud]: BLINDING_CLOUD_COST,
-  [CommandType.ParasiticBomb]: PARASITIC_BOMB_COST,
-};
-
 /** Alive, free, with the energy and past the cooldown. */
 export function mayCast(eid: number, ability: CommandType, gameTime: number): boolean {
-  if (hpCurrent[eid] <= 0 || casting(eid) || stunned(eid, gameTime) || jammed(eid, gameTime) || energy[eid] < (ENERGY[ability] ?? 0)) return false;
-  return castTimes(ability).cooldown === undefined || (ability === CommandType.TacticalJump ? jumpCooldownEnd[eid] : abilityReadyAt[eid]) <= gameTime;
+  if (hpCurrent[eid] <= 0 || casting(eid) || stunned(eid, gameTime) || jammed(eid, gameTime) || energy[eid] < energyCost(ability)) return false;
+  return castTimes(ability).cooldown === undefined || readyAt(eid, ability) <= gameTime;
 }
 
 function pay(eid: number, ability: CommandType, gameTime: number): void {
-  energy[eid] -= ENERGY[ability] ?? 0;
+  energy[eid] -= energyCost(ability);
   const { cooldown } = castTimes(ability);
   if (cooldown === undefined) return;
   if (ability === CommandType.TacticalJump) jumpCooldownEnd[eid] = gameTime + faster(cooldown);
@@ -251,11 +246,12 @@ function processClouds(world: World, gameTime: number): void {
   }
 }
 
-function forEnemies(world: World, owner: number, x: number, y: number, tiles: number, visit: (eid: number) => void): void {
-  const reach = (tiles * TILE_SIZE) ** 2;
+/** `toBody`: as weapons do it, a unit is reached where its body begins and not only at its middle. */
+function forEnemies(world: World, owner: number, x: number, y: number, tiles: number, visit: (eid: number) => void, toBody = false): void {
+  const reach = tiles * TILE_SIZE;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (faction[eid] === owner || faction[eid] === 0 || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, POSITION | HEALTH)) continue;
-    if ((posX[eid] - x) ** 2 + (posY[eid] - y) ** 2 <= reach) visit(eid);
+    if (Math.hypot(posX[eid] - x, posY[eid] - y) - (toBody ? bodyRadius[eid] : 0) <= reach) visit(eid);
   }
 }
 
@@ -291,7 +287,7 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       events?.emit({ type: 'camera-shake', amount: 3 }); // Fungal — light shake
       return;
     case CommandType.CorrosiveBile:
-      forEnemies(world, owner, x, y, BILE.radius, (eid) => { hpCurrent[eid] = Math.max(0, hpCurrent[eid] - BILE.damage); });
+      forEnemies(world, owner, x, y, BILE_RADIUS, (eid) => { hpCurrent[eid] = Math.max(0, hpCurrent[eid] - BILE_DAMAGE); }, true);
       if (caster > 0) bileLandTime[caster] = bileLandX[caster] = bileLandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'bile-impact', x, y });
       events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
@@ -327,7 +323,7 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
 }
 const FUNGAL_TIME = 3;
 const FUNGAL_SLOW = 0.75;
-const BILE = { damage: 60, radius: 1.5 } as const;
+const BILE_DAMAGE = 60;
 
 // ── Abduct ──
 
@@ -380,7 +376,10 @@ function processPulls(world: World, dt: number, gameTime: number, map?: MapData)
 
 // ── Every step ──
 
-export function castSystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData): void {
+/** Put a Creep Tumor down for a Queen who is done with the preparations. */
+export type Plant = (queen: number, x: number, y: number) => void;
+
+export function castSystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData, plant?: Plant): void {
   moveProjectiles(world, dt, gameTime, (flight, target) => land(world, flight, target, gameTime, events));
   processPulls(world, dt, gameTime, map);
   processClouds(world, gameTime);
@@ -405,7 +404,8 @@ export function castSystem(world: World, dt: number, gameTime: number, events?: 
       else if (over && !castTimes(ability).endless) finishChannel(world, eid, target, gameTime, events);
     } else if (over) {
       // An EMP during the preparation can leave it without the energy
-      if (!castTimes(ability).tethered && energy[eid] < (ENERGY[ability] ?? 0)) breakOff(world, eid, gameTime);
+      if (!castTimes(ability).tethered && energy[eid] < energyCost(ability)) breakOff(world, eid, gameTime);
+      else if (ability === CommandType.PlantTumor) { plant?.(eid, castX[eid], castY[eid]); release(eid); }
       else goOff(world, eid, ability, target, castX[eid], castY[eid], gameTime, events);
     }
   }

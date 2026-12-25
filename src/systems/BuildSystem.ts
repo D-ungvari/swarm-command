@@ -1,3 +1,6 @@
+import { TUMOR_FLIGHT_GROWTH } from '../data/castTimes';
+import { inTransit } from '../ecs/casting';
+import { loadedInto, tumorReadyAt } from '../ecs/components';
 import { settleTumor } from './CreepTumorSystem';
 import { takeOverAddon } from './MobileStructures';
 import type { BuildingDef } from '../types';
@@ -101,7 +104,11 @@ export function buildSystem(
     }
 
     // Increment construction progress (Zerg: unconditional, Terran: builder in range)
-    const increment = dt / buildTimeTotal[eid];
+    let increment = dt / buildTimeTotal[eid];
+    // A tumor thrown by another has to land first
+    if (buildingType[eid] === BuildingType.CreepTumor && inTransit(eid)) {
+      if (gameTime >= tumorReadyAt[eid]) loadedInto[eid] = 0; else increment *= TUMOR_FLIGHT_GROWTH;
+    }
     buildProgress[eid] = Math.min(1.0, buildProgress[eid] + increment);
 
     // HP scales with progress

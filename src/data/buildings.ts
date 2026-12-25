@@ -412,7 +412,7 @@ export const BUILDING_DEFS: Record<number, BuildingDef> = {
     hp: 50,
     costMinerals: 0,
     costGas: 0,
-    buildTime: 11,
+    buildTime: 10.71,
     tileWidth: 1,
     tileHeight: 1,
     supplyProvided: 0,

@@ -1,11 +1,12 @@
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
-import { plantTumor, type TumorRefusal } from './CreepTumorSystem';
+import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
 import { board, salvage, unloadAll } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
 import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
-import { holdOrders, resolveCastRange } from './CastOrders';
+import { castsAhead, holdOrders, resolveCastRange } from './CastOrders';
+import { assignCasters } from './CasterChoice';
 import { beginCast, mayCast } from './CastSystem';
 import { castRange } from './castRanges';
 import { castTimes, faster } from '../data/castTimes';
@@ -31,8 +32,8 @@ import { worldToTile, tileToWorld, findNearestWalkableTile, snapToGeyser } from 
 import { sendTo } from '../map/Routes';
 import {
   Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
-  UpgradeType, MORPH_DEFS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME,
-  CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, KD8_RANGE, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
+  UpgradeType, MORPH_DEFS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME,
+  CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
 import type { CameraView } from '../input/CameraView';
@@ -51,17 +52,20 @@ const THROWERS: Partial<Record<CommandType, UnitType>> = {
   [CommandType.CorrosiveBile]: UnitType.Ravager, [CommandType.KD8Charge]: UnitType.Reaper, [CommandType.FungalGrowth]: UnitType.Infestor,
   [CommandType.EMP]: UnitType.Ghost, [CommandType.BlindingCloud]: UnitType.Viper,
 };
+const THROW_COLORS: Partial<Record<CommandType, number>> = {
+  [CommandType.CorrosiveBile]: 0x88ff00, [CommandType.KD8Charge]: 0xff6622, [CommandType.FungalGrowth]: 0x00ff44, [CommandType.EMP]: 0x00ccff, [CommandType.BlindingCloud]: 0x8844ff,
+};
 
-interface TargetSpell { readonly caster: UnitType; readonly color: number; /** On an own unit or structure. */ readonly friends?: boolean; /** Only one of the selected units casts it. */ readonly single?: boolean; fits(world: World, eid: number, other: number): boolean }
+interface TargetSpell { readonly caster: UnitType; readonly color: number; /** On an own unit or structure. */ readonly friends?: boolean; fits(world: World, eid: number, other: number): boolean }
 const TARGET_SPELLS: Partial<Record<CommandType, TargetSpell>> = {
   [CommandType.Yamato]: { caster: UnitType.Battlecruiser, color: 0xff6600, fits: (_, eid, other) => (isAir[other] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1 },
   [CommandType.Snipe]: { caster: UnitType.Ghost, color: 0x00ccff, fits: (world, _, other) => hasComponents(world, other, UNIT_TYPE) && (armorClass[other] & ArmorClass.Biological) !== 0 },
   // Not the Frenzied Ultralisk, nor a ship that charges for a jump
-  [CommandType.Abduct]: { caster: UnitType.Viper, color: 0xcc44ff, single: true, fits: (world, _, other) => !hasComponents(world, other, BUILDING) && unitType[other] !== UnitType.Ultralisk
+  [CommandType.Abduct]: { caster: UnitType.Viper, color: 0xcc44ff, fits: (world, _, other) => !hasComponents(world, other, BUILDING) && unitType[other] !== UnitType.Ultralisk
     && castAbility[other] !== CommandType.TacticalJump && draggedBy[other] < 1 },
-  [CommandType.ParasiticBomb]: { caster: UnitType.Viper, color: 0xff4488, single: true, fits: (_, __, other) => isAir[other] === 1 },
-  [CommandType.NeuralParasite]: { caster: UnitType.Infestor, color: 0xcc44ff, single: true, fits: (world, _, other) => !hasComponents(world, other, BUILDING) },
-  [CommandType.ViperConsume]: { caster: UnitType.Viper, color: 0x66ff44, friends: true, single: true, fits: (world, eid, other) => hasComponents(world, other, BUILDING) && hpCurrent[other] > VIPER_CONSUME_STEP.life && energy[eid] < 200 },
+  [CommandType.ParasiticBomb]: { caster: UnitType.Viper, color: 0xff4488, fits: (_, __, other) => isAir[other] === 1 },
+  [CommandType.NeuralParasite]: { caster: UnitType.Infestor, color: 0xcc44ff, fits: (world, _, other) => !hasComponents(world, other, BUILDING) },
+  [CommandType.ViperConsume]: { caster: UnitType.Viper, color: 0x66ff44, friends: true, fits: (world, eid, other) => hasComponents(world, other, BUILDING) && hpCurrent[other] > VIPER_CONSUME_STEP.life && energy[eid] < 200 },
   [CommandType.Transfuse]: { caster: UnitType.Queen, color: 0x44ff44, friends: true, fits: (_, __, other) => hpCurrent[other] < hpMax[other] },
 };
 
@@ -82,7 +86,7 @@ export function commandSystem(
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, holdOrders(world, commands, gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, assignCasters(world, commands, gameTime, (eid) => castsAhead(world, eid)), gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -215,28 +219,16 @@ export function commandSystem(
         break;
       }
 
-      // Whoever can throws at the spot; a target is followed if the spell does that
       case CommandType.CorrosiveBile:
       case CommandType.KD8Charge:
-      case CommandType.FungalGrowth: {
-        for (const eid of cmd.units ?? []) {
-          if (unitType[eid] !== THROWERS[cmd.type] || !mayCast(eid, cmd.type, gameTime)) continue;
-          if (cmd.type === CommandType.KD8Charge && Math.hypot(cmd.wx! - posX[eid], cmd.wy! - posY[eid]) > KD8_RANGE * TILE_SIZE) continue;
-          beginCast(world, eid, cmd.type, 0, cmd.wx!, cmd.wy!, gameTime, events);
-        }
-        emitCommandPing(events, cmd.wx!, cmd.wy!, cmd.type === CommandType.CorrosiveBile ? 0x88ff00 : cmd.type === CommandType.KD8Charge ? 0xff6622 : 0x00ff44, gameTime);
-        break;
-      }
-
-      // One caster per command, as in StarCraft II's smart casting
+      case CommandType.FungalGrowth:
       case CommandType.EMP:
       case CommandType.BlindingCloud: {
         for (const eid of cmd.units ?? []) {
           if (unitType[eid] !== THROWERS[cmd.type] || !mayCast(eid, cmd.type, gameTime)) continue;
-          if (Math.hypot(cmd.wx! - posX[eid], cmd.wy! - posY[eid]) > castRange(cmd.type) * TILE_SIZE) continue;
+          if (Math.hypot(cmd.wx! - posX[eid], cmd.wy! - posY[eid]) > (castRange(cmd.type) + 0.5) * TILE_SIZE) continue;
           beginCast(world, eid, cmd.type, 0, cmd.wx!, cmd.wy!, gameTime, events);
-          emitCommandPing(events, cmd.wx!, cmd.wy!, cmd.type === CommandType.EMP ? 0x00ccff : 0x8844ff, gameTime);
-          break;
+          emitCommandPing(events, cmd.wx!, cmd.wy!, THROW_COLORS[cmd.type]!, gameTime);
         }
         break;
       }
@@ -257,7 +249,6 @@ export function commandSystem(
           if (target === 0) continue;
           beginCast(world, eid, cmd.type, target, posX[target], posY[target], gameTime, events);
           emitCommandPing(events, posX[target], posY[target], spell.color, gameTime);
-          if (spell.single) break;
         }
         break;
       }
@@ -435,7 +426,12 @@ export function commandSystem(
         if (createBuilding && cmd.wx !== undefined && cmd.wy !== undefined) {
           let refusal: TumorRefusal | null = 'unavailable';
           for (const eid of cmd.units ?? []) {
-            refusal = plantTumor(world, eid, cmd.wx, cmd.wy, map, gameTime, createBuilding);
+            if (isTumor(eid)) refusal = plantTumor(world, eid, cmd.wx, cmd.wy, map, gameTime, createBuilding);
+            else {
+              refusal = refusesTumor(world, eid, cmd.wx, cmd.wy, map, gameTime);
+              if (refusal === null && !mayCast(eid, cmd.type, gameTime)) refusal = 'unavailable';
+              if (refusal === null) beginCast(world, eid, cmd.type, 0, cmd.wx, cmd.wy, gameTime, events);
+            }
             if (refusal === null) break;
           }
           effect = refusal === null ? { status: 'applied' } : { status: 'rejected', reason: refusal === 'on-cooldown' ? 'unavailable' : refusal };
@@ -460,7 +456,6 @@ export function commandSystem(
           if (!mayCast(eid, cmd.type, gameTime) || fungalEnd[eid] > gameTime) continue;
           beginCast(world, eid, cmd.type, 0, cmd.wx, cmd.wy, gameTime, events);
           emitCommandPing(events, cmd.wx, cmd.wy, 0xff4444, gameTime);
-          break; // one BC per command
         }
         break;
       }
@@ -796,7 +791,7 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
     } else {
       // Sieged → start packing → will become Mobile
       siegeMode[eid] = SiegeMode.Packing;
-      siegeTransitionEnd[eid] = gameTime + SIEGE_PACK_TIME;
+      siegeTransitionEnd[eid] = gameTime + SIEGE_UNPACK_TIME;
     }
   }
 }

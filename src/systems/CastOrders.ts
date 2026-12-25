@@ -8,6 +8,7 @@ import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World 
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { unitOrders } from '../simulation/Orders';
 import { CAST_RANGE } from './castRanges';
+import { briefly, readyAt } from './CasterChoice';
 import { breakOff } from './CastSystem';
 
 const REPATH_SECONDS = 0.4;
@@ -56,6 +57,18 @@ function onItsWay(world: World, eid: number): boolean {
   return pendingByWorld.get(world)?.has(eid) === true || queuedByWorld.get(world)?.has(eid) === true;
 }
 
+/** Casts that a unit has been told to do and has not begun: walking up to one, or with others behind it. */
+export function castsAhead(world: World, eid: number): CommandType[] {
+  const list: CommandType[] = [];
+  const walking = pendingByWorld.get(world)?.get(eid);
+  if (walking) list.push(walking.command.type);
+  for (const waits of [queuedByWorld, heldByWorld]) for (const { command } of waits.get(world)?.get(eid) ?? []) if (CAST_RANGE[command.type] !== undefined) list.push(command.type);
+  return list;
+}
+
+/** A queued cast sits out a cooldown of a moment, such as that between two transfusions, instead of coming to nothing. */
+const catchesBreath = (eid: number, { type }: GameCommand, gameTime: number): boolean => castTimes(type).cooldown !== undefined && briefly(type) && readyAt(eid, type) > gameTime;
+
 /** Casts still waiting for their caster to get there, for tools that look for stuck units. */
 export function pendingCast(world: World, eid: number): CommandType | undefined {
   return pendingByWorld.get(world)?.get(eid)?.command.type;
@@ -64,7 +77,7 @@ export function pendingCast(world: World, eid: number): CommandType | undefined 
 /** Whether an order has to wait for the cast of this unit. The computer lets its own preparations finish. */
 function mustWait(eid: number, command: GameCommand): boolean {
   const { firm, firmFinish } = castTimes(castAbility[eid]);
-  return firm === true || (firmFinish === true && (castStage[eid] === CastStage.Finish || command.computer === true));
+  return firm === true || (firmFinish === true && castStage[eid] === CastStage.Finish) || (command.computer === true && castStage[eid] === CastStage.Prepare);
 }
 
 /**
@@ -107,7 +120,7 @@ export function holdOrders(world: World, commands: readonly GameCommand[], gameT
   });
   for (const [eid, list] of waiting) {
     if (hpCurrent[eid] <= 0) { waiting.delete(eid); continue; }
-    if (casting(eid) || told?.has(eid) === true || onItsWay(world, eid)) continue;
+    if (casting(eid) || told?.has(eid) === true || onItsWay(world, eid) || catchesBreath(eid, list[0].command, gameTime)) continue;
     const { command, target } = list.shift()!;
     if (list.length === 0) waiting.delete(eid);
     // Whoever it was aimed at may be gone by now, and the number belong to another
@@ -147,8 +160,6 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
     if (!command.units?.length) return command;
     const mover = moverOf(command);
     if (mover <= 0 || hasComponents(world, mover, BUILDING)) return command;
-    // Several casters given one order keep the old rule: whoever is in range fires
-    if (command.units.length > 1 && command.type !== CommandType.LoadTransport) return command;
     const targetId = command.type === CommandType.LoadTransport ? command.units[0] : command.targetEid;
     const target = targetId ? entityRef(world, targetId) : null;
     if (command.shiftHeld && busy(mover)) {
@@ -188,7 +199,7 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
   }
   for (const [mover, list] of waiting) {
     if (hpCurrent[mover] <= 0) { waiting.delete(mover); continue; }
-    if (casting(mover) || casts.has(mover) || unitOrders(world).count(mover) > 0) continue;
+    if (casting(mover) || casts.has(mover) || unitOrders(world).count(mover) > 0 || catchesBreath(mover, list[0].command, gameTime)) continue;
     const next = list.shift()!;
     if (list.length === 0) waiting.delete(mover);
     const at = destination(world, next.command, next.target);

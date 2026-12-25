@@ -1,5 +1,5 @@
 import {
-  ANTI_ARMOR, AUTO_TURRET, BROODLING, BURROW_TIME, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN,
+  ANTI_ARMOR, AUTO_TURRET, BROODLING, BURROW_TIME, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN, UNBURROW_TIME,
   ArmorClass, makeup, TILE_SIZE, UnitType,
 } from '../constants';
 import { UNIT_DEFS } from '../data/units';
@@ -7,8 +7,9 @@ import {
   armorShredEnd, atkLastTime, BUILDING, burrowed, cloaked, commandMode, digState, digUntil, energy, expiresAt, faction, hpCurrent, isAir, jammedUntil, loadedInto,
   movePathIndex, posX, posY, targetEntity, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
 } from '../ecs/components';
+import { flightSeconds } from '../data/castTimes';
 import { bodyGap } from '../ecs/bodies';
-import { hasComponents, type World } from '../ecs/world';
+import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType } from '../input/CommandQueue';
 import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
@@ -60,7 +61,7 @@ export function setBurrow(world: World, eid: number, down: boolean, gameTime: nu
   burrowed[eid] = cloaked[eid] = 0;
   if (down && unitType[eid] === UnitType.WidowMine) warnOfMine(world, eid, map, events);
   digState[eid] = down ? Dig.Down : Dig.Up;
-  digUntil[eid] = gameTime + (BURROW_TIME[unitType[eid] as UnitType] ?? 1);
+  digUntil[eid] = gameTime + ((down ? BURROW_TIME : UNBURROW_TIME)[unitType[eid] as UnitType] ?? 1);
   return true;
 }
 
@@ -85,6 +86,8 @@ export function leaveZone(eid: number, gameTime: number): boolean {
 
 interface Arrival { type: UnitType; owner: number; x: number; y: number; at: number; life: number; target: number; goal?: { x: number; y: number } }
 const arrivals = new WeakMap<World, Arrival[]>();
+/** Locusts on the ground that cannot do anything yet; their time to live begins afterwards. */
+const unfoldings = new WeakMap<World, { locust: EntityRef; until: number; goal?: { x: number; y: number } }[]>();
 function arrive(world: World, arrival: Arrival): void {
   const list = arrivals.get(world);
   if (list) list.push(arrival); else arrivals.set(world, [arrival]);
@@ -118,7 +121,10 @@ export function dropAutoTurret(world: World, raven: number, x: number, y: number
   const tile = worldToTile(x, y);
   if (tile.col < 0 || tile.row < 0 || tile.col >= map.cols || tile.row >= map.rows || map.walkable[tile.row * map.cols + tile.col] !== 1) return false;
   energy[raven] -= AUTO_TURRET.energy;
-  arrive(world, { type: UnitType.AutoTurret, owner: faction[raven], x, y, at: gameTime + 0.5, life: AUTO_TURRET.life, target: 0 });
+  const lands = gameTime + flightSeconds(CommandType.AutoTurret, Math.hypot(x - posX[raven], y - posY[raven]) / TILE_SIZE);
+  launch(world, CommandType.AutoTurret, raven, 0, x, y, gameTime, undefined, lands);
+  // Its time runs from the order, not from the landing
+  arrive(world, { type: UnitType.AutoTurret, owner: faction[raven], x, y, at: lands, life: gameTime + AUTO_TURRET.life - lands, target: 0 });
   return true;
 }
 
@@ -180,6 +186,19 @@ export function specialistSystem(
     }
     if (unitType[eid] === UnitType.Raven && energy[eid] < RAVEN_ENERGY_MAX) energy[eid] = Math.min(RAVEN_ENERGY_MAX, energy[eid] + RAVEN_ENERGY_REGEN * dt);
   }
+  const shells = unfoldings.get(world);
+  if (shells) {
+    for (let i = shells.length - 1; i >= 0; i--) {
+      const { locust, until, goal } = shells[i];
+      if (gameTime < until) continue;
+      shells.splice(i, 1);
+      const eid = resolveEntityRef(world, locust) ?? 0;
+      if (eid === 0 || hpCurrent[eid] <= 0) continue;
+      loadedInto[eid] = 0;
+      expiresAt[eid] = gameTime + LOCUST.life;
+      if (goal) send([eid], goal.x, goal.y, CommandMode.AttackMove);
+    }
+  }
   const list = arrivals.get(world);
   if (!list) return;
   for (let i = list.length - 1; i >= 0; i--) {
@@ -191,6 +210,13 @@ export function specialistSystem(
     const at = open && (open.col !== tile.col || open.row !== tile.row) ? tileToWorld(open.col, open.row) : next;
     const eid = spawnUnit(next.type, next.owner, at.x, at.y);
     if (eid <= 0) continue;
+    if (next.type === UnitType.Locust) {
+      loadedInto[eid] = eid;
+      const waiting = unfoldings.get(world) ?? [];
+      unfoldings.set(world, waiting);
+      waiting.push({ locust: entityRef(world, eid)!, until: gameTime + LOCUST.unfold, goal: next.goal });
+      continue;
+    }
     expiresAt[eid] = gameTime + next.life;
     if (next.goal) send([eid], next.goal.x, next.goal.y, CommandMode.AttackMove);
     else if (next.target > 0 && hpCurrent[next.target] > 0) targetEntity[eid] = next.target;

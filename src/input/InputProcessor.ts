@@ -1,16 +1,15 @@
 import { takesMoves } from '../systems/MobileStructures';
 import { chordOf, type KeyPress } from './KeyChord';
 import { getKeymap, type Keymap } from './Keymap';
-import { rooted } from '../systems/SpecialistSystem';
-import { ANTI_ARMOR, AUTO_TURRET, INTERFERENCE, LOCUST } from '../constants';
-import { CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, TILE_SIZE } from '../constants';
-import { hasCastOrder } from '../systems/CastOrders';
-import { isTumor, tumorReady } from '../systems/CreepTumorSystem';
+import { LOCUST } from '../constants';
+import { castsAhead } from '../systems/CastOrders';
+import { CASTERS, unfit, type Unfit } from '../systems/CasterChoice';
 import { canBoard } from '../systems/CargoSystem';
 import { waitingBuilds } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  abilityReadyAt, atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, plannedBuilding, posX, posY, resourceType, selected, unitType, WORKER, buildState,
+  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, plannedBuilding, posX, posY, resourceType, selected, unitType,
+  WORKER,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
@@ -21,10 +20,7 @@ import { InputManager, type InputState } from './InputManager';
 import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
-import {
-  BLINDING_CLOUD_COST, FUNGAL_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
-  SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST, UnitType, BuildingType, BuildState, ORBITAL_CALL_COST,
-} from '../constants';
+import { CommandMode, Faction, UnitType } from '../constants';
 import type { CameraView } from './CameraView';
 import { InteractionModeController, type CommandTarget } from './InteractionMode';
 
@@ -68,33 +64,6 @@ const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   autoTurret: CommandType.AutoTurret,
   matrix: CommandType.InterferenceMatrix,
   antiArmor: CommandType.AntiArmorMissile,
-};
-
-/** Spells one unit casts per click, whoever is closest with enough energy. */
-interface CasterNeed { unit?: UnitType; structure?: BuildingType; energy: number; able?: (eid: number) => boolean }
-const SMART_CAST: Partial<Record<CommandTarget, CasterNeed>> = {
-  mule: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
-  scan: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
-  extraSupplies: { structure: BuildingType.OrbitalCommand, energy: ORBITAL_CALL_COST },
-  snipe: { unit: UnitType.Ghost, energy: SNIPE_ENERGY_COST },
-  emp: { unit: UnitType.Ghost, energy: EMP_ENERGY_COST },
-  yamato: { unit: UnitType.Battlecruiser, energy: 0 },
-  tacticalJump: { unit: UnitType.Battlecruiser, energy: 0 },
-  lockOn: { unit: UnitType.Cyclone, energy: 0 },
-  kd8Charge: { unit: UnitType.Reaper, energy: 0 },
-  corrosiveBile: { unit: UnitType.Ravager, energy: 0 },
-  transfuse: { unit: UnitType.Queen, energy: TRANSFUSE_ENERGY_COST },
-  inject: { unit: UnitType.Queen, energy: INJECT_LARVA_COST },
-  fungal: { unit: UnitType.Infestor, energy: FUNGAL_COST },
-  zone: { unit: UnitType.Liberator, energy: 0, able: (eid) => !rooted(eid) },
-  autoTurret: { unit: UnitType.Raven, energy: AUTO_TURRET.energy },
-  matrix: { unit: UnitType.Raven, energy: INTERFERENCE.energy },
-  antiArmor: { unit: UnitType.Raven, energy: ANTI_ARMOR.energy },
-  neuralParasite: { unit: UnitType.Infestor, energy: NEURAL_PARASITE_COST },
-  abduct: { unit: UnitType.Viper, energy: 75 },
-  blindingCloud: { unit: UnitType.Viper, energy: BLINDING_CLOUD_COST },
-  parasiticBomb: { unit: UnitType.Viper, energy: PARASITIC_BOMB_COST },
-  consume: { unit: UnitType.Viper, energy: 0 },
 };
 
 export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | 'invalid-location';
@@ -403,10 +372,6 @@ export class InputProcessor {
     }
     if (target === 'gather') units = units.filter((unit) => hasComponents(this.world, unit, WORKER));
     if (target === 'rally') units = units.filter((unit) => hasComponents(this.world, unit, BUILDING));
-    if (target === 'tumor') {
-      const caster = this.pickTumorSource(units, at);
-      return caster === 0 ? undefined : this.pushSimulation({ type: CommandType.PlantTumor, wx: at.x, wy: at.y, units: [caster], ...queued });
-    }
     // Every Swarm Host answers at once, as in SC2
     if (target === 'locusts') {
       const now = this.cardSettings().gameTime ?? 0;
@@ -414,52 +379,24 @@ export class InputProcessor {
       if (ready.length === 0) { this.onRefused?.('on-cooldown'); return undefined; }
       return this.pushSimulation({ type: CommandType.SpawnLocusts, wx: at.x, wy: at.y, units: ready });
     }
-    const cast = SMART_CAST[target];
-    if (cast) {
-      const caster = this.pickCaster(units, target, cast, at);
-      if (caster === 0) return undefined;
-      units = [caster];
+    if (CASTERS[TARGET_COMMANDS[target]]) {
+      units = this.casters(units, TARGET_COMMANDS[target], at, shiftHeld);
+      if (units.length === 0) return undefined;
     }
     return this.pushSimulation({ type: TARGET_COMMANDS[target], wx: at.x, wy: at.y, units, ...queued });
   }
 
-  /** The closest ready tumor that reaches the spot, or the closest Queen with the energy. */
-  private pickTumorSource(units: readonly number[], at: { x: number; y: number }): number {
-    const now = this.cardSettings().gameTime ?? 0;
-    let best = 0;
-    let bestDistance = Infinity;
-    let refusal: Refusal = 'invalid-target';
-    for (const eid of units) {
-      const tumor = isTumor(eid);
-      if (!tumor && unitType[eid] !== UnitType.Queen) continue;
-      if (tumor ? !tumorReady(eid, now) : energy[eid] < CREEP_TUMOR_COST) { refusal = tumor ? 'on-cooldown' : 'insufficient-energy'; continue; }
-      const distance = Math.hypot(posX[eid] - at.x, posY[eid] - at.y);
-      if (tumor && distance > (CREEP_TUMOR_RANGE + 0.5) * TILE_SIZE) { refusal = 'invalid-location'; continue; }
-      if (distance < bestDistance) { best = eid; bestDistance = distance; }
-    }
-    if (best === 0) this.onRefused?.(refusal);
-    return best;
-  }
-
-  /** Nearest unit able to cast, so one click never spends the whole group's energy. */
-  private pickCaster(units: readonly number[], target: CommandTarget, cast: CasterNeed, at: { x: number; y: number }): number {
-    const now = this.cardSettings().gameTime;
-    let best = 0;
-    let bestDistance = Infinity;
-    let refusal: Refusal | null = null;
-    for (const eid of units) {
-      if (cast.structure !== undefined ? buildingType[eid] !== cast.structure || buildState[eid] !== BuildState.Complete : unitType[eid] !== cast.unit) continue;
-      if (cast.able && !cast.able(eid)) continue;
-      if (energy[eid] < cast.energy) { refusal = 'insufficient-energy'; continue; }
-      if (now !== undefined && abilityReadyAt[eid] > now) { refusal ??= 'on-cooldown'; continue; }
-      // Calls from orbit reach everywhere, so spend from the fullest
-      const distance = cast.structure !== undefined ? -energy[eid] : (posX[eid] - at.x) ** 2 + (posY[eid] - at.y) ** 2;
-      // Two quick clicks send two casters, not the same one twice
-      const cost = hasCastOrder(this.world, eid) ? distance + 1e12 : distance;
-      if (cost < bestDistance) { bestDistance = cost; best = eid; }
-    }
-    if (best === 0 && refusal) this.onRefused?.(refusal);
-    return best;
+  /** Everybody of the group who could answer now. The rules pick the best placed of them, one per click (CasterChoice). */
+  private casters(units: readonly number[], ability: CommandType, at: { x: number; y: number }, shiftHeld: boolean): number[] {
+    const now = this.cardSettings().gameTime ?? Infinity;
+    let refusal: Unfit | null = null;
+    const able = units.filter((eid) => {
+      const why = unfit(this.world, eid, ability, at, shiftHeld ? castsAhead(this.world, eid) : [], now);
+      if (why !== null && why !== 'unavailable' && refusal !== 'insufficient-energy') refusal = why;
+      return why === null;
+    });
+    if (able.length === 0) this.onRefused?.(refusal ?? 'invalid-target');
+    return able;
   }
 
   /** Put down the structure on the cursor. Shift keeps it there for the next one. */

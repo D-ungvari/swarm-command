@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CommandMode, DEFENDER_ZONE, Faction, INTERFERENCE, LOCUST, TILE_SIZE, UnitType } from '../../src/constants';
 import { UNIT_DEFS } from '../../src/data/units';
-import { bodyRadius, burrowed, commandMode, energy, faction, hpCurrent, jammedUntil, posX, resetComponents, unitType, zoneState } from '../../src/ecs/components';
+import { bodyRadius, burrowed, commandMode, energy, faction, hpCurrent, hpMax, jammedUntil, posX, resetComponents, targetEntity, unitType, zoneState } from '../../src/ecs/components';
 import { createWorld, entityExists, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import type { MapData } from '../../src/map/MapData';
@@ -96,16 +96,27 @@ describe('burrowing fighters', () => {
 });
 
 describe('summoners', () => {
-  it('sends two Locusts per cast, on a cooldown, that live 18 seconds', () => {
+  it('sends two Locusts per cast, on a cooldown, that unfold out of reach and live 17.86 seconds from then', () => {
     owner = Faction.Zerg;
     const host = unit(UnitType.SwarmHost, Faction.Zerg, at(20), at(20));
     const cast: GameCommand = { type: CommandType.SpawnLocusts, wx: at(35), wy: at(20), units: [host] };
-    step(1, [cast]);
-    step(2, [cast]);
+    step(0.3, [cast]);
+    expect(living(UnitType.Locust)).toHaveLength(0);
+    step(0.2, [cast]);
     const [first] = living(UnitType.Locust);
     expect(living(UnitType.Locust)).toHaveLength(2);
-    expect(posX[first]).toBeGreaterThan(at(23));
-    step(LOCUST.life);
+    const landed = posX[first];
+    const enemy = dummy(23, 20, UnitType.Marine);
+    step(1.2);
+    expect(posX[first]).toBe(landed);
+    expect(hpCurrent[first]).toBe(hpMax[first]);
+    expect(targetEntity[enemy]).not.toBe(first);
+    hpCurrent[enemy] = 0;
+    step(1);
+    expect(posX[first]).toBeGreaterThan(landed);
+    step(LOCUST.life - 1.5);
+    expect(living(UnitType.Locust)).toHaveLength(2);
+    step(1);
     expect(living(UnitType.Locust)).toHaveLength(0);
   });
 

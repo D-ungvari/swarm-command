@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   KD8_DELAY, NEURAL_PARASITE_DURATION, NEURAL_PARASITE_RANGE, FUNGAL_COST, LOCKON_DURATION, MULE_DROP_TIME, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_TIME, SNIPE_CHANNEL_TIME, VIPER_CONSUME_STEP,
-  CAUSTIC_SPRAY_WARM_UP, LOCUST,
+  AUTO_TURRET, BuildingType, BURROW_TIME, CAUSTIC_SPRAY_WARM_UP, LOCUST, SCAN_DURATION, SIEGE_PACK_TIME, SIEGE_UNPACK_TIME, UNBURROW_TIME, UnitType,
 } from '../../src/constants';
-import { ABDUCT_PULL, BILE_FLIGHT, CAST_TIMES, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY } from '../../src/data/castTimes';
+import { BUILDING_DEFS } from '../../src/data/buildings';
+import { ABDUCT_PULL, BILE_FLIGHT, BILE_RADIUS, CAST_TIMES, castTimes, faster, flightSeconds, JUMP_INTERRUPTED_COOLDOWN, PARASITIC_BOMB_DELAY, TUMOR_FLIGHT_GROWTH } from '../../src/data/castTimes';
 import { CommandType } from '../../src/input/CommandQueue';
 
 /**
@@ -16,6 +17,7 @@ const PREPARE: Partial<Record<CommandType, number>> = {
   [CommandType.TacticalJump]: 1, // BattlecruiserHyperjump: 1.4 of charge, open to attack
   [CommandType.EMP]: 0.007, // EMP PrepTime 0.01
   [CommandType.Transfuse]: 0.143, // Transfusion CastIntroTime 0.2
+  [CommandType.PlantTumor]: 1.429, // QueenBuild Build1 Delay 2
 };
 const CHANNEL: Partial<Record<CommandType, number>> = {
   [CommandType.Snipe]: 1.429, // ChannelSnipe: 32 periods of 0.0625
@@ -45,6 +47,8 @@ const FLIGHT: [CommandType, number, number][] = [
   [CommandType.ViperConsume, 7, 0.267], // the same tongue
   [CommandType.NeuralParasite, 8, 0.69], // InfestorNeuralParasite 12, Acceleration 20
   [CommandType.InterferenceMatrix, 9, 0.758], // RavenScramblerMissile 30, Acceleration 16
+  [CommandType.PlantTumor, 10, 1.786], // CreepTumorMissile 4
+  [CommandType.AutoTurret, 2, 0.119], // AutoTurretReleaseWeapon 12
   [CommandType.AntiArmorMissile, 10, 1.597], // RavenShredderMissileDirect 16, Acceleration 4
 ];
 
@@ -78,6 +82,13 @@ describe('cast times are Blizzard\'s', () => {
     expect(MULE_DROP_TIME).toBe(2.86); // 4
     expect([BLINDING_CLOUD_TIME, BLINDING_CLOUD_DURATION]).toEqual([5.36, 0.45]); // 15 periods of 0.5, BlindingCloud Duration 0.625
     expect([VIPER_CONSUME_STEP.life * 20, VIPER_CONSUME_STEP.energy * 20]).toEqual([150, 50]);
-    expect([LOCUST.flight, LOCUST.cooldown]).toEqual([0.36, 42.86]); // 0.5 and 60
+    expect([LOCUST.flight, LOCUST.cooldown, LOCUST.unfold, LOCUST.life]).toEqual([0.36, 42.86, 1.43, 17.86]); // 0.5, 60, LocustMPStun 2, LocustMPTimedLife 25
+    expect([BILE_RADIUS, TUMOR_FLIGHT_GROWTH]).toEqual([0.5, 0.1]); // RavagerCorrosiveBileSearch; PrecursorCreepTumor, RateMultiplierArray Progress
+    expect(BUILDING_DEFS[BuildingType.CreepTumor].buildTime).toBe(10.71); // 15
+    expect(AUTO_TURRET.life).toBe(7.86); // AutoTurretTimedLife 11
+    expect(SCAN_DURATION).toBe(8.77); // ScannerSweep ExpireDelay 12.2775
+    expect([SIEGE_PACK_TIME, SIEGE_UNPACK_TIME]).toEqual([2.89, 2.53]); // SiegeMode Stats 0.5 + 3.5417, Unsiege 3.5417
+    expect([BURROW_TIME[UnitType.WidowMine], UNBURROW_TIME[UnitType.WidowMine]]).toEqual([2.23, 0.8]); // 3.125 and 1.125
+    expect([BURROW_TIME[UnitType.Lurker], UNBURROW_TIME[UnitType.Lurker]]).toEqual([1.79, 0.45]); // 2.5 and 0.625
   });
 });

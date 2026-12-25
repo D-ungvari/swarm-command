@@ -1,11 +1,11 @@
-import { castProgress, CastStage } from '../ecs/casting';
+import { castProgress, CastStage, inTransit, unfolding } from '../ecs/casting';
 import { castAbility, castStage, castTarget, digState, draggedSince, draggedUntil, jammedUntil, zoneState } from '../ecs/components';
 import { BILE_FLIGHT, faster } from '../data/castTimes';
 import { CommandType } from '../input/CommandQueue';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
 import {
-  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MINERAL_PER_PATCH, MULE_LIFETIME, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
+  AUTO_TURRET, BuildingType, BuildState, BURROW_TIME, UNBURROW_TIME, CommandMode, Faction, INJECT_LARVA_TIME, isHatchType, KD8_DELAY, MAX_ENTITIES, MINERAL_PER_PATCH, MULE_LIFETIME, ResourceType, SiegeMode, TILE_SIZE, TileType, UnitType, WorkerState,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { bodyGap } from '../ecs/bodies';
@@ -393,12 +393,13 @@ export class EntityRenderer implements Casters {
       if (hasComponentsIncludingDead(world, eid, RESOURCE) && !hasComponentsIncludingDead(world, eid, BUILDING)) {
         if (!dead && onScreen) this.drawResource(ctx, eid);
       } else if (hasComponentsIncludingDead(world, eid, BUILDING)) {
-        if (this.isVisible(ctx, eid, true)) {
+        // A tumor that is still in the air is drawn as what flies
+        if (!inTransit(eid) && this.isVisible(ctx, eid, true)) {
           if (dead) this.die(ctx, eid, true); else this.drawStructure(ctx, eid, onScreen);
         }
       } else if (hasComponentsIncludingDead(world, eid, UNIT_TYPE | RENDERABLE)) {
         if (loadedInto[eid] > 0 && this.drawn[loadedInto[eid]] === 1 && buildingType[loadedInto[eid]] === BuildingType.Bunker && !dead) this.fireFromBunker(ctx, eid, loadedInto[eid]);
-        if (loadedInto[eid] > 0) { this.previousX[eid] = posX[eid]; this.previousY[eid] = posY[eid]; continue; }
+        if (loadedInto[eid] > 0 && !unfolding(eid)) { this.previousX[eid] = posX[eid]; this.previousY[eid] = posY[eid]; continue; }
         if (!this.isVisible(ctx, eid, false)) { this.trackQuietly(eid); continue; }
         if (dead) { if (!this.standsYet(ctx, eid, onScreen)) this.die(ctx, eid, false); } else this.drawUnit(ctx, eid, onScreen);
       }
@@ -925,7 +926,7 @@ export class EntityRenderer implements Casters {
       this.aim[eid] = wrapAngle(this.aim[eid] + wrapAngle(aimAt - this.aim[eid]) * (1 - Math.exp(-dt * 16)));
       const pose = (type === UnitType.Ghost && snipeEnd[eid] > ctx.time) || (type === UnitType.Thor && thorMode[eid] === 1) || (type === UnitType.Medivac && boostEndTime[eid] > ctx.time)
         || (type === UnitType.Battlecruiser && (ability === CommandType.Yamato || cast < YAMATO_GLOW)) ? 1 : this.alternate(eid);
-      const dig = BURROW_TIME[type as UnitType];
+      const dig = (pose === 1 ? BURROW_TIME : UNBURROW_TIME)[type as UnitType];
       const next = approach(this.alt[eid], pose, dt * (type === UnitType.SiegeTank ? 0.42 : type === UnitType.Ghost ? 5 : type === UnitType.Battlecruiser && pose === 1 ? 2.4 : dig ? 1 / dig : 1.6));
       this.settle(eid, type, model, x, z, next);
       this.alt[eid] = next;

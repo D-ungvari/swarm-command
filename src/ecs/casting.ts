@@ -1,4 +1,5 @@
-import { castAbility, castLength, castStage, castStart, draggedUntil, loadedInto, neuralStunEndTime } from './components';
+import { UnitType } from '../constants';
+import { castAbility, castLength, castStage, castStart, draggedUntil, loadedInto, neuralStunEndTime, unitType } from './components';
 
 /** Stages of a cast; the table of times is data/castTimes.ts, the rules are systems/CastSystem.ts. */
 export const enum CastStage {
@@ -25,3 +26,6 @@ export const stunned = (eid: number, gameTime: number): boolean => neuralStunEnd
 
 /** On a tactical jump: neither here nor there. Such a ship is carried by itself, so whatever leaves passengers alone leaves it alone too. */
 export const inTransit = (eid: number): boolean => loadedInto[eid] === eid && eid > 0;
+
+/** A Locust that has landed and is still unfolding: nothing touches it, but unlike a passenger it is there to be seen. */
+export const unfolding = (eid: number): boolean => inTransit(eid) && unitType[eid] === UnitType.Locust;

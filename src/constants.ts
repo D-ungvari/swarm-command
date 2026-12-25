@@ -540,21 +540,6 @@ export enum Difficulty {
   Brutal = 3,
 }
 
-export interface DifficultyConfig {
-  waveIntervalBase: number;       // seconds between waves
-  armySizeCapMultiplier: number;  // multiply max army size
-}
-
-export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
-  [Difficulty.Easy]:   { waveIntervalBase: 45, armySizeCapMultiplier: 0.7 },
-  [Difficulty.Normal]: { waveIntervalBase: 25, armySizeCapMultiplier: 1.0 },
-  [Difficulty.Hard]:   { waveIntervalBase: 18, armySizeCapMultiplier: 1.3 },
-  [Difficulty.Brutal]: { waveIntervalBase: 12, armySizeCapMultiplier: 1.6 },
-};
-
-// ── AI constants ──
-// Most AI tuning is now in AISystem.ts (phase-based build orders, wave timing)
-
 // ── Colors ──
 export const TERRAN_COLOR = 0x55aaff;
 export const ZERG_COLOR = 0xee4444;

@@ -23,6 +23,7 @@ import { type World } from '../../src/ecs/world';
 import { CommandType } from '../../src/input/CommandQueue';
 import { takeOrders } from '../../src/simulation/AiOrders';
 import { Difficulty, UpgradeType } from '../../src/constants';
+import { AI_LEVELS } from '../../src/data/aiLevels';
 import type { MapData } from '../../src/map/MapData';
 import type { PlayerResources } from '../../src/types';
 
@@ -41,7 +42,7 @@ vi.mock('../../src/ecs/SpatialHash', () => ({
 }));
 
 // AI constants (mirrors AISystem.ts internal values)
-const DECISION_INTERVAL = 15;
+const DECISION_INTERVAL = AI_LEVELS[Difficulty.Normal].thinksEvery;
 const FIRST_WAVE_SIZE = 6;
 const MAX_ENTITIES = 4096;
 

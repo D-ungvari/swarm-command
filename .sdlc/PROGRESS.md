@@ -353,3 +353,7 @@ An order to four or more units works out once how far every tile is from the goa
 ## Damage to a structure going up stays
 
 `buildSystem` set the life of every structure under construction from its progress on each tick, so hits were forgotten and nothing could be killed while it grew. Life now rises by the work done (`BuildSystem.ts`), for every structure as it already did for add-ons.
+
+## Computer levels and fair sight
+
+The levels are one table (`data/aiLevels.ts`), with the same income and sight for all. Raids, attacks and the army's strength are judged from what the computer has seen (`AISystem.ts`). Normal now thinks every 30 ticks instead of 15.

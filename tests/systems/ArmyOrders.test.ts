@@ -69,11 +69,12 @@ describe('orders of the Zerg computer player', () => {
     for (const eid of flyers) { hpCurrent[eid] = hpMax[eid] = 1e6; moveSpeed[eid] = 0; atkDamage[eid] = 1e-3; }
     const goalX = posX[hallOf(Faction.Terran)];
     const goalY = posY[hallOf(Faction.Terran)];
-    run(45);
+    // Once the base has fallen they go on to the next place
+    const reached = new Set<number>();
+    for (let i = 0; i < 45; i++) { run(1); for (const eid of roaches) if (Math.hypot(posX[eid] - goalX, posY[eid] - goalY) < 25 * TILE_SIZE) reached.add(eid); }
     expect(getAIState().waveCount).toBeGreaterThan(0);
     expect(torn()).toEqual([]);
-    const reached = roaches.filter((eid) => Math.hypot(posX[eid] - goalX, posY[eid] - goalY) < 25 * TILE_SIZE);
-    expect(reached.length).toBeGreaterThan(20);
+    expect(reached.size).toBeGreaterThan(20);
   });
 
   /** Enemies that stand there, look dangerous and neither die nor hurt anybody. */
@@ -86,6 +87,33 @@ describe('orders of the Zerg computer player', () => {
       return eid;
     });
   }
+
+  it('marches on in two halves past a few enemies that stand between them', () => {
+    time = 230; // late enough to think of the enemy as somebody with an army
+    for (let i = 0; i < 15; i++) unit(UnitType.Roach, Faction.Zerg, 46 + (i % 5), 62 + Math.floor(i / 5));
+    for (let i = 0; i < 15; i++) unit(UnitType.Roach, Faction.Zerg, 88 + (i % 5), 82 + Math.floor(i / 5));
+    dummies(UnitType.Marauder, 17, 66, 72);
+    let turnedBack = false;
+    run(25, () => { turnedBack ||= getAIState().phase === 'retreating'; });
+    expect(getAIState().waveCount).toBeGreaterThan(0);
+    expect(turnedBack).toBe(false);
+  });
+
+  it('remembers a structure until somebody has seen that it is gone', () => {
+    const depot = spawner.spawnBuilding(BuildingType.SupplyDepot, Faction.Terran, 64, 40);
+    const eye = (): number => { const eid = unit(UnitType.Roach, Faction.Zerg, 64, 46); moveSpeed[eid] = 0; atkDamage[eid] = 0; return eid; };
+    const first = eye();
+    run(10);
+    expect(getAIState().structuresKnown).toBe(1);
+    hpCurrent[first] = 0;
+    run(2);
+    hpCurrent[depot] = 0;
+    run(2);
+    expect(getAIState().structuresKnown).toBe(1);
+    eye();
+    run(2);
+    expect(getAIState().structuresKnown).toBe(0);
+  });
 
   it('makes the fast ones wait once, not again and again', () => {
     const pack = [

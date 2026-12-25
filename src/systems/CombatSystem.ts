@@ -1,3 +1,4 @@
+import { casting, stunned } from '../ecs/casting';
 import { ArmorClass } from '../constants';
 import { armorLost, flingBroodlings, jammed, rooted, Zone, zoneTarget } from './SpecialistSystem';
 import { HELLION_FLAME_WIDTH, DEFENDER_ZONE, LURKER_SPINE_WIDTH } from '../constants';
@@ -5,19 +6,10 @@ import { cloaked, hellbatMode, moveSpeed, revealed, zoneState } from '../ecs/com
 import { garrisonReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
-  POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER,
-  posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto,
-  atkDamage, atkCooldown, atkLastTime, atkSplash, atkMinRange, atkFlashTimer, blowStart, blowTarget,
-  targetEntity, commandMode,
-  movePathIndex, setPath,
-  unitType,
-  slowEndTime, slowFactor, siegeMode, lastCombatTime,
-  snipeEnd, bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime,
-  burrowed,
-  isAir, canTargetGround, canTargetAir,
-  thorMode,
-  blindingCloudEndTime,
-  neuralStunEndTime,
+  POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER, posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto, atkDamage, atkLastTime,
+  atkSplash, atkMinRange, atkFlashTimer, blowStart, blowTarget, targetEntity, commandMode, movePathIndex, setPath, unitType, slowEndTime, slowFactor, siegeMode,
+  lastCombatTime, bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime, burrowed, isAir, canTargetGround,
+  canTargetAir, thorMode, blindingCloudEndTime,
 } from '../ecs/components';
 import { findBestTarget } from '../ecs/queries';
 import { altForm, blowSlack, bonusStep, callOff, due, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponRange, windUp } from './weapons';
@@ -141,11 +133,11 @@ function strike(world: World, eid: number, victim: number, damage: number, gameT
 
 /** Carried, stunned, jammed, changing shape or busy: no weapon to use now. */
 function cannotFire(eid: number, gameTime: number): boolean {
-  return stowed(eid) || neuralStunEndTime[eid] > gameTime || atkDamage[eid] === 0
+  return stowed(eid) || stunned(eid, gameTime) || atkDamage[eid] === 0
     || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking
     // A Lurker only attacks from the ground
     || (unitType[eid] === UnitType.Lurker && burrowed[eid] === 0)
-    || jammed(eid, gameTime) || snipeEnd[eid] > 0;
+    || jammed(eid, gameTime) || casting(eid);
 }
 
 function fireIntoZone(world: World, eid: number, dt: number, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {

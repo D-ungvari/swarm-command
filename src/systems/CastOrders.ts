@@ -1,38 +1,15 @@
 import { jammed } from './SpecialistSystem';
-import {
-  BLINDING_CLOUD_RANGE, CAUSTIC_SPRAY_RANGE, CommandMode, EMP_RANGE, KD8_RANGE, LOCKON_RANGE, NEURAL_PARASITE_RANGE, PARASITIC_BOMB_RANGE,
-  ANTI_ARMOR, AUTO_TURRET, DEFENDER_ZONE, INTERFERENCE, SNIPE_RANGE, TILE_SIZE, TRANSFUSE_RANGE, VIPER_CONSUME_RANGE,
-} from '../constants';
-import { BUILDING, commandMode, hpCurrent, movePathIndex, posX, posY, velX, velY } from '../ecs/components';
+import { CommandMode, TILE_SIZE } from '../constants';
+import { castTimes, TRANSIENT } from '../data/castTimes';
+import { BUILDING, castAbility, castStage, commandMode, hpCurrent, movePathIndex, posX, posY, velX, velY } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
+import { casting, CastStage } from '../ecs/casting';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { unitOrders } from '../simulation/Orders';
+import { CAST_RANGE } from './castRanges';
+import { breakOff } from './CastSystem';
 
-/** Reach in tiles. */
-const CAST_RANGE: Partial<Record<CommandType, number>> = {
-  [CommandType.Yamato]: 10,
-  [CommandType.CorrosiveBile]: 9,
-  [CommandType.KD8Charge]: KD8_RANGE,
-  [CommandType.FungalGrowth]: 10,
-  [CommandType.Abduct]: 9,
-  [CommandType.EMP]: EMP_RANGE,
-  [CommandType.BlindingCloud]: BLINDING_CLOUD_RANGE,
-  [CommandType.ParasiticBomb]: PARASITIC_BOMB_RANGE,
-  [CommandType.ViperConsume]: VIPER_CONSUME_RANGE,
-  [CommandType.Snipe]: SNIPE_RANGE,
-  [CommandType.Transfuse]: TRANSFUSE_RANGE,
-  [CommandType.LockOn]: LOCKON_RANGE,
-  [CommandType.CausticSpray]: CAUSTIC_SPRAY_RANGE,
-  [CommandType.NeuralParasite]: NEURAL_PARASITE_RANGE,
-  [CommandType.InjectLarva]: 1,
-  [CommandType.PlantTumor]: 1,
-  [CommandType.DefenderZone]: DEFENDER_ZONE.range,
-  [CommandType.AutoTurret]: AUTO_TURRET.range,
-  [CommandType.InterferenceMatrix]: INTERFERENCE.range,
-  [CommandType.AntiArmorMissile]: ANTI_ARMOR.range,
-  [CommandType.LoadTransport]: 1.2,
-};
 const REPATH_SECONDS = 0.4;
 
 interface PendingCast {
@@ -48,6 +25,9 @@ type Walk = (eid: number, x: number, y: number) => void;
 const pendingByWorld = new WeakMap<World, Map<number, PendingCast>>();
 /** Shift-queued casts, per unit, waiting for its earlier orders to finish. */
 const queuedByWorld = new WeakMap<World, Map<number, { command: GameCommand; target: EntityRef | null }[]>>();
+
+/** Orders given to a unit whose cast they cannot interrupt, or with Shift behind one. They follow one by one when it is free. */
+const heldByWorld = new WeakMap<World, Map<number, { command: GameCommand; target: EntityRef | null }[]>>();
 
 /** The unit that has to close the distance: passengers walk to their transport, casters to their target. */
 const moverOf = (command: GameCommand): number => (command.type === CommandType.LoadTransport ? command.data ?? command.targetEid ?? 0 : command.units?.[0] ?? 0);
@@ -67,14 +47,75 @@ function inReach(type: CommandType, mover: number, at: { x: number; y: number; e
   return gap <= CAST_RANGE[type]! * TILE_SIZE + slack;
 }
 
-/** Whether a unit has a cast on its way, walking up to it or queued behind other orders. */
+/** Whether a unit is casting, or has a cast on its way: walking up to it, or queued behind other orders. */
 export function hasCastOrder(world: World, eid: number): boolean {
+  return casting(eid) || onItsWay(world, eid);
+}
+
+function onItsWay(world: World, eid: number): boolean {
   return pendingByWorld.get(world)?.has(eid) === true || queuedByWorld.get(world)?.has(eid) === true;
 }
 
 /** Casts still waiting for their caster to get there, for tools that look for stuck units. */
 export function pendingCast(world: World, eid: number): CommandType | undefined {
   return pendingByWorld.get(world)?.get(eid)?.command.type;
+}
+
+/** Whether an order has to wait for the cast of this unit. The computer lets its own preparations finish. */
+function mustWait(eid: number, command: GameCommand): boolean {
+  const { firm, firmFinish } = castTimes(castAbility[eid]);
+  return firm === true || (firmFinish === true && (castStage[eid] === CastStage.Finish || command.computer === true));
+}
+
+/**
+ * Orders to units that are casting: some casts nothing can interrupt, and then the order waits, as every order with Shift does; the others are broken off by it.
+ * Stop is the Cancel button of what can be cancelled. Returns the commands to run now, in place, followed by those whose wait is over.
+ */
+export function holdOrders(world: World, commands: readonly GameCommand[], gameTime: number): GameCommand[] {
+  let held = heldByWorld.get(world);
+  if (!held) heldByWorld.set(world, held = new Map());
+  const waiting = held;
+  /** Units told to cast in this very step. */
+  let told = null as Set<number> | null;
+  const out = commands.map((command) => {
+    if (!command.units?.length || TRANSIENT.has(command.type)) return command;
+    if (command.type === CommandType.LoadTransport) {
+      // An order to the passenger rather than to its transport
+      const passenger = moverOf(command);
+      if (passenger <= 0 || !casting(passenger) || !mustWait(passenger, command)) { if (passenger > 0) breakOff(world, passenger, gameTime); return command; }
+      waiting.set(passenger, [{ command, target: null }]);
+      return { ...command, units: [], data: undefined, targetEid: undefined };
+    }
+    let kept: number[] | null = null;
+    for (const eid of command.units) {
+      const behind = command.shiftHeld === true && (casting(eid) || told?.has(eid) === true || waiting.has(eid) || (CAST_RANGE[command.type] === undefined && onItsWay(world, eid)));
+      if (casting(eid) && !behind) {
+        if (command.type === CommandType.Stop && castTimes(castAbility[eid]).cancelable) breakOff(world, eid, gameTime);
+        if (!casting(eid) || !mustWait(eid, command)) { breakOff(world, eid, gameTime); waiting.delete(eid); continue; }
+      } else if (!behind) {
+        waiting.delete(eid);
+        if (CAST_RANGE[command.type] !== undefined || command.type === CommandType.TacticalJump) (told ??= new Set()).add(eid);
+        continue;
+      }
+      const item = { command: { ...command, units: [eid] }, target: command.targetEid ? entityRef(world, command.targetEid) : null };
+      waiting.set(eid, command.shiftHeld ? [...(waiting.get(eid) ?? []), item] : [item]);
+      kept ??= [...command.units];
+      kept.splice(kept.indexOf(eid), 1);
+    }
+    if (kept === null) return command;
+    return kept.length > 0 ? { ...command, units: kept } : { ...command, units: [], data: undefined, targetEid: undefined };
+  });
+  for (const [eid, list] of waiting) {
+    if (hpCurrent[eid] <= 0) { waiting.delete(eid); continue; }
+    if (casting(eid) || told?.has(eid) === true || onItsWay(world, eid)) continue;
+    const { command, target } = list.shift()!;
+    if (list.length === 0) waiting.delete(eid);
+    // Whoever it was aimed at may be gone by now, and the number belong to another
+    const gone = target !== null && resolveEntityRef(world, target) === null;
+    if (gone && CAST_RANGE[command.type] !== undefined) continue;
+    out.push(gone ? { ...command, targetEid: 0 } : command);
+  }
+  return out;
 }
 
 function approach(world: World, eid: number, at: { x: number; y: number }, walk: Walk): string | null {
@@ -93,7 +134,7 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
   let queued = queuedByWorld.get(world);
   if (!queued) queuedByWorld.set(world, queued = new Map());
   const waiting = queued;
-  const busy = (eid: number): boolean => casts.has(eid) || waiting.has(eid) || unitOrders(world).count(eid) > 0;
+  const busy = (eid: number): boolean => casting(eid) || casts.has(eid) || waiting.has(eid) || unitOrders(world).count(eid) > 0;
 
   const out = commands.map((command) => {
     if (CAST_RANGE[command.type] === undefined || !command.units?.length) {
@@ -147,7 +188,7 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
   }
   for (const [mover, list] of waiting) {
     if (hpCurrent[mover] <= 0) { waiting.delete(mover); continue; }
-    if (casts.has(mover) || unitOrders(world).count(mover) > 0) continue;
+    if (casting(mover) || casts.has(mover) || unitOrders(world).count(mover) > 0) continue;
     const next = list.shift()!;
     if (list.length === 0) waiting.delete(mover);
     const at = destination(world, next.command, next.target);

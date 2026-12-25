@@ -136,7 +136,7 @@ export class Simulation {
     combatSystem(world, dt, gameTime, map, resources, tickEvents);
     // Make combat deaths logically dead before later ability, morph, or worker phases.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
-    abilitySystem(world, dt, gameTime, tickEvents);
+    abilitySystem(world, dt, gameTime, tickEvents, map);
     siegedGroundSystem(world, map);
     // Ability damage can also kill workers/buildings before they gather or repair.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);

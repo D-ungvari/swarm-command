@@ -46,7 +46,7 @@ export class PortraitStudio {
   /** Full-size copy of a picture that becomes an icon. */
   private readonly print = document.createElement('canvas');
   private readonly state: AnimState = {
-    time: 0, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0, death: 0, build: 1, busy: 0, open: 0, sinceOpen: 99, progress: 0, research: 0, sinceScan: 99, health: 1,
+    time: 0, seed: 0.3, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, cast: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0, death: 0, build: 1, busy: 0, open: 0, sinceOpen: 99, progress: 0, research: 0, sinceScan: 99, health: 1,
   };
   /** Where the live portrait goes; null while nothing is selected. */
   private live: CanvasRenderingContext2D | null = null;

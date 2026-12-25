@@ -237,15 +237,28 @@ export const kd8LandY = new Float32Array(MAX_ENTITIES);
 // ── Ability: Caustic Spray (Corruptor) ──
 /** Entity ID of the building being channeled on, -1 = no channel */
 export const causticTarget = new Int16Array(MAX_ENTITIES);
-/** When the acid started on its present target, and which one that was. */
 /** When the unit was last told to stop. */
 export const stoppedAt = new Float32Array(MAX_ENTITIES);
-export const causticSince = new Float32Array(MAX_ENTITIES);
-export const causticOn = new Int16Array(MAX_ENTITIES);
 /** Ghost taking aim: its target, when the shot goes off (0 = not aiming) and its own health when it started. */
 export const snipeTarget = new Int16Array(MAX_ENTITIES);
 export const snipeEnd = new Float32Array(MAX_ENTITIES);
 export const snipeHealth = new Float32Array(MAX_ENTITIES);
+/**
+ * The ability a unit is casting, as its CommandType (0 = none), and the stage it is in; see ecs/casting.ts. While a cast runs the unit stands.
+ * The stage began at `castStart` and takes `castLength` seconds; target (-1 = a spot) and spot are what it was aimed at.
+ */
+export const castAbility = new Uint8Array(MAX_ENTITIES);
+export const castStage = new Uint8Array(MAX_ENTITIES);
+export const castStart = new Float32Array(MAX_ENTITIES);
+export const castLength = new Float32Array(MAX_ENTITIES);
+export const castTarget = new Int16Array(MAX_ENTITIES);
+export const castTargetGeneration = new Uint32Array(MAX_ENTITIES);
+export const castX = new Float32Array(MAX_ENTITIES);
+export const castY = new Float32Array(MAX_ENTITIES);
+/** Caught by a Viper: helpless until then, on the way since `draggedSince`, to `draggedBy`. */
+export const draggedUntil = new Float32Array(MAX_ENTITIES);
+export const draggedSince = new Float32Array(MAX_ENTITIES);
+export const draggedBy = new Int16Array(MAX_ENTITIES);
 /** Fungal Growth eats at the unit until then. */
 export const fungalEnd = new Float32Array(MAX_ENTITIES);
 
@@ -523,10 +536,12 @@ export function resetComponents(eid: number): void {
   kd8LandX[eid] = 0;
   kd8LandY[eid] = 0;
   causticTarget[eid] = -1;
-  causticOn[eid] = -1;
   stoppedAt[eid] = 0;
   snipeEnd[eid] = 0;
   snipeTarget[eid] = -1;
+  castAbility[eid] = 0; castStage[eid] = 0; castStart[eid] = 0; castLength[eid] = 0;
+  castTarget[eid] = -1; castTargetGeneration[eid] = 0; castX[eid] = 0; castY[eid] = 0;
+  draggedUntil[eid] = 0; draggedSince[eid] = 0; draggedBy[eid] = -1;
   fungalEnd[eid] = 0;
   lockOnTarget[eid] = -1;
   lockOnEndTime[eid] = 0;

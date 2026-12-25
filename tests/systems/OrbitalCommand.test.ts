@@ -119,7 +119,9 @@ describe('Orbital Command', () => {
     const start = resources[Faction.Terran].minerals;
     step(STEP, [{ type: CommandType.CalldownMule, wx: at(20), wy: at(13), units: [hall] }]);
     expect(energy[hall]).toBeCloseTo(10, 0);
-    step(2);
+    step(2.7);
+    expect(mules()).toHaveLength(0);
+    step(1);
     expect(mules()).toHaveLength(1);
     expect(workerState[mules()[0]]).not.toBe(WorkerState.Idle);
     step(64);
@@ -158,10 +160,15 @@ describe('Orbital Command', () => {
     supplyProvided[depot] = 8;
     const call: GameCommand = { type: CommandType.ExtraSupplies, wx: posX[depot], wy: posY[depot], units: [hall] };
     step(STEP, [call]);
+    // The second call finds the first on its way down, the third the depot stocked
+    step(2.7, [call]);
+    expect(resources[Faction.Terran].supplyProvided).toBe(50);
+    step(0.5);
     step(STEP, [call]);
     expect(resources[Faction.Terran].supplyProvided).toBe(58);
     expect(hpMax[depot]).toBe(500);
-    expect(energy[hall]).toBeCloseTo(150, 0);
+    expect(energy[hall]).toBeGreaterThan(149);
+    expect(energy[hall]).toBeLessThan(155);
     expect(faction[depot]).toBe(Faction.Terran);
   });
 });

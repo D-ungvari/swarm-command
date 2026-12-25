@@ -7,10 +7,14 @@ import {
   armorShredEnd, atkLastTime, BUILDING, burrowed, cloaked, commandMode, digState, digUntil, energy, expiresAt, faction, hpCurrent, isAir, jammedUntil, loadedInto,
   movePathIndex, posX, posY, targetEntity, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
 } from '../ecs/components';
+import { bodyGap } from '../ecs/bodies';
 import { hasComponents, type World } from '../ecs/world';
+import { CommandType } from '../input/CommandQueue';
 import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { unitOrders } from '../simulation/Orders';
+import { sideSees } from './FogSystem';
+import { launch, meantFor } from './Projectiles';
 
 /** Abilities of the units that change the ground they stand on or bring others along. */
 
@@ -33,10 +37,28 @@ function halt(world: World, eid: number): void {
   commandMode[eid] = CommandMode.Idle;
 }
 
-export function setBurrow(world: World, eid: number, down: boolean, gameTime: number): boolean {
+/** Tiles around a burrowing Widow Mine in which ground units are told of it. */
+const MINE_WARNING = 5;
+
+/**
+ * Patch 5.0.13: a Widow Mine that burrows beside enemies gives them an attack alert, provided that they see it. One that lies there already does not when they come near.
+ */
+function warnOfMine(world: World, mine: number, map: MapData | undefined, events: SimulationEventSink | undefined): void {
+  let told = 0;
+  for (let other = 1; other < world.nextEid; other++) {
+    const side = faction[other];
+    if (side === faction[mine] || side === 0 || side === told || hpCurrent[other] <= 0 || isAir[other] === 1 || loadedInto[other] > 0 || !hasComponents(world, other, UNIT_TYPE)) continue;
+    if (bodyGap(mine, other) > MINE_WARNING * TILE_SIZE || !sideSees(world, side, mine, map)) continue;
+    events?.emit({ type: 'warning', x: posX[mine], y: posY[mine], faction: side });
+    told = side;
+  }
+}
+
+export function setBurrow(world: World, eid: number, down: boolean, gameTime: number, events?: SimulationEventSink, map?: MapData): boolean {
   if (!digs(eid) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || digState[eid] !== Dig.None || (burrowed[eid] === 1) === down) return false;
   halt(world, eid);
   burrowed[eid] = cloaked[eid] = 0;
+  if (down && unitType[eid] === UnitType.WidowMine) warnOfMine(world, eid, map, events);
   digState[eid] = down ? Dig.Down : Dig.Up;
   digUntil[eid] = gameTime + (BURROW_TIME[unitType[eid] as UnitType] ?? 1);
   return true;
@@ -76,7 +98,7 @@ export function spawnLocusts(world: World, host: number, x: number, y: number, g
   for (const side of [-0.5, 0.5]) {
     arrive(world, {
       type: UnitType.Locust, owner: faction[host], x: posX[host] + Math.cos(angle + side) * TILE_SIZE * 1.2, y: posY[host] + Math.sin(angle + side) * TILE_SIZE * 1.2,
-      at: gameTime + 0.3, life: LOCUST.life, target: 0, goal: { x, y },
+      at: gameTime + LOCUST.flight, life: LOCUST.life, target: 0, goal: { x, y },
     });
   }
   return true;
@@ -109,27 +131,19 @@ export function canJam(world: World, eid: number): boolean {
 export function jam(world: World, raven: number, target: number, gameTime: number, events?: SimulationEventSink): boolean {
   if (unitType[raven] !== UnitType.Raven || hpCurrent[raven] <= 0 || energy[raven] < INTERFERENCE.energy) return false;
   if (target <= 0 || hpCurrent[target] <= 0 || faction[target] === faction[raven] || !canJam(world, target)) return false;
+  // Patch 5.0.13: not on one that is hit or about to be
+  if (jammed(target, gameTime) || meantFor(world, CommandType.InterferenceMatrix, target)) return false;
   energy[raven] -= INTERFERENCE.energy;
-  jammedUntil[target] = gameTime + INTERFERENCE.duration;
-  targetEntity[target] = -1;
-  bolt(raven, posX[target], posY[target], gameTime, events);
+  launch(world, CommandType.InterferenceMatrix, raven, target, posX[target], posY[target], gameTime, events);
   return true;
 }
 
-export function shredArmor(world: World, raven: number, x: number, y: number, gameTime: number, events?: SimulationEventSink): boolean {
+/** The missile follows `target` if it was given one, and bursts there or on the spot. */
+export function shredArmor(world: World, raven: number, target: number, x: number, y: number, gameTime: number, events?: SimulationEventSink): boolean {
   if (unitType[raven] !== UnitType.Raven || hpCurrent[raven] <= 0 || energy[raven] < ANTI_ARMOR.energy) return false;
   energy[raven] -= ANTI_ARMOR.energy;
-  const reach = (ANTI_ARMOR.radius * TILE_SIZE) ** 2;
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (!hasComponents(world, eid, UNIT_TYPE) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0) continue;
-    if ((posX[eid] - x) ** 2 + (posY[eid] - y) ** 2 <= reach) armorShredEnd[eid] = gameTime + ANTI_ARMOR.duration;
-  }
-  bolt(raven, x, y, gameTime, events);
+  launch(world, CommandType.AntiArmorMissile, raven, target, x, y, gameTime, events);
   return true;
-}
-
-function bolt(raven: number, x: number, y: number, time: number, events?: SimulationEventSink): void {
-  events?.emit({ type: 'projectile', fromX: posX[raven], fromY: posY[raven], toX: x, toY: y, unitType: UnitType.Raven, speed: 14 * TILE_SIZE, time });
 }
 
 export const armorLost = (eid: number, gameTime: number): number => (armorShredEnd[eid] > gameTime ? ANTI_ARMOR.armor : 0);

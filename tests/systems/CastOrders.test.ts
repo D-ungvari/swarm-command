@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, KD8_COOLDOWN, LOCKON_COOLDOWN, TILE_SIZE, UnitType } from '../../src/constants';
+import { BuildingType, BuildState, CommandMode, EMP_ENERGY_COST, EMP_RANGE, Faction, TILE_SIZE, UnitType } from '../../src/constants';
 import { abilityReadyAt, atkLastTime, bileLandTime, cargoCapacity, commandMode, energy, hpCurrent, injectQueue, injectTimer, kd8LandTime, loadedInto, lockOnEndTime, posX, posY, resetComponents, snipeEnd } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { CommandType, type GameCommand } from '../../src/input/CommandQueue';
 import type { MapData } from '../../src/map/MapData';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
+import { castTimes, faster } from '../../src/data/castTimes';
+import { breakOff, castSystem } from '../../src/systems/CastSystem';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import { movementSystem } from '../../src/systems/MovementSystem';
 import type { PlayerResources } from '../../src/types';
@@ -37,6 +39,7 @@ describe('casts on something out of reach', () => {
     time += STEP;
     commandSystem(world, commands, null as never, map, time, resources, owner);
     movementSystem(world, STEP, map, time);
+    castSystem(world, STEP, time, undefined, map);
   }
   function run(seconds: number, done: () => boolean = () => false): void {
     for (let i = 0; i < seconds * 60 && !done(); i++) step();
@@ -50,24 +53,27 @@ describe('casts on something out of reach', () => {
 
   // Weapon and ability once shared one clock, so a unit in a fight could not use its ability
   it.each([
-    { name: 'Corrosive Bile', caster: UnitType.Ravager, side: Faction.Zerg, type: CommandType.CorrosiveBile, again: 5, used: (eid: number) => bileLandTime[eid] > 0 },
-    { name: 'KD8 Charge', caster: UnitType.Reaper, side: Faction.Terran, type: CommandType.KD8Charge, again: KD8_COOLDOWN, used: (eid: number) => kd8LandTime[eid] > 0 },
-    { name: 'Lock On', caster: UnitType.Cyclone, side: Faction.Terran, type: CommandType.LockOn, again: LOCKON_COOLDOWN, used: (eid: number) => lockOnEndTime[eid] > 0 },
-    { name: 'Yamato', caster: UnitType.Battlecruiser, side: Faction.Terran, type: CommandType.Yamato, again: 71, used: (_: number, victim: number) => hpCurrent[victim] === 260 },
-  ])('$name can be used right after a shot, does not delay the next one, and has its own cooldown', ({ caster, side, type, again, used }) => {
+    { name: 'Corrosive Bile', caster: UnitType.Ravager, side: Faction.Zerg, type: CommandType.CorrosiveBile, used: (eid: number) => bileLandTime[eid] > 0 },
+    { name: 'KD8 Charge', caster: UnitType.Reaper, side: Faction.Terran, type: CommandType.KD8Charge, used: (eid: number) => kd8LandTime[eid] > 0 },
+    { name: 'Lock On', caster: UnitType.Cyclone, side: Faction.Terran, type: CommandType.LockOn, used: (eid: number) => lockOnEndTime[eid] > 0 },
+    { name: 'Yamato', caster: UnitType.Battlecruiser, side: Faction.Terran, type: CommandType.Yamato, used: (_: number, victim: number) => hpCurrent[victim] === 260 },
+  ])('$name can be used right after a shot, does not delay the next one, and has its own cooldown', ({ caster, side, type, used }) => {
     owner = side;
     const eid = spawnUnit(world, { x: at(5), y: at(5), unitTypeId: caster, factionId: side });
     const victim = spawnUnit(world, { x: at(8), y: at(5), hp: 500, unitTypeId: UnitType.Roach, factionId: side === Faction.Zerg ? Faction.Terran : Faction.Zerg });
     atkLastTime[eid] = time;
     step([{ type, units: [eid], wx: at(8), wy: at(5) }]);
+    run(1.5 * (castTimes(type).prep ?? 0), () => used(eid, victim));
     expect(used(eid, victim)).toBe(true);
     expect(atkLastTime[eid]).toBe(1);
-    expect(abilityReadyAt[eid]).toBeCloseTo(time + again, 3);
+    const flight = type === CommandType.Yamato ? 3 / 28 : 0;
+    expect(Math.abs(abilityReadyAt[eid] - (time - flight + faster(castTimes(type).cooldown!)))).toBeLessThan(0.05);
   });
 
   it('casts at once when in range', () => {
     const caster = ghost(5);
     step([emp([caster], 12)]);
+    step();
     expect(energy[caster]).toBe(100 - EMP_ENERGY_COST);
     expect(posX[caster]).toBe(at(5));
   });
@@ -82,6 +88,7 @@ describe('casts on something out of reach', () => {
 
     run(15, () => energy[caster] < 100);
     expect(energy[caster]).toBe(100 - EMP_ENERGY_COST);
+    run(0.5);
     expect(energy[victim]).toBeLessThan(150);
     const distance = (at(30) - posX[caster]) / TILE_SIZE;
     expect(distance).toBeLessThanOrEqual(EMP_RANGE);
@@ -118,7 +125,8 @@ describe('casts on something out of reach', () => {
     expect(posY[caster]).toBeGreaterThan(at(6));
 
     energy[caster] = 100;
-    snipeEnd[caster] = 0;
+    breakOff(world, caster, time);
+    energy[caster] = 100;
     posX[target] = at(55);
     step([{ ...snipe, wx: at(55), wy: at(25) }]);
     run(0.5);
@@ -150,7 +158,10 @@ describe('casts on something out of reach', () => {
     run(15, () => energy[queen] < 50);
     expect(energy[queen]).toBe(25);
     expect(injectTimer[hatchery]).toBeGreaterThan(time);
+    // She is busy for a moment; the next one waits for that
     step([{ ...inject, wx: posX[queen], wy: posY[queen] }]);
+    expect(energy[queen]).toBe(25);
+    run(1.7);
     expect(energy[queen]).toBe(0);
     expect(injectQueue[hatchery]).toBe(1);
   });

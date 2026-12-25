@@ -285,14 +285,12 @@ export const MEDIVAC_BOOST_SPEED_MULT = 1.7; // 3.5 to 5.95
 
 // BC Tactical Jump
 export const TACTICAL_JUMP_CHANNEL = 1.0;
-export const TACTICAL_JUMP_COOLDOWN = 71;
 
-// Ghost Snipe
+// Ghost Steady Targeting; its times are in data/castTimes.ts
 export const SNIPE_DAMAGE = 130;
 export const SNIPE_PSIONIC_BONUS = 40;
 export const SNIPE_ENERGY_COST = 50;
 export const SNIPE_RANGE = 10; // tiles
-export const SNIPE_LEASH = 13.5; // tiles the target may get away to while the Ghost aims
 export const SNIPE_CHANNEL_TIME = 1.43; // seconds of aiming; any damage breaks it off
 
 // Corruptor Caustic Spray
@@ -304,10 +302,9 @@ export const CAUSTIC_SPRAY_RANGE = 6; // tiles
 
 // Cyclone Lock-On
 export const LOCKON_TOTAL_DAMAGE = 400;
-export const LOCKON_DURATION = 14; // seconds
+export const LOCKON_DURATION = 14.29; // seconds
 export const LOCKON_RANGE = 7; // tiles (activation range)
 export const LOCKON_BREAK_RANGE = 15; // tiles (lock breaks beyond this)
-export const LOCKON_COOLDOWN = 4; // seconds
 
 // Orbital Command (Liquipedia, Legacy of the Void)
 export const ORBITAL_ENERGY_START = 50;
@@ -315,7 +312,7 @@ export const ORBITAL_ENERGY_MAX = 200;
 export const ORBITAL_ENERGY_REGEN = 0.7875;  // per second
 export const ORBITAL_CALL_COST = 50;         // MULE, scan and extra supplies all cost the same
 export const MULE_LIFETIME = 64;             // seconds
-export const MULE_DROP_TIME = 1;             // seconds until the pod is down; our own pacing
+export const MULE_DROP_TIME = 2.86;          // seconds until the pod is down, also that of extra supplies
 export const MULE_CARRY = 25;
 export const MULE_MINE_MULT = 2.05;          // times an SCV's mining time
 export const SCAN_RADIUS = 13;               // tiles
@@ -383,7 +380,7 @@ export const QUEEN_ENERGY_MAX = 200;
 export const QUEEN_ENERGY_REGEN = 0.7875;  // per second
 /** Ranges and radii in tiles, times in seconds. */
 export const DEFENDER_ZONE = { range: 10, radius: 5, damage: 75, cooldown: 1.14, deploy: 2.86, leave: 1.07 } as const;
-export const LOCUST = { cooldown: 43, life: 18 } as const;
+export const LOCUST = { cooldown: 42.86, life: 18, flight: 0.36 } as const;
 export const BROODLING = { life: 3.57 } as const;
 export const AUTO_TURRET = { energy: 50, range: 2, life: 7.9 } as const;
 export const INTERFERENCE = { energy: 75, range: 9, duration: 8 } as const;
@@ -398,6 +395,8 @@ export const CREEP_TUMOR_COST = 25;
 export const CREEP_TUMOR_RANGE = 10;
 /** Seconds after a tumor has grown before it can plant (patch 5.0.11). */
 export const CREEP_TUMOR_COOLDOWN = 13.57;
+export const ABDUCT_COST = 75;
+export const YAMATO_DAMAGE = 240;
 export const INJECT_LARVA_COST = 25;       // energy cost
 export const INJECT_LARVA_BONUS = 3;       // extra larva added after inject
 export const INJECT_LARVA_TIME = 29;       // seconds for inject to complete
@@ -433,8 +432,7 @@ export const REPAIR_COST_RATIO = 0.25; // minerals per HP restored (approximate)
 export const KD8_DAMAGE = 5;
 export const KD8_RADIUS = 1.5;      // tiles
 export const KD8_RANGE = 5;         // tiles
-export const KD8_COOLDOWN = 14;     // seconds
-export const KD8_DELAY = 1.0;       // seconds before detonation
+export const KD8_DELAY = 1.43;      // seconds from the throw to the explosion
 
 // Ghost EMP Round
 export const EMP_RANGE = 10;        // tiles (cast range)
@@ -445,7 +443,8 @@ export const EMP_ENERGY_COST = 75;   // energy cost to cast
 // Viper: Blinding Cloud
 export const BLINDING_CLOUD_RANGE = 11;      // tiles (cast range)
 export const BLINDING_CLOUD_RADIUS = 2;      // tiles (effect area)
-export const BLINDING_CLOUD_DURATION = 5.71;    // seconds
+export const BLINDING_CLOUD_DURATION = 0.45;   // seconds that a unit stays blind once it is out of the cloud
+export const BLINDING_CLOUD_TIME = 5.36;     // seconds that the cloud hangs there
 export const BLINDING_CLOUD_COST = 100;      // energy
 
 // Viper: Parasitic Bomb
@@ -457,12 +456,13 @@ export const PARASITIC_BOMB_COST = 125;      // energy
 
 // Viper Consume
 export const VIPER_CONSUME_RANGE = 7;       // tiles
-export const VIPER_CONSUME_HP_COST = 150;   // HP drained from allied building
-export const VIPER_CONSUME_ENERGY = 50;     // energy restored
+export const VIPER_CONSUME_STEP = { seconds: 1 / 1.4, life: 7.5, energy: 2.5 } as const; // twenty times: 150 life of an own structure for 50 energy
 
-// Infestor Neural Parasite
-export const NEURAL_PARASITE_RANGE = 9;     // tiles (cast range)
-export const NEURAL_PARASITE_DURATION = 7;  // seconds
+// Infestor
+export const FUNGAL_COST = 75;              // energy cost
+export const FUNGAL_RADIUS = 2.25;          // tiles
+export const NEURAL_PARASITE_RANGE = 8;     // tiles (cast range)
+export const NEURAL_PARASITE_DURATION = 10.71;  // seconds
 export const NEURAL_PARASITE_COST = 100;    // energy cost
 
 // ── Game speed ──

@@ -163,6 +163,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - ~~Ghost Snipe~~ — 170 damage, 75 energy
 - ~~Queen Transfuse~~ — 75 HP heal, 50 energy
 - ~~Damage points~~ — an attack hits a moment after it starts (`data/damagePoints.ts`); moving earlier calls it off
+- ~~Cast times~~ — abilities prepare, channel, fly and recover as in Blizzard's data (`data/castTimes.ts`, `systems/CastSystem.ts`); open: effects for charge, tongue and cloud, flight of a planted Creep Tumor, landing pause of Locusts
 - ~~Lift-off, landing and crawlers that walk~~ — Command Center, Orbital Command, Barracks, Factory and Starport fly and leave their add-on behind; Spine and Spore Crawlers uproot and root again (`systems/MobileStructures.ts`). Open: a Command Center that carries SCVs, building an add-on from the air
 - ~~Overkill prevention~~ — pendingDamage tracking in combat
 - ~~Supply Depot lowering~~ — L key toggle, updates walkability

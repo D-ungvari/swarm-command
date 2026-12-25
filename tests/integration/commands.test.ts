@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
+import { resetComponents, armorClass, snipeEnd, snipeTarget, addUnitComponents, energy, faction, hpCurrent, hpMax, prodUnitType, selected, addResourceComponents, posX, posY, targetEntity, unitType, isAir, parasiticBombEndTime, builderEid, workerTargetEid } from '../../src/ecs/components';
 import { ArmorClass, Faction, UnitType, BuildingType, BuildState, TILE_SIZE } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { addEntity, createWorld, entityIsAlive } from '../../src/ecs/world';
@@ -10,6 +10,7 @@ import { CommandGateway } from '../../src/simulation/CommandGateway';
 import { isCommandEnvelope } from '../../src/simulation/Commands';
 import { Simulation } from '../../src/simulation/Simulation';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
+import { castSystem } from '../../src/systems/CastSystem';
 import { commandSystem } from '../../src/systems/CommandSystem';
 import { spawnBuilding, spawnWorker } from '../helpers';
 
@@ -25,6 +26,7 @@ const resources = {
 function spawnActor(world: ReturnType<typeof createWorld>, factionId = Faction.Terran): number {
   configureUnitOrders(world, DEVELOPMENT_MAX_UNIT_ORDERS);
   const eid = addEntity(world);
+  resetComponents(eid);
   addUnitComponents(world, eid);
   faction[eid] = factionId;
   hpCurrent[eid] = hpMax[eid] = 45;
@@ -219,6 +221,7 @@ describe('E04 canonical command envelopes', () => {
     const batch = gateway.execute([admission.envelope], 1, Faction.Terran, resources);
     commandSystem(world, batch.commands, null as never, map as never, 1, resources, Faction.Terran);
 
+    for (let time = 1; time < 5; time += 1 / 60) castSystem(world, 1 / 60, time);
     expect(parasiticBombEndTime[target]).toBeGreaterThan(0);
     expect(parasiticBombEndTime[decoy]).toBe(0);
   });

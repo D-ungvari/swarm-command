@@ -1,3 +1,4 @@
+import { castProgress } from '../ecs/casting';
 import { blindingCloudEndTime, digState, jammedUntil, jumpChannelEnd, neuralEndTime, neuralTarget, parasiticBombEndTime, zoneState } from '../ecs/components';
 import type { MapData } from '../map/MapData';
 import { Vector3 } from 'three';
@@ -279,7 +280,7 @@ export class EntityRenderer implements Bodies {
   private sparkClock = 0;
 
   private readonly state: AnimState = {
-    time: 0, seed: 0, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0,
+    time: 0, seed: 0, move: 0, stride: 0, turn: 0, sinceAttack: 99, attackPeriod: 1, contactAt: 0.119, chained: 1, combat: 0, cast: 0, aim: 0, aloft: 0, lock: 0, alt: 0, work: 0, cargo: 0,
     death: 0, build: 1, busy: 0, open: 0, sinceOpen: 99, progress: 0, research: 0, sinceScan: 99, health: 1,
   };
   private readonly look: { -readonly [K in keyof InstanceLook]: InstanceLook[K] } = { team: teamColor(0) };
@@ -339,6 +340,7 @@ export class EntityRenderer implements Bodies {
     s.seed = seedOf(eid);
     s.time = time + s.seed * 7;
     s.move = 0; s.stride = 0; s.turn = 0; s.sinceAttack = 99; s.attackPeriod = 1; s.contactAt = 0.119; s.chained = 1; s.combat = 0; s.aim = 0; s.aloft = 0; s.lock = 0; s.alt = 0; s.work = 0; s.cargo = 0;
+    s.cast = castProgress(eid, time);
     s.death = 0; s.build = 1; s.busy = 0; s.open = 0; s.sinceOpen = 99; s.progress = 0; s.research = 0; s.sinceScan = 99; s.health = 1;
     return s;
   }

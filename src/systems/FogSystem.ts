@@ -2,10 +2,10 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, BUILDING,
   posX, posY, faction, hpCurrent,
-  buildingType, isAir, unitType,
+  bodyRadius, buildingType, isAir, unitType, burrowed, cloaked, loadedInto, revealed,
 } from '../ecs/components';
 import { BuildingType, UnitType, MAP_COLS, MAP_ROWS, TILE_SIZE, activePlayerFaction, SCAN_RADIUS } from '../constants';
-import { activeScans } from './OrbitalSystem';
+import { activeScans, scannedBy } from './OrbitalSystem';
 import type { MapData } from '../map/MapData';
 
 /** Fog states: 0 = unexplored (black), 1 = explored but not visible (dark), 2 = currently visible */
@@ -53,6 +53,27 @@ export function sightOf(structure: boolean, eid: number): number {
   return (structure ? STRUCTURE_SIGHT[buildingType[eid]] : UNIT_SIGHT[unitType[eid]]) ?? DEFAULT_SIGHT;
 }
 
+/** Whether a side sees something right now, by the same rules as the fog; for either side, and without a grid. */
+export function sideSees(world: World, side: number, eid: number, map?: MapData): boolean {
+  if (faction[eid] === side) return true;
+  if ((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] === 0) return false;
+  const col = Math.floor(posX[eid] / TILE_SIZE);
+  const row = Math.floor(posY[eid] / TILE_SIZE);
+  // The nearest part of it is enough
+  const size = bodyRadius[eid] / TILE_SIZE;
+  const raised = map !== undefined && map.elevation[row * MAP_COLS + col] === 1;
+  for (let eye = 1; eye < world.nextEid; eye++) {
+    if (faction[eye] !== side || hpCurrent[eye] <= 0 || loadedInto[eye] === eye || !hasComponents(world, eye, POSITION)) continue;
+    const eyeCol = Math.floor(posX[eye] / TILE_SIZE);
+    const eyeRow = Math.floor(posY[eye] / TILE_SIZE);
+    const distance = Math.hypot(eyeCol - col, eyeRow - row) - size;
+    if (distance > sightOf(hasComponents(world, eye, BUILDING), eye)) continue;
+    if (raised && distance > 1.5 && isAir[eye] !== 1 && map.elevation[eyeRow * MAP_COLS + eyeCol] === 0) continue;
+    return true;
+  }
+  return scannedBy(world, side, posX[eid], posY[eid]);
+}
+
 /**
  * Updates the fog-of-war visibility grid from everything the viewer owns.
  * Call once per tick, but internally throttles to every FOG_UPDATE_INTERVAL ticks.
@@ -78,7 +99,7 @@ export function fogSystem(world: World, map?: MapData, viewer: number = activePl
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, posBit)) continue;
     if (faction[eid] !== viewer) continue;
-    if (hpCurrent[eid] <= 0) continue;
+    if (hpCurrent[eid] <= 0 || loadedInto[eid] === eid) continue; // a ship on a tactical jump sees nothing
 
     const isBuilding = hasComponents(world, eid, BUILDING);
     const sightRange = sightOf(isBuilding, eid);

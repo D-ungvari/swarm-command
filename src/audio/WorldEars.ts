@@ -1,9 +1,10 @@
 import { BuildingType, BuildState, Faction, isTownHall, MAX_ENTITIES, Mobility, ResourceType, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
-  addonPending, bileLandTime, boostEndTime, BUILDING, buildingType, buildProgress, buildState, burrowed, builderEid, causticTarget, cloaked, depotLowered, energy, expiresAt, faction,
+  addonPending, bileLandTime, boostEndTime, BUILDING, buildingType, buildProgress, buildState, burrowed, builderEid, castAbility, causticTarget, cloaked, depotLowered, energy, expiresAt, faction,
   fungalLandTime, hellbatMode, hpCurrent, injectTimer, isAir, jammedUntil, jumpChannelEnd, kd8LandTime, lastCombatTime, loadedInto, lockOnTarget, mobility, morphTarget, movePathIndex, neuralTarget,
   posX, posY, prodUnitType, RESOURCE, resourceRemaining, resourceType, siegeMode, snipeEnd, stimEndTime, thorMode, UNIT_TYPE, unitType, WORKER, workerState, workerTargetEid, zoneState,
 } from '../ecs/components';
+import { CommandType } from '../input/CommandQueue';
 import { MOBILE_FORMS } from '../data/mobileStructures';
 import { hasComponents, type World } from '../ecs/world';
 import type { Notice } from './Speech';
@@ -37,6 +38,7 @@ const WATCHED: readonly Watched[] = [
   [zoneState, (_, now, before) => before === 0 ? 'zone' : now === 0 ? 'transform-up' : null],
   [lockOnTarget, (_, now, before) => before < 0 && now >= 0 ? 'lock' : null],
   [snipeEnd, appears('lock')],
+  [castAbility, (_, now) => now === CommandType.Yamato ? 'yamato-charge' : null],
   [kd8LandTime, appears('charge-beep')],
   [bileLandTime, appears('bile-launch')],
   [fungalLandTime, appears('gland')],
@@ -174,7 +176,8 @@ export class WorldEars {
         host.at(target > 0 && resourceType[target] === ResourceType.Gas ? 'mine-gas' : zerg ? 'mine-ore-claw' : 'mine-ore', x, y, 0.8, 0.2);
       }
     }
-    if (loadedInto[eid] !== this.carrier[eid]) {
+    // A ship on a tactical jump is carried by itself; its flash is an event
+    if (loadedInto[eid] !== this.carrier[eid] && loadedInto[eid] !== eid && this.carrier[eid] !== eid) {
       const [inside, was] = [loadedInto[eid], this.carrier[eid]];
       const vehicle = inside > 0 ? inside : was;
       if (vehicle > 0) host.at(inside > 0 ? 'load' : 'unload', posX[vehicle], posY[vehicle], 0.8);

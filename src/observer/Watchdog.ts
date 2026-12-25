@@ -1,10 +1,11 @@
+import { casting, stunned } from '../ecs/casting';
 import { BuildingType, BuildState, CommandMode, Faction, isTownHall, MAX_ENTITIES, Mobility, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { UNIT_DEFS } from '../data/units';
 import { bodyGap } from '../ecs/bodies';
 import {
   ATTACK, atkDamage, atkLastTime, bodyRadius, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, cloaked, commandMode, faction, hpCurrent, isAir, loadedInto,
-  mobility, morphTarget, MOVEMENT, movePathIndex, moveSpeed, neuralStunEndTime, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, stoppedAt, targetEntity, UNIT_TYPE, unitType, velX, velY,
+  mobility, morphTarget, MOVEMENT, movePathIndex, moveSpeed, posX, posY, prodProgress, prodUnitType, resourceRemaining, revealed, siegeMode, slowEndTime, stoppedAt, targetEntity, UNIT_TYPE, unitType, velX, velY,
   WORKER, workerCarrying, workerState, workerTargetEid,
 } from '../ecs/components';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -222,7 +223,7 @@ export class Watchdog {
   private lookAtUnit(eid: number, time: number): void {
     const { world, map } = this;
     const mode = commandMode[eid] as CommandMode;
-    const helpless = loadedInto[eid] > 0 || morphTarget[eid] !== 0 || neuralStunEndTime[eid] > time || slowEndTime[eid] > time || moveSpeed[eid] <= 0;
+    const helpless = loadedInto[eid] > 0 || morphTarget[eid] !== 0 || stunned(eid, time) || casting(eid) || slowEndTime[eid] > time || moveSpeed[eid] <= 0;
     const planted = helpless || rooted(eid) || burrowed[eid] === 1 || siegeMode[eid] !== SiegeMode.Mobile;
     const attacking = time - atkLastTime[eid] < 2.5;
     const worker = hasComponents(world, eid, WORKER);

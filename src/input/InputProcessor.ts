@@ -22,7 +22,7 @@ import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
 import {
-  BLINDING_CLOUD_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
+  BLINDING_CLOUD_COST, FUNGAL_COST, CommandMode, EMP_ENERGY_COST, Faction, INJECT_LARVA_COST, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST,
   SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST, UnitType, BuildingType, BuildState, ORBITAL_CALL_COST,
 } from '../constants';
 import type { CameraView } from './CameraView';
@@ -85,7 +85,7 @@ const SMART_CAST: Partial<Record<CommandTarget, CasterNeed>> = {
   corrosiveBile: { unit: UnitType.Ravager, energy: 0 },
   transfuse: { unit: UnitType.Queen, energy: TRANSFUSE_ENERGY_COST },
   inject: { unit: UnitType.Queen, energy: INJECT_LARVA_COST },
-  fungal: { unit: UnitType.Infestor, energy: 100 },
+  fungal: { unit: UnitType.Infestor, energy: FUNGAL_COST },
   zone: { unit: UnitType.Liberator, energy: 0, able: (eid) => !rooted(eid) },
   autoTurret: { unit: UnitType.Raven, energy: AUTO_TURRET.energy },
   matrix: { unit: UnitType.Raven, energy: INTERFERENCE.energy },

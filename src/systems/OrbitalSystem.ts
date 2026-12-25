@@ -14,7 +14,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import type { PlayerResources } from '../types';
 
 export interface Scan { readonly x: number; readonly y: number; readonly faction: Faction; readonly start: number; readonly end: number }
-interface Drop { readonly x: number; readonly y: number; readonly faction: Faction; readonly lands: number; readonly mineral: EntityRef | null }
+interface Drop { readonly x: number; readonly y: number; readonly faction: Faction; readonly lands: number; readonly mineral: EntityRef | null; /** Extra supplies for this depot instead of a MULE. */ readonly supplies?: { depot: EntityRef; res: PlayerResources } }
 
 const scansByWorld = new WeakMap<World, Scan[]>();
 const dropsByWorld = new WeakMap<World, Drop[]>();
@@ -38,18 +38,29 @@ export function calldownMule(world: World, owner: Faction, x: number, y: number,
   events?.emit({ type: 'drop-pod', x, y, time: gameTime, delay: MULE_DROP_TIME });
 }
 
+/** Whether extra supplies are already falling towards a depot. */
+const awaited = (world: World, depot: number): boolean => (dropsByWorld.get(world) ?? []).some((drop) => drop.supplies !== undefined && resolveEntityRef(world, drop.supplies.depot) === depot);
+
 /** Extra supplies work once per depot and make it a little sturdier. */
 export function canTakeExtraSupplies(world: World, depot: number, owner: Faction): boolean {
   return hasComponents(world, depot, BUILDING) && buildingType[depot] === BuildingType.SupplyDepot && faction[depot] === owner &&
-    buildState[depot] === BuildState.Complete && hpCurrent[depot] > 0 && supplyProvided[depot] < 8 + EXTRA_SUPPLIES;
+    buildState[depot] === BuildState.Complete && hpCurrent[depot] > 0 && supplyProvided[depot] < 8 + EXTRA_SUPPLIES && !awaited(world, depot);
 }
 
-export function callExtraSupplies(depot: number, res: PlayerResources, gameTime: number, events?: SimulationEventSink): void {
+export function callExtraSupplies(world: World, depot: number, res: PlayerResources, gameTime: number, events?: SimulationEventSink): void {
+  const ref = entityRef(world, depot);
+  if (!ref) return;
+  const drops = dropsByWorld.get(world) ?? [];
+  dropsByWorld.set(world, drops);
+  drops.push({ x: posX[depot], y: posY[depot], faction: faction[depot] as Faction, lands: gameTime + MULE_DROP_TIME, mineral: null, supplies: { depot: ref, res } });
+  events?.emit({ type: 'drop-pod', x: posX[depot], y: posY[depot], time: gameTime, delay: MULE_DROP_TIME });
+}
+
+function stock(depot: number, res: PlayerResources): void {
   supplyProvided[depot] += EXTRA_SUPPLIES;
   res.supplyProvided += EXTRA_SUPPLIES;
   hpCurrent[depot] += EXTRA_SUPPLIES_HP - hpMax[depot];
   hpMax[depot] = EXTRA_SUPPLIES_HP;
-  events?.emit({ type: 'drop-pod', x: posX[depot], y: posY[depot], time: gameTime, delay: 0.6 });
 }
 
 /** Mineral patch at the point clicked, or 0. */
@@ -100,6 +111,11 @@ export function orbitalSystem(
     const drop = drops[i];
     if (gameTime < drop.lands) continue;
     drops.splice(i, 1);
+    if (drop.supplies) {
+      const depot = resolveEntityRef(world, drop.supplies.depot) ?? 0;
+      if (depot > 0 && canTakeExtraSupplies(world, depot, drop.faction)) stock(depot, drop.supplies.res);
+      continue;
+    }
     land(world, drop, gameTime, map, spawnUnit);
   }
 }

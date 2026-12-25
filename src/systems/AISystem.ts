@@ -1,3 +1,4 @@
+import { casting } from '../ecs/casting';
 import { canStartResearch, getUpgradeCost, startResearch } from './UpgradeSystem';
 import { buildProgress, siegeMode, stimEndTime } from '../ecs/components';
 import { SiegeMode } from '../constants';
@@ -91,7 +92,7 @@ function living(world: World, units: Iterable<number>): number[] {
 /** One small correction per unit and `seconds`; without the pause they would twitch between two ideas. */
 function mayMicro(eid: number, seconds: number): boolean {
   // An order now would cost it the shot it is about to fire
-  if (windingUp(eid) || brain.cachedGameTime < brain.microAt[eid] || brain.ordered.has(eid)) return false;
+  if (windingUp(eid) || casting(eid) || brain.cachedGameTime < brain.microAt[eid] || brain.ordered.has(eid)) return false;
   brain.microAt[eid] = brain.cachedGameTime + seconds;
   return true;
 }
@@ -1668,6 +1669,7 @@ function manageQueens(world: World, map: MapData): void {
     const patient = energy[eid] >= TRANSFUSE_ENERGY_COST ? woundedNear(world, eid) : 0;
     if (patient > 0 && spendAPM(APM_COST_MACRO)) {
       order(world, CommandType.Transfuse, [eid], { targetEid: patient });
+      if (brain.goals.has(eid)) carryOn(world, eid);
     } else if (energy[eid] >= INJECT_LARVA_COST && injectTimer[home] <= 0 && !layer && distance <= QUEEN_LEASH) {
       if (spendAPM(APM_COST_MACRO)) order(world, CommandType.InjectLarva, [eid], { targetEid: home });
     } else if (energy[eid] >= CREEP_TUMOR_COST && (layer || energy[eid] >= 2 * INJECT_LARVA_COST) && countTumors(world) < MAX_STARTER_TUMORS && spendAPM(APM_COST_MACRO)) {

@@ -1,4 +1,4 @@
-import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
+import { AddonType, BuildingType, BuildState, Faction, getMorphDef, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
 import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
 import { MOBILE_FORMS } from '../data/mobileStructures';
@@ -455,7 +455,7 @@ function unitCard(ctx: CardContext): CardButton[] {
 
 const ABILITY_ENERGY: Partial<Record<CommandTarget, number>> = {
   snipe: SNIPE_ENERGY_COST, emp: EMP_ENERGY_COST, inject: INJECT_LARVA_COST, transfuse: TRANSFUSE_ENERGY_COST, tumor: CREEP_TUMOR_COST, autoTurret: AUTO_TURRET.energy,
-  matrix: INTERFERENCE.energy, antiArmor: ANTI_ARMOR.energy, fungal: 100, neuralParasite: NEURAL_PARASITE_COST, abduct: 75, blindingCloud: BLINDING_CLOUD_COST, parasiticBomb: PARASITIC_BOMB_COST,
+  matrix: INTERFERENCE.energy, antiArmor: ANTI_ARMOR.energy, fungal: FUNGAL_COST, neuralParasite: NEURAL_PARASITE_COST, abduct: 75, blindingCloud: BLINDING_CLOUD_COST, parasiticBomb: PARASITIC_BOMB_COST,
 };
 
 function describe({ action, icon, label }: CardButton): string | undefined {

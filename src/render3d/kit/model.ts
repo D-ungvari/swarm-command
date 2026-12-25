@@ -38,6 +38,8 @@ export interface AnimState {
   chained: number;
   /** 0..1: engaged with a target right now (weapon raised). */
   combat: number;
+  /** 0..1: how far along the unit is with preparing or holding an ability; 0 when it casts nothing. */
+  cast: number;
   /** Yaw of the target relative to the body, radians; for turrets and heads. */
   aim: number;
   /** 0..1: the target flies, so weapons and heads point up. */

@@ -5,17 +5,17 @@ import { board, salvage, unloadAll } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
 import { calldownMule, callExtraSupplies, canTakeExtraSupplies, isMule, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
-import { resolveCastRange } from './CastOrders';
+import { holdOrders, resolveCastRange } from './CastOrders';
+import { beginCast, mayCast } from './CastSystem';
+import { castRange } from './castRanges';
+import { castTimes, faster } from '../data/castTimes';
 import {
-  ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX,
-  moveTargetY, hpMax, pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent,
-  stoppedAt, armorClass, snipeEnd, snipeHealth, snipeTarget, moveSpeed, atkCooldown, siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState,
-  buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked,
-  burrowed, energy, injectQueue, injectTimer, larvaCount, isAir, canTargetGround, canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg,
-  bonusVsTag, abilityReadyAt, bileLandTime, bileLandX, bileLandY, fungalLandTime, fungalLandX, fungalLandY, kd8LandTime, kd8LandX, kd8LandY,
-  depotLowered, lockOnTarget, lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, blindingCloudEndTime,
-  parasiticBombEndTime, parasiticBombCasterFaction, neuralTarget, neuralEndTime, neuralStunEndTime, morphTarget, morphProgress,
-  morphTimeTotal, cargoCount, jumpChannelEnd, jumpCooldownEnd, jumpTargetX, jumpTargetY,
+  ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX, moveTargetY, hpMax,
+  pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown,
+  siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState, buildingType, addonPending, addonType, plannedBuilding,
+  plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround,
+  canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg, bonusVsTag, abilityReadyAt, castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget,
+  lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, morphTarget, morphProgress, morphTimeTotal, cargoCount,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { canPlace, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -29,20 +29,9 @@ import type { MapData } from '../map/MapData';
 import { worldToTile, tileToWorld, findNearestWalkableTile, markBuildingTiles, clearBuildingTiles, snapToGeyser } from '../map/MapData';
 import { sendTo } from '../map/Routes';
 import {
-  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall, UpgradeType, MORPH_DEFS, TACTICAL_JUMP_CHANNEL, TACTICAL_JUMP_COOLDOWN,
-  STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS,
-  SIEGE_PACK_TIME,
-  INJECT_LARVA_COST, INJECT_LARVA_TIME, 
-  SNIPE_CHANNEL_TIME, SNIPE_ENERGY_COST, SNIPE_RANGE,
-  EMP_RANGE, EMP_RADIUS, EMP_ENERGY_DRAIN, EMP_ENERGY_COST,
-  TRANSFUSE_HEAL, TRANSFUSE_ENERGY_COST, TRANSFUSE_RANGE,
-  CAUSTIC_SPRAY_RANGE,
-  LOCKON_RANGE, LOCKON_DURATION, LOCKON_COOLDOWN,
-  BLINDING_CLOUD_RANGE, BLINDING_CLOUD_RADIUS, BLINDING_CLOUD_DURATION, BLINDING_CLOUD_COST,
-  PARASITIC_BOMB_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_COST,
-  VIPER_CONSUME_RANGE, VIPER_CONSUME_HP_COST, VIPER_CONSUME_ENERGY,
-  KD8_COOLDOWN, KD8_DELAY, KD8_RANGE,
-  NEURAL_PARASITE_RANGE, NEURAL_PARASITE_DURATION, NEURAL_PARASITE_COST, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
+  Faction, CommandMode, UnitType, SiegeMode, ResourceType, WorkerState, BuildState, BuildingType, AddonType, ArmorClass, TILE_SIZE, isHatchType, isTownHall,
+  UpgradeType, MORPH_DEFS, STIM_DURATION, STIM_HP_COST, STIM_HP_COST_MARAUDER, STIM_SPEED_MULT, STIM_COOLDOWN_MULT, TECHLAB_UNITS, SIEGE_PACK_TIME,
+  CAUSTIC_SPRAY_RANGE, LOCKON_RANGE, LOCKON_DURATION, VIPER_CONSUME_STEP, KD8_RANGE, activePlayerFaction, MAP_COLS, MAP_ROWS, ORBITAL_CALL_COST,
 } from '../constants';
 import type { PlayerResources } from '../types';
 import type { CameraView } from '../input/CameraView';
@@ -56,6 +45,24 @@ import { bodyGap } from '../ecs/bodies';
 import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
 import { activateUnitOrder, canAppendOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
+
+const THROWERS: Partial<Record<CommandType, UnitType>> = {
+  [CommandType.CorrosiveBile]: UnitType.Ravager, [CommandType.KD8Charge]: UnitType.Reaper, [CommandType.FungalGrowth]: UnitType.Infestor,
+  [CommandType.EMP]: UnitType.Ghost, [CommandType.BlindingCloud]: UnitType.Viper,
+};
+
+interface TargetSpell { readonly caster: UnitType; readonly color: number; /** On an own unit or structure. */ readonly friends?: boolean; /** Only one of the selected units casts it. */ readonly single?: boolean; fits(world: World, eid: number, other: number): boolean }
+const TARGET_SPELLS: Partial<Record<CommandType, TargetSpell>> = {
+  [CommandType.Yamato]: { caster: UnitType.Battlecruiser, color: 0xff6600, fits: (_, eid, other) => (isAir[other] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1 },
+  [CommandType.Snipe]: { caster: UnitType.Ghost, color: 0x00ccff, fits: (world, _, other) => hasComponents(world, other, UNIT_TYPE) && (armorClass[other] & ArmorClass.Biological) !== 0 },
+  // Not the Frenzied Ultralisk, nor a ship that charges for a jump
+  [CommandType.Abduct]: { caster: UnitType.Viper, color: 0xcc44ff, single: true, fits: (world, _, other) => !hasComponents(world, other, BUILDING) && unitType[other] !== UnitType.Ultralisk
+    && castAbility[other] !== CommandType.TacticalJump && draggedBy[other] < 1 },
+  [CommandType.ParasiticBomb]: { caster: UnitType.Viper, color: 0xff4488, single: true, fits: (_, __, other) => isAir[other] === 1 },
+  [CommandType.NeuralParasite]: { caster: UnitType.Infestor, color: 0xcc44ff, single: true, fits: (world, _, other) => !hasComponents(world, other, BUILDING) },
+  [CommandType.ViperConsume]: { caster: UnitType.Viper, color: 0x66ff44, friends: true, single: true, fits: (world, eid, other) => hasComponents(world, other, BUILDING) && hpCurrent[other] > VIPER_CONSUME_STEP.life && energy[eid] < 200 },
+  [CommandType.Transfuse]: { caster: UnitType.Queen, color: 0x44ff44, friends: true, fits: (_, __, other) => hpCurrent[other] < hpMax[other] },
+};
 
 /**
  * Translates queued game commands into move/attack/attack-move commands for selected units.
@@ -74,7 +81,7 @@ export function commandSystem(
 ): Array<CommandEffectResult | undefined> {
   const effects: Array<CommandEffectResult | undefined> = [];
   runWorkerTasks(world, map);
-  const ready = resolveCastRange(world, commands, gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
+  const ready = resolveCastRange(world, holdOrders(world, commands, gameTime), gameTime, (eid, x, y) => issuePathCommand(world, [eid], x, y, map, CommandMode.Move));
   const hushed: SimulationEventSink = { emit: (event) => {
     if (event.type !== 'command-ping' && (event.type !== 'sound' || event.x !== undefined)) allEvents?.emit(event);
   } };
@@ -198,277 +205,58 @@ export function commandSystem(
         if (!cmd.units) break;
         for (const qEid of cmd.units) {
           if (unitType[qEid] !== UnitType.Queen) continue;
-          if (hpCurrent[qEid] <= 0) continue;
-          if (energy[qEid] < INJECT_LARVA_COST) continue;
+          if (!mayCast(qEid, cmd.type, gameTime)) continue;
           // The hatchery clicked on, or else the nearest one
           const best = pickTarget(world, cmd, qEid, BUILDING, Infinity, (eid) => faction[eid] === faction[qEid] && isHatchType(buildingType[eid]) && buildState[eid] === BuildState.Complete);
           if (best === 0) continue;
-          energy[qEid] -= INJECT_LARVA_COST;
-          if (injectTimer[best] > 0) { injectQueue[best]++; continue; }
-          injectTimer[best] = gameTime + INJECT_LARVA_TIME;
+          beginCast(world, qEid, cmd.type, best, posX[best], posY[best], gameTime, events);
         }
         break;
       }
 
-      case CommandType.Yamato: {
-        if (!cmd.units) break;
-        const YAMATO_RANGE = 10 * TILE_SIZE;
-        const YAMATO_COOLDOWN = 71; // seconds
-        const YAMATO_DAMAGE = 240;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Battlecruiser) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (abilityReadyAt[eid] > gameTime) continue;
-          const myFac = faction[eid];
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, YAMATO_RANGE, (other) =>
-            faction[other] !== myFac && faction[other] !== 0 && (isAir[other] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1);
-          if (bestTgt === 0) continue;
-          abilityReadyAt[eid] = gameTime + YAMATO_COOLDOWN;
-          hpCurrent[bestTgt] = Math.max(0, hpCurrent[bestTgt] - YAMATO_DAMAGE);
-          // Emit a large orange-red projectile visual
-          events?.emit({ type: 'projectile',
-            fromX: posX[eid], fromY: posY[eid],
-            toX: posX[bestTgt], toY: posY[bestTgt],
-            unitType: UnitType.Battlecruiser,
-            speed: 200,
-            time: gameTime,
-          });
-          // Push a distinctive damage event so it's visible
-          events?.emit({ type: 'damage-indicator', damage: {
-            x: posX[bestTgt],
-            y: posY[bestTgt],
-            amount: YAMATO_DAMAGE,
-            time: gameTime,
-            color: 0xff6600,
-          } });
-          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff6600, gameTime);
-          events?.emit({ type: 'camera-shake', amount: 8 }); // Yamato is the biggest gun — heavy shake
-          events?.emit({ type: 'sound', cue: 'yamato', x: posX[bestTgt], y: posY[bestTgt] });
-        }
-        break;
-      }
-
-      case CommandType.CorrosiveBile: {
-        if (!cmd.units) break;
-        const BILE_COOLDOWN = 5; // seconds per-unit
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Ravager) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (abilityReadyAt[eid] > gameTime) continue;
-          abilityReadyAt[eid] = gameTime + BILE_COOLDOWN;
-          bileLandTime[eid] = gameTime + 2; // 2s travel time
-          bileLandX[eid] = cmd.wx!;
-          bileLandY[eid] = cmd.wy!;
-        }
-        emitCommandPing(events, cmd.wx!, cmd.wy!, 0x88ff00, gameTime);
-        break;
-      }
-
-      case CommandType.KD8Charge: {
-        if (!cmd.units) break;
-        const KD8_RANGE_PX = KD8_RANGE * TILE_SIZE;
-        const KD8_RANGE_SQ = KD8_RANGE_PX * KD8_RANGE_PX;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Reaper) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          // Cooldown check
-          if (abilityReadyAt[eid] > gameTime) continue;
-          // Range check from caster to target location
-          const dx = cmd.wx! - posX[eid];
-          const dy = cmd.wy! - posY[eid];
-          if (dx * dx + dy * dy > KD8_RANGE_SQ) continue;
-          abilityReadyAt[eid] = gameTime + KD8_COOLDOWN;
-          kd8LandTime[eid] = gameTime + KD8_DELAY;
-          kd8LandX[eid] = cmd.wx!;
-          kd8LandY[eid] = cmd.wy!;
-        }
-        emitCommandPing(events, cmd.wx!, cmd.wy!, 0xff6622, gameTime);
-        break;
-      }
-
+      // Whoever can throws at the spot; a target is followed if the spell does that
+      case CommandType.CorrosiveBile:
+      case CommandType.KD8Charge:
       case CommandType.FungalGrowth: {
-        if (!cmd.units) break;
-        const FUNGAL_ENERGY_COST = 100;
-        const FUNGAL_COOLDOWN = 10; // seconds per-unit
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Infestor) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < FUNGAL_ENERGY_COST) continue;
-          if (abilityReadyAt[eid] > gameTime) continue;
-          energy[eid] -= FUNGAL_ENERGY_COST;
-          abilityReadyAt[eid] = gameTime + FUNGAL_COOLDOWN;
-          fungalLandTime[eid] = gameTime + 1; // 1s travel time
-          fungalLandX[eid] = cmd.wx!;
-          fungalLandY[eid] = cmd.wy!;
+        for (const eid of cmd.units ?? []) {
+          if (unitType[eid] !== THROWERS[cmd.type] || !mayCast(eid, cmd.type, gameTime)) continue;
+          if (cmd.type === CommandType.KD8Charge && Math.hypot(cmd.wx! - posX[eid], cmd.wy! - posY[eid]) > KD8_RANGE * TILE_SIZE) continue;
+          beginCast(world, eid, cmd.type, 0, cmd.wx!, cmd.wy!, gameTime, events);
         }
-        emitCommandPing(events, cmd.wx!, cmd.wy!, 0x00ff44, gameTime);
+        emitCommandPing(events, cmd.wx!, cmd.wy!, cmd.type === CommandType.CorrosiveBile ? 0x88ff00 : cmd.type === CommandType.KD8Charge ? 0xff6622 : 0x00ff44, gameTime);
         break;
       }
 
-      case CommandType.Abduct: {
-        if (!cmd.units) break;
-        const ABDUCT_RANGE = 9 * TILE_SIZE;
-        const ABDUCT_ENERGY_COST = 75;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Viper) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < ABDUCT_ENERGY_COST) continue;
-          const myFac = faction[eid];
-          const tgt = pickTarget(world, cmd, eid, POSITION | HEALTH, ABDUCT_RANGE, (other) => faction[other] !== myFac && faction[other] !== 0 && !hasComponents(world, other, BUILDING));
-          if (tgt === 0) continue;
-          energy[eid] -= ABDUCT_ENERGY_COST;
-          // Teleport target next to the Viper
-          posX[tgt] = posX[eid] + 2 * TILE_SIZE;
-          posY[tgt] = posY[eid];
-          movePathIndex[tgt] = -1; // stop movement
-          emitCommandPing(events, posX[eid], posY[eid], 0xcc44ff, gameTime);
-          events?.emit({ type: 'sound', cue: 'abduct', x: posX[eid], y: posY[eid] });
-        }
-        break;
-      }
-
-      case CommandType.EMP: {
-        if (!cmd.units) break;
-        const EMP_RANGE_PX = EMP_RANGE * TILE_SIZE;
-        const EMP_RADIUS_PX = EMP_RADIUS * TILE_SIZE;
-        const EMP_RADIUS_SQ = EMP_RADIUS_PX * EMP_RADIUS_PX;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Ghost) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < EMP_ENERGY_COST) continue;
-          // Range check: cast location must be within cast range of the Ghost
-          const dxR = cmd.wx! - posX[eid];
-          const dyR = cmd.wy! - posY[eid];
-          if (dxR * dxR + dyR * dyR > EMP_RANGE_PX * EMP_RANGE_PX) continue;
-          energy[eid] -= EMP_ENERGY_COST;
-          const myFac = faction[eid];
-          // Drain energy from all enemy units in radius
-          for (let other = 1; other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            const dx = posX[other] - cmd.wx!;
-            const dy = posY[other] - cmd.wy!;
-            if (dx * dx + dy * dy <= EMP_RADIUS_SQ) {
-              energy[other] = Math.max(0, energy[other] - EMP_ENERGY_DRAIN);
-            }
-          }
-          emitCommandPing(events, cmd.wx!, cmd.wy!, 0x00ccff, gameTime);
-          events?.emit({ type: 'sound', cue: 'emp', x: cmd.wx!, y: cmd.wy! });
-          break; // only one Ghost casts per command
-        }
-        break;
-      }
-
+      // One caster per command, as in StarCraft II's smart casting
+      case CommandType.EMP:
       case CommandType.BlindingCloud: {
-        if (!cmd.units) break;
-        const BC_RANGE_PX = BLINDING_CLOUD_RANGE * TILE_SIZE;
-        const BC_RADIUS_PX = BLINDING_CLOUD_RADIUS * TILE_SIZE;
-        const BC_RADIUS_SQ = BC_RADIUS_PX * BC_RADIUS_PX;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Viper) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < BLINDING_CLOUD_COST) continue;
-          // Range check: cast location must be within cast range of the Viper
-          const dxR = cmd.wx! - posX[eid];
-          const dyR = cmd.wy! - posY[eid];
-          if (dxR * dxR + dyR * dyR > BC_RANGE_PX * BC_RANGE_PX) continue;
-          energy[eid] -= BLINDING_CLOUD_COST;
-          const myFac = faction[eid];
-          // Apply blinding cloud debuff to all enemy GROUND units in radius
-          for (let other = 1; other < world.nextEid; other++) {
-            if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-            if (faction[other] === myFac || faction[other] === 0) continue;
-            if (hpCurrent[other] <= 0) continue;
-            if (isAir[other] === 1) continue; // ground only
-            if (hasComponents(world, other, BUILDING)) continue; // not buildings
-            const dx = posX[other] - cmd.wx!;
-            const dy = posY[other] - cmd.wy!;
-            if (dx * dx + dy * dy <= BC_RADIUS_SQ) {
-              blindingCloudEndTime[other] = gameTime + BLINDING_CLOUD_DURATION;
-            }
-          }
-          emitCommandPing(events, cmd.wx!, cmd.wy!, 0x8844ff, gameTime);
-          events?.emit({ type: 'sound', cue: 'cloud', x: cmd.wx!, y: cmd.wy! });
-          break; // only one Viper casts per command
+        for (const eid of cmd.units ?? []) {
+          if (unitType[eid] !== THROWERS[cmd.type] || !mayCast(eid, cmd.type, gameTime)) continue;
+          if (Math.hypot(cmd.wx! - posX[eid], cmd.wy! - posY[eid]) > castRange(cmd.type) * TILE_SIZE) continue;
+          beginCast(world, eid, cmd.type, 0, cmd.wx!, cmd.wy!, gameTime, events);
+          emitCommandPing(events, cmd.wx!, cmd.wy!, cmd.type === CommandType.EMP ? 0x00ccff : 0x8844ff, gameTime);
+          break;
         }
         break;
       }
 
-      case CommandType.ParasiticBomb: {
-        if (!cmd.units) break;
-        const PB_RANGE_PX = PARASITIC_BOMB_RANGE * TILE_SIZE;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Viper) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < PARASITIC_BOMB_COST) continue;
-          const myFac = faction[eid];
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, PB_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0 && isAir[other] === 1);
-          if (bestTgt === 0) continue;
-          energy[eid] -= PARASITIC_BOMB_COST;
-          parasiticBombEndTime[bestTgt] = gameTime + PARASITIC_BOMB_DURATION;
-          parasiticBombCasterFaction[bestTgt] = myFac;
-          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4488, gameTime);
-          events?.emit({ type: 'sound', cue: 'cloud', x: posX[bestTgt], y: posY[bestTgt] });
-          break; // only one Viper casts per command
-        }
-        break;
-      }
-
-      case CommandType.ViperConsume: {
-        if (!cmd.units) break;
-        const CONSUME_RANGE_PX = VIPER_CONSUME_RANGE * TILE_SIZE;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Viper) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] >= 200) continue; // already full energy
-          const myFac = faction[eid];
-          // The structure must survive the drain
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH | BUILDING, CONSUME_RANGE_PX, (other) => faction[other] === myFac && hpCurrent[other] > VIPER_CONSUME_HP_COST);
-          if (bestTgt === 0) continue;
-          // Drain HP from building, restore energy to Viper
-          hpCurrent[bestTgt] -= VIPER_CONSUME_HP_COST;
-          energy[eid] = Math.min(200, energy[eid] + VIPER_CONSUME_ENERGY);
-          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x66ff44, gameTime);
-          events?.emit({ type: 'sound', cue: 'consume', x: posX[bestTgt], y: posY[bestTgt] });
-          break; // one Viper per command
-        }
-        break;
-      }
-
-      case CommandType.Snipe: {
-        if (!cmd.units) break;
-        const SNIPE_RANGE_PX = SNIPE_RANGE * TILE_SIZE;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Ghost || hpCurrent[eid] <= 0 || snipeEnd[eid] > 0 || energy[eid] < SNIPE_ENERGY_COST) continue;
-          const myFac = faction[eid];
-          const target = pickTarget(world, cmd, eid, POSITION | UNIT_TYPE | HEALTH, SNIPE_RANGE_PX,
-            (other) => faction[other] !== myFac && faction[other] !== 0 && (armorClass[other] & ArmorClass.Biological) !== 0);
-          if (target === 0) continue;
-          // Stand and take aim; processSnipes in AbilitySystem fires the round
-          stopUnits(world, [eid]);
-          snipeTarget[eid] = target;
-          snipeEnd[eid] = gameTime + SNIPE_CHANNEL_TIME;
-          snipeHealth[eid] = hpCurrent[eid];
-          emitCommandPing(events, posX[target], posY[target], 0x00ccff, gameTime);
-        }
-        break;
-      }
-
+      case CommandType.Yamato:
+      case CommandType.Snipe:
+      case CommandType.Abduct:
+      case CommandType.ParasiticBomb:
+      case CommandType.NeuralParasite:
+      case CommandType.ViperConsume:
       case CommandType.Transfuse: {
-        if (!cmd.units) break;
-        const TRANSFUSE_RANGE_PX = TRANSFUSE_RANGE * TILE_SIZE;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Queen) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < TRANSFUSE_ENERGY_COST) continue;
-          const myFac = faction[eid];
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, TRANSFUSE_RANGE_PX, (other) => other !== eid && faction[other] === myFac && hpCurrent[other] < hpMax[other]);
-          if (bestTgt === 0) continue;
-          energy[eid] -= TRANSFUSE_ENERGY_COST;
-          hpCurrent[bestTgt] = Math.min(hpMax[bestTgt], hpCurrent[bestTgt] + TRANSFUSE_HEAL);
-          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x44ff44, gameTime);
-          events?.emit({ type: 'sound', cue: 'transfuse', x: posX[bestTgt], y: posY[bestTgt] });
+        const spell = TARGET_SPELLS[cmd.type]!;
+        for (const eid of cmd.units ?? []) {
+          if (unitType[eid] !== spell.caster || !mayCast(eid, cmd.type, gameTime)) continue;
+          const own = faction[eid];
+          const target = pickTarget(world, cmd, eid, POSITION | HEALTH, castRange(cmd.type) * TILE_SIZE, (other) =>
+            other !== eid && loadedInto[other] === 0 && (spell.friends ? faction[other] === own : faction[other] !== own && faction[other] !== 0) && spell.fits(world, eid, other));
+          if (target === 0) continue;
+          beginCast(world, eid, cmd.type, target, posX[target], posY[target], gameTime, events);
+          emitCommandPing(events, posX[target], posY[target], spell.color, gameTime);
+          if (spell.single) break;
         }
         break;
       }
@@ -478,17 +266,11 @@ export function commandSystem(
         const CAUSTIC_RANGE_PX = CAUSTIC_SPRAY_RANGE * TILE_SIZE;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Corruptor) continue;
-          if (hpCurrent[eid] <= 0) continue;
+          if (!mayCast(eid, cmd.type, gameTime)) continue;
           const myFac = faction[eid];
           const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH | BUILDING, CAUSTIC_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
           if (bestTgt === 0) continue;
-          // Start channeling: set target, stop movement
-          setOrderRelationship(world, 'caustic', eid, bestTgt);
-          targetEntity[eid] = -1;
-          commandMode[eid] = CommandMode.Idle;
-          movePathIndex[eid] = -1;
-          velX[eid] = 0;
-          velY[eid] = 0;
+          beginCast(world, eid, cmd.type, bestTgt, posX[bestTgt], posY[bestTgt], gameTime, events);
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0x88ff22, gameTime);
         }
         break;
@@ -509,37 +291,8 @@ export function commandSystem(
           if (bestTgt === 0) continue;
           setOrderRelationship(world, 'lock-on', eid, bestTgt);
           lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
-          abilityReadyAt[eid] = gameTime + LOCKON_COOLDOWN;
+          abilityReadyAt[eid] = gameTime + faster(castTimes(cmd.type).cooldown!);
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
-        }
-        break;
-      }
-
-      case CommandType.NeuralParasite: {
-        if (!cmd.units) break;
-        const NP_RANGE_PX = NEURAL_PARASITE_RANGE * TILE_SIZE;
-        for (const eid of cmd.units) {
-          if (unitType[eid] !== UnitType.Infestor) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (energy[eid] < NEURAL_PARASITE_COST) continue;
-          // Already channeling? Skip
-          if (neuralTarget[eid] >= 0) continue;
-          const myFac = faction[eid];
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, NP_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
-          if (bestTgt === 0) continue;
-          // Start channel: deduct energy, set neural state, stop Infestor movement
-          energy[eid] -= NEURAL_PARASITE_COST;
-          setOrderRelationship(world, 'neural', eid, bestTgt);
-          neuralEndTime[eid] = gameTime + NEURAL_PARASITE_DURATION;
-          neuralStunEndTime[bestTgt] = gameTime + NEURAL_PARASITE_DURATION;
-          // Stop Infestor movement (must remain stationary)
-          targetEntity[eid] = -1;
-          commandMode[eid] = CommandMode.Idle;
-          movePathIndex[eid] = -1;
-          velX[eid] = 0;
-          velY[eid] = 0;
-          emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xcc44ff, gameTime);
-          break; // only one Infestor casts per command
         }
         break;
       }
@@ -655,7 +408,7 @@ export function commandSystem(
 
       case CommandType.Burrow: {
         const down = cmd.data !== 2;
-        for (const eid of cmd.units ?? []) setBurrow(world, eid, down, gameTime);
+        for (const eid of cmd.units ?? []) setBurrow(world, eid, down, gameTime, allEvents, map);
         break;
       }
 
@@ -680,7 +433,7 @@ export function commandSystem(
         break;
 
       case CommandType.AntiArmorMissile:
-        for (const eid of cmd.units ?? []) if (shredArmor(world, eid, cmd.wx!, cmd.wy!, gameTime, events)) break;
+        for (const eid of cmd.units ?? []) if (shredArmor(world, eid, cmd.targetEid ?? 0, cmd.wx!, cmd.wy!, gameTime, events)) break;
         break;
 
       case CommandType.PlantTumor:
@@ -708,19 +461,9 @@ export function commandSystem(
         if (!cmd.units || cmd.wx === undefined || cmd.wy === undefined) break;
         for (const eid of cmd.units) {
           if (unitType[eid] !== UnitType.Battlecruiser) continue;
-          if (hpCurrent[eid] <= 0) continue;
-          if (jumpChannelEnd[eid] > 0) continue; // already channeling
-          if (jumpCooldownEnd[eid] > gameTime) continue; // on cooldown
-          // Start channel
-          jumpChannelEnd[eid] = gameTime + TACTICAL_JUMP_CHANNEL;
-          jumpCooldownEnd[eid] = gameTime + TACTICAL_JUMP_COOLDOWN;
-          jumpTargetX[eid] = cmd.wx;
-          jumpTargetY[eid] = cmd.wy;
-          // Immobilize during channel
-          commandMode[eid] = CommandMode.Idle;
-          movePathIndex[eid] = -1;
-          velX[eid] = 0;
-          velY[eid] = 0;
+          // Fungal Growth holds it here
+          if (!mayCast(eid, cmd.type, gameTime) || fungalEnd[eid] > gameTime) continue;
+          beginCast(world, eid, cmd.type, 0, cmd.wx, cmd.wy, gameTime, events);
           emitCommandPing(events, cmd.wx, cmd.wy, 0xff4444, gameTime);
           break; // one BC per command
         }
@@ -1432,7 +1175,7 @@ function executeOrbitalCall(
     const depot = cmd.targetEid ?? findBuildingAt(world, wx, wy, BuildingType.SupplyDepot);
     const res = resources?.[owner];
     if (!res || depot <= 0 || !canTakeExtraSupplies(world, depot, owner)) return effectRejected('invalid-target');
-    callExtraSupplies(depot, res, gameTime, events);
+    callExtraSupplies(world, depot, res, gameTime, events);
   }
   energy[orbital] -= ORBITAL_CALL_COST;
   return { status: 'applied' };

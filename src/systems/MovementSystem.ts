@@ -1,3 +1,4 @@
+import { casting, stunned } from '../ecs/casting';
 import { rooted } from './SpecialistSystem';
 import { type World, hasComponents, resolveEntityRef } from '../ecs/world';
 import {
@@ -8,7 +9,6 @@ import {
   slowFactor, siegeMode, faction, hpCurrent, bodyRadius, burrowed,
   patrolOriginX, patrolOriginY, commandMode, targetEntity,
   isAir, lastMovedTime, nextAutoAcquireTime,
-  neuralStunEndTime,
   loadedInto,
   boostEndTime, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
@@ -80,10 +80,11 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       continue;
     }
 
-    // Neural Parasite stun: stunned units can't move
-    if (neuralStunEndTime[eid] > 0 && neuralStunEndTime[eid] > gameTime) {
+    // Stunned units can't move, and casters stand
+    if (stunned(eid, gameTime) || casting(eid)) {
       velX[eid] = 0;
       velY[eid] = 0;
+      lastMovedTime[eid] = gameTime;
       continue;
     }
 

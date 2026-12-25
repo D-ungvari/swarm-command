@@ -1,3 +1,4 @@
+import { inTransit } from '../ecs/casting';
 import { isGasBuilding } from '../systems/Construction';
 import { adrift, takesMoves } from '../systems/MobileStructures';
 import { rooted } from '../systems/SpecialistSystem';
@@ -445,7 +446,7 @@ export class CommandGateway {
     }
     if (commandType === CommandType.Salvage) return false;
     // Passengers take no orders, apart from Stimpack in a bunker
-    if (loadedInto[eid] > 0 && !(commandType === CommandType.Stim && buildingType[loadedInto[eid]] === BuildingType.Bunker)) return false;
+    if (loadedInto[eid] > 0 && !inTransit(eid) && !(commandType === CommandType.Stim && buildingType[loadedInto[eid]] === BuildingType.Bunker)) return false;
     if (commandType === CommandType.CalldownMule || commandType === CommandType.ScannerSweep || commandType === CommandType.ExtraSupplies) {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.OrbitalCommand;
     }

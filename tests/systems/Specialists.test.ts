@@ -169,7 +169,13 @@ describe('Raven', () => {
     step(STEP, [{ type: CommandType.InterferenceMatrix, targetEid: roach, wx: at(24), wy: at(20), units: [caster] }]);
     expect(jammedUntil[roach]).toBe(0);
     step(STEP, [{ type: CommandType.InterferenceMatrix, targetEid: queen, wx: at(24), wy: at(24), units: [caster] }]);
-    expect(jammedUntil[queen]).toBeCloseTo(time + INTERFERENCE.duration, 1);
+    expect(jammedUntil[queen]).toBe(0);
+    // Another one is not wasted on her while the first is on its way
+    energy[caster] = 100;
+    step(STEP, [{ type: CommandType.InterferenceMatrix, targetEid: queen, wx: at(24), wy: at(24), units: [caster] }]);
+    expect(energy[caster]).toBeGreaterThan(99);
+    step(0.8);
+    expect(jammedUntil[queen] - time).toBeGreaterThan(INTERFERENCE.duration - 0.6);
   });
 
   it('strips two armour from units in the blast', () => {
@@ -178,6 +184,7 @@ describe('Raven', () => {
       const target = dummy(24, 20, UnitType.Ultralisk);
       const marine = unit(UnitType.Marine, Faction.Terran, at(21), at(20));
       step(STEP, shred ? [{ type: CommandType.AntiArmorMissile, wx: at(24), wy: at(20), units: [caster] }] : []);
+      step(1.2);
       hpCurrent[target] = 1000;
       step(1);
       const lost = 1000 - hpCurrent[target];

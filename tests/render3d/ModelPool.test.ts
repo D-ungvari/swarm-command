@@ -188,7 +188,7 @@ describe('models from workers', () => {
   // The page animates the skeleton it made itself, so that must not depend on shapes it never saw
   it('have a skeleton that measures and moves like the real model, every one of them', () => {
     const state: AnimState = {
-      time: 3.7, seed: 0.3, move: 0.8, stride: 1.3, turn: 0.4, sinceAttack: 0.2, attackPeriod: 0.9, contactAt: 0.15, chained: 1, combat: 0.7, aim: 0.5, aloft: 0.4, lock: 0.3,
+      time: 3.7, seed: 0.3, move: 0.8, stride: 1.3, turn: 0.4, sinceAttack: 0.2, attackPeriod: 0.9, contactAt: 0.15, chained: 1, combat: 0.7, cast: 0.6, aim: 0.5, aloft: 0.4, lock: 0.3,
       alt: 0.6, work: 0.5, cargo: 1, death: 0.2, build: 0.9, busy: 0.8, health: 0.4, open: 0.6, research: 0.5, sinceScan: 0.4, sinceOpen: 0.3, progress: 0.6,
     };
     const wrong: number[] = [];

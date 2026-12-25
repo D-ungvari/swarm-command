@@ -1,48 +1,28 @@
 import { blowTarget, hellbatMode, targetEntity } from '../ecs/components';
+import { castAbility, castStart } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
+import { inTransit, stunned } from '../ecs/casting';
+import { CommandType } from '../input/CommandQueue';
+import type { MapData } from '../map/MapData';
+import { castSystem } from './CastSystem';
 import { jammed } from './SpecialistSystem';
 import { callOff, due, windUp } from './weapons';
 import { revealed } from '../ecs/components';
 import { loadedInto } from '../ecs/components';
 import { type World, hasComponents } from '../ecs/world';
 import {
-  POSITION, HEALTH, ABILITY, UNIT_TYPE, BUILDING,
-  posX, posY, hpCurrent, hpMax, faction, unitType,
-  moveSpeed, atkCooldown, atkDamage, atkRange, atkSplash, atkMinRange, atkLastTime,
-  stimEndTime, slowEndTime, slowFactor,
-  siegeMode, siegeTransitionEnd,
-  lastCombatTime, movePathIndex,
-  energy, cloaked, burrowed,
-  injectTimer, buildingType, buildState,
-  bileLandTime, bileLandX, bileLandY,
-  fungalLandTime, fungalLandX, fungalLandY,
-  kd8LandTime, kd8LandX, kd8LandY,
-  bonusDmg, bonusVsTag,
-  armorClass, atkFlashTimer, causticOn, causticSince, causticTarget, fungalEnd, killCount, snipeEnd, snipeHealth, snipeTarget,
-  lockOnTarget, lockOnEndTime,
-  isAir,
-  parasiticBombEndTime, parasiticBombCasterFaction,
-  neuralTarget, neuralEndTime, neuralStunEndTime,
-  boostEndTime, boostCooldownEnd,
-  jumpChannelEnd, jumpTargetX, jumpTargetY,
+  POSITION, HEALTH, ABILITY, UNIT_TYPE, BUILDING, posX, posY, hpCurrent, hpMax, faction, unitType, moveSpeed, atkCooldown, atkDamage, atkRange, atkSplash,
+  atkMinRange, atkLastTime, stimEndTime, slowEndTime, slowFactor, siegeMode, siegeTransitionEnd, lastCombatTime, energy, cloaked, burrowed, bonusDmg, bonusVsTag,
+  causticTarget, fungalEnd, lockOnTarget, lockOnEndTime, isAir, parasiticBombEndTime, parasiticBombCasterFaction, boostEndTime, boostCooldownEnd,
 } from '../ecs/components';
 import { entityExists } from '../ecs/world';
 import { UNIT_DEFS } from '../data/units';
 import {
-  UnitType, Faction, SiegeMode, TILE_SIZE,
-  SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
+  UnitType, Faction, SiegeMode, TILE_SIZE, SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
-  ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT,
-  REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT,
-  QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN,
-  INJECT_LARVA_COST, INJECT_LARVA_TIME,
-  BuildState, isHatchType,
-  CAUSTIC_SPRAY_DPS, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_RANGE, CAUSTIC_SPRAY_WARM_UP,
-  SNIPE_DAMAGE, SNIPE_ENERGY_COST, SNIPE_LEASH, SNIPE_PSIONIC_BONUS,
-  LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE,
-  PARASITIC_BOMB_RADIUS, PARASITIC_BOMB_DPS,
-  KD8_DAMAGE, KD8_RADIUS,
-  NEURAL_PARASITE_RANGE,
+  ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
+  CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_RADIUS,
+  PARASITIC_BOMB_DPS,
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -56,7 +36,7 @@ function emitDamageIndicator(events: SimulationEventSink | undefined, damage: { 
  * Processes all unit abilities each tick.
  * Runs after CombatSystem and before DeathSystem.
  */
-export function abilitySystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
+export function abilitySystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData): void {
   processStimExpiry(world, gameTime);
   processSlowExpiry(world, gameTime);
   processSiegeTransitions(world, gameTime);
@@ -68,17 +48,12 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processWidowMineSentinel(world, dt, gameTime, events);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
-  processCorrosiveBile(world, gameTime, events);
-  processKD8Charge(world, gameTime, events);
-  processFungalGrowth(world, gameTime, events);
+  castSystem(world, dt, gameTime, events, map);
   processFungalDamage(world, dt, gameTime);
-  processSnipes(world, gameTime, events);
   processCausticSpray(world, dt, gameTime, events);
   processLockOn(world, dt, gameTime, events);
   processParasiticBomb(world, dt, gameTime, events);
-  processNeuralParasite(world, gameTime);
   processBoostExpiry(world, gameTime);
-  processTacticalJump(world, gameTime);
 }
 
 /** Medivac Boost: clear boost when it expires */
@@ -88,20 +63,6 @@ function processBoostExpiry(world: World, gameTime: number): void {
     if (gameTime >= boostEndTime[eid]) {
       boostEndTime[eid] = 0;
     }
-  }
-}
-
-/** BC Tactical Jump: teleport when channel completes */
-function processTacticalJump(world: World, gameTime: number): void {
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (jumpChannelEnd[eid] <= 0) continue;
-    if (gameTime < jumpChannelEnd[eid]) continue;
-    // Channel complete — teleport
-    posX[eid] = jumpTargetX[eid];
-    posY[eid] = jumpTargetY[eid];
-    jumpChannelEnd[eid] = 0;
-    jumpTargetX[eid] = 0;
-    jumpTargetY[eid] = 0;
   }
 }
 
@@ -311,7 +272,7 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.WidowMine) continue;
     if (hpCurrent[eid] <= 0) continue;
-    if (burrowed[eid] === 0 || jammed(eid, gameTime) || neuralStunEndTime[eid] > gameTime) { callOff(eid); continue; }
+    if (burrowed[eid] === 0 || jammed(eid, gameTime) || stunned(eid, gameTime)) { callOff(eid); continue; }
     if (blowTarget[eid] > 0 && !mineCanHit(world, eid, blowTarget[eid])) callOff(eid);
 
     const mx = posX[eid];
@@ -416,76 +377,7 @@ function processViperEnergyRegen(world: World, dt: number): void {
   }
 }
 
-function processCorrosiveBile(world: World, gameTime: number, events?: SimulationEventSink): void {
-  const BILE_DAMAGE = 60;
-  const BILE_RADIUS = 1.5 * TILE_SIZE;
-  const BILE_RADIUS_SQ = BILE_RADIUS * BILE_RADIUS;
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (unitType[eid] !== UnitType.Ravager) continue;
-    if (bileLandTime[eid] <= 0 || gameTime < bileLandTime[eid]) continue;
-
-    const bx = bileLandX[eid];
-    const by = bileLandY[eid];
-    const myFac = faction[eid];
-
-    // Apply splash to all enemies (can hit air and ground) in radius
-    for (let other = 1; other < world.nextEid; other++) {
-      if (faction[other] === myFac || faction[other] === 0) continue;
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      const dx = posX[other] - bx;
-      const dy = posY[other] - by;
-      if (dx * dx + dy * dy <= BILE_RADIUS_SQ) {
-        hpCurrent[other] = Math.max(0, hpCurrent[other] - BILE_DAMAGE);
-      }
-    }
-
-    events?.emit({ type: 'sound', cue: 'bile-impact', x: bx, y: by });
-    events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
-
-    // Reset bile state
-    bileLandTime[eid] = 0;
-    bileLandX[eid] = 0;
-    bileLandY[eid] = 0;
-  }
-}
-
-function processKD8Charge(world: World, gameTime: number, events?: SimulationEventSink): void {
-  const KD8_RADIUS_PX = KD8_RADIUS * TILE_SIZE;
-  const KD8_RADIUS_SQ = KD8_RADIUS_PX * KD8_RADIUS_PX;
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (unitType[eid] !== UnitType.Reaper) continue;
-    if (kd8LandTime[eid] <= 0 || gameTime < kd8LandTime[eid]) continue;
-
-    const kx = kd8LandX[eid];
-    const ky = kd8LandY[eid];
-    const myFac = faction[eid];
-
-    // Apply splash damage to all enemies in radius
-    for (let other = 1; other < world.nextEid; other++) {
-      if (faction[other] === myFac || faction[other] === 0) continue;
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      const dx = posX[other] - kx;
-      const dy = posY[other] - ky;
-      if (dx * dx + dy * dy <= KD8_RADIUS_SQ) {
-        hpCurrent[other] = Math.max(0, hpCurrent[other] - KD8_DAMAGE);
-      }
-    }
-
-    events?.emit({ type: 'sound', cue: 'hit-small', x: kx, y: ky });
-    events?.emit({ type: 'camera-shake', amount: 3 }); // KD8 Charge — light shake
-
-    // Reset KD8 state
-    kd8LandTime[eid] = 0;
-    kd8LandX[eid] = 0;
-    kd8LandY[eid] = 0;
-  }
-}
-
-const FUNGAL = { damage: 25, duration: 3, slow: 0.75 } as const;
+const FUNGAL = { damage: 25, duration: 3 } as const;
 
 /** Whoever stood in a fungal cloud loses its damage bit by bit. */
 function processFungalDamage(world: World, dt: number, gameTime: number): void {
@@ -497,98 +389,14 @@ function processFungalDamage(world: World, dt: number, gameTime: number): void {
   }
 }
 
-/** Steady Targeting: Ghosts aim for a moment, then fire. Damage, a new order or a target out of reach breaks it off at no cost. */
-function processSnipes(world: World, gameTime: number, events?: SimulationEventSink): void {
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (snipeEnd[eid] <= 0) continue;
-    const target = snipeTarget[eid];
-    if (hpCurrent[eid] <= 0 || hpCurrent[eid] < snipeHealth[eid] || !entityExists(world, target) || hpCurrent[target] <= 0 || loadedInto[target] > 0
-      || (armorClass[target] & ArmorClass.Biological) === 0 || bodyGap(eid, target) > SNIPE_LEASH * TILE_SIZE) {
-      snipeEnd[eid] = 0;
-      continue;
-    }
-    snipeHealth[eid] = hpCurrent[eid];
-    if (gameTime < snipeEnd[eid]) continue;
-    snipeEnd[eid] = 0;
-    energy[eid] -= SNIPE_ENERGY_COST;
-    const damage = SNIPE_DAMAGE + ((armorClass[target] & ArmorClass.Psionic) !== 0 ? SNIPE_PSIONIC_BONUS : 0);
-    hpCurrent[target] = Math.max(0, hpCurrent[target] - damage);
-    lastCombatTime[target] = gameTime;
-    if (hpCurrent[target] <= 0) killCount[eid]++;
-    atkFlashTimer[eid] = 0.12;
-    events?.emit({ type: 'projectile', fromX: posX[eid], fromY: posY[eid], toX: posX[target], toY: posY[target], unitType: UnitType.Ghost, speed: 900, time: gameTime });
-    emitDamageIndicator(events, { x: posX[target], y: posY[target], amount: damage, time: gameTime, color: 0x00ccff });
-    events?.emit({ type: 'sound', cue: 'snipe', x: posX[eid], y: posY[eid] });
-  }
-}
-
-function processFungalGrowth(world: World, gameTime: number, events?: SimulationEventSink): void {
-  const FUNGAL_RADIUS = 2.25 * TILE_SIZE;
-  const FUNGAL_RADIUS_SQ = FUNGAL_RADIUS * FUNGAL_RADIUS;
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (unitType[eid] !== UnitType.Infestor) continue;
-    if (fungalLandTime[eid] <= 0 || gameTime < fungalLandTime[eid]) continue;
-
-    const fx = fungalLandX[eid];
-    const fy = fungalLandY[eid];
-    const myFac = faction[eid];
-
-    // Apply damage and root all enemies in radius
-    for (let other = 1; other < world.nextEid; other++) {
-      if (faction[other] === myFac || faction[other] === 0) continue;
-      if (!hasComponents(world, other, POSITION | HEALTH)) continue;
-      if (hpCurrent[other] <= 0 || loadedInto[other] > 0) continue;
-      const dx = posX[other] - fx;
-      const dy = posY[other] - fy;
-      if (dx * dx + dy * dy <= FUNGAL_RADIUS_SQ) {
-        // A second cloud starts the time again but does not bite twice as hard
-        fungalEnd[other] = gameTime + FUNGAL.duration;
-        // Ultralisks cannot be slowed (Frenzied)
-        if (unitType[other] !== UnitType.Ultralisk) {
-          slowFactor[other] = FUNGAL.slow;
-          slowEndTime[other] = gameTime + FUNGAL.duration;
-        }
-      }
-    }
-
-    events?.emit({ type: 'sound', cue: 'fungal-growth', x: fx, y: fy });
-    events?.emit({ type: 'camera-shake', amount: 3 }); // Fungal — light shake
-
-    // Reset fungal state
-    fungalLandTime[eid] = 0;
-    fungalLandX[eid] = 0;
-    fungalLandY[eid] = 0;
-  }
-}
-
-/** Caustic Spray: Corruptor channels DPS against a single enemy building */
+/** Caustic Spray: the Corruptor holds it on one structure; CastSystem says for how long. */
 function processCausticSpray(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
-  // Half a tile of grace, so standing exactly at the edge does not cut the stream
-  const reach = (CAUSTIC_SPRAY_RANGE + 0.5) * TILE_SIZE;
-
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (unitType[eid] !== UnitType.Corruptor) continue;
-    if (hpCurrent[eid] <= 0) continue;
-
-    const tgt = resolveOrderRelationship(world, 'caustic', eid) ?? causticTarget[eid];
-    if (tgt < 1) { causticOn[eid] = -1; continue; }
-    if (causticOn[eid] !== tgt) { causticOn[eid] = tgt; causticSince[eid] = gameTime; }
-
-    // Validate target is still alive and is a building
-    if (hpCurrent[tgt] <= 0 || !hasComponents(world, tgt, BUILDING | HEALTH)) {
-      setOrderRelationship(world, 'caustic', eid, -1);
-      continue;
-    }
-
-    // Range check
-    if (bodyGap(eid, tgt) > reach) {
-      setOrderRelationship(world, 'caustic', eid, -1);
-      continue;
-    }
+    const tgt = causticTarget[eid];
+    if (tgt < 1 || castAbility[eid] !== CommandType.CausticSpray || hpCurrent[eid] <= 0) continue;
 
     // Deal channeled damage
-    const dps = gameTime - causticSince[eid] < CAUSTIC_SPRAY_WARM_UP ? CAUSTIC_SPRAY_DPS : CAUSTIC_SPRAY_FULL_DPS;
+    const dps = gameTime - castStart[eid] < CAUSTIC_SPRAY_WARM_UP ? CAUSTIC_SPRAY_DPS : CAUSTIC_SPRAY_FULL_DPS;
     hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dps * dt);
 
     // Push periodic damage events (throttle to once per second for visual clarity)
@@ -602,11 +410,6 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
         time: gameTime,
         color: dmgColor,
       });
-    }
-
-    // If target died, clear channel
-    if (hpCurrent[tgt] <= 0) {
-      setOrderRelationship(world, 'caustic', eid, -1);
     }
   }
 }
@@ -628,8 +431,8 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
       continue;
     }
 
-    // Target dead or doesn't exist — break lock
-    if (!entityExists(world, tgt) || hpCurrent[tgt] <= 0) {
+    // Target dead, gone on a jump or doesn't exist — break lock
+    if (!entityExists(world, tgt) || hpCurrent[tgt] <= 0 || inTransit(tgt)) {
       setOrderRelationship(world, 'lock-on', eid, -1);
       lockOnEndTime[eid] = 0;
       continue;
@@ -697,6 +500,9 @@ function processParasiticBomb(world: World, dt: number, gameTime: number, events
       continue;
     }
 
+    // It waits a moment before it bites
+    if (gameTime < parasiticBombEndTime[eid] - PARASITIC_BOMB_DURATION) continue;
+
     const casterFac = parasiticBombCasterFaction[eid];
     const bombX = posX[eid];
     const bombY = posY[eid];
@@ -727,73 +533,5 @@ function processParasiticBomb(world: World, dt: number, gameTime: number, events
         });
       }
     }
-  }
-}
-
-/** Neural Parasite: Infestor channels on an enemy, stunning it. Channel breaks on death, movement, range, or expiry. */
-function processNeuralParasite(world: World, gameTime: number): void {
-  const BREAK_RANGE_PX = (NEURAL_PARASITE_RANGE + 2) * TILE_SIZE; // 11 tiles break range
-
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (unitType[eid] !== UnitType.Infestor) continue;
-    const tgt = resolveOrderRelationship(world, 'neural', eid) ?? neuralTarget[eid];
-    if (tgt < 0) continue;
-
-    let shouldBreak = false;
-
-    // Infestor dead — break channel
-    if (hpCurrent[eid] <= 0) shouldBreak = true;
-
-    // Target dead or doesn't exist — break channel
-    if (!shouldBreak && (!entityExists(world, tgt) || hpCurrent[tgt] <= 0)) shouldBreak = true;
-
-    // Infestor moved (has a path) — break channel
-    if (!shouldBreak && movePathIndex[eid] >= 0) shouldBreak = true;
-
-    // Duration expired — break channel
-    if (!shouldBreak && gameTime >= neuralEndTime[eid]) shouldBreak = true;
-
-    // Range check — break if target is more than 11 tiles away
-    if (!shouldBreak && bodyGap(eid, tgt) > BREAK_RANGE_PX) shouldBreak = true;
-
-    if (shouldBreak) {
-      // End the stun immediately on the victim (if victim exists and is alive)
-      if (entityExists(world, tgt) && hpCurrent[tgt] > 0) {
-        neuralStunEndTime[tgt] = gameTime;
-      }
-      setOrderRelationship(world, 'neural', eid, -1);
-      neuralEndTime[eid] = 0;
-      continue;
-    }
-
-    // Keep the stun alive — refresh stun end time each tick
-    neuralStunEndTime[tgt] = gameTime + 0.1;
-  }
-}
-
-export function applyInjectLarva(world: World, queenEids: number[], gameTime: number): void {
-  for (const qEid of queenEids) {
-    if (unitType[qEid] !== UnitType.Queen) continue;
-    if (hpCurrent[qEid] <= 0) continue;
-    if (energy[qEid] < INJECT_LARVA_COST) continue;
-
-    // Find nearest friendly Hatchery with no active inject
-    let nearestHatch = 0;
-    let nearestDist = Infinity;
-    const myFac = faction[qEid];
-    for (let eid = 1; eid < world.nextEid; eid++) {
-      if (!hasComponents(world, eid, BUILDING)) continue;
-      if (faction[eid] !== myFac) continue;
-      if (!isHatchType(buildingType[eid])) continue;
-      if (buildState[eid] !== BuildState.Complete) continue;
-      if (injectTimer[eid] > 0) continue; // already injecting
-      const dx = posX[eid] - posX[qEid];
-      const dy = posY[eid] - posY[qEid];
-      const dist = dx * dx + dy * dy;
-      if (dist < nearestDist) { nearestDist = dist; nearestHatch = eid; }
-    }
-    if (nearestHatch === 0) continue;
-    energy[qEid] -= INJECT_LARVA_COST;
-    injectTimer[nearestHatch] = gameTime + INJECT_LARVA_TIME;
   }
 }

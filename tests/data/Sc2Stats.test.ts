@@ -175,17 +175,22 @@ describe('Steady Targeting', () => {
   it('fires after taking aim, harder at psionics', () => {
     const [ghost, target] = aim(UnitType.Queen, ArmorClass.Biological | ArmorClass.Psionic);
     abilitySystem(world, 1 / 60, 1 + SNIPE_CHANNEL_TIME - 0.1);
-    expect([hpCurrent[target], energy[ghost]]).toEqual([500, expect.closeTo(100, 0)]);
+    // Paid at the start, given back if it comes to nothing
+    expect([hpCurrent[target], energy[ghost]]).toEqual([500, expect.closeTo(100 - SNIPE_ENERGY_COST, 0)]);
     abilitySystem(world, 1 / 60, 1.01 + SNIPE_CHANNEL_TIME);
     expect(hpCurrent[target]).toBe(500 - 170);
     expect(energy[ghost]).toBeCloseTo(100 - SNIPE_ENERGY_COST, 0);
   });
 
-  it('is broken off by damage and by a new order, and costs nothing then', () => {
+  it('is broken off by damage and by Stop, but not by another order, and costs nothing then', () => {
+    const [steady, prey] = aim(UnitType.Roach, ArmorClass.Biological);
+    commandSystem(world, [{ type: CommandType.Move, units: [steady], wx: 100, wy: 100 }], null as never, map as never, 1.5, resources, Faction.Terran);
+    abilitySystem(world, 1 / 60, 1.01 + SNIPE_CHANNEL_TIME);
+    expect(hpCurrent[prey]).toBe(500 - 130);
     for (const upset of ['damage', 'order']) {
       const [ghost, target] = aim(UnitType.Roach, ArmorClass.Biological);
       if (upset === 'damage') hpCurrent[ghost] -= 5;
-      else commandSystem(world, [{ type: CommandType.Move, units: [ghost], wx: 100, wy: 100 }], null as never, map as never, 1.5, resources, Faction.Terran);
+      else commandSystem(world, [{ type: CommandType.Stop, units: [ghost] }], null as never, map as never, 1.5, resources, Faction.Terran);
       abilitySystem(world, 1 / 60, 3);
       expect([snipeEnd[ghost], hpCurrent[target]], upset).toEqual([0, 500]);
       expect(energy[ghost], upset).toBeGreaterThanOrEqual(100);

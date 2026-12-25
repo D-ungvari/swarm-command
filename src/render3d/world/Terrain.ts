@@ -2,8 +2,9 @@ import {
   BufferAttribute, BufferGeometry, Color, DataTexture, Group, LinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry, RedFormat, RGBAFormat,
   UnsignedByteType, Vector3, type WebGLRenderer,
 } from 'three';
-import { MAP_COLS, MAP_ROWS, TileType } from '../../constants';
+import { Faction, MAP_COLS, MAP_ROWS, TileType } from '../../constants';
 import type { World } from '../../ecs/world';
+import { creepSeen } from '../../systems/Memory';
 import type { MapData } from '../../map/MapData';
 import { valueNoise } from '../../map/layouts';
 import { SUN_OFFSET } from '../Lighting';
@@ -566,13 +567,14 @@ export class Terrain {
     return material;
   }
 
-  /** Ease the creep texture toward the simulation's creep tiles. */
-  updateCreep(world: World, dt: number): void {
-    this.veins.update(world, dt);
+  /** Ease the creep texture toward the simulation's creep tiles, or under fog of war toward those `viewer` has seen. */
+  updateCreep(world: World, dt: number, viewer: number = Faction.None): void {
+    this.veins.update(world, dt, viewer);
+    const creep = viewer === Faction.None ? this.map.creepMap : creepSeen;
     const rate = 1 - Math.exp(-dt * 1.4);
     let moving = false;
     for (let i = 0; i < this.creepLevel.length; i++) {
-      const target = this.map.creepMap[i] ? 1 : 0;
+      const target = creep[i] ? 1 : 0;
       const delta = target - this.creepLevel[i];
       if (delta === 0) continue;
       moving = true;
@@ -583,9 +585,10 @@ export class Terrain {
   }
 
   /** Skip the growth animation, for creep that exists when the match starts. */
-  settleCreep(): void {
+  settleCreep(viewer: number = Faction.None): void {
+    const creep = viewer === Faction.None ? this.map.creepMap : creepSeen;
     for (let i = 0; i < this.creepLevel.length; i++) {
-      this.creepLevel[i] = this.map.creepMap[i] ? 1 : 0;
+      this.creepLevel[i] = creep[i] ? 1 : 0;
     }
     this.writeCreep();
   }

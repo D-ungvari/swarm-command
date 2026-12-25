@@ -63,6 +63,7 @@ src/
 - **The computer's wall** is in `systems/AiWall.ts`: sites by map, when the gate shuts, and the SCV sent ahead. A new or moved ramp needs its parts there; `tests/systems/AiWall.test.ts` checks that they shut and open it.
 - **Sound**: the simulation only emits events; `audio/WorldEars.ts` hears state changes by itself, so most new abilities need one line there and none in the rules. Clips and `manifest.json` are made by `tools/audio` (`pack.py` for effects, `voices.py`, `creatures.py`); never edit them by hand.
 - **Upgrades live in `data/upgrades.ts`**: price, place, requirement and what each does. `systems/UpgradeSystem.ts` pays and waits, `systems/UnitTraits.ts` puts them on living and new units, `weapons.ts` reads weapon and armour levels. An ability that needs research is locked in one place, `abilityUpgrade`. Append new types, recordings store the numbers.
+- **What the player knows**: enemy structures out of sight are drawn, listed and selected from `systems/Memory.ts` (`memories`: ids past `MAX_LIVE_ENTITIES` with the values of the moment they were last seen), creep from `creepSeen`. Systems stop at `world.nextEid` and never meet them. A view that shows enemies must go by `inSight` and `memories`, an order by `canAimAt`.
 - **Quality tiers**: `?quality=low|medium|high|ultra` or the start screen; automatic mode steps down on slow machines.
 
 ## Test Command

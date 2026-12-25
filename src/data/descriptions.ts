@@ -1,4 +1,4 @@
-import { AddonType, BuildingType, UnitType, UpgradeType } from '../constants';
+import { AddonType, BuildingType, RADAR_RANGE, UnitType, UpgradeType } from '../constants';
 
 /** One or two sentences for the command card and the selection panel. They describe this game's rules. */
 export const UNIT_TEXT: Record<number, string> = {
@@ -59,8 +59,9 @@ export const BUILDING_TEXT: Record<number, string> = {
   [BuildingType.TechLab]: 'Left without a building. Land a Barracks, Factory or Starport beside it to use it.',
   [BuildingType.Reactor]: 'Left without a building. Land a Barracks, Factory or Starport beside it to use it.',
   [BuildingType.Starport]: 'Builds aircraft.',
-  [BuildingType.EngineeringBay]: 'Researches infantry weapons and armor. Unlocks the Missile Turret and Planetary Fortress.',
+  [BuildingType.EngineeringBay]: 'Researches infantry weapons and armor. Unlocks the Missile Turret, Sensor Tower and Planetary Fortress.',
   [BuildingType.MissileTurret]: 'Anti-air turret and detector.',
+  [BuildingType.SensorTower]: `Shows where enemy units are within ${RADAR_RANGE} tiles, but not which. The enemy sees its circle too. Can be salvaged.`,
   [BuildingType.Bunker]: 'Holds 4 infantry, who shoot from inside with extra range. Can be salvaged.',
   [BuildingType.Armory]: 'Researches vehicle and ship upgrades.',
   [BuildingType.GhostAcademy]: 'Unlocks the Ghost.',

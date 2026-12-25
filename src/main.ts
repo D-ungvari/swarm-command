@@ -5,6 +5,7 @@ import '@fontsource/barlow/latin-600.css';
 import '@fontsource/chakra-petch/latin-600.css';
 import '@fontsource/chakra-petch/latin-700.css';
 import './ui/menu.css';
+import { BUILD_ORDERS } from './training/buildOrders';
 import './ui/ui.css';
 import { getKeymap } from './input/Keymap';
 import { createOptions } from './ui/OptionsPanel';
@@ -39,8 +40,16 @@ function showPage(page: (typeof PAGES)[number]): void {
     const node = document.getElementById(id);
     if (node) node.hidden = id !== page;
   }
-  startScreen?.classList.toggle('wide-page', page === 'skirmish-panel' || page === 'observer-panel' || page === 'scenario-browser');
+  startScreen?.classList.toggle('wide-page', page === 'skirmish-panel' || page === 'observer-panel' || page === 'scenario-browser' || page === 'options-panel');
+  showWhetherMore();
 }
+/** The bar with the buttons tells when more of the page lies below it. */
+function showWhetherMore(): void {
+  const menu = document.querySelector<HTMLElement>('.menu');
+  if (menu) startScreen?.classList.toggle('more-below', menu.scrollHeight - menu.clientHeight - menu.scrollTop > 6);
+}
+document.querySelector('.menu')?.addEventListener('scroll', showWhetherMore, { passive: true });
+window.addEventListener('resize', showWhetherMore);
 document.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', () => showPage('main-menu')));
 document.querySelectorAll('.choices').forEach((group) => group.addEventListener('click', (event) => {
   const picked = (event.target as HTMLElement).closest('button');
@@ -91,6 +100,20 @@ function listOpenings(): void {
 }
 enemyOpenings.addEventListener('click', describeBuild);
 document.querySelector('.races')?.addEventListener('click', listOpenings);
+
+// ── The build order that the coach goes through ──
+const coachBuild = document.getElementById('coach-build') as HTMLSelectElement;
+/** What was chosen for each race, so that looking at the other one loses nothing. */
+const coachChoice: Partial<Record<Faction, string>> = {};
+const playerRace = (): Faction.Terran | Faction.Zerg => (enemyRace() === Faction.Terran ? Faction.Zerg : Faction.Terran);
+function listCoachBuilds(): void {
+  const builds = BUILD_ORDERS.filter((order) => order.faction === playerRace());
+  coachBuild.replaceChildren(...builds.map((order) => new Option(order.name, order.id)), new Option('Off', ''));
+  coachBuild.value = coachChoice[playerRace()] ?? builds[0].id;
+}
+coachBuild.addEventListener('change', () => { coachChoice[playerRace()] = coachBuild.value; });
+document.querySelector('.races')?.addEventListener('click', listCoachBuilds);
+listCoachBuilds();
 listOpenings();
 
 // ── Map choice ──
@@ -235,7 +258,7 @@ function configureMatch(game: Game): void {
     game.setWinCondition(winConditionSelect.value);
   }
 
-  game.setCoachEnabled((document.getElementById('coach-enabled') as HTMLSelectElement | null)?.value !== '0');
+  game.setCoachBuild(coachBuild.value);
   const zerg = document.getElementById('faction-zerg')?.getAttribute('aria-pressed') === 'true';
   game.setEnemyPlan(`${enemyOpening()}/${enemyStyle.value}`);
   game.setPlayerFaction(zerg ? Faction.Zerg : Faction.Terran);

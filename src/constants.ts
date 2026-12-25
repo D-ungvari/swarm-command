@@ -6,7 +6,10 @@ export const MAP_WIDTH = MAP_COLS * TILE_SIZE;
 export const MAP_HEIGHT = MAP_ROWS * TILE_SIZE;
 
 // ── ECS ──
+/** Length of every component array. */
 export const MAX_ENTITIES = 4096;
+/** Ids from here on are not entities but structures that the player remembers (systems/Memory.ts). */
+export const MAX_LIVE_ENTITIES = MAX_ENTITIES - 400;
 
 // ── Timing ──
 export const TICKS_PER_SECOND = 60;
@@ -143,6 +146,7 @@ export const enum BuildingType {
   /** An add-on standing by itself, left behind by the structure that built it. */
   TechLab = 51,
   Reactor = 52,
+  SensorTower = 54,
 }
 
 /** A Command Center in any of its forms. */
@@ -367,6 +371,7 @@ export const MULE_DROP_TIME = 2.86;          // seconds until the pod is down, a
 export const MULE_CARRY = 25;
 export const MULE_MINE_MULT = 2.05;          // times an SCV's mining time
 export const SCAN_RADIUS = 13;               // tiles
+export const RADAR_RANGE = 22;               // tiles, Sensor Tower
 export const SCAN_DURATION = 8.77;           // seconds
 export const EXTRA_SUPPLIES = 8;
 export const EXTRA_SUPPLIES_HP = 500;
@@ -465,8 +470,9 @@ export const SUPPLY_PER_UNIT = 1;
 export const BUILDING_COLOR = 0x3377bb;
 
 // ── Economy constants ──
-export const MINERAL_PER_PATCH = 1500;
-export const MINERAL_PER_PATCH_RICH = 1800;
+/** Contents of the two kinds of field on a multiplayer map: MineralFieldMinerals750 and MineralFieldMinerals in Blizzard's data. */
+export const MINERAL_PER_PATCH = 1100;
+export const MINERAL_PER_PATCH_LARGE = 1600;
 export const GAS_PER_GEYSER = 2500;
 export const WORKER_CARRY_MINERALS = 5;
 export const WORKER_CARRY_GAS = 4;

@@ -25,6 +25,8 @@ export const BUNKER_SLOTS = 4;
 export const BUNKER_RANGE_BONUS = 1;         // tiles
 export const SALVAGE_TIME = 3.6;             // seconds
 export const SALVAGE_REFUND = 0.75;
+/** Structures that can be torn down for most of their price: AbilArray SalvageEffect in Blizzard's data. */
+export const salvageable = (type: number): boolean => type === BuildingType.Bunker || type === BuildingType.SensorTower;
 
 const BUNKER_TROOPS: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.Reaper, UnitType.Ghost, UnitType.SCV]);
 export const fitsBunker = (type: number): boolean => BUNKER_TROOPS.has(type);

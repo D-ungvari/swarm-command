@@ -1,4 +1,5 @@
-import { isHatchType, ResourceType, UnitType } from '../constants';
+import { BuildingType, isHatchType, ResourceType, UnitType } from '../constants';
+import { BUILDING_DEFS } from '../data/buildings';
 import { BUILDING, buildingType, hpCurrent, loadedInto, posX, posY, RESOURCE, rallyTargetEid, rallyX, rallyY, resourceRemaining, resourceType, unitType, WORKER } from '../ecs/components';
 import { type EntityRef, entityRef, hasComponents, resolveEntityRef, type World } from '../ecs/world';
 import type { MapData } from '../map/MapData';
@@ -41,6 +42,9 @@ function legsOf(world: World, eid: number, make: boolean): Legs | null {
 
 const isResource = (world: World, eid: number): boolean => eid > 0 && resourceRemaining[eid] > 0
   && (hasComponents(world, eid, BUILDING) ? isGasBuilding(buildingType[eid]) : hasComponents(world, eid, RESOURCE) && resourceType[eid] === ResourceType.Mineral);
+
+/** Whether a structure has a rally point: whatever makes units, and a Bunker for those who leave it. */
+export const rallies = (type: number): boolean => type === BuildingType.Bunker || (BUILDING_DEFS[type]?.produces.length ?? 0) > 0;
 
 export function clearRally(world: World, eid: number): void {
   rallyX[eid] = rallyY[eid] = -1;

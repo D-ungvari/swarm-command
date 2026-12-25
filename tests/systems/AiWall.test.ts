@@ -6,6 +6,7 @@ import { enemyStart, generateMap, playerStart, SKIRMISH_MAPS, type MapData, type
 import { findPath } from '../../src/map/Pathfinder';
 import { CommandType } from '../../src/input/CommandQueue';
 import { giveOrder } from '../../src/simulation/AiOrders';
+import { unitOrders } from '../../src/simulation/Orders';
 import { Simulation } from '../../src/simulation/Simulation';
 import { Spawner } from '../../src/simulation/Spawner';
 import { keepWall, wallParts, wallSite, type WallPart } from '../../src/systems/AiWall';
@@ -22,6 +23,8 @@ let simulation: Simulation | undefined;
 let spawner: Spawner;
 let time = 0;
 let minerals = 0;
+/** Whether the computer works its gate. */
+let guarded = true;
 
 function start(type: number, side: 0 | 1): readonly WallPart[] {
   world = createWorld();
@@ -32,6 +35,7 @@ function start(type: number, side: 0 | 1): readonly WallPart[] {
   spawner = new Spawner(world, map, resources);
   time = 0;
   minerals = 0;
+  guarded = true;
   const hall = (side === 0 ? playerStart : enemyStart)(map);
   spawner.spawnCompletedBuilding(BuildingType.CommandCenter, Faction.Terran, hall.col, hall.row);
   return wallParts(map, side);
@@ -51,7 +55,7 @@ function play(seconds: number): void {
     simulation!.step({
       dt: STEP, gameTime: time, commands: [], viewport: null as never, playerFaction: Faction.Terran, fogEnabled: false,
       spawnUnit: spawn, spawnProducedUnit: spawn, clearEntity: () => {}, spawnBuilding: (type, side, col, row) => spawner.spawnBuilding(type, side, col, row),
-      afterDeath: () => keepWall(world, map, Faction.Terran, time, minerals),
+      afterDeath: () => { if (guarded) keepWall(world, map, Faction.Terran, time, minerals); },
     });
   }
 }
@@ -83,6 +87,53 @@ function opens(side: 0 | 1, wide = 1): boolean {
 }
 
 const WALLED = SKIRMISH_MAPS.filter(({ type }) => wallParts(generateMap(type), 0).length > 0).flatMap(({ name, type }) => [[name, type, 0], [name, type, 1]] as Array<[string, MapType, 0 | 1]>);
+
+describe('a shut gate of the own side', () => {
+  /** The wall stands and nobody works the gate. */
+  const sent = (type: CommandType): { gate: number; marine: number } => {
+    const parts = start(1, 0);
+    const built = parts.map(build);
+    guarded = false;
+    const marine = spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, at(24), at(26));
+    giveOrder(world, { type, units: [marine], wx: at(31), wy: at(41), targetEid: 0 });
+    return { gate: built[parts.findIndex(isDepot)], marine };
+  };
+
+  it.each([CommandType.Move, CommandType.AttackMove])('is where a unit waits with its order until it opens (%i)', (type) => {
+    const { gate, marine } = sent(type);
+    play(8);
+    expect(unitOrders(world).active(marine)).toBeTruthy();
+    expect(Math.hypot(posX[marine] - posX[gate], posY[marine] - posY[gate])).toBeLessThan(2.5 * TILE_SIZE);
+    giveOrder(world, { type: CommandType.DepotLower, units: [gate] });
+    play(6);
+    expect(Math.hypot(posX[marine] - at(31), posY[marine] - at(41))).toBeLessThan(TILE_SIZE);
+    expect(unitOrders(world).active(marine)).toBeFalsy();
+  });
+
+  it('holds up a whole group that is sent off together, which goes on once it opens', () => {
+    const { gate, marine } = sent(CommandType.Move);
+    const group = [marine];
+    for (let i = 0; i < 5; i++) group.push(spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, posX[marine] + (i % 3) * TILE_SIZE, posY[marine] - TILE_SIZE * (i < 3 ? 1 : 2)));
+    giveOrder(world, { type: CommandType.Move, units: group, wx: at(31), wy: at(41), targetEid: 0 });
+    play(8);
+    for (const eid of group) {
+      expect(unitOrders(world).active(eid)).toBeTruthy();
+      expect(Math.hypot(posX[eid] - posX[gate], posY[eid] - posY[gate])).toBeLessThan(4 * TILE_SIZE);
+    }
+    giveOrder(world, { type: CommandType.DepotLower, units: [gate] });
+    play(8);
+    for (const eid of group) expect(Math.hypot(posX[eid] - at(31), posY[eid] - at(41))).toBeLessThan(4 * TILE_SIZE);
+  });
+
+  it('is no reason to wait for a Zergling, whose order ends at the wall', () => {
+    start(1, 0).forEach(build);
+    guarded = false;
+    const zergling = spawner.spawnUnitAt(UnitType.Zergling, Faction.Zerg, at(31), at(41));
+    giveOrder(world, { type: CommandType.Move, units: [zergling], wx: at(24), wy: at(26), targetEid: 0 });
+    play(8);
+    expect(unitOrders(world).active(zergling)).toBeFalsy();
+  });
+});
 
 describe('the wall of the computer', () => {
   it('is planned on every map with a ramp of five tiles', () => { start(0, 0); expect(WALLED).toHaveLength(10); });
@@ -151,6 +202,20 @@ describe('the wall of the computer', () => {
     play(4);
     expect(posY[zergling]).toBeGreaterThan(31 * TILE_SIZE);
     expect(posY[zergling]).toBeLessThan(36 * TILE_SIZE);
+  });
+
+  it('opens for its own while no Zerg is near enough to slip in, and shuts behind them', () => {
+    const parts = start(1, 0);
+    const built = parts.map(build);
+    const gate = built[parts.findIndex(isDepot)];
+    spawner.spawnUnitAt(UnitType.Roach, Faction.Zerg, at(30), at(39));
+    play(0.5);
+    expect(depotLowered[gate]).toBe(0);
+    const scv = spawner.spawnUnitAt(UnitType.SCV, Faction.Terran, at(26), at(27));
+    giveOrder(world, { type: CommandType.Move, units: [scv], wx: at(36), wy: at(38), targetEid: 0 });
+    play(5);
+    expect(posY[scv]).toBeGreaterThan(33 * TILE_SIZE);
+    expect(depotLowered[gate]).toBe(0);
   });
 
   it('stays open for its own troops before it, and for those behind it that are strong enough to go out', () => {

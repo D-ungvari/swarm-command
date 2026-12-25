@@ -181,8 +181,11 @@ export class WorldCamera implements CameraView {
 /** Mouse wheel, middle-button drag and touch gestures. */
 export class CameraGestures {
   enabled = true;
+  /** How far the ground goes along with a dragging pointer; at 1 it sticks to it. Fingers always hold it fast. */
+  dragSpeed = 1;
   private dragging: number | null = null;
   private grabbed: Point = { x: 0, y: 0 };
+  private readonly last: Point = { x: 0, y: 0 };
   private pinch = 0;
   private readonly cleanup: Array<() => void> = [];
 
@@ -204,7 +207,7 @@ export class CameraGestures {
       this.dragging = e.pointerId;
       this.grab(canvas, e.clientX, e.clientY);
     }, false);
-    on('pointermove', (e) => { if (this.dragging === e.pointerId) this.pull(canvas, e.clientX, e.clientY); });
+    on('pointermove', (e) => { if (this.dragging === e.pointerId) this.pull(canvas, e.clientX, e.clientY, this.dragSpeed); });
     const release = (e: PointerEvent): void => { if (this.dragging === e.pointerId) this.dragging = null; };
     on('pointerup', release);
     on('pointercancel', release);
@@ -229,12 +232,21 @@ export class CameraGestures {
   private grab(canvas: HTMLElement, x: number, y: number): void {
     const rect = canvas.getBoundingClientRect();
     this.grabbed = this.view.toPlane(x - rect.left, y - rect.top);
+    this.last.x = x;
+    this.last.y = y;
   }
 
-  private pull(canvas: HTMLElement, x: number, y: number): void {
+  private pull(canvas: HTMLElement, x: number, y: number, speed = 1): void {
     const rect = canvas.getBoundingClientRect();
     const now = this.view.toPlane(x - rect.left, y - rect.top);
     const c = this.view.center;
+    if (speed !== 1) {
+      const before = this.view.toPlane(this.last.x - rect.left, this.last.y - rect.top);
+      this.last.x = x;
+      this.last.y = y;
+      this.view.moveCenter(c.x + (before.x - now.x) * speed, c.y + (before.y - now.y) * speed);
+      return;
+    }
     this.view.moveCenter(c.x + this.grabbed.x - now.x, c.y + this.grabbed.y - now.y);
   }
 

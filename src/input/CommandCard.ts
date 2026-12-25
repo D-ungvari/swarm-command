@@ -1,18 +1,20 @@
 import { AddonType, BuildingType, BuildState, Faction, morphsOf, NEXT_FORMS, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { salvageable } from '../data/cargo';
 import { castTimes } from '../data/castTimes';
 import { ADDON_TEXT, BUILDING_TEXT, ORDER_TEXT, UNIT_TEXT, UPGRADE_TEXT } from '../data/descriptions';
 import { MOBILE_FORMS } from '../data/mobileStructures';
 import { abilityStructure, abilityUpgrade, isLevelled } from '../data/upgrades';
 import { ADDON_DEFS, productionOrder, UNIT_TECH, UPGRADE_NAMES } from '../data/techTree';
 import { UNIT_DEFS } from '../data/units';
-import { addonPending, addonType, buildState, burrowed, cargoCount, castAbility, castStage, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
+import { addonPending, addonType, buildingType, buildState, burrowed, cargoCount, castAbility, castStage, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, mindHome, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { CastStage } from '../ecs/casting';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { standing, type Standing } from '../systems/CasterChoice';
 import { canFight, planted } from '../systems/SpecialistSystem';
 import { canRepair } from '../systems/QueuedOrders';
+import { rallies } from '../systems/Rally';
 import { takesMoves, whyItStays } from '../systems/MobileStructures';
 import { canBuildingResearch, canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
@@ -20,7 +22,7 @@ import { CommandType } from './CommandQueue';
 import { chordLabel, matches, type KeyPress } from './KeyChord';
 import { Keymap } from './Keymap';
 import {
-  arePair, BUILDING_IDS, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, ROOT_IDS, SAC_LOAD, SAC_UNLOAD, TRAIN_IDS, UPGRADE_IDS, UPROOT_IDS,
+  arePair, BUILDING_IDS, BUNKER_RALLY, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, ROOT_IDS, SAC_LOAD, SAC_UNLOAD, TRAIN_IDS, UPGRADE_IDS, UPROOT_IDS,
 } from './sc2Ids';
 import { TARGET_COMMANDS, type CommandTarget } from './InteractionMode';
 import type { Subgroup } from './Subgroups';
@@ -100,7 +102,7 @@ const BUILD_PAGES: Record<'build' | 'advanced', Partial<Record<Faction, Readonly
   build: {
     [Faction.Terran]: [
       [BuildingType.CommandCenter, 'C'], [BuildingType.Refinery, 'R'], [BuildingType.SupplyDepot, 'S'], [BuildingType.Barracks, 'B'],
-      [BuildingType.EngineeringBay, 'E'], [BuildingType.Bunker, 'U'], [BuildingType.MissileTurret, 'T'],
+      [BuildingType.EngineeringBay, 'E'], [BuildingType.Bunker, 'U'], [BuildingType.MissileTurret, 'T'], [BuildingType.SensorTower, 'N'],
     ],
     [Faction.Zerg]: [
       [BuildingType.Hatchery, 'H'], [BuildingType.Extractor, 'E'], [BuildingType.SpawningPool, 'S'], [BuildingType.EvolutionChamber, 'V'],
@@ -256,11 +258,22 @@ function requirement(ctx: CardContext, building: BuildingType | null | undefined
   return `Requires ${BUILDING_DEFS[building]?.name ?? 'tech'}`;
 }
 
+/** What keeps every structure of a group from its work: an add-on that goes up, or its own next form. */
+function occupied(ids: readonly number[]): string | undefined {
+  // A hatchery goes on while it turns into a Lair
+  if (ids.length === 0 || !ids.every((eid) => addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid])))) return undefined;
+  const [first] = ids;
+  return addonPending[first] > 0 ? `Building a ${ADDON_DEFS[addonPending[first] as AddonType.TechLab | AddonType.Reactor].name}` : `Becoming ${withArticle(BUILDING_DEFS[upgradingTo[first]]!.name)}`;
+}
+
+const withArticle = (name: string): string => `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}`;
+
 function trainButton(ctx: CardContext, group: Subgroup, type: number, slot: number): CardButton {
   const order = productionOrder(type);
   const def = UNIT_DEFS[type]!;
   let locked = requirement(ctx, UNIT_TECH[type]);
   if (!locked && TECHLAB_UNITS.has(type) && !group.ids.some((eid) => addonType[eid] === AddonType.TechLab)) locked = 'Requires Tech Lab';
+  locked ??= occupied(group.ids);
   return {
     slot, ids: [TRAIN_IDS[type] ?? ''], key: key(UNIT_KEYS[type]), label: order.units > 1 ? `Morph to ${def.name}s` : def.name, icon: { kind: 'unit', type }, locked, repeat: true,
     minerals: order.minerals, gas: order.gas, supply: order.supply, time: order.time,
@@ -390,9 +403,13 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       card.push({ slot: 5, key: key('T'), label: 'Use Stimpack', icon: glyph('stim'), locked: abilityLock(ctx, { building: false, type: UnitType.Marine, ids: [] }, UNIT_ABILITIES[UnitType.Marine]![0]), action: { kind: 'command', command: CommandType.Stim, actors: stimmed } });
     }
     card.push({ slot: 10, key: key('L'), label: 'Load', icon: glyph('load'), action: { kind: 'target', target: 'load' } });
+    if (garrison.length > 0) card.push(
+      { slot: 1, key: key('S'), label: 'Stop', icon: glyph('stop'), action: { kind: 'command', command: CommandType.Stop, actors: garrison } },
+      { slot: 4, key: key('A'), label: 'Attack', text: 'Everyone inside who can reach it shoots at one target.', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } },
+    );
     if (garrison.length > 0) card.push({ slot: 11, key: key('D'), label: 'Unload All', icon: glyph('unload'), action: { kind: 'command', command: CommandType.UnloadTransport, actors: finished } });
-    card.push({ slot: 12, key: key('R'), label: 'Salvage (75% back)', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
   }
+  if (salvageable(group.type)) card.push({ slot: 12, key: key('R'), label: 'Salvage (75% back)', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Salvage, actors: finished } });
   if (group.type === BuildingType.SupplyDepot) {
     const lowered = depotLowered[finished[0]] === 1;
     card.push({ slot: 0, key: key('R'), label: lowered ? 'Raise' : 'Lower', icon: glyph(lowered ? 'unburrow' : 'burrow'), action: { kind: 'command', command: CommandType.DepotLower, actors: finished } });
@@ -405,7 +422,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     });
   }
   if (isHatchType(group.type)) card.push({ slot: 8, key: key('G'), label: 'Set Worker Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rallyWorkers' } });
-  if (def.produces.length > 0) card.push({ slot: 9, key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
+  if (rallies(group.type)) card.push({ slot: 9, ...(group.type === BuildingType.Bunker ? { ids: BUNKER_RALLY } : {}), key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
   if (busy) card.push(cancel);
   return card;
 }
@@ -512,7 +529,7 @@ function describe({ action, icon, label }: CardButton): string | undefined {
   if (action.kind === 'command' && action.command === CommandType.Research) return UPGRADE_TEXT[action.data ?? -1];
   if (action.kind === 'command' && action.command === CommandType.Addon) return ADDON_TEXT[action.data ?? -1];
   if (icon.kind !== 'glyph') return (icon.kind === 'unit' ? UNIT_TEXT : BUILDING_TEXT)[icon.type];
-  return label.startsWith('Select Larva') ? 'Choose what the larvae turn into.' : label.startsWith('Salvage') ? 'Tear the Bunker down and get most of its price back.' : ORDER_TEXT[label];
+  return label.startsWith('Select Larva') ? 'Choose what the larvae turn into.' : label.startsWith('Salvage') ? 'Tear the structure down and get most of its price back.' : ORDER_TEXT[label];
 }
 
 /** Aimed abilities that wait for research. */
@@ -627,7 +644,8 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([slot, letter, label]) => order(label, slot, letter)) : []),
       ...(hatchery ? [order('Set Worker Rally Point', 8, 'G')] : []),
       ...(def.type === BuildingType.CreepTumor ? [order('Creep Tumor', 10, 'C')] : []),
-      ...(def.type === BuildingType.Bunker ? [order('Use Stimpack', 5, 'T'), order('Load', 10, 'L'), order('Unload All', 11, 'D'), order('Salvage', 12, 'R')] : []),
+      ...(def.type === BuildingType.Bunker ? [order('Use Stimpack', 5, 'T'), [show(BUNKER_RALLY, 9, 'Y'), 'Set Rally Point'] as const, order('Load', 10, 'L'), order('Unload All', 11, 'D')] : []),
+      ...(salvageable(def.type) ? [order('Salvage', 12, 'R')] : []),
       ...(MOBILE_FORMS[def.type]?.air ? pair(order('Lift Off', 13, 'L'), order('Land', 13, 'L')) : []),
       ...(UPROOT_IDS[def.type] ? pair([show(UPROOT_IDS[def.type], 10, 'R'), 'Uproot'], [show(ROOT_IDS[def.type], 10, 'R'), 'Root']) : []),
       ...(LAB_RESEARCH[def.type] ? [[show([LAB_IDS[def.type]!], 10, 'X'), 'Tech Lab'], [show([REACTOR_IDS[def.type]!], 11, 'C'), 'Reactor']] as Array<readonly [string, string]> : []),

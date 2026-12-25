@@ -46,6 +46,16 @@ function makeCamera(rect = { left: 0, top: 0, width: 800, height: 600 }, focused
 }
 
 describe('CameraController', () => {
+  it('leaves the edge alone when the player has put edge scrolling away, and the keys still move', () => {
+    const { camera, center, pointer } = makeCamera();
+    camera.setSettings({ edgeScroll: false, panSpeed: 600 });
+    pointer('pointerenter', 0, 300);
+    camera.update(1, new Set());
+    expect(center.x).toBe(1000);
+    camera.update(1, new Set(['ArrowLeft']));
+    expect(center.x).toBeCloseTo(400, 8);
+  });
+
   it('uses deterministic CSS-pixel defaults and does not pan from an untouched pointer', () => {
     const { camera, center } = makeCamera();
     expect(camera.settings).toEqual(DEFAULT_CAMERA_SETTINGS);
@@ -136,7 +146,7 @@ describe('CameraController', () => {
   it('clamps exposed pan, zoom, and HUD scale settings', () => {
     const { camera, viewport } = makeCamera();
     camera.setSettings({ edgeScrollSpeed: 900, panSpeed: 1000, zoomSpeed: 2, hudScale: 5 });
-    expect(camera.settings).toEqual({ edgeScrollZone: DEFAULT_CAMERA_SETTINGS.edgeScrollZone, edgeScrollSpeed: 900, panSpeed: 1000, zoomSpeed: 1, hudScale: 2 });
+    expect(camera.settings).toEqual({ ...DEFAULT_CAMERA_SETTINGS, edgeScrollSpeed: 900, panSpeed: 1000, zoomSpeed: 1, hudScale: 2 });
     expect(viewport.zoomSpeed).toBe(1);
   });
 });

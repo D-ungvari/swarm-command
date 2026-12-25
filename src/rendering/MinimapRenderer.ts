@@ -1,13 +1,15 @@
 import {
-  activePlayerFaction, BuildingType, Faction, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, ResourceType, TILE_SIZE,
+  activePlayerFaction, BuildingType, Faction, MAP_COLS, MAP_HEIGHT, MAP_ROWS, MAP_WIDTH, RADAR_RANGE, ResourceType, TILE_SIZE,
 } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BUILDING, buildingType, burrowed, cloaked, faction, HEALTH, hpCurrent, POSITION, posX, posY, RESOURCE, resourceType, revealed, selected } from '../ecs/components';
+import { BUILDING, buildingType, faction, HEALTH, hpCurrent, POSITION, posX, posY, RESOURCE, resourceType, selected } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import type { Point } from '../input/CameraView';
 import type { MapData } from '../map/MapData';
 import { paintTerrain } from '../map/terrainImage';
-import { FOG_VISIBLE, fogGrid, isTileVisible } from '../systems/FogSystem';
+import { FOG_VISIBLE, fogGrid, inSight } from '../systems/FogSystem';
+import { blips, heard, radars } from '../systems/Radar';
+import { creepSeen, isMemory, memories } from '../systems/Memory';
 import { uiScale } from '../ui/scale';
 
 const SIZE = 232;
@@ -64,8 +66,9 @@ export class MinimapRenderer {
 
   private paintFog(): void {
     const { data } = this.fogImage;
+    const known = this.fogEnabled ? creepSeen : this.map.creepMap;
     for (let i = 0; i < fogGrid.length; i++) {
-      const creep = this.map.creepMap[i] === 1;
+      const creep = known[i] === 1;
       data[i * 4] = creep ? 92 : 0;
       data[i * 4 + 1] = creep ? 34 : 0;
       data[i * 4 + 2] = creep ? 84 : 0;
@@ -92,7 +95,10 @@ export class MinimapRenderer {
 
     // Two passes keep units visible on top of structures
     for (const wantStructures of [true, false]) {
-      for (let eid = 1; eid < world.nextEid; eid++) {
+      // Structures the player remembers come after the last entity
+      const last = world.nextEid + (wantStructures && this.fogEnabled ? memories.length : 0);
+      for (let n = 1; n < last; n++) {
+        const eid = n < world.nextEid ? n : memories[n - world.nextEid];
         if (!hasComponents(world, eid, POSITION | HEALTH) || hpCurrent[eid] <= 0) continue;
         const structure = hasComponents(world, eid, BUILDING);
         const resource = !structure && hasComponents(world, eid, RESOURCE);
@@ -108,10 +114,7 @@ export class MinimapRenderer {
         }
         const owner = faction[eid];
         const own = owner === this.viewer;
-        if (!own && owner !== Faction.None && this.fogEnabled) {
-          if (!isTileVisible(posX[eid], posY[eid])) continue;
-          if ((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] !== 1) continue;
-        }
+        if (!own && owner !== Faction.None && this.fogEnabled && !isMemory(eid) && !inSight(eid)) continue;
         if (buildingType[eid] === BuildingType.Rock) {
           ctx.fillStyle = '#6b6458';
           ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
@@ -123,6 +126,18 @@ export class MinimapRenderer {
         ctx.fillRect(x - size / 2, y - size / 2, size, size);
       }
     }
+
+    // Sensor Towers: everybody sees their circles, their owner also that something is there
+    ctx.lineWidth = 2;
+    for (let i = 0; i < heard.radars; i++) {
+      const tower = radars[i];
+      ctx.strokeStyle = this.neutral ? (faction[tower] === Faction.Terran ? '#4da6ff' : '#ff8a3d') : faction[tower] === this.viewer ? 'rgba(95,224,200,0.75)' : 'rgba(255,58,42,0.9)';
+      ctx.beginPath();
+      ctx.arc(posX[tower] * scale, posY[tower] * scale, RADAR_RANGE * TILE_SIZE * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#ff5a48';
+    for (let i = 0; i < heard.blips; i++) ctx.strokeRect(posX[blips[i]] * scale - 3, posY[blips[i]] * scale - 3, 6, 6);
 
     this.pings = this.pings.filter((p) => time - p.time < PING_SECONDS);
     for (const p of this.pings) {

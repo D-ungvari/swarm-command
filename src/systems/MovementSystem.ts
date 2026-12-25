@@ -21,6 +21,7 @@ import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
 import { MOBILE_FORMS } from '../data/mobileStructures';
+import { gateStillShut, waitsAtGate, wayToGate } from '../map/Gates';
 import { clearWalkFor, sendTo } from '../map/Routes';
 import { standsStill } from './MobileStructures';
 import { closedByTank } from './SiegedGround';
@@ -75,6 +76,28 @@ function endRoute(world: World, eid: number, map: MapData): void {
   if (next) { activateUnitOrder(world, eid, map); return; }
   commandMode[eid] = CommandMode.Idle;
   nextAutoAcquireTime[eid] = 0;
+}
+
+/** Whether a unit is still under the order that brought it to a gate. */
+function hasWay(world: World, eid: number): boolean {
+  const kind = unitOrders(world).active(eid)?.kind;
+  return kind === 'Move' || kind === 'AttackMove';
+}
+
+/** At the end of its way, short of the goal of its order: whether a shut gate of its own side is why. It waits there, ready to fight, and keeps the order. */
+function stopAtGate(world: World, eid: number, map: MapData): boolean {
+  if (!hasWay(world, eid) || targetEntity[eid] >= 1) return false;
+  if (!waitsAtGate(eid)) {
+    const order = unitOrders(world).active(eid)!;
+    if (!wayToGate(eid, order.x, order.y, map, [])) return false;
+    activateOrderRoute(world, eid, map);
+    return true;
+  }
+  movePathIndex[eid] = -1;
+  velX[eid] = velY[eid] = 0;
+  if (commandMode[eid] === CommandMode.Move) commandMode[eid] = CommandMode.Idle;
+  nextAutoAcquireTime[eid] = 0;
+  return true;
 }
 
 /**
@@ -161,7 +184,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       lastMovedTime[eid] = gameTime;
       pathIdx = movePathIndex[eid]; // re-read after potential repath
     }
-    if (pathIdx < 0) {
+    if (pathIdx < 0 && !(waitsAtGate(eid) && gateStillShut(eid) && hasWay(world, eid))) {
       const order = unitOrders(world).active(eid);
       if (map && order?.kind === 'Patrol' && targetEntity[eid] < 1) {
         commandMode[eid] = CommandMode.Patrol;
@@ -205,7 +228,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
           velY[eid] = 0;
           continue;
         }
-      } else if (commandMode[eid] === CommandMode.AttackMove && map && targetEntity[eid] < 1
+      } else if (commandMode[eid] === CommandMode.AttackMove && !waitsAtGate(eid) && map && targetEntity[eid] < 1
                  && moveTargetX[eid] >= 0 && moveTargetY[eid] >= 0) {
         // Attack-move resume: re-path toward original destination after killing a target
         if (!sendTo(eid, moveTargetX[eid], moveTargetY[eid], map)) {
@@ -240,6 +263,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       velX[eid] = 0;
       velY[eid] = 0;
       const active = unitOrders(world).active(eid);
+      if (map && stopAtGate(world, eid, map)) continue;
       if (active?.kind === 'Move') {
         const next = finishActiveOrder(world, eid);
         if (next && map) activateUnitOrder(world, eid, map);
@@ -283,6 +307,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
       if (movePathIndex[eid] >= pathLengths[eid]) {
         // Path complete
         const active = unitOrders(world).active(eid);
+        if (map && stopAtGate(world, eid, map)) continue;
         if (active && active.kind !== 'Patrol') { restX[eid] = active.x; restY[eid] = active.y; }
         if (active?.kind === 'Move') {
           const next = finishActiveOrder(world, eid);

@@ -1,15 +1,17 @@
 import { inTransit } from '../ecs/casting';
 import { isGasBuilding } from '../systems/Construction';
+import { inBunker } from '../systems/CargoSystem';
+import { canAimAt } from '../systems/FogSystem';
 import { adrift, takesMoves } from '../systems/MobileStructures';
 import { cocoonAnswers, inCocoon } from '../systems/MorphSystem';
 import { changingForm, planted, rooted } from '../systems/SpecialistSystem';
-import { canAimAt } from '../systems/FogSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, burrowed, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto, cargoCount, resourceType,
 } from '../ecs/components';
 import { AddonType, BuildState, BuildingType, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, UpgradeType, MORPH_DEFS, morphsFrom, NEXT_FORMS } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
+import { salvageable } from '../data/cargo';
 import { MOBILE_FORMS } from '../data/mobileStructures';
 import { abilityStructure, abilityUpgrade, BURROW_TIMES } from '../data/upgrades';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
@@ -457,12 +459,12 @@ export class CommandGateway {
     }
     const structure = hasComponents(this.world, eid, BUILDING);
     if (commandType === CommandType.PlantTumor) return structure ? buildingType[eid] === BuildingType.CreepTumor : unitType[eid] === UnitType.Queen;
-    if (structure && (commandType === CommandType.LoadTransport || commandType === CommandType.UnloadTransport || commandType === CommandType.Salvage)) {
+    if (structure && (commandType === CommandType.LoadTransport || commandType === CommandType.UnloadTransport)) {
       return buildingType[eid] === BuildingType.Bunker;
     }
-    if (commandType === CommandType.Salvage) return false;
-    // Passengers take no orders, apart from Stimpack in a bunker
-    if (loadedInto[eid] > 0 && !inTransit(eid) && !(commandType === CommandType.Stim && buildingType[loadedInto[eid]] === BuildingType.Bunker)) return false;
+    if (commandType === CommandType.Salvage) return structure && salvageable(buildingType[eid]);
+    // Passengers take no orders, apart from what a Bunker passes on to its garrison
+    if (loadedInto[eid] > 0 && !inTransit(eid) && !(inBunker(eid) && (commandType === CommandType.Stim || commandType === CommandType.AttackMove || commandType === CommandType.Stop))) return false;
     if (commandType === CommandType.CalldownMule || commandType === CommandType.ScannerSweep || commandType === CommandType.ExtraSupplies) {
       return hasComponents(this.world, eid, BUILDING) && buildingType[eid] === BuildingType.OrbitalCommand;
     }
@@ -533,6 +535,7 @@ function findEnemyAirAt(world: World, wx: number, wy: number, playerFaction: Fac
   let closestDistance = Infinity;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, required) || isAir[eid] !== 1 || faction[eid] === playerFaction || faction[eid] === 0 || hpCurrent[eid] <= 0) continue;
+    if (!canAimAt(world, playerFaction, eid)) continue;
     const dx = posX[eid] - wx;
     const dy = posY[eid] - wy;
     if (Math.abs(dx) > renderWidth[eid] / 2 + 4 || Math.abs(dy) > renderHeight[eid] / 2 + 4) continue;

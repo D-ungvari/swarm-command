@@ -6,6 +6,7 @@ import {
   workerState, workerTargetEid,
 } from '../ecs/components';
 import type { MapData } from '../map/MapData';
+import { leaveGate, wayToGate } from '../map/Gates';
 import { routeTo } from '../map/Routes';
 
 /** Development-only capacity. B03 must supply and certify the release ruleset limit. */
@@ -113,7 +114,9 @@ export function activateOrderRoute(world: World, eid: number, map: MapData, x?: 
   if (!order || order.kind === 'HoldPosition' || order.kind === 'AttackTarget' || order.kind === 'LeaveGround') return false;
   const goalX = x ?? order.x;
   const goalY = y ?? order.y;
-  const path = routeTo(eid, goalX, goalY, map);
+  let path = routeTo(eid, goalX, goalY, map);
+  leaveGate(eid);
+  if (order.kind === 'Move' || order.kind === 'AttackMove') path = wayToGate(eid, goalX, goalY, map, path) ?? path;
   const orderMode = order.kind === 'AttackMove' ? CommandMode.AttackMove : order.kind === 'Patrol' ? CommandMode.Patrol : CommandMode.Move;
   commandMode[eid] = orderMode;
   targetEntity[eid] = -1;

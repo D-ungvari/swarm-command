@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Faction, MAX_ENTITIES } from '../../src/constants';
+import { Faction, MAX_LIVE_ENTITIES } from '../../src/constants';
 import {
   addResourceComponents, addUnitComponents, cargoCount, deathTime, faction, hpCurrent,
   loadedInto, POSITION, HEALTH, posX, posY, rallyTargetEid, selected, targetEntity,
@@ -156,7 +156,7 @@ describe('E03 entity identity and lifecycle', () => {
     const world = createWorld();
     const eid = addEntity(world);
     expect(entityAllocated(world, eid)).toBe(true);
-    for (const invalidId of [Number.NaN, 0.5, MAX_ENTITIES]) removeEntity(world, invalidId);
+    for (const invalidId of [Number.NaN, 0.5, MAX_LIVE_ENTITIES]) removeEntity(world, invalidId);
     removeEntity(world, eid);
     removeEntity(world, eid);
     expect(world.entityCount).toBe(0);
@@ -165,10 +165,10 @@ describe('E03 entity identity and lifecycle', () => {
 
   it('leaves allocator state unchanged after capacity exhaustion', () => {
     const world = createWorld();
-    for (let i = 1; i < MAX_ENTITIES; i++) addEntity(world);
+    for (let i = 1; i < MAX_LIVE_ENTITIES; i++) addEntity(world);
     const before = { nextEid: world.nextEid, entityCount: world.entityCount, freeCount: world.freeList.length };
 
-    expect(() => addEntity(world)).toThrow(`Entity limit reached (${MAX_ENTITIES})`);
+    expect(() => addEntity(world)).toThrow(`Entity limit reached (${MAX_LIVE_ENTITIES})`);
     expect(world.nextEid).toBe(before.nextEid);
     expect(world.entityCount).toBe(before.entityCount);
     expect(world.freeList).toHaveLength(before.freeCount);

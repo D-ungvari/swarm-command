@@ -30,7 +30,7 @@ import {
 } from '../ecs/components';
 import { findNearbyMinerals, findNearestMineral, hasCompletedBuilding } from '../ecs/queries';
 import {
-  Faction, UnitType, CommandMode, MAX_ENTITIES, TILE_SIZE, BuildingType, BuildState, MAP_COLS, MAP_ROWS, UpgradeType, Difficulty,
+  Faction, UnitType, CommandMode, MAX_LIVE_ENTITIES, TILE_SIZE, BuildingType, BuildState, MAP_COLS, MAP_ROWS, UpgradeType, Difficulty,
   INJECT_LARVA_COST, WorkerState, AddonType, isHatchType, MORPH_DEFS, TECHLAB_UNITS, isCommandCenter, isTownHall,
   ORBITAL_CALL_COST, TileType,
 } from '../constants';
@@ -1293,12 +1293,12 @@ class Brain {
   /** Told to wait until the slower ones have caught up. */
   readonly held = new Set<number>();
   /** Once let go, a unit is not told to wait again before then. */
-  readonly holdAfter = new Float32Array(MAX_ENTITIES);
+  readonly holdAfter = new Float32Array(MAX_LIVE_ENTITIES);
   /** Badly hurt units keep out of the fight until then. */
-  readonly restUntil = new Float32Array(MAX_ENTITIES);
+  readonly restUntil = new Float32Array(MAX_LIVE_ENTITIES);
   enemyKnown = 0;
   enemyGuess = 0;
-  readonly sightedWorth = new Float32Array(MAX_ENTITIES);
+  readonly sightedWorth = new Float32Array(MAX_LIVE_ENTITIES);
   /** Too few troops for this time of the match: they come before tech and new bases. */
   weak = false;
   /** Troops enough: money may be put aside for tech. */
@@ -1309,10 +1309,10 @@ class Brain {
   /** Enemy soldiers and guns, with the time they were last seen. */
   readonly sightings = new Map<number, number>();
   /** When each enemy was last in sight, and the structures that somebody has laid eyes on. */
-  readonly seenAt = new Float32Array(MAX_ENTITIES).fill(-Infinity);
+  readonly seenAt = new Float32Array(MAX_LIVE_ENTITIES).fill(-Infinity);
   /** Where that was. */
-  readonly seenX = new Float32Array(MAX_ENTITIES);
-  readonly seenY = new Float32Array(MAX_ENTITIES);
+  readonly seenX = new Float32Array(MAX_LIVE_ENTITIES);
+  readonly seenY = new Float32Array(MAX_LIVE_ENTITIES);
   readonly knownStructures = new Map<number, Remembered>();
   /** Places where a base may hide, most likely ones first, with the time when somebody last had a look. */
   lookOuts: LookOut[] = [];
@@ -1382,7 +1382,7 @@ class Brain {
   readonly goals = new Map<number, { x: number; y: number }>();
   /** Units that got an order in this decision; it takes effect with the next tick. */
   readonly ordered = new Set<number>();
-  readonly microAt = new Float32Array(MAX_ENTITIES);
+  readonly microAt = new Float32Array(MAX_LIVE_ENTITIES);
   sites: Site[] = [];
   heldMinerals = 0;
   heldGas = 0;
@@ -1473,7 +1473,7 @@ function executeBuildOrder(
   // The opening is over: its last step would otherwise repeat for the rest of the match
   if (brain.currentAIFaction === Faction.Zerg && gameTime > OPENING_ENDS) endOpening();
   if (!brain.activeBuildOrder || brain.buildOrderIndex >= brain.activeBuildOrder.length) return;
-  if (world.nextEid >= MAX_ENTITIES - 50) return; // entity cap safety
+  if (world.nextEid >= MAX_LIVE_ENTITIES - 50) return; // entity cap safety
 
   const res = resources[brain.currentAIFaction];
   if (!res) return;
@@ -1671,7 +1671,7 @@ function checkAIBuildingSchedule(
   resources: Record<number, PlayerResources>,
   gameTime: number,
 ): void {
-  if (world.nextEid >= MAX_ENTITIES - 50) return;
+  if (world.nextEid >= MAX_LIVE_ENTITIES - 50) return;
 
   // Find the AI Hatchery to offset from
   const hatch = findZergHatchery(world);
@@ -1705,7 +1705,7 @@ function checkCriticalBuildings(
   map: MapData,
   resources: Record<number, PlayerResources>,
 ): void {
-  if (world.nextEid >= MAX_ENTITIES - 50) return;
+  if (world.nextEid >= MAX_LIVE_ENTITIES - 50) return;
   const res = resources[brain.currentAIFaction];
   if (!res || res.minerals < 200) return;
 
@@ -1839,7 +1839,7 @@ const TOWER_ARMY = 6;
 // ─────────────────────────────────────────
 function manageQueens(world: World, map: MapData): void {
   if (brain.currentAIFaction !== Faction.Zerg) return;
-  if (world.nextEid >= MAX_ENTITIES - 50) return;
+  if (world.nextEid >= MAX_LIVE_ENTITIES - 50) return;
 
   // Every Queen has a hatchery of her own; spare ones double up from the main on
   const halls: number[] = [];
@@ -2262,7 +2262,7 @@ registerEntityLifecycleCleanup((_world, eid) => {
 
 /** Queue what the plan's army lacks most and can be made now; Marines and Hellions use up the rest. */
 function trainTerranUnit(world: World, resources: Record<number, PlayerResources>): boolean {
-  if (brain.savingForBase || world.nextEid >= MAX_ENTITIES - 50) return false;
+  if (brain.savingForBase || world.nextEid >= MAX_LIVE_ENTITIES - 50) return false;
   const { production } = brain.plan.style;
   const army = terranShares(world);
   const have = countArmy(world, brain.armyEids);
@@ -3053,7 +3053,7 @@ const ARMY_PRICES: ReadonlyArray<readonly [UnitType, number]> = [UnitType.Zergli
 
 /** Hatch or morph the unit the army lacks most. False once nothing more should be bought in this decision. */
 function hatchArmy(world: World, resources: Record<number, PlayerResources>, gameTime: number): boolean {
-  if (brain.savingForBase || brain.savingForTech || world.nextEid >= MAX_ENTITIES - 50) return false;
+  if (brain.savingForBase || brain.savingForTech || world.nextEid >= MAX_LIVE_ENTITIES - 50) return false;
   const res = resources[brain.currentAIFaction];
   if (!res) return false;
   // Drones first while it is safe; money that they cannot use still becomes troops

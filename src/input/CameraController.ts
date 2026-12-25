@@ -4,17 +4,23 @@ import type { CameraView } from './CameraView';
 const HUD_EDGE = 3;
 
 export interface CameraSettings {
+  /** Whether the pointer moves the camera at the edge of the screen. */
+  edgeScroll: boolean;
   edgeScrollZone: number;
   edgeScrollSpeed: number;
   panSpeed: number;
+  /** How far the ground goes along with the pointer when it is dragged; at 1 it sticks to it. */
+  dragSpeed: number;
   zoomSpeed: number;
   hudScale: number;
 }
 
 export const DEFAULT_CAMERA_SETTINGS: Readonly<CameraSettings> = Object.freeze({
+  edgeScroll: true,
   edgeScrollZone: 12,
   edgeScrollSpeed: 1500,
   panSpeed: 1500,
+  dragSpeed: 1,
   zoomSpeed: 0.1,
   hudScale: 1,
 });
@@ -73,6 +79,8 @@ export class CameraController {
   }
 
   setSettings(next: Partial<CameraSettings>): void {
+    if (next.edgeScroll !== undefined) this.settings.edgeScroll = next.edgeScroll;
+    if (Number.isFinite(next.dragSpeed)) this.settings.dragSpeed = Math.max(0.1, next.dragSpeed!);
     if (Number.isFinite(next.edgeScrollZone)) this.settings.edgeScrollZone = Math.max(0, next.edgeScrollZone!);
     if (Number.isFinite(next.edgeScrollSpeed)) this.settings.edgeScrollSpeed = Math.max(0, next.edgeScrollSpeed!);
     if (Number.isFinite(next.panSpeed)) this.settings.panSpeed = Math.max(0, next.panSpeed!);
@@ -110,7 +118,7 @@ export class CameraController {
     let edgeX = 0;
     let edgeY = 0;
 
-    if (this.hovered && this.pointer && !suspendPointerPan) {
+    if (this.settings.edgeScroll && this.hovered && this.pointer && !suspendPointerPan) {
       const rect = this.canvas.getBoundingClientRect();
       const localX = this.pointer.x - rect.left;
       const localY = this.pointer.y - rect.top;

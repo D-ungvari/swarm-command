@@ -2,12 +2,14 @@ import { armorBonus, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, we
 import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal, RESEARCH_WAITING_MAX, researchWaiting, researchWaitingLen } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
 import { isBunker, passengersOf } from '../../systems/CargoSystem';
+import { isMemory, seenAt } from '../../systems/Memory';
 import { adrift, takesMoves } from '../../systems/MobileStructures';
 import { isAddon, MOBILE_FORMS } from '../../data/mobileStructures';
 import { expiresAt, mobility, mobilityUntil, tumorReadyAt } from '../../ecs/components';
 import './console.css';
 import { AddonType, ArmorClass, BuildState, Faction, isHatchType, Mobility, ResourceType, TILE_SIZE, UnitType, BuildingType } from '../../constants';
 import { BUILDING_DEFS } from '../../data/buildings';
+import { salvageable } from '../../data/cargo';
 import { COCOONS } from '../../data/cocoons';
 import { UPGRADE_NAMES } from '../../data/techTree';
 import { UNIT_DEFS } from '../../data/units';
@@ -26,6 +28,7 @@ import { UPGRADE_RESEARCH_OFFSET } from '../../systems/UpgradeSystem';
 import type { PlayerResources } from '../../types';
 import { ATTACHED_TEXT, BUILDING_TEXT, UNIT_TEXT } from '../../data/descriptions';
 import { queueSlots } from '../../systems/ProductionQueue';
+import { clock } from '../CoachPanel';
 import { uiScale } from '../scale';
 import { ConsoleFrame } from './ConsoleFrame';
 import { glyphSvg } from './glyphs';
@@ -355,6 +358,7 @@ export class Console {
       this.live.push(() => { text.textContent = `${Math.max(0, Math.round(resourceRemaining[eid]))} remaining`; });
       return;
     }
+    if (isMemory(eid)) el('div', 'sel-seen', main).textContent = `As last seen at ${clock(seenAt[eid])}`;
     const hp = el('div', 'bar', main);
     const hpFill = el('i', '', hp);
     const hpText = el('div', 'bar-text', main);
@@ -391,12 +395,15 @@ export class Console {
       return;
     }
     const attached = addonType[eid] === AddonType.TechLab ? 'With Tech Lab' : addonType[eid] === AddonType.Reactor ? 'With Reactor'
-      : addonHost[eid] > 0 ? `Of a ${BUILDING_DEFS[buildingType[addonHost[eid]]]?.name}` : isAddon(buildingType[eid]) ? 'Without a building' : 'Structure';
+      : addonHost[eid] > 0 ? `Of a ${BUILDING_DEFS[buildingType[addonHost[eid]]]?.name}` : isAddon(buildingType[eid]) && !isMemory(eid) ? 'Without a building' : 'Structure';
+    // Larvae, the garrison and what is being made are the business of its owner
+    const own = faction[eid] === this.owner;
     this.live.push((state) => {
-      sub.textContent = isHatchType(buildingType[eid])
+      sub.textContent = !own ? attached : isHatchType(buildingType[eid])
         ? `${larvaCount[eid]} ${larvaCount[eid] === 1 ? 'larva' : 'larvae'}${injectTimer[eid] > 0 ? `, more in ${Math.max(0, Math.ceil(injectTimer[eid] - state.time))} s` : ''}`
         : isTumor(eid) ? (tumorReadyAt[eid] === 0 ? 'Has spread' : tumorReady(eid, state.time) ? 'Ready to spread' : `Can spread in ${Math.ceil(tumorReadyAt[eid] - state.time)} s`)
-        : isBunker(eid) ? (expiresAt[eid] > 0 ? 'Being salvaged' : `Garrison ${cargoCount[eid]}/${cargoCapacity[eid]}`)
+        : salvageable(buildingType[eid]) && expiresAt[eid] > 0 ? 'Being salvaged'
+        : isBunker(eid) ? `Garrison ${cargoCount[eid]}/${cargoCapacity[eid]}`
         : resourceRemaining[eid] > 0 ? `${Math.round(resourceRemaining[eid])} gas remaining` : attached;
     });
     if (queue.length === 0 && atkDamage[eid] > 0) {
@@ -406,7 +413,7 @@ export class Console {
       line('Kills', () => String(killCount[eid]));
       return;
     }
-    if (!BUILDING_DEFS[buildingType[eid]]?.produces.length && queue.length === 0) {
+    if (!own || (!BUILDING_DEFS[buildingType[eid]]?.produces.length && queue.length === 0)) {
       el('p', 'sel-text', row).textContent = (addonHost[eid] > 0 ? ATTACHED_TEXT : BUILDING_TEXT)[buildingType[eid]] ?? '';
       return;
     }

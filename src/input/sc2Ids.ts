@@ -21,7 +21,7 @@ export const MORPH_IDS: Partial<Record<number, string>> = {
 
 export const BUILDING_IDS: Partial<Record<number, string>> = {
   [BuildingType.CommandCenter]: 'commandcenter/scv', [BuildingType.Refinery]: 'refinery/scv', [BuildingType.SupplyDepot]: 'supplydepot/scv', [BuildingType.Barracks]: 'barracks/scv',
-  [BuildingType.EngineeringBay]: 'engineeringbay/scv', [BuildingType.Bunker]: 'bunker/scv', [BuildingType.MissileTurret]: 'missileturret/scv', [BuildingType.GhostAcademy]: 'ghostacademy/scv',
+  [BuildingType.EngineeringBay]: 'engineeringbay/scv', [BuildingType.Bunker]: 'bunker/scv', [BuildingType.MissileTurret]: 'missileturret/scv', [BuildingType.SensorTower]: 'sensortower/scv', [BuildingType.GhostAcademy]: 'ghostacademy/scv',
   [BuildingType.Factory]: 'factory/scv', [BuildingType.Armory]: 'armory/scv', [BuildingType.Starport]: 'starport/scv', [BuildingType.FusionCore]: 'fusioncore/scv',
   [BuildingType.OrbitalCommand]: 'orbitalcommand/commandcenter', [BuildingType.PlanetaryFortress]: 'upgradetoplanetaryfortress/commandcenter',
   [BuildingType.Hatchery]: 'hatchery/drone', [BuildingType.Extractor]: 'extractor/drone', [BuildingType.SpawningPool]: 'spawningpool/drone', [BuildingType.EvolutionChamber]: 'evolutionchamber/drone',
@@ -92,6 +92,7 @@ export const UPROOT_IDS: Partial<Record<number, readonly string[]>> = {
 export const ROOT_IDS: Partial<Record<number, readonly string[]>> = {
   [BuildingType.SpineCrawler]: ['spinecrawlerroot/spinecrawleruprooted'], [BuildingType.SporeCrawler]: ['sporecrawlerroot/sporecrawleruprooted'],
 };
+export const BUNKER_RALLY = ['setbunkerrallypoint/bunker'];
 export const FORTRESS_STOP = ['stopplanetaryfortress/planetaryfortress', 'stop'];
 
 /** The two halves of a mode switch may share one key; the half that has something to do answers. */
@@ -105,5 +106,5 @@ export const arePair = (a: readonly string[], b: readonly string[]): boolean =>
 /** Every command id this game has a button for. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set([
   ...[TRAIN_IDS, MORPH_IDS, BUILDING_IDS, LAB_IDS, REACTOR_IDS].flatMap((table) => Object.values(table) as string[]), ...(Object.values(UPGRADE_IDS) as string[][]).flat(), ...Object.values(ORDER_IDS).flat(),
-  ...(Object.values({ ...UPROOT_IDS }) as string[][]).flat(), ...(Object.values(ROOT_IDS) as string[][]).flat(), ...LIBERATOR_FIGHTER, ...SAC_LOAD, ...SAC_UNLOAD, ...LURKER_BURROW, ...LURKER_UNBURROW, ...FORTRESS_STOP,
+  ...(Object.values({ ...UPROOT_IDS }) as string[][]).flat(), ...(Object.values(ROOT_IDS) as string[][]).flat(), ...LIBERATOR_FIGHTER, ...SAC_LOAD, ...SAC_UNLOAD, ...LURKER_BURROW, ...LURKER_UNBURROW, ...FORTRESS_STOP, ...BUNKER_RALLY,
 ]);

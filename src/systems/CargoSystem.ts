@@ -1,7 +1,7 @@
 import { BuildingType, BuildState, CommandMode, TILE_SIZE, UnitType } from '../constants';
 import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BUNKER_RANGE_BONUS, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
+import { BUNKER_RANGE_BONUS, fitsBunker, unitCargo, salvageable, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
 import {
   bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, mindHome, movePathIndex, nextUnloadAt,
   posX, posY, steppingOut, targetEntity, transformUntil, UNIT_TYPE, unitType, vanished, velX, velY,
@@ -12,6 +12,7 @@ import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from 
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
 import { unitOrders } from '../simulation/Orders';
 import type { PlayerResources } from '../types';
+import { sendToRally } from './Rally';
 
 export const isBunker = (eid: number): boolean => buildingType[eid] === BuildingType.Bunker;
 const carries = (eid: number): boolean => unitCargo(unitType[eid]) > 0 || (isBunker(eid) && buildState[eid] === BuildState.Complete && expiresAt[eid] === 0);
@@ -101,7 +102,9 @@ export function unloadSystem(world: World, map: MapData, gameTime: number): void
     const transport = loadedInto[eid];
     if (transport <= 0 || hpCurrent[eid] <= 0) { steppingOut[eid] = 0; continue; }
     if (hpCurrent[transport] <= 0 || mindHome[transport] !== 0 || gameTime < nextUnloadAt[transport]) continue;
-    if (letOut(world, transport, eid, map, cargoCount[transport]) && !isBunker(transport)) nextUnloadAt[transport] = gameTime + UNLOAD_PERIOD;
+    if (!letOut(world, transport, eid, map, cargoCount[transport])) continue;
+    if (isBunker(transport)) sendToRally(world, transport, eid, map);
+    else nextUnloadAt[transport] = gameTime + UNLOAD_PERIOD;
   }
 }
 
@@ -118,18 +121,22 @@ export function standReach(eid: number): number {
 /** Whether a carried unit is out of the fight: everywhere except in a bunker. */
 export function stowed(eid: number): boolean { return loadedInto[eid] > 0 && !isBunker(loadedInto[eid]); }
 
-export function salvage(world: World, bunker: number, map: MapData, gameTime: number): boolean {
-  if (!isBunker(bunker) || buildState[bunker] !== BuildState.Complete || hpCurrent[bunker] <= 0 || expiresAt[bunker] > 0) return false;
-  unloadAll(world, bunker, map);
-  expiresAt[bunker] = gameTime + SALVAGE_TIME;
+/** Whether it fights out of a Bunker. It answers Attack, Stop and Stimpack, given through the Bunker. */
+export const inBunker = (eid: number): boolean => loadedInto[eid] > 0 && isBunker(loadedInto[eid]);
+
+export function salvage(world: World, eid: number, map: MapData, gameTime: number): boolean {
+  if (!salvageable(buildingType[eid]) || buildState[eid] !== BuildState.Complete || hpCurrent[eid] <= 0 || expiresAt[eid] > 0) return false;
+  if (isBunker(eid)) unloadAll(world, eid, map);
+  expiresAt[eid] = gameTime + SALVAGE_TIME;
   return true;
 }
 
 export function salvageSystem(world: World, gameTime: number, resources: Record<number, PlayerResources>): void {
   for (let eid = 1; eid < world.nextEid; eid++) {
-    if (expiresAt[eid] === 0 || gameTime < expiresAt[eid] || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || !isBunker(eid)) continue;
+    if (expiresAt[eid] === 0 || gameTime < expiresAt[eid] || hpCurrent[eid] <= 0 || !hasComponents(world, eid, BUILDING) || !salvageable(buildingType[eid])) continue;
     const res = resources[faction[eid]];
-    if (res) res.minerals += Math.round(BUILDING_DEFS[BuildingType.Bunker]!.costMinerals * SALVAGE_REFUND);
+    const def = BUILDING_DEFS[buildingType[eid]]!;
+    if (res) { res.minerals += Math.round(def.costMinerals * SALVAGE_REFUND); res.gas += Math.round(def.costGas * SALVAGE_REFUND); }
     vanished[eid] = 1;
     hpCurrent[eid] = 0;
   }

@@ -7,7 +7,7 @@ import {
   entityRef, hasComponents, resolveEntityRef, type EntityRef, type World,
 } from '../ecs/world';
 import { registerEntityLifecycleCleanup } from '../ecs/EntityLifecycle';
-import { Faction, TILE_SIZE } from '../constants';
+import { Faction, MAX_ENTITIES, MAX_LIVE_ENTITIES, TILE_SIZE } from '../constants';
 import { subgroupsOf, type Subgroup } from './Subgroups';
 import type { CameraView } from './CameraView';
 
@@ -96,10 +96,20 @@ export class SelectionController {
     for (let eid = 1; eid < this.world.nextEid; eid++) {
       if (selected[eid] === 1) eids.push(eid);
     }
+    // and structures the player only remembers
+    for (let eid = MAX_LIVE_ENTITIES; eid < MAX_ENTITIES; eid++) if (selected[eid] === 1) eids.push(eid);
     this.selection = this.captureRefs(eids);
     this.lastActiveGroup = -1;
     if (resetSubgroup) this.activeSubgroupIndex = 0;
     this.writeSelectionView();
+  }
+
+  /** Put one entity in the place of another, or of none with 0: a structure that went out of sight and the memory of it. Groups and subgroups stay. */
+  exchange(from: number, to: number): void {
+    const by = to > 0 ? entityRef(this.world, to) : null;
+    this.selection = this.selection.flatMap((ref) => (ref.id !== from ? [ref] : by ? [by] : []));
+    selected[from] = 0;
+    if (by) selected[to] = 1;
   }
 
   clearSelection(): void {
@@ -276,7 +286,7 @@ export class SelectionController {
   }
 
   private writeSelectionView(): void {
-    for (let eid = 1; eid < this.world.nextEid; eid++) selected[eid] = 0;
+    selected.fill(0);
     this.selection = this.selection.filter((ref) => {
       const eid = resolveEntityRef(this.world, ref);
       if (eid === null || (this.world.mask[eid] & SELECTABLE) === 0) return false;

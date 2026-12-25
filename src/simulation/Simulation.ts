@@ -8,7 +8,7 @@ import { type CommandEnvelope, type CommandExecutionResult } from './Commands';
 import type { World } from '../ecs/world';
 import type { MapData } from '../map/MapData';
 import type { PlayerResources } from '../types';
-import type { Faction } from '../constants';
+import { activePlayerFaction, type Faction } from '../constants';
 import { SimulationEventQueue, type SimulationEvent, type SimulationEventSink } from './SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
 import { commandSystem, issuePathCommand } from '../systems/CommandSystem';
@@ -23,6 +23,7 @@ import { betterWays } from '../map/Routes';
 import { queuedOrderSystem, restartQueuedOrders } from '../systems/QueuedOrders';
 import { rallySystem } from '../systems/Rally';
 import { fogSystem } from '../systems/FogSystem';
+import { memorySystem } from '../systems/Memory';
 import { detectionSystem } from '../systems/DetectionSystem';
 import { combatSystem } from '../systems/CombatSystem';
 import { abilitySystem } from '../systems/AbilitySystem';
@@ -182,6 +183,7 @@ export class Simulation {
     lap?.('computer player');
     creepSystem(world, map, dt);
     lap?.('creep');
+    if (input.fogEnabled) memorySystem(world, map, input.fogViewer ?? activePlayerFaction, gameTime);
 
     return { gatheredResources };
   }

@@ -1,4 +1,4 @@
-import { MAX_ENTITIES } from '../constants';
+import { MAX_ENTITIES, MAX_LIVE_ENTITIES } from '../constants';
 
 /**
  * Minimal hand-rolled ECS using TypedArrays for cache-friendly access.
@@ -49,7 +49,7 @@ export function createWorld(): World {
 export function addEntity(world: World): number {
   const recycled = world.freeList.length > 0;
   const eid = recycled ? world.freeList[world.freeList.length - 1] : world.nextEid;
-  if (eid <= 0 || eid >= MAX_ENTITIES) throw new Error(`Entity limit reached (${MAX_ENTITIES})`);
+  if (eid <= 0 || eid >= MAX_LIVE_ENTITIES) throw new Error(`Entity limit reached (${MAX_LIVE_ENTITIES})`);
   if (recycled) world.freeList.pop();
   else world.nextEid++;
 

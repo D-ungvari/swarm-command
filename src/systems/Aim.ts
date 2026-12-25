@@ -5,6 +5,7 @@ import {
 import { findEnemyAt, findFriendlyAt, findFriendlyBuildingAt } from '../ecs/queries';
 import { hasComponents, type World } from '../ecs/world';
 import { CommandType } from '../input/CommandQueue';
+import { isMemory } from './Memory';
 import { canTakeExtraSupplies } from './OrbitalSystem';
 import { repairable } from './QueuedOrders';
 import { canJam } from './SpecialistSystem';
@@ -58,6 +59,7 @@ export const needsTarget = (ability: CommandType): boolean => AIMS[ability] !== 
 export function wrongTarget(world: World, ability: CommandType, owner: number, eid: number): string | null {
   const aim = AIMS[ability];
   if (!aim) return null;
+  if (isMemory(eid)) return 'Must target visible unit';
   if (eid <= 0 || !hasComponents(world, eid, POSITION | HEALTH) || hpCurrent[eid] <= 0 || loadedInto[eid] > 0) return 'Must target unit';
   if (!hasComponents(world, eid, BUILDING) && !hasComponents(world, eid, UNIT_TYPE)) return "Can't target that unit";
   if (aim.own && faction[eid] !== owner) return 'Must target your own units';

@@ -27,8 +27,9 @@ import {
 } from '../ecs/components';
 import { hasComponentsIncludingDead, type World } from '../ecs/world';
 import { tumorReady } from '../systems/CreepTumorSystem';
-import { isTileVisible } from '../systems/FogSystem';
+import { inSight, isTileVisible } from '../systems/FogSystem';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
+import { memories, memoryOf, seenAt } from '../systems/Memory';
 import { takesMoves } from '../systems/MobileStructures';
 import { activeScans } from '../systems/OrbitalSystem';
 import { UPGRADE_RESEARCH_OFFSET } from '../systems/UpgradeSystem';
@@ -225,6 +226,9 @@ function approach(current: number, target: number, step: number): number {
   return current < target ? Math.min(target, current + step) : Math.max(target, current - step);
 }
 
+/** The longer side of a footprint, in tiles. */
+const widthOf = (type: number): number => Math.max(BUILDING_DEFS[type]?.tileWidth ?? 1, BUILDING_DEFS[type]?.tileHeight ?? 1);
+
 /** Tells units of one kind apart in their movements. */
 const seedOf = (eid: number): number => ((eid * 73) % 97) / 97;
 
@@ -353,7 +357,6 @@ export class EntityRenderer implements Casters {
   private readonly form = new Uint16Array(MAX_ENTITIES);
   private readonly lastAttack = new Float32Array(MAX_ENTITIES);
   private readonly generation = new Int32Array(MAX_ENTITIES).fill(-1);
-  private readonly remembered = new Uint8Array(MAX_ENTITIES);
   private readonly constructing = new Uint8Array(MAX_ENTITIES);
   private corpses: Corpse[] = [];
   private effects!: CombatEffects;
@@ -436,7 +439,6 @@ export class EntityRenderer implements Casters {
     this.lastEnergy[eid] = energy[eid];
     this.lastInject[eid] = injectTimer[eid];
     this.changeForm(eid);
-    this.remembered[eid] = 0;
     this.torn[eid] = this.spilt[eid] = 0;
     this.bledAt[eid] = -99;
     this.height[eid] = 0;
@@ -470,7 +472,7 @@ export class EntityRenderer implements Casters {
     this.fogEnabled = ctx.fogEnabled;
     this.playerFaction = ctx.playerFaction;
     this.wounds.begin();
-    this.drawn.fill(0, 0, world.nextEid);
+    this.drawn.fill(0);
     this.constructing.fill(0, 0, world.nextEid);
     this.manned.fill(0, 0, world.nextEid);
     this.gunner.fill(0, 0, world.nextEid);
@@ -502,16 +504,21 @@ export class EntityRenderer implements Casters {
         if (!dead && onScreen) this.drawResource(ctx, eid);
       } else if (hasComponentsIncludingDead(world, eid, BUILDING)) {
         // A tumor that is still in the air is drawn as what flies
-        if (!inTransit(eid) && this.isVisible(ctx, eid, true)) {
-          if (dead) this.die(ctx, eid, true); else this.drawStructure(ctx, eid, onScreen);
-        }
+        if (inTransit(eid)) continue;
+        if (!this.isVisible(ctx, eid)) {
+          // Whatever it does unseen is not made up for when it comes into sight again
+          this.lastHp[eid] = hpCurrent[eid];
+          this.lastProduction[eid] = this.lastSecond[eid] = 0;
+          this.alt[eid] = takesMoves(eid) || burrowed[eid] === 1 || depotLowered[eid] === 1 ? 1 : 0;
+        } else if (dead) this.die(ctx, eid, true); else this.drawStructure(ctx, eid, onScreen);
       } else if (hasComponentsIncludingDead(world, eid, UNIT_TYPE | RENDERABLE)) {
         if (loadedInto[eid] > 0 && this.drawn[loadedInto[eid]] === 1 && buildingType[loadedInto[eid]] === BuildingType.Bunker && !dead) this.fireFromBunker(ctx, eid, loadedInto[eid]);
         if (loadedInto[eid] > 0 && !unfolding(eid)) { this.previousX[eid] = posX[eid]; this.previousY[eid] = posY[eid]; continue; }
-        if (!this.isVisible(ctx, eid, false)) { this.trackQuietly(eid); if (onScreen && !dead) this.stir(ctx, eid); continue; }
+        if (!this.isVisible(ctx, eid)) { this.trackQuietly(eid); if (onScreen && !dead) this.stir(ctx, eid); continue; }
         if (dead) { if (!this.standsYet(ctx, eid, onScreen)) this.die(ctx, eid, false); } else this.drawUnit(ctx, eid, onScreen);
       }
     }
+    if (ctx.fogEnabled) for (const id of memories) this.drawMemory(world, id, seen);
     this.drawCorpses(ctx);
     this.drawShots(ctx);
     this.effects.forEachThrown('brood', this.drawThrown);
@@ -593,23 +600,10 @@ export class EntityRenderer implements Casters {
 
   private sees(eid: number): boolean { return !this.fogEnabled || faction[eid] === this.playerFaction || isTileVisible(posX[eid], posY[eid]); }
 
-  private isVisible(ctx: FrameContext, eid: number, structure: boolean): boolean {
+  private isVisible(ctx: FrameContext, eid: number): boolean {
     const owner = faction[eid];
-    if (owner === ctx.playerFaction || !ctx.fogEnabled || owner === Faction.None) {
-      if ((structure && burrowed[eid] === 0) || owner === ctx.playerFaction || owner === Faction.None) return true;
-    }
-    // A burrowed tumor is hidden like any burrowed unit
-    if (structure && owner !== ctx.playerFaction && owner !== Faction.None && burrowed[eid] === 1 && revealed[eid] !== 1) return false;
-    const inSight = !ctx.fogEnabled || isTileVisible(posX[eid], posY[eid]);
-    if (structure) {
-      // Scouted structures stay on the map until someone looks again
-      if (inSight) this.remembered[eid] = 1;
-      // but not the ones that got up and left
-      if (!inSight && takesMoves(eid)) this.remembered[eid] = 0;
-      return this.remembered[eid] === 1;
-    }
-    if (!inSight) return false;
-    return !((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] !== 1);
+    // A burrowed tumor is hidden like any burrowed unit. What was scouted and is out of sight again is drawn from memory.
+    return owner === ctx.playerFaction || owner === Faction.None || (ctx.fogEnabled ? inSight(eid) : (cloaked[eid] === 0 && burrowed[eid] === 0) || revealed[eid] === 1);
   }
 
   private drawResource(ctx: FrameContext, eid: number): void {
@@ -640,10 +634,9 @@ export class EntityRenderer implements Casters {
     const growing = upgradingTo[eid] === BuildingType.GreaterSpire;
     const model = structureModel(growing ? BuildingType.GreaterSpire : type);
     if (!model) return;
-    const def = BUILDING_DEFS[type];
     const x = this.x[eid];
     const z = this.z[eid];
-    const y = type === BuildingType.Rock ? this.field.heightAt(x, z) : this.field.heightAt(x, z);
+    const y = this.field.heightAt(x, z);
     const zerg = isZergStructure(type);
     const building = buildState[eid] === BuildState.UnderConstruction;
     const progress = building ? Math.max(0, Math.min(1, buildProgress[eid])) : 1;
@@ -702,7 +695,7 @@ export class EntityRenderer implements Casters {
     this.applyFlash(eid, look);
     if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
     const yaw = type === BuildingType.Rock ? ((eid * 13) % 4) * (Math.PI / 2) : form && !form.air ? this.crawl(eid, s, up, ctx.dt, model.meta.fit ?? 1) : 0;
-    const size = Math.max(def?.tileWidth ?? 1, def?.tileHeight ?? 1);
+    const size = widthOf(type);
     const offset = this.models.add(model, s, x, y + (hatching ? beddedAt(progress, size) : 0), z, yaw, look, hatching ? sizeOf(progress) : 1);
     this.boneOffset[eid] = offset;
     if (type === BuildingType.SpineCrawler) this.reachOut(eid, model, offset);
@@ -710,16 +703,7 @@ export class EntityRenderer implements Casters {
     if (!building) this.smokeOf(eid, model, offset, ctx.dt);
 
     if (building) {
-      const helper = propModel(zerg ? 'buildCocoon' : 'bunkerScaffold');
-      if (helper && type !== BuildingType.Rock && !isAddon(type)) {
-        const h = this.resetState(ctx.time, eid);
-        h.busy = 1;
-        h.build = progress;
-        const room = size / 3;
-        h.alt = zerg ? (beddedAt(progress, size) + model.meta.height * (model.meta.fit ?? 1) * (buildingType[eid] === BuildingType.SpineCrawler ? 0.66 : 1) * sizeOf(progress) * 1.03) / room : 0;
-        // What is left of the shell slips under the finished structure
-        this.models.add(helper, h, x, y, z, 0, this.resetLook(faction[eid]), room * (zerg ? Math.min(1, (1 - progress) * 40 + 0.02) : 1));
-      }
+      this.drawBuildSite(ctx.time, eid, model, zerg, progress, x, y, z);
       if (!zerg && Math.random() < ctx.dt * 7) {
         const a = Math.random() * 4 | 0;
         const u = (Math.random() - 0.5) * size * 0.85;
@@ -730,6 +714,64 @@ export class EntityRenderer implements Casters {
     else if (health < 0.67 && type !== BuildingType.Rock) this.effects.burning(x, y + lift, z, size * 0.5, 1 - health, ctx.dt);
     if (type !== BuildingType.Rock) this.decals.contact(x, z, size * 0.72, 0.75 * (form?.air ? 1 - this.alt[eid] : 1));
     if (isHatchType(type) && !building) { this.drawInjected(ctx, eid, x, z); this.drawBrood(ctx, eid, x, z); }
+  }
+
+  /** What stands around a structure that is going up. */
+  private drawBuildSite(time: number, eid: number, model: Model, zerg: boolean, progress: number, x: number, y: number, z: number): void {
+    const helper = propModel(zerg ? 'buildCocoon' : 'bunkerScaffold');
+    if (!helper || buildingType[eid] === BuildingType.Rock || isAddon(buildingType[eid])) return;
+    const h = this.resetState(time, eid);
+    h.busy = 1;
+    h.build = progress;
+    const size = widthOf(buildingType[eid]);
+    const room = size / 3;
+    h.alt = zerg ? (beddedAt(progress, size) + model.meta.height * (model.meta.fit ?? 1) * (buildingType[eid] === BuildingType.SpineCrawler ? 0.66 : 1) * sizeOf(progress) * 1.03) / room : 0;
+    // What is left of the shell slips under the finished structure
+    this.models.add(helper, h, x, y, z, 0, this.resetLook(faction[eid]), room * (zerg ? Math.min(1, (1 - progress) * 40 + 0.02) : 1));
+  }
+
+  /** A structure as it was when it was last seen: a still picture in the dark, without smoke, fire or work. */
+  private drawMemory(world: World, id: number, seen: { left: number; right: number; top: number; bottom: number }): void {
+    const type = buildingType[id];
+    const model = structureModel(type);
+    if (!model) return;
+    const original = memoryOf[id];
+    if (this.generation[id] !== world.generation[id]) {
+      this.reset(world, id);
+      this.yaw[id] = this.yaw[original];
+      this.torn[id] = this.torn[original];
+      this.spilt[id] = this.spilt[original];
+    }
+    const x = this.x[id];
+    const z = this.z[id];
+    const y = this.field.heightAt(x, z);
+    const form = MOBILE_FORMS[type];
+    const up = form !== undefined && takesMoves(id);
+    const building = buildState[id] === BuildState.UnderConstruction;
+    this.alt[id] = up || (type === BuildingType.CreepTumor && burrowed[id] === 1) || depotLowered[id] === 1 || ((type === BuildingType.Refinery || type === BuildingType.Extractor) && !building && resourceRemaining[id] <= 0) ? 1 : 0;
+    this.remember(id, model, y + this.flightOf(id));
+    if (x < seen.left || x > seen.right || z < seen.top || z > seen.bottom) return;
+    const progress = building ? Math.max(0, Math.min(1, buildProgress[id])) : 1;
+    const zerg = isZergStructure(type);
+    const still = (): AnimState => {
+      const s = this.resetState(seenAt[id], original); // looks like its own self, not like another
+      s.cast = 0;
+      return s;
+    };
+    const s = still();
+    s.alt = isHatchType(type) ? (upgradingTo[id] > 0 ? share(upgradeProgress[id], upgradeTimeTotal[id]) : 0) : this.alt[id];
+    const hatching = building && zerg;
+    s.build = hatching ? formOf(progress) : progress;
+    s.health = hpMax[id] > 0 ? hpCurrent[id] / hpMax[id] : 1;
+    const look = this.resetLook(faction[id]);
+    if (building && !zerg) look.clipY = y + Math.max(0.06, progress * model.meta.height * 1.02);
+    const size = widthOf(type);
+    const yaw = form && !form.air && up ? this.yaw[id] : 0;
+    this.models.add(model, s, x, y + (hatching ? beddedAt(progress, size) : 0), z, yaw, look, hatching ? sizeOf(progress) : 1);
+    const gash = propModel('gash');
+    if (gash && zerg && !building && this.torn[id] > 0) this.wounds.bleed(gash, model, still(), this.resetLook(faction[id]), x, y, z, yaw, this.torn[id], this.spilt[id], seedOf(original), 0);
+    if (building) this.drawBuildSite(seenAt[id], id, model, zerg, progress, x, y, z);
+    this.decals.add(Decal.Contact, x, z, size * 0.72, 0, 0.75 * (form?.air ? 1 - this.alt[id] : 1));
   }
 
   /** Wounds tear open within a second and close slowly as it heals; the pools under them take half a minute to grow. */

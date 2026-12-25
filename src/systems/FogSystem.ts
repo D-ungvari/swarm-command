@@ -28,11 +28,16 @@ let fogInitialized = false;
 let fogTickCounter = 0;
 const FOG_UPDATE_INTERVAL = 10; // update every 10 ticks
 
+/** Counts the resets, for whoever keeps something that goes with the fog. */
+export let fogEpoch = 0;
+
 /** Reset fog state between games */
 export function resetFogSystem(): void {
+  fogEpoch++;
   fogGrid.fill(FOG_UNEXPLORED);
   fogInitialized = false;
-  fogTickCounter = 0;
+  // The first tick already looks around, or the whole map would lie open until then
+  fogTickCounter = FOG_UPDATE_INTERVAL - 1;
   fogDirty = true;
 }
 
@@ -47,7 +52,7 @@ const UNIT_SIGHT: Partial<Record<number, number>> = {
 };
 const STRUCTURE_SIGHT: Partial<Record<number, number>> = {
   [BuildingType.CommandCenter]: 11, [BuildingType.OrbitalCommand]: 11, [BuildingType.PlanetaryFortress]: 11, [BuildingType.MissileTurret]: 11, [BuildingType.Hatchery]: 10, [BuildingType.Lair]: 11, [BuildingType.Hive]: 12,
-  [BuildingType.Bunker]: 10, [BuildingType.CreepTumor]: 10, [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
+  [BuildingType.Bunker]: 10, [BuildingType.SensorTower]: 12, [BuildingType.CreepTumor]: 10, [BuildingType.SpineCrawler]: 11, [BuildingType.SporeCrawler]: 11,
 };
 /** How far a unit or structure sees, in tiles. */
 export function sightOf(structure: boolean, eid: number): number {
@@ -224,15 +229,19 @@ export function isTileVisible(worldX: number, worldY: number): boolean {
   return fogGrid[row * MAP_COLS + col] === FOG_VISIBLE;
 }
 
+/** Whether the player at the screen sees an entity where it stands: no fog over it, and neither cloaked nor dug in without a detector near. */
+export function inSight(eid: number, thoughHidden = false): boolean {
+  return isTileVisible(posX[eid], posY[eid]) && (thoughHidden || revealed[eid] === 1 || (cloaked[eid] === 0 && burrowed[eid] === 0));
+}
+
 /**
- * Whether an order of this side can mean an enemy: whoever it sees, and structures on ground it has been to, which are still drawn there. A hidden one gives nothing
- * away, so the order counts for the ground. The computer goes by the eyes of its own units.
+ * Whether an order of this side can mean an enemy. A hidden one gives nothing away, so the order counts for the ground, and so it does for a structure the
+ * player only remembers. The computer goes by the eyes of its own units.
  */
 export function canAimAt(world: World, side: number, eid: number): boolean {
+  if (side === activePlayerFaction) return inSight(eid);
   if ((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] === 0) return false;
-  const structure = hasComponents(world, eid, BUILDING);
-  if (side !== activePlayerFaction) return structure || sideSees(world, side, eid);
-  return isTileVisible(posX[eid], posY[eid]) || (structure && isTileExplored(posX[eid], posY[eid]));
+  return hasComponents(world, eid, BUILDING) || sideSees(world, side, eid);
 }
 
 /**

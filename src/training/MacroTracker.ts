@@ -1,6 +1,6 @@
 import { type World, hasComponents } from '../ecs/world';
 import {
-  BUILDING, UNIT_TYPE, addonPending, addonType, buildState, buildingType, faction, hpCurrent, larvaCount, mobility,
+  BUILDING, UNIT_TYPE, buildState, buildingType, faction, hpCurrent, larvaCount, mobility,
   prodUnitType, unitType, upgradingTo, workerState, WORKER, commandMode, energy,
 } from '../ecs/components';
 import { AddonType, BuildingType, BuildState, Faction, LARVA_MAX, Mobility, UnitType, isHatchType, ORBITAL_CALL_COST, isCommandCenter, isTownHall } from '../constants';
@@ -114,8 +114,9 @@ export class MacroTracker {
         if (type !== BuildingType.Hatchery && isHatchType(type)) this.structures[BuildingType.Hatchery]++;
         if (upgradingTo[eid] > 0) this.structures[upgradingTo[eid]]++;
         if (isTownHall(type)) this.standing = time;
-        const addon = addonType[eid] || addonPending[eid];
-        if (addon !== AddonType.None) this.addons[addon]++;
+        // Also one that stands alone while two structures change places
+        if (type === BuildingType.TechLab) this.addons[AddonType.TechLab]++;
+        if (type === BuildingType.Reactor) this.addons[AddonType.Reactor]++;
         if (buildState[eid] !== BuildState.Complete) continue;
         if (type === BuildingType.OrbitalCommand) {
           this.structures[BuildingType.CommandCenter]++;

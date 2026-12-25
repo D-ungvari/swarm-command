@@ -93,6 +93,6 @@ export function deathCue(unitType: number, zerg: boolean): string {
 }
 
 const TECH: ReadonlySet<number> = new Set([
-  BuildingType.EngineeringBay, BuildingType.Armory, BuildingType.GhostAcademy, BuildingType.FusionCore, BuildingType.MissileTurret, BuildingType.OrbitalCommand,
+  BuildingType.EngineeringBay, BuildingType.Armory, BuildingType.GhostAcademy, BuildingType.FusionCore, BuildingType.MissileTurret, BuildingType.SensorTower, BuildingType.OrbitalCommand,
 ]);
 export const structureCue = (type: number, zerg: boolean): string => zerg ? 'select-flesh' : TECH.has(type) ? 'select-tech' : 'select-steel';

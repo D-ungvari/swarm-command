@@ -1,7 +1,7 @@
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
-import { board, salvage } from './CargoSystem';
+import { board, inBunker, salvage, standReach } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
 import { calldownMule, callExtraSupplies, canTakeExtraSupplies, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
@@ -47,7 +47,7 @@ import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
 import { explode } from './CombatSystem';
 import { canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
-import { RALLY_UNITS, RALLY_WORKERS, setRally } from './Rally';
+import { RALLY_UNITS, RALLY_WORKERS, rallies, setRally } from './Rally';
 import { returnCargo } from './GatherSystem';
 import { cancelMorph, morphUnits, rallyCocoons, withoutCocoons } from './MorphSystem';
 import { bodyGap } from '../ecs/bodies';
@@ -492,7 +492,7 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | HEALTH | UNIT_TYPE, (eid) => faction[eid] === playerFaction && !hasComponents(world, eid, BUILDING))
           : findFriendlyAt(world, wx, wy, playerFaction);
         for (const eid of selectedBuildings) {
-          if (BUILDING_DEFS[buildingType[eid]]?.produces.length === 0 || adrift(eid)) continue;
+          if (!rallies(buildingType[eid]) || adrift(eid)) continue;
           if (!setRally(world, eid, wx, wy, rallyTarget, cmd.shiftHeld ?? false, cmd.data === RALLY_UNITS ? 'units' : cmd.data === RALLY_WORKERS ? 'workers' : 'smart')) effect = effectRejected('queue-full');
         }
 
@@ -747,11 +747,14 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
 function focusStructures(world: World, actors: readonly number[], target: number): number[] {
   const units: number[] = [];
   for (const eid of actors) {
-    if (!hasComponents(world, eid, BUILDING)) { units.push(eid); continue; }
+    const crew = inBunker(eid);
+    if (!crew && !hasComponents(world, eid, BUILDING)) { units.push(eid); continue; }
     if (target < 1 || !hasComponents(world, eid, ATTACK)) continue;
     const air = isAir[target] === 1;
     if (air ? canTargetAir[eid] === 0 : canTargetGround[eid] === 0) continue;
-    if (bodyGap(eid, target) <= weaponRange(eid, air)) targetEntity[eid] = target;
+    if (bodyGap(eid, target) > weaponRange(eid, air) + standReach(eid)) continue;
+    targetEntity[eid] = target;
+    if (crew) commandMode[eid] = CommandMode.AttackTarget;
   }
   return units;
 }

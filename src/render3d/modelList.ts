@@ -24,7 +24,7 @@ const early = present([
 const later = present([
   // Shown on the command card from the start
   ...structures(B.PlanetaryFortress),
-  ...structures(B.Factory, B.EngineeringBay, B.RoachWarren, B.BanelingNest, B.EvolutionChamber, B.SpineCrawler, B.SporeCrawler, B.MissileTurret),
+  ...structures(B.Factory, B.EngineeringBay, B.RoachWarren, B.BanelingNest, B.EvolutionChamber, B.SpineCrawler, B.SporeCrawler, B.MissileTurret, B.SensorTower),
   ...units(U.Marauder, U.Hellion, U.Roach, U.Baneling, U.Ravager), ...props('cocoon', 'airCocoon'),
   ...structures(B.Starport, B.Lair), ...units(U.SiegeTank, U.WidowMine, U.Cyclone, U.Overseer),
 ]);

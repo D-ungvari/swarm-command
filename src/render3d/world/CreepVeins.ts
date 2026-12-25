@@ -5,6 +5,7 @@ import {
 import { BuildingType, BuildState, Faction, isHatchType, MAP_COLS, MAP_ROWS, TILE_SIZE } from '../../constants';
 import { BUILDING, buildingType, buildState, faction, hpCurrent, posX, posY, POSITION } from '../../ecs/components';
 import { hasComponents, type World } from '../../ecs/world';
+import { memories, structureShown } from '../../systems/Memory';
 
 /** Tiles along a vein that one step of the second channel stands for. */
 export const VEIN_LENGTH = 20;
@@ -106,17 +107,17 @@ export class CreepVeins {
   }
 
   /** Look for hatcheries and tumors now and then, and grow the veins anew when they have changed. */
-  update(world: World, dt: number): void {
+  update(world: World, dt: number, viewer: number): void {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = CHECK;
     let sum = 0;
-    for (let eid = 1; eid < world.nextEid; eid++) if (feeds(world, eid)) sum = (Math.imul(sum, 31) + eid * 65537 + (posX[eid] | 0) * 257 + (posY[eid] | 0)) | 0;
+    forEachSource(world, viewer, (eid) => { sum = (sum + Math.imul((posX[eid] | 0) * 8191 + (posY[eid] | 0), 40503)) | 0; });
     if (sum === this.known) return;
     this.known = sum;
     this.count = 0;
     const sources: Source[] = [];
-    for (let eid = 1; eid < world.nextEid; eid++) if (feeds(world, eid)) sources.push({ x: posX[eid] / TILE_SIZE, z: posY[eid] / TILE_SIZE, tumor: buildingType[eid] === BuildingType.CreepTumor });
+    forEachSource(world, viewer, (eid) => { sources.push({ x: posX[eid] / TILE_SIZE, z: posY[eid] / TILE_SIZE, tumor: buildingType[eid] === BuildingType.CreepTumor }); });
     sources.forEach((source, n) => {
       const near = source.tumor ? sources.filter((other) => other !== source && Math.hypot(other.x - source.x, other.z - source.z) < CROWD) : [];
       if (near.length < 2) this.grow(source.x, source.z, source.tumor); else this.join(source, near, sources, n);
@@ -240,6 +241,12 @@ export class CreepVeins {
     this.geometry.dispose();
     this.material.dispose();
   }
+}
+
+/** All that feed the creep, or those a side under fog of war sees or remembers. */
+function forEachSource(world: World, viewer: number, visit: (eid: number) => void): void {
+  for (let eid = 1; eid < world.nextEid; eid++) if (feeds(world, eid) && (viewer === Faction.None || faction[eid] === viewer || structureShown(world, eid))) visit(eid);
+  if (viewer !== Faction.None) for (const eid of memories) if (feeds(world, eid)) visit(eid);
 }
 
 /** The same sources that spread the creep in systems/CreepSystem.ts. */

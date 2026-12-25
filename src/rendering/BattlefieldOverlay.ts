@@ -7,6 +7,7 @@ import { hasComponents, type World } from '../ecs/world';
 import type { InputState } from '../input/InputManager';
 import type { WorldView } from '../render3d/WorldView';
 import { DAMAGE_EVENT_LIFETIME, damageEvents } from '../systems/CombatSystem';
+import { memories } from '../systems/Memory';
 
 const CASTERS = new Set<number>([
   UnitType.Ghost, UnitType.Medivac, UnitType.Raven, UnitType.Queen, UnitType.Infestor, UnitType.Viper, UnitType.Battlecruiser, UnitType.Banshee,
@@ -43,7 +44,8 @@ export class BattlefieldOverlay {
     const { ctx } = this;
     ctx.clearRect(0, 0, this.width, this.height);
     const { entities, camera } = view;
-    for (let eid = 1; eid < world.nextEid; eid++) {
+    for (let n = 1; n < world.nextEid + memories.length; n++) {
+      const eid = n < world.nextEid ? n : memories[n - world.nextEid];
       if (entities.drawn[eid] !== 1 || hpCurrent[eid] <= 0) continue;
       if (hasComponents(world, eid, RESOURCE) && !hasComponents(world, eid, BUILDING)) continue;
       const owner = faction[eid];

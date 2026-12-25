@@ -65,7 +65,7 @@ export function routeTo(eid: number, x: number, y: number, map: MapData): Array<
 }
 
 /** `width` names the grid as it is now, for a group that is sent off together; -1 when this unit alone sees it so. */
-function walkTo(eid: number, x: number, y: number, map: MapData, width = 0): Array<[number, number]> {
+export function walkTo(eid: number, x: number, y: number, map: MapData, width = 0): Array<[number, number]> {
   // Over a cliff the way begins where it will land
   const from = jumping(eid) ? worldToTile(jumpToX[eid], jumpToY[eid]) : worldToTile(posX[eid], posY[eid]);
   const wanted = worldToTile(x, y);

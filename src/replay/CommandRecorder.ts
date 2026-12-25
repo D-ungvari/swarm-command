@@ -6,7 +6,7 @@ export interface ReplayFrame {
   command: GameCommand;
 }
 
-export interface MatchSetup { map: number; minerals: number; win: string; survival: boolean; plan: string }
+export interface MatchSetup { map: number; minerals: number; win: string; survival: boolean; plan: string; /** Absent in older ones: with fog. */ fog?: boolean }
 
 export interface ReplayData {
   version: number;

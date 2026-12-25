@@ -220,7 +220,7 @@ export function overlapsPlannedSite(world: World, owner: number, type: number, c
 }
 
 /** Whether the way a unit still has to go leads through a box around a point. */
-function leadsThrough(eid: number, x: number, y: number, halfWidth: number, halfHeight: number): boolean {
+export function leadsThrough(eid: number, x: number, y: number, halfWidth: number, halfHeight: number): boolean {
   let fromX = posX[eid];
   let fromY = posY[eid];
   for (let i = movePathIndex[eid]; i < pathLengths[eid]; i++) {

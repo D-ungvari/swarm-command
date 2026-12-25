@@ -46,6 +46,7 @@ describe('keymap', () => {
     expect(map.global(press('Digit1', 'sa'))?.id).toBe('controlgroupappendandsteal1');
     expect(map.global(press('F1', 'c'))?.id).toBe('game:all-idle');
     expect(map.rowLabel('controlgroupassign', [1, 2, 0])).toBe('Ctrl + 1 2 0');
+    expect(map.rowLabel('controlgroupassign', [1, 2, 3, 4, 5, 6, 7, 8, 9, 0])).toBe('Ctrl + 1 to 0');
   });
 
   it('moves global keys, and a taken key leaves its default command', () => {

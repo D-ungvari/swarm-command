@@ -12,6 +12,7 @@ import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { kindOf } from '../input/Subgroups';
 import { getSelectionController, type SelectionController } from '../input/SelectionController';
 import { isTileVisible } from './FogSystem';
+import { isMemory } from './Memory';
 
 // Session state lives in the world-owned SelectionController.
 
@@ -92,10 +93,10 @@ export function selectionSystem(
           const others = ownedSelection(world, playerFaction);
           // Own forces never mix with enemies or neutral objects
           if (!own && others > 0) break;
-          if (own && others === 0) clearSelection(world);
+          if (own && others === 0) clearSelection();
           selected[clicked] = selected[clicked] === 1 ? 0 : 1;
         } else {
-          clearSelection(world);
+          clearSelection();
           selected[clicked] = 1;
         }
         changed = true;
@@ -115,7 +116,7 @@ export function selectionSystem(
       case CommandType.BoxSelect: {
         const boxed = findEntitiesInBox(world, viewport, cmd.sx!, cmd.sy!, cmd.sx2!, cmd.sy2!, playerFaction);
         if (boxed.length === 0) break;
-        if (!cmd.shiftHeld || ownedSelection(world, playerFaction) === 0) clearSelection(world);
+        if (!cmd.shiftHeld || ownedSelection(world, playerFaction) === 0) clearSelection();
         for (const eid of boxed) selected[eid] = 1;
         changed = true;
         announce(world, boxed[0], true, events);
@@ -131,10 +132,8 @@ export function selectionSystem(
   }
 }
 
-function clearSelection(world: World): void {
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    selected[eid] = 0;
-  }
+function clearSelection(): void {
+  selected.fill(0);
 }
 
 function ownedSelection(world: World, playerFaction: Faction): number {
@@ -161,7 +160,7 @@ function announce(world: World, eid: number, own: boolean, events?: SimulationEv
 
 function selectTypeOnScreen(world: World, view: CameraView, like: number, playerFaction: Faction, add: boolean): void {
   const kind = kindOf(world, like);
-  if (!add || ownedSelection(world, playerFaction) === 0) clearSelection(world);
+  if (!add || ownedSelection(world, playerFaction) === 0) clearSelection();
   selected[like] = 1;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, POSITION | SELECTABLE) || faction[eid] !== playerFaction || hpCurrent[eid] <= 0) continue;
@@ -205,7 +204,7 @@ export function findEntityAt(
   world: World, view: CameraView, screenX: number, screenY: number, extraTolerance = 0, playerFaction = Faction.Terran,
 ): number {
   const allowed = (eid: number): boolean => hasComponents(world, eid, POSITION | SELECTABLE | RENDERABLE)
-    && (faction[eid] === playerFaction || faction[eid] === Faction.None || isTileVisible(posX[eid], posY[eid]));
+    && (faction[eid] === playerFaction || faction[eid] === Faction.None || isMemory(eid) || isTileVisible(posX[eid], posY[eid]));
   if (view.pickEntity) return view.pickEntity(screenX, screenY, 5 + extraTolerance, allowed);
   const at = view.toWorld(screenX, screenY);
   // Without a renderer: nearest footprint on the ground, units before structures

@@ -5,17 +5,20 @@ import { castsAhead } from '../systems/CastOrders';
 import { wrongAim } from '../systems/Aim';
 import { RALLY_UNITS, RALLY_WORKERS } from '../systems/Rally';
 import { CASTERS, readyAt, unfit, type Unfit } from '../systems/CasterChoice';
-import { canBoard } from '../systems/CargoSystem';
+import { canBoard, inBunker, isBunker, passengersOf, standReach } from '../systems/CargoSystem';
+import { weaponRange } from '../systems/weapons';
+import { bodyGap } from '../ecs/bodies';
 import { planted } from '../systems/SpecialistSystem';
 import { canRepair, repairable } from '../systems/QueuedOrders';
 import { waitingBuilds, type SiteProblem } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, hpCurrent, isAir, loadedInto, plannedBuilding, posX, posY, resourceType, selected, unitType,
+  BUILDING, buildingType, canTargetAir, canTargetGround, cargoCapacity, cargoCount, commandMode, energy, faction, hpCurrent, isAir, loadedInto, plannedBuilding, posX, posY, resourceType, selected, unitType,
   WORKER,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
 import { buttonFor, commandCard, type CardButton, type CardPage } from './CommandCard';
+import { isMemory } from '../systems/Memory';
 import { findEntityAt } from '../systems/SelectionSystem';
 import { getSelectionController } from './SelectionController';
 import { kindOf, subgroupsOf } from './Subgroups';
@@ -383,6 +386,18 @@ export class InputProcessor {
     }
     const wrong = wrongAim(this.world, TARGET_COMMANDS[target], this.playerFaction, eid, at.x, at.y, other) ?? this.wrongPlace(target, at.x, at.y);
     if (wrong !== null) { this.onRefused?.('invalid-target', wrong); return 'missed'; }
+    if (target === 'attackMove') {
+      // A Bunker passes the order on to its garrison, which stays inside
+      units = units.flatMap((unit) => (isBunker(unit) ? passengersOf(this.world, unit) : [unit]));
+      if (units.length > 0 && units.every(inBunker)) {
+        if (eid <= 0 || faction[eid] === this.playerFaction || faction[eid] === 0) { this.onRefused?.('invalid-target', 'Must target enemy units'); return 'missed'; }
+        const air = isAir[eid] === 1;
+        if (!units.some((unit) => (air ? canTargetAir : canTargetGround)[unit] === 1 && bodyGap(unit, eid) <= weaponRange(unit, air) + standReach(unit))) {
+          this.onRefused?.('invalid-target', 'Target is out of range');
+          return 'missed';
+        }
+      }
+    }
     if (target === 'repair') {
       units = units.filter(canRepair);
       return this.pushSimulation({ type: CommandType.Repair, wx: at.x, wy: at.y, units, ...(repairable(this.world, eid, this.playerFaction) ? { targetEid: eid } : {}), ...queued });
@@ -527,6 +542,13 @@ export class InputProcessor {
         // Clicked on an own unit they follow it, and a rally point sits on it. Among themselves the click means the ground.
         let units = this.snapshotSelection();
         const worldPos = this.orderPoint(evt.x, evt.y, true, units);
+        // What the player only remembers may be gone: the army goes and looks, and fights on the way
+        if (isMemory(worldPos.eid) && faction[worldPos.eid] !== this.playerFaction && units.some((eid) => !hasComponents(this.world, eid, BUILDING))) {
+          this.pushSimulation({ type: CommandType.AttackMove, wx: worldPos.x, wy: worldPos.y, units, shiftHeld: state.shiftHeld });
+          if (this.mode.current.kind === 'build-menu') this.mode.reset();
+          this.lastCompletedClickTarget = null;
+          return;
+        }
         const passengers = cargoCapacity[worldPos.eid] > 0 && faction[worldPos.eid] === this.playerFaction
           ? units.filter((eid) => canBoard(this.world, worldPos.eid, eid)) : [];
         if (passengers.length > 0) {

@@ -105,7 +105,7 @@ export class WorldView {
     this.uniforms.uTime.value = ctx.time;
     this.fog.setEnabled(ctx.fogEnabled);
     this.fog.update(frameMs / 1000);
-    this.terrain.updateCreep(ctx.world, ctx.dt);
+    this.terrain.updateCreep(ctx.world, ctx.dt, ctx.fogEnabled ? ctx.playerFaction : Faction.None);
     const seen = this.camera.visibleTiles();
     this.decals.begin(ctx.time);
     this.lines.begin(ctx.time);

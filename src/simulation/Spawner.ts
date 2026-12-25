@@ -18,7 +18,7 @@ import type { PlayerResources } from '../types';
 import { addEntity, hasComponents, type World } from '../ecs/world';
 import {
   type AddonType, ArmorClass, BuildState, BuildingType, CommandMode, Faction, GAS_COLOR, GAS_PER_GEYSER, LARVA_ON_NEW_HATCHERY,
-  MAP_COLS, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_RICH, ResourceType,
+  MAP_COLS, MINERAL_COLOR, MINERAL_PER_PATCH, MINERAL_PER_PATCH_LARGE, ResourceType,
   STARTING_LARVA, STARTING_WORKERS, TILE_SIZE, TileType, UnitType, WorkerState, isHatchType, isOverlord,
 } from '../constants';
 import {
@@ -144,8 +144,8 @@ export class Spawner {
       if (t.type === TileType.Minerals) {
         posX[eid] = t.col * TILE_SIZE;
         resourceType[eid] = ResourceType.Mineral;
-        // SC2: 4 rich (1800) + 4 normal (1500) per base, repeating
-        const amount = (mineralIdx % 8) < 4 ? MINERAL_PER_PATCH_RICH : MINERAL_PER_PATCH;
+        // Four large and four small fields to a base
+        const amount = (mineralIdx % 8) < 4 ? MINERAL_PER_PATCH_LARGE : MINERAL_PER_PATCH;
         mineralIdx++;
         resourceRemaining[eid] = amount;
         hpCurrent[eid] = amount;

@@ -82,6 +82,8 @@ export class Keymap {
     if (labels.length === 0) return 'No key';
     const prefix = /^(?:(?:Ctrl|Shift|Alt)\+)*(?:Num )?/.exec(labels[0])![0];
     const rest = labels.map((label) => (label.startsWith(prefix) ? label.slice(prefix.length) : ''));
+    // Ten numbers in a row, as on every keyboard: a list of them would not fit on one line
+    if (rest.join('') === '1234567890') return `${prefix.replaceAll('+', ' + ')}1 to 0`;
     return prefix && rest.every((label) => label && !/.[+]/.test(label)) ? `${prefix.replaceAll('+', ' + ')}${rest.join(' ')}` : labels.join(' ');
   }
 

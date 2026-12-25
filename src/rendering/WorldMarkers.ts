@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { DEFENDER_ZONE } from '../constants';
 import { zoneState, zoneX, zoneY } from '../ecs/components';
-import { SCAN_RADIUS } from '../constants';
+import { RADAR_RANGE, SCAN_RADIUS } from '../constants';
 import { activeScans, type Scan } from '../systems/OrbitalSystem';
 import { BuildingType, BuildState, CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -9,15 +9,18 @@ import { ADDON_OFFSET, takesAddon } from '../data/mobileStructures';
 import { WEAPON_RADII } from '../data/bodies';
 import { siteCentre } from '../map/Footprint';
 import { forEachPlannedSite } from '../systems/Construction';
+import { memories } from '../systems/Memory';
+import { blips, heard, radars } from '../systems/Radar';
 import { takesMoves } from '../systems/MobileStructures';
 import { forEachRallyLeg } from '../systems/Rally';
 import {
   atkRange, blowStart, blowTarget, buildingType, buildState, commandMode, detectionRange, faction,
   fungalEnd, hpCurrent, isAir, isDetector, lockOnEndTime, lockOnTarget, movePathIndex,
-  MOVEMENT, pathLengths, paths, POSITION, selected,
+  MOVEMENT, pathLengths, paths, POSITION, posX, posY, selected,
   slowEndTime, targetEntity, unitType,
 } from '../ecs/components';
 import { damagePoint } from '../systems/weapons';
+import { rallies } from '../systems/Rally';
 import { hasComponents, type World } from '../ecs/world';
 import { propModel } from '../render3d/entityModels';
 import { Decal } from '../render3d/fx/GroundDecals';
@@ -61,6 +64,7 @@ const MOVE = 0x4dff6a;
 const WORKER_RALLY = 0x6fd8ff;
 const PLAN = 0x3dff5a;
 const SCAN_COLOR = 0x6fd8ff;
+const RADAR_COLOR = 0x5fe0c8;
 const ATTACK = 0xff4a3a;
 
 const relation = (eid: number, player: Faction): number => faction[eid] === player ? OWN : faction[eid] === Faction.None ? NEUTRAL : ENEMY;
@@ -76,7 +80,8 @@ export class WorldMarkers {
   private planZ = 0;
 
   render(world: World, input: MarkerInput): void {
-    for (let eid = 1; eid < world.nextEid; eid++) {
+    for (let n = 1; n < world.nextEid + memories.length; n++) {
+      const eid = n < world.nextEid ? n : memories[n - world.nextEid];
       if (!hasComponents(world, eid, POSITION) || hpCurrent[eid] <= 0) continue;
       const isSelected = selected[eid] === 1;
       if (this.view.entities.drawn[eid] === 1) {
@@ -87,6 +92,7 @@ export class WorldMarkers {
       if (buildingType[eid] === 0) this.effects(eid, input);
       if (zoneState[eid] !== 0) this.zone(eid, input);
     }
+    this.radar(input);
     this.planWorker = 0;
     forEachPlannedSite(world, input.playerFaction, (worker, type, col, row) => this.plan(worker, type, col, row, input));
     for (const scan of activeScans(world)) this.scan(scan, input.time);
@@ -115,8 +121,7 @@ export class WorldMarkers {
     const x = entities.x[eid];
     const z = entities.z[eid];
     if (buildingType[eid] > 0) {
-      const produces = (BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0) > 0;
-      if (produces && buildState[eid] === BuildState.Complete) {
+      if (rallies(buildingType[eid]) && buildState[eid] === BuildState.Complete) {
         this.rally(world, eid, false, MOVE, input);
         this.rally(world, eid, true, WORKER_RALLY, input);
       }
@@ -190,6 +195,24 @@ export class WorldMarkers {
     for (let i = 0; i < 6; i++) {
       const a = time * 1.8 - i * 0.07;
       lines.line(x, z, x + Math.cos(a) * radius, z + Math.sin(a) * radius, SCAN_COLOR, (0.6 - i * 0.09) * fade, 0.08, 0);
+    }
+  }
+
+  /** The circle of every Sensor Tower, for both players, and a beating mark where one of the player's hears something. */
+  private radar(input: MarkerInput): void {
+    const { lines } = this.view;
+    for (let i = 0; i < heard.radars; i++) {
+      const own = faction[radars[i]] === input.playerFaction;
+      lines.circle(posX[radars[i]] / TILE_SIZE, posY[radars[i]] / TILE_SIZE, RADAR_RANGE, own ? RADAR_COLOR : ENEMY, own ? 0.4 : 0.6, 0.09, 1.1);
+    }
+    const beat = (input.time * 0.8) % 1;
+    for (let i = 0; i < heard.blips; i++) {
+      const x = posX[blips[i]] / TILE_SIZE;
+      const z = posY[blips[i]] / TILE_SIZE;
+      // Level, so that a cliff does not bend it
+      const y = this.view.terrain.field.heightAt(x, z) + 0.3;
+      lines.circle(x, z, 0.16, ENEMY, 0.95, 0.3, 0, y);
+      lines.circle(x, z, 0.3 + beat * 0.7, ENEMY, 0.9 * (1 - beat), 0.09, 0, y);
     }
   }
 
@@ -319,5 +342,6 @@ export class WorldMarkers {
     this.view.entities.drawPlacement(p.type, x, z, p.valid, p.faction);
     const reach = def.range ? def.range + (WEAPON_RADII[p.type as BuildingType] ?? def.tileWidth / 2) : 0;
     if (reach > 0) this.view.lines.circle(x, z, reach, color, 0.5, 0.06, 0.7);
+    if (p.type === BuildingType.SensorTower) this.view.lines.circle(x, z, RADAR_RANGE, color, 0.5, 0.09, 1.1);
   }
 }

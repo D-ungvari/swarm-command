@@ -1,7 +1,7 @@
 import { BuildingType, BuildState, CommandMode, Faction, isTownHall, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import { UNIT_DEFS } from '../data/units';
 import {
-  atkDamage, BUILDING, buildingType, buildState, burrowed, cloaked, commandMode, depotLowered, faction, hpCurrent, isAir, loadedInto, POSITION, posX, posY, UNIT_TYPE, unitType, WORKER,
+  atkDamage, BUILDING, buildingType, buildState, burrowed, cloaked, commandMode, depotLowered, faction, hpCurrent, isAir, loadedInto, movePathIndex, moveSpeed, POSITION, posX, posY, UNIT_TYPE, unitType, WORKER,
   workerCarrying, workerState,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
@@ -11,7 +11,9 @@ import type { TerrainTheme } from '../map/layouts';
 import { enemyStart, playerStart, worldToTile, type MapData } from '../map/MapData';
 import type { TilePos } from '../map/layouts';
 import { giveOrder } from '../simulation/AiOrders';
-import { canPlace } from './Construction';
+import { unitOrders } from '../simulation/Orders';
+import { waitsAtGate } from '../map/Gates';
+import { canPlace, leadsThrough } from './Construction';
 
 /**
  * The computer's Terran wall: at the top of its main ramp, of its first Barracks and its first Supply Depots. The Depots are the gate: down for
@@ -39,6 +41,8 @@ const WALLS: Partial<Record<TerrainTheme, readonly [readonly WallPart[], readonl
 const BUILD_UNTIL = 330;
 /** Tiles from a gate within which Zerg close it; a Supply Depot sees 10. */
 const ALARM = 9;
+/** Seconds that one of its own needs to pass, with a moment to shut it again. */
+const PASSING = 1.2;
 /** Seconds without Zerg before it opens again. */
 const CALM = 2;
 /** Own troops this many times as strong as what stands before the gate go out and fight. */
@@ -88,27 +92,50 @@ export function wallSite(world: World, map: MapData, owner: Faction, type: numbe
   return gates.length > 0 && strengthNear(world, map, wall, owner).foes > 0 ? null : { col: next.col, row: next.row };
 }
 
+/** Whether somebody of the owner's wants through the gate: waits at it, stands on it or is about to walk over it. */
+function wanted(world: World, gates: readonly number[], owner: Faction): boolean {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (faction[eid] !== owner || hpCurrent[eid] <= 0 || isAir[eid] === 1 || loadedInto[eid] > 0 || !hasComponents(world, eid, UNIT_TYPE | POSITION) || hasComponents(world, eid, BUILDING)) continue;
+    for (const gate of gates) {
+      const away = Math.max(Math.abs(posX[eid] - posX[gate]), Math.abs(posY[eid] - posY[gate]));
+      if (away > 4 * TILE_SIZE) continue;
+      if (away < TILE_SIZE || (waitsAtGate(eid) && unitOrders(world).active(eid)) || (movePathIndex[eid] >= 0 && leadsThrough(eid, posX[gate], posY[gate], TILE_SIZE, TILE_SIZE))) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether an enemy could be through the gate before one of the owner's has passed and it is shut again. */
+function slipsIn(eid: number, away: number): boolean {
+  return away < moveSpeed[eid] * PASSING + 1.5 * TILE_SIZE;
+}
+
 /** Supply of the fighting ground troops near the gates: of the enemy before the wall, and of the owner behind and before it. */
-function strengthNear(world: World, map: MapData, wall: readonly WallPart[], owner: Faction): { foes: number; within: number; without: number } {
-  const found = { foes: 0, within: 0, without: 0 };
+function strengthNear(world: World, map: MapData, wall: readonly WallPart[], owner: Faction): { foes: number; close: boolean; within: number; without: number } {
+  const found = { foes: 0, close: false, within: 0, without: 0 };
   const gates = wall.filter((part) => part.type === BuildingType.SupplyDepot).map((part) => siteCentre(part.type, part.col, part.row));
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hpCurrent[eid] <= 0 || atkDamage[eid] <= 0 || isAir[eid] === 1 || loadedInto[eid] > 0 || !hasComponents(world, eid, UNIT_TYPE | POSITION) || hasComponents(world, eid, BUILDING)) continue;
     if (unitType[eid] === UnitType.SCV || unitType[eid] === UnitType.Drone) continue;
     const mine = faction[eid] === owner;
     if (!mine && (faction[eid] === Faction.None || cloaked[eid] === 1 || burrowed[eid] === 1)) continue;
-    if (!gates.some((at) => Math.hypot(posX[eid] - at.x, posY[eid] - at.y) <= ALARM * TILE_SIZE)) continue;
+    let away = Infinity;
+    for (const at of gates) away = Math.min(away, Math.hypot(posX[eid] - at.x, posY[eid] - at.y));
+    if (away > ALARM * TILE_SIZE) continue;
     const { col, row } = worldToTile(posX[eid], posY[eid]);
     const inside = map.elevation[row * map.cols + col] === 1;
     const supply = Math.max(0.5, UNIT_DEFS[unitType[eid]]?.supply ?? 1);
     if (mine) found[inside ? 'within' : 'without'] += supply;
     // Whoever is in the main already is no reason to shut the gate behind them
-    else if (!inside) found.foes += supply;
+    else if (!inside) { found.foes += supply; found.close ||= slipsIn(eid, away); }
   }
   return found;
 }
 
-/** Raise the gate when Zerg come, unless the owner's troops still stand before it or are strong enough to go out, and lower it once they are gone. */
+/**
+ * Raise the gate when Zerg come, unless the owner's troops still stand before it or are strong enough to go out, and lower it once they are
+ * gone, or for a moment for somebody who wants through while no Zerg is near enough to slip in.
+ */
 export function keepWall(world: World, map: MapData, owner: Faction, gameTime: number, minerals: number): void {
   if (owner !== Faction.Terran || gameTime - (lastLook.get(world) ?? -1) < LOOK_EVERY) return;
   lastLook.set(world, gameTime);
@@ -117,8 +144,8 @@ export function keepWall(world: World, map: MapData, owner: Faction, gameTime: n
   if (!ahead.has(world) && minerals >= SEND_AT) sendAhead(world, wall, owner, gameTime);
   const gates = gatesOf(world, wall, owner);
   if (gates.length === 0) return;
-  const { foes, within, without } = strengthNear(world, map, wall, owner);
-  if (without > 0) lastAlarm.delete(world);
+  const { foes, close, within, without } = strengthNear(world, map, wall, owner);
+  if (without > 0 || (!close && wanted(world, gates, owner))) lastAlarm.delete(world);
   else if (foes > 0 && within < foes * SURE) lastAlarm.set(world, gameTime);
   const shut = gameTime - (lastAlarm.get(world) ?? -Infinity) < CALM;
   const turn = gates.filter((eid) => (depotLowered[eid] === 1) === shut);

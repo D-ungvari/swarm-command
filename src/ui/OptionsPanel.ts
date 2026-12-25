@@ -1,5 +1,6 @@
 import { soundManager } from '../audio/SoundManager';
 import { setSubtitles, subtitlesOn } from '../rendering/Subtitles';
+import { type CameraOptions, cameraOptions, setCameraOptions } from '../input/cameraOptions';
 import { chordLabel } from '../input/KeyChord';
 import { getKeymap, isGlobalId, saveProfile, savedProfile, setHotkeyLayout, type HotkeyLayout } from '../input/Keymap';
 import { COMMAND_IDS } from '../input/sc2Ids';
@@ -45,6 +46,12 @@ export function createOptions(inMatch: boolean): HTMLElement {
   slider('Interface sounds', engine.level('interface'), (value) => engine.setLevel('interface', value));
   select<'on' | 'off'>('Subtitles', 'The words of units and the announcer', subtitlesOn() ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (value) => setSubtitles(value === 'on'));
   select<UiSize>('Interface size', '', getUiSize(), [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], setUiSize);
+  const camera = cameraOptions();
+  slider('Camera speed, arrow keys', camera.keys / 100, (value) => setCameraOptions({ keys: value * 100 }));
+  slider('Camera speed, middle button', camera.drag / 100, (value) => setCameraOptions({ drag: value * 100 }));
+  select<'on' | 'off'>('Scroll at the screen edge', '', camera.edgeScroll ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], (value) => setCameraOptions({ edgeScroll: value === 'on' }));
+  slider('Camera speed, screen edge', camera.edge / 100, (value) => setCameraOptions({ edge: value * 100 }));
+  select<CameraOptions['zoomStep']>('Zoom step of the wheel', '', camera.zoomStep, [['fine', 'Small'], ['normal', 'Normal'], ['coarse', 'Large']], (zoomStep) => setCameraOptions({ zoomStep }));
   select<QualitySetting>('Graphics', next || 'Automatic steps down on slow machines', getQualitySetting(),
     [['auto', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], setQualitySetting);
   const saved = savedProfile();
@@ -78,8 +85,6 @@ export function createOptions(inMatch: boolean): HTMLElement {
     });
   });
   row('StarCraft II hotkeys', 'Your .SC2Hotkeys file, from Documents / StarCraft II / Accounts / your number / Hotkeys', pick);
-  root.append(file, report);
-
   if (document.fullscreenEnabled) {
     const full = document.createElement('button');
     full.className = 'btn small';
@@ -87,6 +92,7 @@ export function createOptions(inMatch: boolean): HTMLElement {
     full.addEventListener('click', () => { toggleFullscreen().catch(() => { /* the browser said no */ }); full.blur(); });
     row('Full screen', 'Gives the game keys the browser keeps, such as Ctrl+W, in Chrome and Edge', full);
   }
+  root.append(file, report);
   return root;
 }
 

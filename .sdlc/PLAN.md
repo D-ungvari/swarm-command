@@ -63,7 +63,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [x] Shift-queued structures show on the ground: green see-through models in a frame, joined in building order; sites may not overlap, and the SCV waits at a site until it can be paid for
 - [x] Structures: walk-and-build, Shift-queued jobs, resume with another SCV, add-ons, production queues
 - [x] AI on an equal start: real builders, timed expansions, gas, Lair and Hive, tanks and Medivacs
-- [x] Build order coach and macro report at the end of the match
+- [x] Build order coach (three openings per race) and macro report at the end of the match
 - [x] New start screen with graphics and coach settings
 - [ ] Performance pass on real graphics hardware
 - [x] Orbital Command: MULE, Scanner Sweep, Extra Supplies

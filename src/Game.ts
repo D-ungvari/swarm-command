@@ -47,6 +47,7 @@ import { issuePathCommand } from './systems/CommandSystem';
 import { CommandType, GameCommandQueue, type GameCommand } from './input/CommandQueue';
 import { InputProcessor } from './input/InputProcessor';
 import { CameraController, type CameraSettings } from './input/CameraController';
+import { cameraSettings, onCameraOptions } from './input/cameraOptions';
 import { getSelectionController, type SelectionController } from './input/SelectionController';
 import { InteractionModeController, type CommandTarget, } from './input/InteractionMode';
 import type { KeyInputEvent } from './input/InputEvents';
@@ -55,7 +56,9 @@ import { damageEvents, DAMAGE_EVENT_LIFETIME, MAX_DAMAGE_EVENTS } from './system
 import { ObserverPanel, OBSERVER_SPEEDS, type ObserverSetup, type Sight } from './ui/ObserverPanel';
 import { TROUBLE_TEXT, Watchdog } from './observer/Watchdog';
 import { addAI, aiSystem, hasConceded, initAI, getAIState } from './systems/AISystem';
-import { isTileVisible, resetFogSystem } from './systems/FogSystem';
+import { fogSystem, isTileVisible, resetFogSystem } from './systems/FogSystem';
+import { creepSeen, memorySystem } from './systems/Memory';
+import { radarSystem } from './systems/Radar';
 import { deathEvents, DEATH_EVENT_LIFETIME, MAX_DEATH_EVENTS } from './systems/DeathSystem';
 import type { PlayerResources } from './types';
 import { soundManager } from './audio/SoundManager';
@@ -151,6 +154,7 @@ export class Game {
   private gestures!: CameraGestures;
   private animationFrame = 0;
   private cameraController?: CameraController;
+  private forgetCameraOptions?: () => void;
   world: World;
   map: MapData;
   private simulation?: Simulation;
@@ -216,6 +220,7 @@ export class Game {
       this.setWinCondition(data.setup.win);
       this.setSurvivalMode(data.setup.survival);
       this.setEnemyPlan(data.setup.plan);
+      this.replayFog = this.fogEnabled = data.setup.fog ?? true;
     }
     this.replayMode = true;
     this.replayFrames = data.frames;
@@ -246,7 +251,8 @@ export class Game {
   private drillClock = 0;
   private drillFrame = 0;
   private coachPanel?: CoachPanel;
-  private coachEnabled = true;
+  /** The build that the coach goes through, by id; empty for none, null for the first of the race. */
+  private coachBuild: string | null = null;
   private alertRenderer!: AlertRenderer;
   private debugOverlay!: DebugOverlay;
   private difficulty: Difficulty = Difficulty.Normal;
@@ -264,6 +270,8 @@ export class Game {
   // Custom settings
   private startingMinerals = STARTING_MINERALS;
   private fogEnabled = true;
+  /** Whether the recorded match was played with fog. */
+  private replayFog = true;
   private resizeHandler: (() => void) | null = null;
   private visibilityHandler: (() => void) | null = null;
   private survivalMode = false;
@@ -353,7 +361,7 @@ export class Game {
   /** The build the computer plays, as opening/style; what is left empty is drawn at random. */
   setEnemyPlan(plan: string): void { this.enemyPlan = plan; }
 
-  setCoachEnabled(enabled: boolean): void { this.coachEnabled = enabled; }
+  setCoachBuild(id: string): void { this.coachBuild = id; }
 
   setFogEnabled(v: boolean): void {
     this.fogEnabled = v;
@@ -415,6 +423,8 @@ export class Game {
     const startPos = tileToWorld(hall.col, hall.row);
     this.viewport.snapTo(startPos.x, startPos.y);
     this.cameraController = new CameraController(this.viewport, canvas);
+    this.setCameraSettings(cameraSettings());
+    this.forgetCameraOptions = onCameraOptions((settings) => this.setCameraSettings(settings));
 
     // Re-initialize resources based on player faction
     if (this.playerFaction === Faction.Zerg) {
@@ -519,7 +529,7 @@ export class Game {
     this.hotkeyHelp = new HotkeyHelp(container, this.playerFaction, this.keymap);
 
     this.gameOverRenderer = new GameOverRenderer(container);
-    const order = this.coachEnabled && !this.scenarioManager && !this.observer ? BUILD_ORDERS.find((build) => build.faction === this.playerFaction) ?? null : null;
+    const order = this.scenarioManager || this.observer ? null : BUILD_ORDERS.find((build) => build.faction === this.playerFaction && build.id === (this.coachBuild ?? build.id)) ?? null;
     this.macro = new MacroTracker(this.playerFaction, order);
     if (order) this.coachPanel = new CoachPanel(container, this.macro);
     this.scenarioResult = new ScenarioResultRenderer(container);
@@ -608,7 +618,7 @@ export class Game {
     seedRng(this.gameSeed);
     if (!this.replayMode && !this.observer) {
       this.recorder.startRecording(this.gameSeed, this.difficulty, this.playerFaction, {
-        map: this.mapType, minerals: this.startingMinerals, win: this.winCondition, survival: this.survivalMode, plan: this.enemyPlan,
+        map: this.mapType, minerals: this.startingMinerals, win: this.winCondition, survival: this.survivalMode, plan: this.enemyPlan, fog: this.fogEnabled,
       });
     }
 
@@ -619,6 +629,7 @@ export class Game {
       initAI(this.difficulty, this.playerFaction === Faction.Zerg ? Faction.Terran : Faction.Zerg, this.map, 'enemy', this.enemyPlan);
     }
     resetFogSystem();
+    if (this.fogEnabled) { fogSystem(this.world, this.map, this.playerFaction); memorySystem(this.world, this.map, this.playerFaction, 0); }
 
     this.resizeHandler = () => {
       applyUiScale();
@@ -630,7 +641,7 @@ export class Game {
 
     this.lastTime = performance.now();
     this.startSound();
-    this.view.terrain.settleCreep();
+    this.view.terrain.settleCreep(this.fogEnabled ? this.playerFaction : Faction.None);
     const frame = (): void => {
       this.animationFrame = requestAnimationFrame(frame);
       this.loop();
@@ -811,7 +822,13 @@ export class Game {
       case 'game:all-idle': this.selectIdleWorkers(true); break;
       case 'armyselect': this.selectAllCombatUnits(); break;
       case 'game:workers': this.selectAllWorkers(); break;
-      case 'game:fog': this.fogEnabled = !this.fogEnabled; this.minimapRenderer.fogEnabled = this.fogEnabled; break;
+      case 'game:fog':
+        // In a match against the computer nobody gets to look behind the fog
+        if (!this.scenarioManager && !this.replayMode && !this.observer) break;
+        this.fogEnabled = !this.fogEnabled;
+        if (!this.replayMode) resetFogSystem();
+        this.minimapRenderer.fogEnabled = this.fogEnabled;
+        break;
       case 'game:faster': this.changeGameSpeed(1); break;
       case 'game:slower': this.changeGameSpeed(-1); break;
     }
@@ -1076,7 +1093,8 @@ export class Game {
       commands: this.simulationQueue.flushForSimulationWithRecord(this.replayMode ? null : this.recorder, this.tickCount, this.gameTime),
       viewport: this.viewport,
       playerFaction: this.observer ? Faction.Terran : this.playerFaction,
-      fogEnabled: this.fogEnabled,
+      // A replay may be watched without the fog, but its rules still go by what the player saw
+      fogEnabled: this.replayMode ? this.replayFog : this.fogEnabled,
       fogViewer: this.sight ?? undefined,
       spawnProducedUnit: (type, fac, x, y) => {
         const eid = this.spawner.spawnUnitAt(type, fac, x, y);
@@ -1193,6 +1211,7 @@ export class Game {
     const hovered = overWorld && !mouse.isDragging && this.getInteractionModeController().current.kind !== 'build-placement' ? this.viewport.pickEntity?.(screen.x, screen.y, 4) ?? 0 : 0;
     this.hoveredEid = hovered;
     const boxed = mouse.leftDown && mouse.isDragging && !mouse.fromTouch ? this.boxedUnits() : NO_UNITS;
+    radarSystem(this.world, this.fogEnabled ? this.playerFaction : null);
     this.view.render(
       { world: this.world, playerFaction: this.playerFaction, time, alpha: this.interpolation, dt, fogEnabled: this.fogEnabled },
       frameTime,
@@ -1417,7 +1436,7 @@ export class Game {
     // AI attack warning — jump camera to base on attack
     const aiState = getAIState();
     if (aiState.isAttacking && !this.lastAIAttacking && !this.observer && this.difficulty === Difficulty.Easy) {
-      this.alertRenderer.show('Enemy attack on the way', 4, this.gameTime);
+      this.alertRenderer.show('Early warning on Easy: an enemy attack is on the way', 4, this.gameTime);
       soundManager.alarm();
     }
     this.lastAIAttacking = aiState.isAttacking;
@@ -1493,9 +1512,12 @@ export class Game {
     return (isGas && snapToGeyser(this.map, tile.col, tile.row, GEYSER_SNAP_TILES)) || tile;
   }
 
+  /** The map with the creep as far as the player has seen it. Whoever is sent to build on the rest finds out there. */
+  private get knownGround(): MapData { return this.fogEnabled ? { ...this.map, creepMap: creepSeen } : this.map; }
+
   /** Sites lined up with Shift may not lie on top of each other. */
   private problemAt(type: number, tile: { col: number; row: number }, queued: boolean): SiteProblem | null {
-    return siteProblem(this.map, this.playerFaction, type, tile.col, tile.row)
+    return siteProblem(this.knownGround, this.playerFaction, type, tile.col, tile.row)
       ?? (queued && overlapsPlannedSite(this.world, this.playerFaction, type, tile.col, tile.row) ? 'invalid-location' : null);
   }
 
@@ -1512,7 +1534,7 @@ export class Game {
     const left = tile.col - (def.tileWidth >> 1);
     const top = tile.row - (def.tileHeight >> 1);
     // Where only a part of the ground will not do, the preview shows which
-    const blocked = (c: number, r: number): boolean => !valid && !isGasBuilding(type) && tileProblem(this.map, this.playerFaction, type, left + c, top + r) !== null;
+    const blocked = (c: number, r: number): boolean => !valid && !isGasBuilding(type) && tileProblem(this.knownGround, this.playerFaction, type, left + c, top + r) !== null;
     return { type, x, y, valid, blocked, addon: addonProblem(this.map, tile.col, tile.row) === null || waitingAddon(this.world, this.playerFaction, tile.col, tile.row) > 0, faction: this.playerFaction };
   }
 
@@ -1610,6 +1632,7 @@ export class Game {
 
   setCameraSettings(settings: Partial<CameraSettings>): void {
     this.cameraController?.setSettings(settings);
+    if (this.cameraController) this.gestures.dragSpeed = this.cameraController.settings.dragSpeed;
     const scale = this.cameraController?.settings.hudScale ?? 1;
     const panels = this.containerEl?.querySelectorAll<HTMLElement>(
       '#resource-hud, #console, #hotkey-help, #mode-indicator, #alert-panel, #game-over',
@@ -1628,7 +1651,7 @@ export class Game {
   /** Ground that will not do for an ability, in StarCraft II's words. */
   private wrongPlace(target: CommandTarget, wx: number, wy: number): string | null {
     const { col, row } = worldToTile(wx, wy);
-    const { cols, rows, walkable, creepMap } = this.map;
+    const { cols, rows, walkable, creepMap } = this.knownGround;
     if (col < 0 || row < 0 || col >= cols || row >= rows) return 'Must target visible location';
     const at = row * cols + col;
     if (target === 'tumor') return creepMap[at] === 0 ? 'Must place on Creep' : this.problemAt(BuildingType.CreepTumor, { col, row }, false) === null ? null : 'Unsuitable placement location';
@@ -1679,6 +1702,7 @@ export class Game {
 
   destroy(): void {
     this.pendingCommands.clear();
+    this.forgetCameraOptions?.();
     this.cameraController?.destroy();
     this.cameraController = undefined;
     this.simulation?.dispose();

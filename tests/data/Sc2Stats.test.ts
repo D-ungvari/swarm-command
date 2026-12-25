@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ArmorClass, BuildingType, Faction, SNIPE_CHANNEL_TIME, SNIPE_ENERGY_COST, UnitType, UpgradeType } from '../../src/constants';
+import { ArmorClass, BuildingType, Faction, GAS_PER_GEYSER, MINERAL_PER_PATCH, MINERAL_PER_PATCH_LARGE, SNIPE_CHANNEL_TIME, SNIPE_ENERGY_COST, UnitType, UpgradeType } from '../../src/constants';
 import { BUILDING_DEFS } from '../../src/data/buildings';
 import { CRAWLER_RADIUS, WEAPON_RADII } from '../../src/data/bodies';
 import { damagePointOf } from '../../src/data/damagePoints';
@@ -70,6 +70,10 @@ const bank = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, suppl
 beforeEach(() => { world = createWorld(); configureUnitOrders(world, DEVELOPMENT_MAX_UNIT_ORDERS); });
 afterEach(() => { for (let eid = 1; eid < world.nextEid; eid++) resetComponents(eid); });
 
+describe('resources', () => {
+  it('hold what fields and geysers of a multiplayer map hold', () => expect([MINERAL_PER_PATCH_LARGE, MINERAL_PER_PATCH, GAS_PER_GEYSER]).toEqual([1600, 1100, 2500]));
+});
+
 describe('StarCraft II stats', () => {
   it.each(TABLE)('%s', (name, minerals, gas, supply, time, hp, armor, speed, damage, bonus, cooldown, range) => {
     const def = Object.values(UNIT_DEFS).find((unit) => unit!.name === name)!;
@@ -114,7 +118,7 @@ const FOOTPRINTS: [type: BuildingType, tiles: number, footprint: string, radius?
   [BuildingType.InfestationPit, 3, 'Footprint3x3CreepContour'], [BuildingType.UltraliskCavern, 3, 'Footprint3x3CreepContour'],
   [BuildingType.SupplyDepot, 2, 'Footprint2x2Contour'], [BuildingType.MissileTurret, 2, 'Footprint2x2Contour', 0.75], [BuildingType.TechLab, 2, 'Footprint2x2Contour'], [BuildingType.Reactor, 2, 'Footprint2x2Contour'],
   [BuildingType.Spire, 2, 'Footprint2x2CreepContour'], [BuildingType.GreaterSpire, 2, 'Footprint2x2IgnoreCreepContour'], [BuildingType.SpineCrawler, 2, 'Footprint2x2ZergSpineCrawler', 0.875], [BuildingType.SporeCrawler, 2, 'Footprint2x2Contour2', 0.875],
-  [BuildingType.CreepTumor, 1, 'CreepTumorBurrowed'],
+  [BuildingType.CreepTumor, 1, 'CreepTumorBurrowed'], [BuildingType.SensorTower, 1, 'Footprint1x1'],
 ];
 
 describe('footprints', () => {

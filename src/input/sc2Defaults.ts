@@ -19,7 +19,7 @@ export const OTHER_BASES: Readonly<Record<string, readonly [lefty: string, class
   'baneling/zergling': ['B', 'B'], 'broodlord/corruptor': ['', 'G'], 'terraninfantryweaponslevel1/engineeringbay': ['I', 'W'],
   'terranvehicleandshipweaponslevel1/armory': ['A', 'W'], 'terranvehicleandshipplatinglevel1/armory': ['', 'P'], 'stim': ['I', ''],
   'siegemode': ['I', 'O'], 'unsiege': ['U', 'O'], 'cloakonbanshee': ['L', ''], 'cloakoff': ['SemiColon', 'C'], 'emp/ghost': ['U', ''],
-  'hyperjump/battlecruiser': ['B', 'B'], 'bunkerload': ['A', ''], 'bunkerunloadall': ['', 'U'], 'morphtohelliontank/hellion': ['U', ''],
+  'hyperjump/battlecruiser': ['B', 'B'], 'bunkerload': ['A', ''], 'bunkerunloadall': ['', 'U'], 'setbunkerrallypoint/bunker': ['', 'R'], 'sensortower/scv': ['O', ''], 'morphtohelliontank/hellion': ['U', ''],
   'morphtohellion/hellion': ['B', ''], 'assaultmode': ['U', ''], 'fightermode': ['I', ''], 'armorpiercingmode': ['B', 'B'],
   'explosivemode': ['U', 'U'], 'widowmineburrow/widowmine': ['B', ''], 'widowmineunburrow/widowmine': ['U', ''], 'autoturret/raven': ['U', ''],
   'calldownmule/orbitalcommand': ['U', ''], 'scan/orbitalcommand': ['N', ''], 'supplydrop/orbitalcommand': ['L', ''], 'lower/supplydepot': ['O', ''],

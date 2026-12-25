@@ -5,6 +5,7 @@ import {
   posX, posY, prodUnitType, RESOURCE, resourceRemaining, resourceType, siegeMode, snipeEnd, stimEndTime, transformUntil, UNIT_TYPE, unitType, WORKER, workerState, workerTargetEid, zoneState,
 } from '../ecs/components';
 import { CommandType } from '../input/CommandQueue';
+import { salvageable } from '../data/cargo';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
 import { isLevelled } from '../data/upgrades';
 import { hasComponents, type World } from '../ecs/world';
@@ -52,7 +53,7 @@ const WATCHED: readonly Watched[] = [
   [mobility, (eid, now, before) => MOBILE_FORMS[buildingType[eid]]?.air ? (now === Mobility.Rising ? 'transform-up' : now === Mobility.Settling ? 'transform-down' : null)
     : now === Mobility.Rising || (now === Mobility.Loose && before === Mobility.Settling) ? 'unburrow' : now === Mobility.Settling ? 'burrow' : null],
   [morphTarget, appears('morph')],
-  [expiresAt, (eid, now, before) => buildingType[eid] === BuildingType.Bunker && before <= 0 && now > 0 ? 'salvage' : null],
+  [expiresAt, (eid, now, before) => salvageable(buildingType[eid]) && before <= 0 && now > 0 ? 'salvage' : null],
 ];
 
 const QUIET_STRUCTURES: ReadonlySet<number> = new Set([BuildingType.SupplyDepot, BuildingType.CreepTumor, BuildingType.Refinery, BuildingType.Extractor]);

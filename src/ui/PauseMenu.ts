@@ -7,11 +7,12 @@ export class PauseMenu {
   private readonly root = document.createElement('div');
   private readonly main = document.createElement('div');
   private readonly options = document.createElement('div');
+  private readonly box = document.createElement('div');
 
   constructor(container: HTMLElement, leaveLabel: string, hooks: PauseHooks) {
     this.root.id = 'pause-menu';
     this.root.className = 'layer';
-    const box = document.createElement('div');
+    const { box } = this;
     box.className = 'box plate';
     const button = (parent: HTMLElement, label: string, action: () => void, main = false): void => {
       const node = document.createElement('button');
@@ -41,6 +42,7 @@ export class PauseMenu {
   private page(options: boolean): void {
     this.main.hidden = options;
     this.options.hidden = !options;
+    this.box.classList.toggle('wide', options);
   }
 
   show(visible: boolean): void {

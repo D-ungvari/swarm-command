@@ -7,16 +7,16 @@ import {
   hoofLeg, loft, plating, round, saw, standOn, streaks, TALON, TALON_EDGE, team, thorn, through, walk, type LegRig,
 } from './roachKit';
 
-const FLESH = tint(S.flesh, 0x643a56);
-const FLESH_DARK = tint(S.fleshDark, 0x321c2c);
-const SINEW = tint(S.fleshPale, 0x9a5f5e);
-const SHELL = tint(S.chitin, 0x563028, { rough: 0.54 });
-const SHELL_DARK = tint(S.chitin, 0x2c181c);
-const OCHRE = tint(S.chitin, 0x7d4a2c, { rough: 0.56 });
-const RIM = tint(S.chitin, 0xa3683a, { rough: 0.42 });
-const EDGE = mix(RIM, SHELL_DARK, 0.5);
-const TEAM = tint(team(0x86506a, 0.8), 0x86506a, { rough: 0.6 });
-const TEAM_LIGHT = tint(team(0xb0707c, 0.7), 0xb0707c, { rough: 0.62 });
+const FLESH = tint(S.flesh, 0x54303a);
+const FLESH_DARK = tint(S.fleshDark, 0x2c1a22);
+const SINEW = tint(S.fleshPale, 0x7a4c46);
+const SHELL = tint(S.chitin, 0x44302a, { rough: 0.56 });
+const SHELL_DARK = tint(S.chitin, 0x271a1c);
+const OCHRE = tint(S.chitin, 0x5c3c2e, { rough: 0.56 });
+const RIM = tint(S.chitin, 0x7e5238, { rough: 0.46 });
+const EDGE = mix(RIM, SHELL_DARK, 0.6);
+const TEAM = tint(team(0x8c5046, 0.9), 0x8c5046, { rough: 0.6 });
+const TEAM_LIGHT = tint(team(0xd48e7c, 0.93), 0xd48e7c, { rough: 0.62 });
 const MAW: Surface = { color: 0x3a1420, metal: 0, rough: 0.25, detail: Detail.Flesh };
 const ACID = tint(S.acid, 0x8fe61e, { rough: 0.12, glow: 0.95 });
 /** Skin of the throat, stretched thin over the bile. */
@@ -76,22 +76,31 @@ function onPlate(q: Plate, u: number, v: number): [number, number, number] {
   return p;
 }
 
-function coat(u: number, v: number, z: number): Surface {
+/** Two old claw marks, 0..1, that run back across one side of the hood. */
+const scars = (u: number, v: number): number => {
+  const run = v > 0.12 && v < 0.88 ? Math.sin(((v - 0.12) / 0.76) * Math.PI) ** 0.5 : 0;
+  return run * Math.max(...[-0.5, -0.29].map((from) => Math.exp(-(((u - from + 0.24 * v) * 15) ** 2))));
+};
+
+/** The owner's colour is lightest where a plate comes out from under the one before it and dull toward its worn rear edge. */
+function coat(u: number, v: number, z: number, scarred: boolean): Surface {
   const x = Math.abs(u);
   const brush = streaks(u * 0.4 + 2, z);
-  const base = x < 0.66 ? mix(TEAM, TEAM_LIGHT, brush * 1.3 + (x < 0.3 ? 0.25 : 0)) : mix(SHELL_DARK, SHELL, brush + 0.4);
+  const base = x < 0.66 ? mix(mix(TEAM, TEAM_LIGHT, 0.75 - v * 0.95 + brush * 1.2 + (x < 0.3 ? 0.2 : 0)), SHELL_DARK, scarred ? scars(u, v) * 0.85 : 0) : mix(SHELL_DARK, SHELL, brush + 0.4);
   return mix(base, RIM, Math.max(x - 0.95, v - 0.93 + brush * 0.06) * 9);
 }
 const isRidge = (u: number): number => (Math.min(Math.abs(Math.abs(u) - 1 / 3), Math.abs(Math.abs(u) - 2 / 3), Math.abs(u)) < 0.02 ? 1 : 0);
 
-/** Thorns stand on the ridges: plate, across, along, length, radius. */
-const THORNS: ReadonlyArray<readonly [Plate, number, number, number, number]> = [
-  [HOOD, 0, 0.42, 0.13, 0.043], [HOOD, 1 / 3, 0.6, 0.15, 0.044], [HOOD, -1 / 3, 0.64, 0.135, 0.042], [HOOD, 2 / 3, 0.52, 0.1, 0.036], [HOOD, -2 / 3, 0.56, 0.105, 0.036],
-  [MIDDLE, 0, 0.58, 0.14, 0.043], [MIDDLE, 2 / 3, 0.62, 0.095, 0.035], [MIDDLE, -2 / 3, 0.6, 0.09, 0.034],
-  [TAIL, 1 / 3, 0.5, 0.12, 0.038], [TAIL, -1 / 3, 0.52, 0.125, 0.039],
+/** Spines grow from the rear edge of each plate and lie back over the next one: plate, across, along, length, radius. */
+const SPINES: ReadonlyArray<readonly [Plate, number, number, number, number]> = [
+  [HOOD, 0, 0.46, 0.37, 0.062], [HOOD, 1 / 3, 0.72, 0.3, 0.054], [HOOD, -1 / 3, 0.7, 0.31, 0.055], [HOOD, 2 / 3, 0.8, 0.21, 0.042], [HOOD, -2 / 3, 0.82, 0.2, 0.042],
+  [MIDDLE, 0, 0.72, 0.27, 0.05], [MIDDLE, 0.5, 0.8, 0.22, 0.044], [MIDDLE, -0.5, 0.82, 0.21, 0.043],
+  [TAIL, 0.3, 0.72, 0.2, 0.04], [TAIL, -0.3, 0.7, 0.21, 0.041],
 ];
+/** A number of its own in 0..1 for each trait `k`, so that a group does not look stamped. */
+const trait = (seed: number, k: number): number => { const v = seed * (12.1 + k * 7.9) + k * 0.29; return v - Math.floor(v); };
 
-/** Beetle-backed bruiser: a hooded, thorned shell over six hooves, with two scythes folded over the shoulders. */
+/** Beetle-backed bruiser: a hooded shell with spines swept back over six hooves, with two scythes folded over the shoulders. */
 export function roach(): Model {
   const b = new ModelBuilder();
   b.part('body', BODY)
@@ -161,15 +170,16 @@ export function roach(): Model {
       at: (u, v) => onPlate(q, u, v), grid: q.grid, thickness: hood ? 0.046 : 0.036, rim: EDGE, worn: isRidge, thin: (u) => 1 - 0.45 * u ** 4,
       lining: hood ? FLESH_DARK : undefined,
       cavity: (_u, v) => (hood ? 1 : 0.35 + 0.65 * smooth(v * 2.4)) * (v > 0.6 && v < 0.75 ? 0.75 : 1),
-      paint: (u, v) => mix(coat(u, v, q.front + (q.back - q.front) * v), RIM, hood ? (0.05 - v) * 20 : 0),
+      paint: (u, v) => mix(coat(u, v, q.front + (q.back - q.front) * v, hood), RIM, hood ? (0.05 - v) * 20 : 0),
     }));
   }
-  for (const [q, u, v, h, size] of THORNS) {
+  for (const [q, u, v, h, size] of SPINES) {
     const [x, y, z] = onPlate(q, u, v);
     const a = u * ARCH * 0.8;
     const nx = Math.sin(a);
     const ny = Math.cos(a);
-    b.addSculpt('body', thorn([[x - nx * size * 0.5, y - ny * size * 0.5, z], [x + nx * h * 0.5, y + ny * h * 0.5, z - h * 0.12], [x + nx * h * 0.9, y + ny * h * 0.95, z - h * 0.45]], size, SHELL_DARK, 4));
+    // Rises out of the shell, then lies down over it and spreads a little to the side
+    b.addSculpt('body', thorn([[x - nx * size * 0.4, y - ny * size * 0.4, z + size * 0.6], [x + nx * h * 0.17, y + ny * h * 0.17, z - h * 0.2], [x + nx * h * 0.34, y + ny * h * 0.22, z - h * 0.62], [x + nx * h * 0.46, y + ny * h * 0.16, z - h]], size, SHELL_DARK, 4));
   }
 
   // Throat sac: hidden between jaw and chest until bile fills it
@@ -206,8 +216,8 @@ export function roach(): Model {
       },
       paint: (t, a) => {
         const back = Math.cos(a);
-        const shell = mix(SHELL, TEAM, back * 1.6 - 0.1 + Math.sin(t * 48) * 0.15);
-        return mix(mix(shell, tint(RIM, 0xe0b070), -back * 1.4 - 0.25), tint(RIM, 0xeacb92, { rough: 0.3 }), (t - 0.6) * 3.2);
+        const shell = mix(SHELL, SHELL_DARK, back * 1.2 + Math.sin(t * 48) * 0.2);
+        return mix(mix(shell, tint(RIM, 0xe0b070), -back * 1.4 + 0.3), tint(RIM, 0xeacb92, { rough: 0.3 }), (t - 0.6) * 3.2);
       },
       cavity: (t, a) => 1 - 0.4 * Math.exp(-((Math.sin(a) * 1.8 - 1.8) ** 2) * 6) * (1 - t),
     }));
@@ -233,6 +243,8 @@ export function roach(): Model {
     const roll = Math.sin(c + 0.4);
     const dip = Math.cos(c * 2 + 0.9);
     const late = Math.sin(c - 0.5);
+    const slant = trait(s.seed, 0) - 0.5;
+    const low = trait(s.seed, 1) - 0.5;
     const dipLate = Math.cos(c * 2 - 0.5);
     const breathe = Math.sin(s.time * 2.1 + s.seed * 6);
     // Spit: rears back while the throat fills, then the head whips forward with the jaw wide open
@@ -247,14 +259,15 @@ export function roach(): Model {
     const drag = Math.sin(whet * 14 * Math.PI) * busy;
     const left = Math.floor(turnTaken) % 2 === 0 ? 1 : 0;
 
-    p.body.y = -0.012 * going + dip * 0.013 * going + breathe * 0.006 * awake + gather * 0.028 - spit * 0.03 - s.combat * 0.008 - busy * 0.015;
+    const stood = idle * (s.death > 0 ? 0 : 1);
+    p.body.y = -0.012 * going + low * 0.035 * stood + dip * 0.013 * going + breathe * 0.006 * awake + gather * 0.028 - spit * 0.03 - s.combat * 0.008 - busy * 0.015;
     p.body.x = roll * 0.024 * going + (left ? 0.02 : -0.02) * busy;
     p.body.z = spit * 0.045 - gather * 0.085;
     p.body.rx = -gather * 0.3 + spit * 0.1 + after * 0.03 + dip * 0.02 * going + busy * 0.05;
-    p.body.ry = late * 0.05 * going;
+    p.body.ry = late * 0.05 * going + slant * 0.4 * stood;
     p.body.rz = -roll * 0.075 * going - s.turn * 0.035 + (left ? -0.05 : 0.05) * busy;
 
-    p.rear.ry = -Math.sin(c - 0.9) * 0.13 * going - s.turn * 0.1 + Math.sin(s.time * 0.9 + s.seed * 4) * 0.05 * awake;
+    p.rear.ry = -Math.sin(c - 0.9) * 0.13 * going - s.turn * 0.1 + Math.sin(s.time * 0.9 + s.seed * 4) * 0.05 * awake - slant * 0.6 * stood;
     p.rear.rz = late * 0.06 * going;
     p.rear.rx = breathe * 0.03 + spit * 0.2 - gather * 0.24 + dipLate * 0.045 * going;
     p.rear.sx = p.rear.sy = 1 + breathe * 0.018 + gather * 0.09 - spit * 0.08;
@@ -262,7 +275,7 @@ export function roach(): Model {
     p.head.rx = -gather * 0.3 - spit * 0.27 - after * 0.05 - dipLate * 0.04 * going + breathe * 0.02 + busy * 0.12;
     p.head.z = spit * 0.1 - gather * 0.05;
     p.head.y = gather * 0.012 + spit * 0.035;
-    p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle * (1 - busy) + (left ? 0.3 : -0.3) * busy - p.body.ry * 1.3 + Math.max(-0.35, Math.min(0.35, s.aim)) * s.combat;
+    p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle * (1 - busy) + low * 0.4 * stood + (left ? 0.3 : -0.3) * busy - p.body.ry * 1.3 + Math.max(-0.35, Math.min(0.35, s.aim)) * s.combat;
     p.head.rz = roll * 0.05 * going;
     p.jaw.rx = 0.05 + Math.max(0, breathe) * 0.05 + gather * 0.12 + Math.max(spit, after * 0.6) * 0.62 + s.combat * 0.06;
 
@@ -275,25 +288,28 @@ export function roach(): Model {
 
     // Scythes ride on the rolling shoulders, fly up with the windup and sweep back with the spit
     const knead = Math.sin(s.time * 1.3 + s.seed * 7) * 0.05 * awake;
+    const own = (trait(s.seed, 2) - 0.5) * 0.35 * stood;
     const sweep = gather * 0.5 - spit * 0.24 - after * 0.08;
-    pose(p.armL, p.bladeL, 1, knead + sweep + Math.sin(c - 0.6) * 0.14 * going - (left ? busy * 0.95 + drag * 0.2 : 0), s.alt);
-    pose(p.armR, p.bladeR, -1, -knead + sweep - Math.sin(c - 0.6) * 0.14 * going - (left ? 0 : busy * 0.95 + drag * 0.2), s.alt);
+    pose(p.armL, p.bladeL, 1, knead + own + slant * 0.3 * stood + sweep + Math.sin(c - 0.6) * 0.14 * going - (left ? busy * 0.95 + drag * 0.2 : 0), s.alt);
+    pose(p.armR, p.bladeR, -1, -knead + own - slant * 0.3 * stood + sweep - Math.sin(c - 0.6) * 0.14 * going - (left ? 0 : busy * 0.95 + drag * 0.2), s.alt);
 
     burrow(p, p.body, s.alt, s.time, 0.4);
     if (s.death > 0) {
-      // Legs give way, it rolls onto one flank and the head drops last
-      const t = smooth(s.death * 2);
-      const last = smooth(s.death * 1.8 - 0.5);
-      p.body.y = -0.115 * t + Math.sin(Math.min(1, s.death * 3) * Math.PI) * 0.06;
-      p.body.rz = 0.22 * t;
-      p.body.rx = -0.18 * Math.sin(Math.min(1, s.death * 2.4) * Math.PI) + 0.05 * t;
-      p.head.rx = -0.3 * Math.sin(Math.min(1, s.death * 2) * Math.PI) + 0.3 * last;
-      p.head.ry = 0.4 * last;
-      p.jaw.rx = 0.75 * t - 0.25 * last;
-      p.rear.ry = -0.25 * t;
-      p.throat.sx = p.throat.sy = 0.72 - 0.2 * t;
-      p.armL.rz = -0.55 * t; p.armR.rz = 0.85 * t;
-      p.bladeL.rx = 0.2 * t; p.bladeR.rx = 0.3 * t;
+      // Legs give way at once and it slams down, sags onto one flank, and the head drops last
+      const drop = smooth(s.death / 0.1);
+      const t = smooth((s.death - 0.05) / 0.36);
+      const last = smooth((s.death - 0.22) / 0.4);
+      const way = slant > 0 ? 1 : -1;
+      p.body.y = -0.125 * drop + Math.sin(Math.min(1, Math.max(0, s.death - 0.1) * 6) * Math.PI) * 0.02;
+      p.body.rz = way * 0.2 * t;
+      p.body.rx = 0.12 * drop - 0.08 * t;
+      p.head.rx = -0.34 * drop * (1 - last) + 0.3 * last;
+      p.head.ry = way * 0.45 * last;
+      p.jaw.rx = 0.75 * drop - 0.3 * last;
+      p.rear.ry = -way * 0.3 * t; p.rear.rx = 0.1 * drop;
+      p.throat.sx = p.throat.sy = 0.72 - 0.2 * drop;
+      p.armL.rz = -0.45 * drop - (way > 0 ? 0.4 : 0.1) * t; p.armR.rz = 0.45 * drop + (way > 0 ? 0.1 : 0.4) * t;
+      p.bladeL.rx = 0.25 * t; p.bladeR.rx = 0.25 * t;
     }
     standOn(p.body, BODY);
     walk(p, legs, s, STEP, 0.085, 1, 0.58);

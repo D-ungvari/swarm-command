@@ -166,6 +166,9 @@ The Tech Lab is a low hall under one long green glass tank with a scanner arch, 
 ## Mutalisk, Infestor and Locust, round three
 The Mutalisk is one broad sail in the owner's colour, darker and thinner toward the body, with a spine of pale bone and olive that shows lime venom between its plates; each beats its wings at a rate of its own, the tail has whipped forward by the moment the glaive leaves it, and a dying one drops from the first moment. The Infestor carries one great wine-dark sac lit from inside in a few pockets, behind a red shield, and takes 2.9 steps a second instead of 5.1, with the belly waves of a slug; burrowed, nothing of it stands outside the mound. The Locust is a deep pink cell of the Swarm Host on legs behind a round shield. Tests: `tests/render3d/ZergBroods.test.ts`.
 
+## Drone, Baneling and Roach, round three
+The Drone's wings carry the owner's colour over a dark body, its amber hooks close in front; it skips 3.6 times a second instead of 6.5, rears up and chops both hooks forward when it mines, and carries a larger crystal or gas sac between open hooks. The Baneling is red and olive, takes 3.7 steps a second instead of 5.8, and swells with hot boils when an enemy is in reach or it is hurt; its burst is unchanged. The Roach's round thorns are now long spines swept back over dull-edged plates, with horn-coloured scythes. Each stands a little differently by its seed; Drone and Roach give way within 0.1 s of death.
+
 ## Zerg structures, round three
 The Lair carries a large red bud behind its crown, out of which the spine of the Hive grows; the Lurker Den has a red hood of dark chevrons under a fan of pale horns; the Spore Crawler is a trumpet on four broad flippers; the Roach Warren glows amber, so green means Spawning Pool or Baneling Nest. The growth from one age to the next is drawn from `s.alt` and stays unseen until `EntityRenderer` sets it for hatcheries that upgrade.
 

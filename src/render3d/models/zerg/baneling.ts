@@ -5,23 +5,24 @@ import {
 import { BONE, burrow, mix, mound, tube } from './anatomy';
 import { blob, holdBody, lamella, limbOf, plant, plateOver, step, stepTo, thorn, type Limb } from './acidKit';
 
-const FLESH = tint(S.flesh, 0x6a3338, { team: 0.25 });
-const BELLY = tint(S.fleshPale, 0x9a7a58);
-const SHELL = tint(S.chitin, 0x54422f);
+const FLESH = tint(S.flesh, 0x5a3430, { team: 0.25 });
+const BELLY = tint(S.fleshPale, 0x7c5e46);
+const SHELL = tint(S.chitin, 0x46342b);
 const SHELL_DARK = tint(S.chitin, 0x2b2119);
-const RIM = tint(S.chitin, 0xa08a62, { rough: 0.42 });
-const TEAM = tint(S.chitinTeam, 0x83607a);
+const RIM = tint(S.chitin, 0x7a6048, { rough: 0.46 });
+/** Torn shell in the light shade of the owner's colour, like the backs of the other small runners. */
+const TEAM = tint(S.chitinTeam, 0xd08c78, { team: 0.93, rough: 0.46 });
 const TUSK = tint(BONE, 0xd9ccab);
 const TUSK_ROOT = tint(BONE, 0x7a6243);
 const GUM = tint(S.fleshDark, 0x3a1418, { rough: 0.25 });
 
-/** Skin of the sacs: thin, veined, with light behind it. */
-const SKIN: Surface = { color: 0x4c880a, metal: 0, rough: 0.14, glow: 0.8, detail: Detail.Membrane };
-const SKIN_DEEP = tint(SKIN, 0x234608, { glow: 0.35 });
-const SKIN_THIN = tint(SKIN, 0x7cba12, { glow: 1.1 });
+/** Skin of the sacs: a murky olive that only the thin places let light through, so that the hot core has something to outshine. */
+const SKIN: Surface = { color: 0x4f7414, metal: 0, rough: 0.2, glow: 0.34, detail: Detail.Membrane };
+const SKIN_DEEP = tint(SKIN, 0x2a3a10, { glow: 0.12 });
+const SKIN_THIN = tint(SKIN, 0x86a622, { glow: 0.62 });
 /** What breaks through when it is about to blow. */
-const CORE = tint(SKIN, 0xf0e62a, { glow: 3.4 });
-const VEIN = tint(S.flesh, 0x33420f, { rough: 0.3 });
+const CORE = tint(SKIN, 0xff9c1c, { glow: 3.6 });
+const VEIN = tint(S.flesh, 0x2c2c12, { rough: 0.34 });
 
 const PIVOT: Vec3 = [0, 0.2, 0];
 const KNEE = [0.135, 0.075] as const;
@@ -34,8 +35,8 @@ const LEGS: ReadonlyArray<readonly [string, string, number, Limb]> = [
   ['legBR', 'footBR', 0.07, limbOf(-1, PIVOT, [-0.115, 0.15, -0.11], KNEE, FOOT, [-0.295, 0, -0.215])],
 ];
 /** Ground covered by one full cycle of the legs, and the share of it a foot stays down. */
-const STRIDE = 0.6;
-const STANCE = 0.48;
+const STRIDE = 0.95;
+const STANCE = 0.39;
 
 /** The big sac behind and the small one over the shoulders. */
 const REAR = { at: [0, 0.27, -0.13] as Vec3, radii: [0.205, 0.182, 0.222] as Vec3 };
@@ -54,6 +55,9 @@ function onRear(turn: number, back: number, lift: number): Vec3 {
 }
 
 const setScale = (p: PartPose, x: number, y: number, z: number): void => { p.sx = x; p.sy = y; p.sz = z; };
+
+/** A number of its own in 0..1 for each trait `k`, so that a pack does not look stamped. */
+const trait = (seed: number, k: number): number => { const v = seed * (11.9 + k * 6.7) + k * 0.43; return v - Math.floor(v); };
 
 /** Living bomb: two swollen sacs of acid, held together by torn shell, dragged along by a small furious head. */
 export function baneling(): Model {
@@ -90,11 +94,17 @@ export function baneling(): Model {
     const beat = (s.stride / STRIDE + s.seed) * Math.PI * 2;
     const wait = (1 - s.move) * (1 - s.combat) * awake;
     const t = s.time + s.seed * 17;
-    // About to go off: everything it has presses outward
+    // About to go off: everything it has presses outward. Wounds do it as well as an enemy in reach
     const squat = coil(s);
     const heave = blow(s, 0.3);
-    const press = s.combat * 0.32 + squat * 0.08 + heave * 0.68;
+    const strain = Math.max(s.combat * 0.36, (1 - s.health) * 0.5 * awake);
+    const press = strain + (1 - strain) * Math.min(1, squat * 0.12 + heave);
     const shiver = Math.sin(s.time * 47) * press * press;
+    // How this one likes to stand, and how full it is
+    const stood = wait * (s.death > 0 ? 0 : 1);
+    const slant = trait(s.seed, 0) - 0.5;
+    const low = trait(s.seed, 1) - 0.5;
+    const full = (trait(s.seed, 2) - 0.5) * 0.1 * awake;
     // A hiccup now and then
     const gulp = Math.max(0, Math.sin(t * 1.05)) ** 24 * wait;
     const breathe = Math.sin(t * 2.1) * awake;
@@ -102,12 +112,12 @@ export function baneling(): Model {
     // Waddle: the hips fall onto each new pair of feet
     const sway = Math.sin(beat);
     const drop = Math.cos(beat * 2);
-    p.body.y = (-0.012 + drop * 0.016) * going + breathe * 0.004 + gulp * 0.012 - squat * 0.032 + heave * 0.02;
+    p.body.y = (-0.008 + drop * 0.018) * going + low * 0.03 * stood + breathe * 0.004 + gulp * 0.012 - squat * 0.032 + heave * 0.02;
     // Throws itself at the enemy, belly first
     p.body.z = -squat * 0.045 + heave * 0.06;
     p.body.x = sway * 0.022 * going + Math.sin(t * 0.7) * 0.008 * wait;
     p.body.rz = -sway * 0.12 * going + Math.sin(t * 0.7) * 0.03 * wait;
-    p.body.ry = Math.cos(beat) * 0.1 * going;
+    p.body.ry = Math.cos(beat) * 0.1 * going + slant * 0.5 * stood;
     p.body.rx = 0.07 * going + Math.sin(beat * 2 + 0.4) * 0.05 * going - s.combat * 0.03 + squat * 0.1 - heave * 0.17;
 
     // The load comes after: a third of a step late, further back later still
@@ -115,17 +125,17 @@ export function baneling(): Model {
     const later = Math.cos(beat * 2 - 1.9);
     const swill = Math.sin(t * 1.4) * 0.6 + Math.sin(t * 2.3 + 1) * 0.4;
     p.sac.rz = late * 0.17 * going + swill * 0.035 * awake * (1 - going);
-    p.sac.ry = Math.cos(beat - 1.3) * -0.15 * going + Math.max(-0.35, Math.min(0.35, s.turn * 0.09)) + swill * 0.03 * wait;
+    p.sac.ry = Math.cos(beat - 1.3) * -0.15 * going + Math.max(-0.35, Math.min(0.35, s.turn * 0.09)) + swill * 0.03 * wait - slant * 0.35 * stood;
     p.sac.rx = later * 0.085 * going - 0.03 * going + gulp * 0.06;
     p.sac.z = -0.012 * going;
     const slap = later * 0.075 * going + swill * 0.018 * awake;
-    const swell = 1 + press * 0.21 + gulp * 0.05 + shiver * 0.012;
+    const swell = 1 + full + press * 0.27 + gulp * 0.05 + shiver * 0.012;
     setScale(p.sac, swell - slap * 0.5, swell + slap, swell - slap * 0.4);
-    const fore = 1 + press * 0.24 - gulp * 0.07 + breathe * 0.02;
+    const fore = 1 + full + press * 0.3 - gulp * 0.07 + breathe * 0.02;
     const jolt = Math.cos(beat * 2 - 0.9) * 0.06 * going;
     setScale(p.foreSac, fore - jolt * 0.5, fore + jolt, fore - jolt * 0.5);
     // The hot inside stays hidden until it strains through the skin
-    const heat = 0.86 + press * 0.145 + shiver * 0.01;
+    const heat = 0.86 + Math.sqrt(press) * 0.17 + shiver * 0.012;
     setScale(p.core, heat, heat, heat);
     // Bubbles push up through the skin and sink back
     for (let i = 0; i < 2; i++) {
@@ -136,8 +146,8 @@ export function baneling(): Model {
     }
 
     // Torn plates ride on the load and part when it swells
-    p.hood.rx = -press * 0.2 + Math.cos(beat * 2 - 0.6) * 0.03 * going - breathe * 0.012;
-    p.bandL.rz = -press * 0.3 - late * 0.03 * going - gulp * 0.05; p.bandR.rz = press * 0.3 - late * 0.03 * going + gulp * 0.05;
+    p.hood.rx = -press * 0.28 + Math.cos(beat * 2 - 0.6) * 0.03 * going - breathe * 0.012;
+    p.bandL.rz = -press * 0.36 - late * 0.03 * going - gulp * 0.05; p.bandR.rz = press * 0.36 - late * 0.03 * going + gulp * 0.05;
     const flap = Math.cos(beat * 2 - 2.6) * 0.05 * going;
     p.gripL.ry = press * 0.32 + flap; p.gripR.ry = -press * 0.32 - flap;
     p.gripL.rz = -press * 0.12; p.gripR.rz = press * 0.12;
@@ -146,13 +156,14 @@ export function baneling(): Model {
     const snap = Math.max(0, Math.sin(t * 7)) * Math.max(0, Math.sin(t * 0.9)) ** 3;
     p.head.rx = -p.body.rx * 0.8 + 0.05 * going - press * 0.28 - gulp * 0.25;
     p.head.rz = -p.body.rz * 0.7;
-    p.head.ry = -p.body.ry * 0.9 + Math.sin(t * 1.3) ** 3 * 0.35 * wait - Math.max(-0.4, Math.min(0.4, s.turn * 0.08));
+    p.head.ry = -p.body.ry * 0.9 + Math.sin(t * 1.3) ** 3 * 0.35 * wait + low * 0.5 * stood - Math.max(-0.4, Math.min(0.4, s.turn * 0.08));
     p.head.z = (0.012 + Math.cos(beat * 2 + 0.5) * 0.012) * going + press * 0.015 - squat * 0.03 + heave * 0.035;
     p.jaw.rx = 0.05 + snap * 0.22 * awake + gulp * 0.5 + press * 0.55;
 
     holdBody(p.body, PIVOT);
     for (const [upper, lower, offset, limb] of LEGS) {
-      stepTo(limb, s, STRIDE, offset, STANCE, going, 0.075);
+      stepTo(limb, s, STRIDE, offset, STANCE, going, 0.085);
+      step.z += (trait(s.seed, 3 + offset * 9) - 0.5) * 0.08 * stood;
       // Braced wide before the burst
       const wide = 1 + press * 0.04;
       plant(p[upper], p[lower], limb, step.x * wide, step.y, step.z * wide);
@@ -211,7 +222,7 @@ function sacs(b: ModelBuilder): void {
   const cap = (part: string, turn: number, back: number, size: number, sunk: number, hot = SKIN_THIN): void => {
     const out: Vec3 = [Math.sin(turn) * Math.cos(back), Math.cos(turn) * Math.cos(back), -Math.sin(back)];
     // Takes the colour of the skin around it, so that it seems to swell out of it
-    b.addSculpt(part, blob({ at: onRear(turn, back, -size * sunk), radii: [size, size, size], grid: [10, 7], paint: (x, y, z) => mix(SKIN, hot, (x * out[0] + y * out[1] + z * out[2] - sunk - 0.1) * 2.6) }));
+    b.addSculpt(part, blob({ at: onRear(turn, back, -size * sunk), radii: [size, size, size], grid: [10, 7], paint: (x, y, z) => mix(SKIN, hot, (x * out[0] + y * out[1] + z * out[2] - sunk - 0.1) * (hot === CORE ? 5 : 2.6)) }));
   };
   cap('bubbleA', 0.35, 0.5, 0.07, 0.62);
   cap('bubbleB', -0.55, 0.05, 0.06, 0.62);

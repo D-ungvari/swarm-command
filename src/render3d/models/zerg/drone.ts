@@ -7,26 +7,33 @@ import { SphereGeometry } from 'three';
 import { BONE, burrow, lay, mound } from './anatomy';
 import { barb, finish, painted, plate, sweep, tone } from './broodKit';
 
-const FLESH = tint(S.flesh, 0xa8683c);
-const MUSCLE = tint(S.flesh, 0x6a3426);
-const BELLY = tint(S.fleshPale, 0xd8a765);
+// Dark below the back, so that the red of the owner stands out and a dead one does not shine
+const FLESH = tint(S.flesh, 0x5e382c);
+const MUSCLE = tint(S.flesh, 0x522a22);
+const BELLY = tint(S.fleshPale, 0x70503c);
 const MOUTH = tint(S.fleshDark, 0x5a1f1c, { rough: 0.24 });
-const SHELL = tint(S.chitin, 0x4d3326, { rough: 0.44 });
+const SHELL = tint(S.chitin, 0x3a2824, { rough: 0.48 });
 const SHELL_DARK = tint(S.chitin, 0x2a1a16, { rough: 0.46 });
-const RIM = tint(S.chitin, 0xb8925e, { rough: 0.38 });
-const CREST = tint(S.chitinTeam, 0xa0583c, { team: 0.8, rough: 0.38 });
+const RIM = tint(S.chitin, 0x7c5a3c, { rough: 0.42 });
+/** The back: a deep shade of the owner's colour, so that the light wings stand out from it. */
+const CREST = tint(S.chitinTeam, 0x7c4a40, { team: 0.9, rough: 0.42 });
+const BROW = tint(S.chitinTeam, 0xd08c78, { team: 0.95, rough: 0.46 });
 const HORN_DARK = tint(BONE, 0x3a261d, { detail: Detail.Bone });
 const EDGE = tint(BONE, 0xe2cda0, { detail: Detail.Bone });
 const TOE = tint(BONE, 0xa88a62);
 const EYE: Surface = { color: 0xe8781a, metal: 0, rough: 0.08, glow: 0.32, detail: Detail.None };
 const EYE_RIM: Surface = { ...EYE, color: 0x7a2c10, glow: 0.05 };
 const PUPIL: Surface = { ...EYE, color: 0x0d0605, glow: 0 };
-const WING = tint(S.membrane, 0xd89a58, { rough: 0.3, team: 0.25 });
-const WING_EDGE = tint(S.membrane, 0x7a4428, { rough: 0.4, team: 0.5 });
-const VEIN = tint(S.chitin, 0x3f261d);
+/** Wings are the largest thing seen from above: the light shade of the owner's colour, dark at the roots and veins. */
+const WING = tint(S.membrane, 0xecac9a, { rough: 0.5, team: 0.95 });
+const WING_EDGE = tint(S.membrane, 0x6a3a38, { rough: 0.45, team: 0.8 });
+const VEIN = tint(S.chitin, 0x2f1e1c);
+/** Quarrying hooks: amber horn, unlike the ivory of the fighters. */
+const HOOK = tint(BONE, 0x6a4326, { detail: Detail.Bone });
+const HOOK_EDGE = tint(BONE, 0xe6b877, { detail: Detail.Bone });
 
 interface Limb { upper: 'legFL' | 'legFR' | 'legBL' | 'legBR'; lower: 'footFL' | 'footFR' | 'footBL' | 'footBR'; paw: 'pawFL' | 'pawFR' | 'pawBL' | 'pawBR'; side: 1 | -1; front: boolean; offset: number }
-/** Diagonal pairs, the hind foot a touch after the front one. */
+/** Diagonal pairs, the hind foot a touch after the front one. The wings carry it over the gap between two pairs. */
 const LEGS: ReadonlyArray<Limb> = [
   { upper: 'legFL', lower: 'footFL', paw: 'pawFL', side: 1, front: true, offset: 0 }, { upper: 'legFR', lower: 'footFR', paw: 'pawFR', side: -1, front: true, offset: 0.5 },
   { upper: 'legBL', lower: 'footBL', paw: 'pawBL', side: 1, front: false, offset: 0.58 }, { upper: 'legBR', lower: 'footBR', paw: 'pawBR', side: -1, front: false, offset: 0.08 },
@@ -39,10 +46,32 @@ const joints = (l: { hip: Vec3; knee: Vec3; foot: Vec3 }) => ({
 });
 const FRONT_JOINTS = joints(FRONT);
 const REAR_JOINTS = joints(REAR);
-const STEP = 0.6;
-const STANCE = 0.4;
+const STEP = 1.1;
+const STANCE = 0.34;
+/** Where in the cycle the body is lowest: midway through the stand of the first pair. */
+const LOWEST = STANCE / 2 + 0.04;
+/** Bites a second at the crystal, and the share of a bite until the hooks meet it. */
+const BITES = 1.35;
+const BITE_AT = 0.15;
 /** Steps a second when it turns on the spot. */
 const PIVOT = 4.5;
+
+/** A number of its own in 0..1 for each trait `k`, so that no two in a row of workers stand alike. */
+const trait = (seed: number, k: number): number => { const v = seed * (17.3 + k * 5.9) + k * 0.41; return v - Math.floor(v); };
+
+/**
+ * Tiles a foot is ahead of its place, and how high it is (0..1) in `lifted`. Unlike `footAhead` it leaves and meets the ground already
+ * moving with it, so that nothing skims in at this speed.
+ */
+let lifted = 0;
+function skip(cycle: number): number {
+  const t = cycle - Math.floor(cycle);
+  const half = (STEP * STANCE) / 2;
+  if (t < STANCE) { lifted = 0; return half - t * STEP; }
+  const u = (t - STANCE) / (1 - STANCE);
+  lifted = Math.sin(u * Math.PI) ** 0.7;
+  return half * (6 * u * u - 4 * u * u * u - 1) - 0.8 * STEP * (1 - STANCE) * u * (1 - u) * (1 - 2 * u);
+}
 
 /** Swarm worker: a stout, big-eyed digger that scuttles under humming wings and quarries with hooked mandibles. */
 export function drone(): Model {
@@ -59,7 +88,7 @@ export function drone(): Model {
     .part('wingR', [-0.075, 0.355, 0.02], 'body')
     .part('ore', [0, 0.2, 0.39], 'head')
     .part('gas', [0, 0.2, 0.38], 'head')
-    .part('chip', [0, 0.16, 0.5]);
+    .part('chip', [0, 0.16, 0.6]);
   mound(b, 0.29, 0.07);
   trunk(b);
   head(b);
@@ -76,26 +105,33 @@ export function drone(): Model {
     const breathe = Math.sin(s.time * 3.1 + own);
     const carrying = s.cargo > 0 ? 1 : 0;
 
-    // Quarrying: a quick jab, a wrench to break the piece loose, then the next bite
-    const cycle = s.time * 1.75 + s.seed * 7;
+    // Quarrying: rears up with spread wings, chops both hooks into the crystal, wrenches a piece loose and pulls free
+    const cycle = s.time * BITES + s.seed * 7;
     const f = cycle - Math.floor(cycle);
     const dig = s.work * awake;
-    const jab = dig * (f < 0.16 ? (f / 0.16) ** 2 : 1 - smooth((f - 0.16) / 0.4));
-    const wrench = dig * (f > 0.16 && f < 0.6 ? Math.sin(((f - 0.16) / 0.44) * Math.PI * 3) * (1 - (f - 0.16) / 0.44) : 0);
-    const draw = dig * smooth((f - 0.62) / 0.38);
+    const jab = dig * (f < BITE_AT ? (f / BITE_AT) ** 2 : 1 - smooth((f - 0.36) / 0.26));
+    const wrench = dig * (f > BITE_AT && f < 0.44 ? Math.sin(((f - BITE_AT) / 0.29) * Math.PI * 3) * (1 - (f - BITE_AT) / 0.29) : 0);
+    const draw = dig * (f < BITE_AT ? 1 - (f / BITE_AT) ** 2 : smooth((f - 0.5) / 0.34));
 
     const back = coil(s) * awake;
     const hit = blow(s, 0.3) * awake;
 
-    // Scuttle: two bounces a cycle, sprung on the legs, held up by the wings
-    const beat = (s.stride / STEP) * Math.PI * 2;
-    const bounce = Math.sin(beat * 2 + 0.6);
+    // How this one likes to stand
+    const stood = calm * (s.death > 0 ? 0 : 1);
+    const slant = trait(s.seed, 0) - 0.5;
+    const low = trait(s.seed, 1) - 0.5;
+    const loose = trait(s.seed, 2);
+
+    // Skips from one pair of feet to the other, two bounces a cycle, borne up by the wings. A load makes it ride low and lean back
+    const at = s.stride / STEP + s.seed;
+    const beat = at * Math.PI * 2;
+    const bounce = -Math.cos((at - LOWEST) * Math.PI * 4);
     const sway = Math.sin(beat + 0.3);
-    p.body.y = ((0.03 + bounce * 0.012) * s.move + breathe * 0.005 * (1 - s.move) - jab * 0.02 + draw * 0.012 - back * 0.03 + hit * 0.015) * awake;
-    p.body.z = jab * 0.06 - draw * 0.05 - back * 0.045 + hit * 0.075;
-    p.body.rx = (0.09 - bounce * 0.025) * s.move + jab * 0.17 - draw * 0.16 - back * 0.14 + hit * 0.05;
-    p.body.ry = wrench * 0.1 + Math.sin(s.time * 0.7 + own) * 0.06 * calm;
-    
+    p.body.y = ((0.012 + bounce * 0.02 - carrying * 0.014) * s.move + breathe * 0.005 * (1 - s.move) - jab * 0.03 + draw * 0.03 - back * 0.03 + hit * 0.015 + low * 0.03 * stood) * awake;
+    p.body.z = jab * 0.17 - draw * 0.09 - back * 0.045 + hit * 0.075;
+    p.body.rx = (0.1 + Math.sin((at - LOWEST) * Math.PI * 4) * 0.05) * s.move - carrying * 0.12 + jab * 0.2 - draw * 0.34 - back * 0.14 + hit * 0.05 + low * 0.12 * stood;
+    p.body.ry = wrench * 0.12 + Math.sin(s.time * 0.7 + own) * 0.06 * calm + slant * 0.6 * stood;
+
     // Idle habits: looks about, cleans a mandible with a front claw, shakes out its wings
     const mood = (s.time * 0.13 + s.seed * 3.7) % 1;
     const clean = calm * smooth(mood * 9) * smooth((0.42 - mood) * 9);
@@ -104,15 +140,15 @@ export function drone(): Model {
     const tidy = Math.floor(s.time * 0.13 + s.seed * 3.7) % 2 === 0 ? 1 : -1;
     const glance = Math.sin(s.time * 0.9 + s.seed * 9);
     p.body.rz = (sway * 0.045 - s.turn * 0.035) * s.move + wrench * 0.05 + clean * tidy * 0.07;
-    p.head.rx = -p.body.rx * 0.7 + breathe * 0.02 + 0.03 * bounce * s.move + jab * 0.26 - draw * 0.22 - back * 0.22 + hit * 0.1 + clean * (0.2 + rub * 0.03) - carrying * 0.12;
+    p.head.rx = -p.body.rx * 0.7 + breathe * 0.02 + 0.03 * bounce * s.move + jab * 0.2 - draw * 0.1 - back * 0.22 + hit * 0.1 + clean * (0.2 + rub * 0.03) - carrying * 0.1;
     p.head.ry = glance ** 3 * 0.45 * calm * (1 - clean) + clean * tidy * 0.28 - sway * 0.05 * s.move + s.turn * 0.06 * s.move + wrench * 0.22;
     p.head.rz = Math.sin(s.time * 0.6 + own) * 0.14 * calm + clean * tidy * 0.18 + wrench * 0.16;
-    p.head.z = hit * 0.025 + jab * 0.012;
+    p.head.z = hit * 0.025 + jab * 0.03;
 
     // Mandibles: open on the draw, meet at the bite
     const nibble = Math.max(0, Math.sin(s.time * 1.7 + s.seed * 5)) * 0.1 + Math.max(0, Math.sin(s.time * 9)) * 0.06 * Math.max(0, glance);
-    const open = carrying ? 0.05 + Math.sin(beat * 2) * 0.015 * s.move
-      : 0.08 + nibble * (1 - dig) * (1 - s.combat) + dig * 0.12 + draw * 0.55 - jab * 0.28 + back * 0.62 - hit * 0.24;
+    const open = carrying ? 0.2 + Math.sin(beat * 2) * 0.015 * s.move
+      : 0.04 + loose * 0.22 * stood + nibble * (1 - dig) * (1 - s.combat) + dig * 0.12 + draw * 0.55 - jab * 0.28 + back * 0.62 - hit * 0.24;
     p.mandL.ry = open + clean * (tidy > 0 ? 0.25 + rub * 0.05 : 0) + wrench * 0.06;
     p.mandR.ry = -open - clean * (tidy < 0 ? 0.25 + rub * 0.05 : 0) + wrench * 0.06;
     p.mandL.rx = p.mandR.rx = -back * 0.12 + jab * 0.1;
@@ -128,14 +164,17 @@ export function drone(): Model {
     const pump = 1 + 0.02 * breathe + 0.035 * jab;
     p.abdomen.sx = p.abdomen.sy = pump;
     p.sting.rx = p.abdomen.rx * 1.6 + breathe * 0.05 + back * 0.3 - hit * 0.3;
-    p.sting.ry = p.abdomen.ry * 1.3;
+    p.sting.ry = p.abdomen.ry * 1.3 + slant * 0.5 * stood;
+    p.abdomen.ry += low * 0.3 * stood;
+    p.abdomen.rx += carrying * 0.1;
 
     // Wings: folded over the back at rest, half open and humming on the move
     const hum = Math.min(1, s.move * 1.2) * awake;
-    const flick = Math.max(shake, jab * 0.5, hit * 0.7, back * 0.5);
+    const flick = Math.max(shake, draw, hit * 0.7, back * 0.5);
     const whirr = Math.sin(s.time * 74) * (0.2 * hum + 0.16 * shake + 0.05 * dig);
-    const fold = 1.02 - 0.72 * hum - 0.45 * flick;
-    p.wingL.ry = fold; p.wingR.ry = -fold;
+    const fold = 0.92 - 0.62 * hum - 0.5 * flick + 0.42 * s.alt;
+    // At rest each carries its wings its own way, one a little wider than the other
+    p.wingL.ry = fold - (loose - 0.3) * 0.4 * stood + slant * 0.4 * stood; p.wingR.ry = -fold + (loose - 0.3) * 0.4 * stood + slant * 0.4 * stood;
     p.wingL.rz = whirr + 0.12 * hum + 0.2 * flick - 0.2 * (1 - hum) - 0.3 * s.alt;
     p.wingR.rz = -p.wingL.rz;
     p.wingL.rx = p.wingR.rx = -0.12 * hum + Math.cos(s.time * 74) * 0.08 * hum;
@@ -148,18 +187,21 @@ export function drone(): Model {
     const sin = Math.sin(p.body.rx);
     for (const leg of LEGS) {
       const j = leg.front ? FRONT_JOINTS : REAR_JOINTS;
-      const ahead = footAhead(s.stride, STEP, leg.offset, STANCE) * walking - p.body.z;
-      const swing = footLift(s.stride, STEP, leg.offset, STANCE);
-      const lift = swing ** 0.55 * 0.075 * walking + footLift(twirl, 1, leg.offset, 0.5) ** 0.55 * 0.045 * pivot;
+      const reach = skip(at + leg.offset);
+      const swing = lifted;
+      // Set a little apart by each in its own way; the hind feet land further under the body
+      const placed = (trait(s.seed, leg.offset * 10 + 3) - 0.5) * 0.09 * stood + (leg.front ? 0.01 : 0.045) * walking;
+      const ahead = reach * walking + placed - p.body.z;
+      const lift = swing * 0.085 * walking + footLift(twirl, 1, leg.offset, 0.5) ** 0.55 * 0.045 * pivot;
       const [upper, lower, paw] = [p[leg.upper], p[leg.lower], p[leg.paw]];
       stepLeg(upper, lower, j.knee, j.foot, ahead, lift - p.body.y + j.z * sin - leg.side * 0.083 * p.body.rz);
       // The body may roll and sway over planted feet; the claws lie flat and droop while the leg swings
       upper.rx -= p.body.rx; upper.ry = -p.body.ry + footAhead(twirl, 1, leg.offset, 0.5) * 2 * swivel; upper.rz = -p.body.rz;
-      paw.rx = -p.body.rx - upper.rx - lower.rx + swing * swing * 0.3 * walking;
+      paw.rx = -p.body.rx - upper.rx - lower.rx + swing * swing * 0.15 * walking;
       if (!leg.front) continue;
       // Front claws: rake the rock in turn, wipe the mandible, brace for the bite
-      const mine = leg.side > 0 ? f : (f + 0.5) % 1;
-      const rake = dig * (mine < 0.25 ? 1 - mine * 8 : -1 + smooth((mine - 0.25) / 0.75) * 2);
+      // They reach up with the body, then grip the rock beside the hooks and push it away
+      const rake = draw * 1.1 - jab * (0.7 - leg.side * wrench * 0.4);
       const wipe = tidy === leg.side ? clean : 0;
       raise(upper, lower, leg.side, dig * 0.92, -1.0 - rake * 0.42, 0.12 + rake * 0.52, 0.42);
       raise(upper, lower, leg.side, wipe, -0.92 + rub * 0.1, -0.04 + rub * 0.26, 0.42);
@@ -170,13 +212,14 @@ export function drone(): Model {
     showCargo(p.ore, s.cargo === 1 ? 1 : 0);
     const slosh = Math.sin(s.time * 7 + own) * 0.05 + bounce * 0.05 * s.move;
     showCargo(p.gas, s.cargo === 2 ? 1 : 0);
-    if (s.cargo === 2) { p.gas.sx = p.gas.sz = 1 + slosh; p.gas.sy = 1 - slosh; p.gas.rz = sway * 0.12 * s.move; }
+    if (s.cargo === 2) { p.gas.sx = p.gas.sz = 1.25 * (1 + slosh); p.gas.sy = 1.25 * (1 - slosh); p.gas.y = 0.035; p.gas.z = 0.03; p.gas.rz = sway * 0.12 * s.move; }
     splinter(p.chip, s, f, dig);
 
-    burrow(p, p.body, s.alt, s.time, 0.3);
+    burrow(p, p.body, s.alt, s.time, 0.31);
     if (s.alt > 0) {
       // Only the back and a pair of watchful eyes stay above the soil
       p.head.rx -= 0.34 * s.alt;
+      p.abdomen.rx -= 0.28 * s.alt; p.sting.rx -= 0.5 * s.alt;
       p.mandL.rx += 0.95 * s.alt; p.mandR.rx += 0.95 * s.alt;
       p.wingL.rx = p.wingR.rx = 0.12 * s.alt;
       for (const leg of LEGS) p[leg.upper].rz = -leg.side * 0.65 * s.alt;
@@ -197,48 +240,52 @@ function raise(upper: PartPose, lower: PartPose, side: number, amount: number, h
 
 /** A shard that jumps off the crystal each time the mandibles wrench. */
 function splinter(chip: PartPose, s: AnimState, f: number, dig: number): void {
-  const t = (f - 0.18) / 0.5;
+  const t = (f - BITE_AT) / 0.5;
   const size = dig > 0.5 && t > 0 && t < 1 ? 1 - t * 0.35 : 0;
   chip.sx = chip.sy = chip.sz = size;
   if (size === 0) return;
-  const way = Math.sin(Math.floor(s.time * 1.75 + s.seed * 7) * 2.7);
+  const way = Math.sin(Math.floor(s.time * BITES + s.seed * 7) * 2.7);
   chip.x = way * 0.3 * t;
   chip.y = 0.09 + 0.85 * t - 1.1 * t * t;
   chip.z = -0.12 * t;
   chip.rx = t * 9; chip.rz = way * t * 7;
 }
 
-/** Thrown on its back: legs kick, then curl over the belly; the wings give one last buzz. */
+/** The legs give way at once, it pitches onto its face and rolls over on its back; legs curl up, then drop flat; the wings give one last buzz. */
 function die(p: Record<string, PartPose>, s: AnimState): void {
-  const roll = smooth(s.death * 2.6);
-  const curl = smooth((s.death - 0.3) * 2);
+  const drop = smooth(s.death / 0.09);
+  const roll = smooth((s.death - 0.07) / 0.36);
+  const curl = smooth((s.death - 0.2) / 0.2);
+  const flop = smooth((s.death - 0.46) / 0.34);
   const twitch = Math.sin(s.death * 44) * (1 - curl) * roll;
-  p.body.rz = 2.85 * roll;
-  p.body.rx = -0.15 * roll;
-  p.body.ry = 0.4 * roll;
+  const way = trait(s.seed, 0) > 0.5 ? 1 : -1;
+  p.body.rz = way * (2.75 + 0.3 * trait(s.seed, 1)) * roll;
+  p.body.rx = 0.26 * drop - 0.36 * roll;
+  p.body.ry = way * (0.25 + 0.5 * trait(s.seed, 2)) * roll;
   p.body.z = 0;
-  p.body.y = 0.2 * Math.sin(roll * Math.PI) - 0.09 * roll;
-  p.head.rx = -0.35 * curl; p.head.ry = 0.3 * roll; p.head.rz = 0;
-  p.abdomen.rx = -0.55 * curl; p.sting.rx = -0.6 * curl;
+  p.body.y = -0.09 * drop + 0.2 * Math.sin(roll * Math.PI) + 0.045 * roll;
+  p.head.rx = 0.25 * drop - 0.5 * curl; p.head.ry = 0.3 * roll * way; p.head.rz = 0;
+  p.abdomen.rx = 0.2 * drop - 0.55 * curl + 0.3 * flop; p.abdomen.ry = way * 0.3 * roll; p.sting.rx = -0.6 * curl;
   for (const leg of LEGS) {
-    const way = leg.front ? 1 : -1;
-    p[leg.upper].rx = way * (0.35 * twitch - 0.35 * curl); p[leg.upper].ry = 0;
-    p[leg.upper].rz = leg.side * (0.25 * roll + 0.35 * curl);
-    p[leg.lower].rx = way * 0.4 * curl; p[leg.paw].rx = way * 0.6 * curl;
-    p[leg.lower].rz = -leg.side * (0.5 * roll + 0.75 * curl + twitch * 0.2);
+    const fore = leg.front ? 1 : -1;
+    const [upper, lower, paw] = [p[leg.upper], p[leg.lower], p[leg.paw]];
+    upper.rx = upper.rx * (1 - drop) + fore * (0.35 * twitch - 0.35 * curl); upper.ry = 0;
+    upper.rz = leg.side * (0.55 * drop - 0.3 * roll + 0.35 * curl + 0.95 * flop);
+    lower.rx = lower.rx * (1 - drop) + fore * 0.4 * curl; paw.rx = fore * 0.6 * curl;
+    lower.rz = -leg.side * (0.3 * roll + 0.95 * curl + twitch * 0.2 - 0.75 * flop);
   }
-  p.mandL.ry = 0.5 * roll - 0.2 * curl; p.mandR.ry = -p.mandL.ry;
+  p.mandL.ry = 0.5 * drop - 0.2 * curl; p.mandR.ry = -p.mandL.ry;
   p.lids.rx = 0.95 * curl;
   p.wingL.ry = 0.25; p.wingR.ry = -0.4;
   p.wingL.rz = -0.35 * roll + twitch * 0.25; p.wingR.rz = 0.3 * roll + twitch * 0.25;
-  p.ore.sx = p.ore.sy = p.ore.sz = p.gas.sx = p.gas.sy = p.gas.sz = p.chip.sx = p.chip.sy = p.chip.sz = 0;
+  showCargo(p.ore, 0); showCargo(p.gas, 0); showCargo(p.chip, 0);
 }
 
 /** Brown shell with a team-coloured saddle and a worn, pale edge. */
-const shellPaint = (seed: number, crest = 0.6) => (u: number, v: number, rim: number): Surface => {
+const shellPaint = (seed: number, crest = 0.6, coat = CREST) => (u: number, v: number, rim: number): Surface => {
   const fibre = noise3(u * 9 + seed * 5, v * 1.3, seed) * 0.6 + noise3(u * 22, v * 2.6, seed + 4) * 0.4;
   const base = tone(SHELL, SHELL_DARK, 0.45 - v * 0.7 - fibre * 0.6 + Math.abs(u) * 0.2);
-  const saddle = tone(base, CREST, (crest + fibre * 0.12 - Math.abs(u)) * 7 * smooth(v * 3 + 0.35));
+  const saddle = tone(base, coat, (crest + fibre * 0.12 - Math.abs(u)) * 7 * smooth(v * 3 + 0.35));
   return tone(saddle, RIM, rim * 0.95 + fibre * 0.35 * rim);
 };
 
@@ -264,11 +311,11 @@ function trunk(b: ModelBuilder): void {
   }));
 
   const PLATES: ReadonlyArray<readonly [part: string, y: number, z: number, pitch: number, half: number, rise: number, length: number, crest: number]> = [
-    ['sting', 0.318, -0.262, 0.16, 0.053, 0.052, 0.09, 0.55],
-    ['abdomen', 0.298, -0.185, 0.26, 0.08, 0.076, 0.12, 0.6],
-    ['abdomen', 0.288, -0.105, 0.12, 0.094, 0.09, 0.125, 0.62],
-    ['body', 0.298, -0.01, 0.04, 0.096, 0.09, 0.13, 0.6],
-    ['body', 0.298, 0.155, -0.04, 0.112, 0.112, 0.19, 0.62],
+    ['sting', 0.318, -0.262, 0.16, 0.056, 0.052, 0.09, 0.8],
+    ['abdomen', 0.298, -0.185, 0.26, 0.086, 0.076, 0.12, 0.8],
+    ['abdomen', 0.288, -0.105, 0.12, 0.1, 0.09, 0.125, 0.8],
+    ['body', 0.298, -0.01, 0.04, 0.102, 0.09, 0.13, 0.8],
+    ['body', 0.298, 0.155, -0.04, 0.122, 0.112, 0.19, 0.8],
   ];
   PLATES.forEach(([part, y, z, pitch, half, rise, length, crest], i) => {
     const big = i === 4;
@@ -319,7 +366,7 @@ function head(b: ModelBuilder): void {
   b.addSculpt('head', plate({
     width: [0.036, 0.083, 0.1], height: [0.016, 0.05, 0.06], length: 0.17, wrap: 1.12, keel: 0.016, nose: 0.022, point: 0.018, flare: 0.022, thickness: 0.012,
     ragged: 0.008, relief: 0.0015, facet: 0.12, rings: [4, 0.008], seed: 7, grid: [12, 8],
-  }, shellPaint(7, 0.72)), { at: [0, 0.287, 0.312], rot: [-0.02, 0, 0] });
+  }, shellPaint(7, 0.8, BROW)), { at: [0, 0.287, 0.312], rot: [-0.02, 0, 0] });
   for (const [x, y, z, h] of [[0.045, 0.322, 0.27, 0.02], [0.06, 0.334, 0.228, 0.026], [0.07, 0.342, 0.185, 0.03]] as const) {
     b.addSculpt('head', barb([[x - 0.004, y - 0.012, z], [x + 0.006, y + h * 0.45, z - 0.008], [x + 0.01, y + h * 0.7, z - 0.03]], 0.0125, SHELL_DARK, RIM, [1, 0, 0], 3), {}, { mirror: true });
   }
@@ -365,13 +412,13 @@ function mandible(b: ModelBuilder, side: 1 | -1): void {
     },
     paint: (t, a) => {
       const inner = -Math.sin(a) * side;
-      return tone(HORN_DARK, EDGE, t * 1.25 - 0.42 + inner * 0.42 + Math.max(0, Math.cos(a)) * 0.16 + noise3(t * 9, a * 2, 3) * 0.2);
+      return tone(HOOK, HOOK_EDGE, t * 1.25 - 0.3 + inner * 0.42 + Math.max(0, Math.cos(a)) * 0.16 + noise3(t * 9, a * 2, 3) * 0.2);
     },
   }));
   b.addSculpt(name, plate({ width: [0.026, 0.04, 0.026], height: [0.012, 0.02, 0.016], length: 0.085, wrap: 1.4, keel: 0.006, point: 0.02, flare: 0, thickness: 0.009, rings: [2, 0.003], seed: 5, grid: [4, 4] }, shellPaint(5, 0.45)),
     lay(at(0.08, 0.238, 0.222), [0.06 * side, 0.004, 0.075], [0.15 * side, 1, 0]));
   for (const [x, y, z, r] of [[0.112, 0.215, 0.345, 0.0165], [0.094, 0.203, 0.395, 0.0125]] as const) {
-    b.addSculpt(name, barb([at(x, y, z), at(x - 0.028, y - 0.003, z + 0.006), at(x - 0.052, y - 0.007, z + 0.018)], r, HORN_DARK, EDGE, [0, 1, 0], 4, 6));
+    b.addSculpt(name, barb([at(x, y, z), at(x - 0.028, y - 0.003, z + 0.006), at(x - 0.052, y - 0.007, z + 0.018)], r, HOOK, HOOK_EDGE, [0, 1, 0], 4, 6));
   }
 }
 
@@ -402,8 +449,8 @@ function wing(b: ModelBuilder, side: 1 | -1): void {
           const c = (v * hem - 0.22) * width;
           const bow = Math.sin(t * Math.PI) * lift - v * v * 0.02 * t + (vein ? 0.004 : 0) + noise3(t * 6, v * 5, seed) * 0.003;
           positions.push(root[0] + dx * t + ax * c, root[1] + dy * t + bow + face * 0.0028, root[2] + dz * t + az * c);
-          const pale = tone(WING, WING_EDGE, 0.55 - t * 0.9 + Math.max(0, v - 0.75) * 2.2 + noise3(t * 5, v * 4, seed + 2) * 0.35);
-          surfaces.push(vein || k === 0 ? tone(pale, WING_EDGE, 1 - t * 0.35) : pale);
+          const pale = tone(WING, WING_EDGE, 0.5 - t * 1.3 + Math.max(0, v - 0.75) * 2.2 + noise3(t * 5, v * 4, seed + 2) * 0.35);
+          surfaces.push(vein || k === 0 ? tone(pale, WING_EDGE, 0.8 - t * 0.3) : pale);
         });
       }
       const row = VEINS.length;
@@ -469,14 +516,14 @@ function cargo(b: ModelBuilder): void {
   const ice: Surface = { color: 0x4aa8ff, metal: 0.05, rough: 0.12, glow: 0.45, detail: Detail.Glass };
   const deep: Surface = { ...ice, color: 0x2a6fd8, glow: 0.35 };
   const shards: ReadonlyArray<readonly [Vec3, number, Vec3, Vec3, Surface]> = [
-    [[0, 0.215, 0.395], 0.07, [0.8, 1.7, 0.8], [0.35, 0.4, 0.2], ice], [[0.05, 0.195, 0.38], 0.048, [0.75, 1.65, 0.75], [0.1, 0.2, -0.75], deep],
-    [[-0.05, 0.19, 0.4], 0.047, [0.75, 1.6, 0.75], [0.5, 0.9, 0.65], ice], [[0.01, 0.19, 0.445], 0.036, [0.7, 1.7, 0.7], [1.1, 0.3, 0.1], deep],
+    [[0, 0.255, 0.42], 0.094, [0.8, 1.7, 0.8], [0.35, 0.4, 0.2], ice], [[0.068, 0.23, 0.405], 0.064, [0.75, 1.65, 0.75], [0.1, 0.2, -0.75], deep],
+    [[-0.068, 0.225, 0.43], 0.062, [0.75, 1.6, 0.75], [0.5, 0.9, 0.65], ice], [[0.012, 0.225, 0.49], 0.047, [0.7, 1.7, 0.7], [1.1, 0.3, 0.1], deep],
   ];
   for (const [at, r, scale, rot, s] of shards) b.add('ore', gem(r), s, { at, scale, rot });
-  b.add('chip', gem(0.024), ice, { at: [0, 0.16, 0.5], scale: [0.7, 1.5, 0.7] });
+  b.add('chip', gem(0.03), ice, { at: [0, 0.16, 0.6], scale: [0.7, 1.5, 0.7] });
   // Gas: a stretched caul with light in it, laced with sinew that follows every bulge
-  const caul: Surface = { color: 0x1f8a3c, metal: 0, rough: 0.16, glow: 0.18, detail: Detail.Fluid };
-  const lit: Surface = { ...caul, color: 0x8cf04a, glow: 0.5 };
+  const caul: Surface = { color: 0x1c7038, metal: 0, rough: 0.2, glow: 0.12, detail: Detail.Fluid };
+  const lit: Surface = { ...caul, color: 0x7fd048, glow: 0.35 };
   const sac = blendAll(0.045, ball(0, 0.205, 0.385, 0.066), ball(0.045, 0.235, 0.405, 0.036), ball(-0.042, 0.182, 0.4, 0.04), ball(-0.02, 0.258, 0.375, 0.03));
   const skin = (dx: number, dy: number, dz: number): number => {
     let r = 0.03;

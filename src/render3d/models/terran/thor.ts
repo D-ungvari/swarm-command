@@ -13,6 +13,8 @@ import { beam, bolts, box, DARK, fuse, HALF_PI, hull, MECH, piston, rod, turned 
 const SHELL = tint(S.hull, 0x7f878e, { metal: 0.35, rough: 0.52 });
 /** Pale plate: borders of the painted armour, gun sleeves, toe caps. */
 const LIGHT = tint(S.hull, 0xb3b8ba, { metal: 0.2, rough: 0.54, wear: 0.35 });
+/** Toe caps: the palest thing on it, so that every step is seen from above. */
+const TOECAP = tint(S.hull, 0xe2e4e0, { metal: 0.08, rough: 0.58, wear: 0.35 });
 const WARNING = tint(S.hazard, S.hazard.color, { pattern: Pattern.Hazard });
 const VENT = tint(S.gunmetal, 0x30353b, { pattern: Pattern.Grille });
 /** Barrels: bright enough to be a line on dark ground. */
@@ -91,11 +93,11 @@ function muzzle(put: Put, w: number, from: number, to: number, x: number, y: num
 
 // ── Joints ────────────────────────────────────────────────────────────────────────────────────
 const PELVIS: Vec3 = [0, 1.0, 0];
-/** The legs stand this much further apart than they are drawn. */
-const WIDER = 0.03;
-const HIP: Vec3 = [0.35, 0.98, 0];
-const KNEE: Vec3 = [0.45, 0.62, 0.2];
-const ANKLE: Vec3 = [0.5, 0.2, -0.02];
+/** The legs stand further apart than they are drawn, the feet more than the hips: they come out from under guns and shoulders. */
+const WIDER = { thigh: 0.11, shin: 0.16, foot: 0.2 };
+const HIP: Vec3 = [0.46, 0.98, 0];
+const KNEE: Vec3 = [0.59, 0.62, 0.2];
+const ANKLE: Vec3 = [0.67, 0.2, -0.02];
 const SHOULDER: Vec3 = [0.92, 1.74, -0.04];
 /** Middle of the slab on the shoulder, and how far it slopes outward. */
 const PAD: Vec3 = [1.03, 1.98, -0.05];
@@ -175,7 +177,7 @@ function trunk(mid: Maker, pair: Maker): void {
   // Pelvis
   const hips = mid('hips');
   const hipPair = pair('hips');
-  hips(cylinder(0.13, 0.13, 0.56, 14, 0.02).rotateZ(HALF_PI), DARK, [0, 0.98, 0]);
+  hips(cylinder(0.13, 0.13, 0.8, 14, 0.02).rotateZ(HALF_PI), DARK, [0, 0.98, 0]);
   hips(loft([[-0.2, 0.3, 0.2, 0.05, 0.98], [-0.1, 0.42, 0.26, 0.06, 0.98], [0.1, 0.42, 0.26, 0.06, 0.98], [0.2, 0.3, 0.2, 0.05, 0.97]]), SHELL);
   hips(hull([[0.16, 0.74], [0.24, 0.73], [0.33, 1.0], [0.29, 1.1], [0.17, 1.1]], 0.2, { bevel: 0.016, top: 1.4 }), S.armor);
   hips(hull([[-0.29, 0.84], [-0.18, 0.78], [-0.16, 1.08], [-0.28, 1.1]], 0.26, { bevel: 0.016 }), S.armorDark);
@@ -330,7 +332,7 @@ function cannons(pair: Maker): void {
 
 function legs(pair: Maker): void {
   // ── Legs: slim thigh, knee guard, boot that widens to the ground ───────────────────────────
-  const thigh = pair('thighL', WIDER);
+  const thigh = pair('thighL', WIDER.thigh);
   thigh(cylinder(0.16, 0.16, 0.2, 16, 0.03).rotateZ(HALF_PI), MECH, [0.36, 0.98, 0]);
   thigh(cylinder(0.09, 0.09, 0.23, 12, 0.016).rotateZ(HALF_PI), DARK, [0.37, 0.98, 0]);
   thigh(beam([0.36, 0.98, 0], [0.42, 0.62, 0.2], 0.2, 0.22, { bevel: 0.035 }), DARK);
@@ -340,7 +342,7 @@ function legs(pair: Maker): void {
   thigh(thighSleeve, MECH);
   thigh(thighShaft, LIGHT);
 
-  const shin = pair('shinL', WIDER);
+  const shin = pair('shinL', WIDER.shin);
   shin(cylinder(0.115, 0.115, 0.36, 16, 0.02).rotateZ(HALF_PI), DARK, [0.43, 0.62, 0.2]);
   shin(cylinder(0.07, 0.07, 0.39, 10, 0.012).rotateZ(HALF_PI), MECH, [0.43, 0.62, 0.2]);
   shin(beam([0.43, 0.6, 0.18], [0.47, 0.2, -0.02], 0.2, 0.22, { bevel: 0.035 }), DARK);
@@ -364,7 +366,7 @@ function legs(pair: Maker): void {
   shin(block(0.07, 0.13, 0.03, { bevel: 0.006 }), VENT, [0.465, 0.4, -0.185]);
 
   // Foot: ankle drum, two long toes, heel spur
-  const foot = pair('footL', WIDER);
+  const foot = pair('footL', WIDER.foot);
   foot(cylinder(0.1, 0.1, 0.36, 14, 0.018).rotateZ(HALF_PI), MECH, [0.47, 0.19, -0.02]);
   foot(hull([[-0.24, 0.02], [0.22, 0.02], [0.2, 0.15], [0.06, 0.2], [-0.16, 0.19], [-0.26, 0.12]], 0.36, { bevel: 0.022, top: 0.84 }), DARK, [0.47, 0, 0]);
   foot(cylinder(0.055, 0.055, 0.4, 12, 0.01).rotateZ(HALF_PI), MECH, [0.47, 0.15, 0.13]);
@@ -373,12 +375,12 @@ function legs(pair: Maker): void {
     const x = 0.47 + 0.112 * s;
     foot(hull([[0.03, 0.012], [0.52, 0.012], [0.52, 0.07], [0.3, 0.15], [0.05, 0.16]], 0.15, { bevel: 0.014 }), DARK, [x, 0, 0], splay);
     foot(hull([[0.1, 0.03], [0.33, 0.012], [0.35, 0.05], [0.33, 0.18], [0.24, 0.225], [0.11, 0.22]], 0.19, { bevel: 0.02, top: 0.78, front: 0.95 }), SHELL, [x, 0, 0], splay);
-    foot(hull([[0.37, 0.0], [0.58, 0.0], [0.61, 0.045], [0.56, 0.115], [0.44, 0.165], [0.37, 0.17]], 0.195, { bevel: 0.016, top: 0.74, front: 0.86 }), LIGHT, [x, 0, 0], splay);
+    foot(hull([[0.37, 0.0], [0.58, 0.0], [0.61, 0.045], [0.56, 0.115], [0.44, 0.165], [0.37, 0.17]], 0.195, { bevel: 0.016, top: 0.74, front: 0.86 }), TOECAP, [x, 0, 0], splay);
     foot(block(0.07, 0.014, 0.1, { bevel: 0.004 }), DARK, [x + 0.012 * s, 0.158, 0.475], [0.42, 0.07 * s, 0]);
-    foot(block(0.05, 0.1, 0.24, { bevel: 0.014 }), S.armorDark, [0.47 + 0.2 * s, 0.1, -0.06], [0, 0, 0.12 * s]);
+    foot(block(0.05, 0.1, 0.3, { bevel: 0.014 }), TOECAP, [0.47 + 0.2 * s, 0.1, -0.06], [0, 0, 0.12 * s]);
   }
   foot(hull([[-0.4, 0.0], [-0.2, 0.0], [-0.18, 0.15], [-0.28, 0.17], [-0.42, 0.06]], 0.2, { bevel: 0.016, top: 0.8 }), SHELL, [0.47, 0, 0]);
-  foot(hull([[-0.45, 0.0], [-0.34, 0.0], [-0.34, 0.12], [-0.44, 0.06]], 0.21, { bevel: 0.01, top: 0.85 }), LIGHT, [0.47, 0, 0]);
+  foot(hull([[-0.45, 0.0], [-0.34, 0.0], [-0.34, 0.12], [-0.44, 0.06]], 0.21, { bevel: 0.01, top: 0.85 }), TOECAP, [0.47, 0, 0]);
 }
 
 // ── Motion ─────────────────────────────────────────────────────────────────────────────────────
@@ -480,11 +482,12 @@ function animate(p: Poses, s: AnimState): void {
   hips.rz = 0.035 * over + 0.02 * slouch;
   const forward = kind === 2 ? hand * 0.5 : hand;
   const apart = forward * (0.17 * stand + 0.07 * ease);
-  const wide = 0.05 * stand + 0.015 * ease;
+  // On the march it straddles, guns held high, so that the boots are seen from every side
+  const wide = 0.05 * stand + 0.015 * ease + 0.08 * walk;
   stance.walk = walk;
   stance.pivot = pivot;
-  tread(p, legL, GAIT, cycle, stance, apart, wide, wide * 2);
-  tread(p, legR, GAIT, cycle + 0.5, stance, -apart, wide, wide * -2);
+  tread(p, legL, GAIT, cycle, stance, apart, wide, (wide - 0.08 * walk) * 2);
+  tread(p, legR, GAIT, cycle + 0.5, stance, -apart, wide, (wide - 0.08 * walk) * -2);
 
   // --- The chest rides its own ring: it swings to the target and into a turn before the legs do
   const aim = Math.max(-1.3, Math.min(1.3, s.aim)) * s.combat;
@@ -508,7 +511,7 @@ function animate(p: Poses, s: AnimState): void {
     const lid = k === 0 ? p.lidL : p.lidR;
     const flak = k === 0 ? p.flakL : p.flakR;
     arm.rx = 0.09 * swing + breath * 0.01 - 0.12 * tests - 0.04 * wind * low - 0.05 * kick + 0.05 * dropArm;
-    arm.y = -0.045 * dropArm;
+    arm.y = 0.1 * walk - 0.045 * dropArm;
     arm.z = 0.03 * wind * low - 0.1 * kick;
     arm.rz = side * (0.03 * dropArm + 0.03 * stand + 0.02 * ease);
     // Level in a fight, a little lower at ease; the barrels nod after each step

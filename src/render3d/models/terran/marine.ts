@@ -25,8 +25,9 @@ const MUZZLE_Z = 0.56;
 /** Wrist targets relative to the grip, at rest. */
 const RIGHT_WRIST: Vec3 = [-0.012, -0.012, -0.05];
 const LEFT_WRIST: Vec3 = [0.05, -0.028, 0.165];
-const KNEE_X = 0.146;
-const ANKLE_X = 0.162;
+/** Set wide apart, so that the boots come out from under the shoulders. */
+const KNEE_X = 0.168;
+const ANKLE_X = 0.194;
 const INTAKE: Vec3 = [0.074, 0.8, -0.182];
 const INTAKE_TILT: Vec3 = [-0.62, 0, -0.2];
 /** Axis of the intakes: +Y after that tilt. */
@@ -42,8 +43,8 @@ const GAIT: Gait = { length: 1.34, stance: 0.38, front: 0.155, strike: 0.24, pus
 const SPLAY = 0.16;
 const HEEL = 0.11;
 const TOE = 0.2;
-const legL = new Leg('L', PELVIS, [0.1, 0.42, 0], [KNEE_X, 0.265, 0.03], [ANKLE_X, 0.085, -0.01], HEEL, TOE, SPLAY);
-const legR = new Leg('R', PELVIS, [-0.1, 0.42, 0], [-KNEE_X, 0.265, 0.03], [-ANKLE_X, 0.085, -0.01], HEEL, TOE, -SPLAY);
+const legL = new Leg('L', PELVIS, [0.11, 0.42, 0], [KNEE_X, 0.265, 0.03], [ANKLE_X, 0.085, -0.01], HEEL, TOE, SPLAY);
+const legR = new Leg('R', PELVIS, [-0.11, 0.42, 0], [-KNEE_X, 0.265, 0.03], [-ANKLE_X, 0.085, -0.01], HEEL, TOE, -SPLAY);
 /** Size the renderer goes by, also for the steps of a turn. */
 const RADIUS = 0.36;
 const stance: Stance = { walk: 0, pivot: 0, edge: turnEdge(RADIUS) };
@@ -83,7 +84,7 @@ export function marine(): Model {
     b.part(`plate${n}`, [0.16 * side, 0.77, 0], 'torso')
       .part(`arm${n}`, [SHOULDER[0] * side, SHOULDER[1], SHOULDER[2]], 'torso')
       .part(`fore${n}`, [ELBOW[0] * side, ELBOW[1], ELBOW[2]], `arm${n}`)
-      .part(`thigh${n}`, [0.1 * side, 0.42, 0], 'hips')
+      .part(`thigh${n}`, [0.11 * side, 0.42, 0], 'hips')
       .part(`shin${n}`, [KNEE_X * side, 0.265, 0.03], `thigh${n}`)
       .part(`foot${n}`, [ANKLE_X * side, 0.085, -0.01], `shin${n}`);
   }
@@ -533,8 +534,8 @@ function buildRifle(b: ModelBuilder): void {
 
 function buildLegs(b: ModelBuilder): void {
   const thigh = wrap([
-    { at: 0.26, w: 0.052, d: 0.054, x: 0.143, z: 0.026, n: 2.6 }, { at: 0.31, w: 0.068, d: 0.072, x: 0.132, z: 0.02, n: 2.7 },
-    { at: 0.37, w: 0.072, d: 0.078, x: 0.117, z: 0.008, n: 2.7 }, { at: 0.43, w: 0.056, d: 0.062, x: 0.102, z: 0, n: 2.4 },
+    { at: 0.26, w: 0.052, d: 0.054, x: 0.165, z: 0.026, n: 2.6 }, { at: 0.31, w: 0.068, d: 0.072, x: 0.15, z: 0.02, n: 2.7 },
+    { at: 0.37, w: 0.072, d: 0.078, x: 0.13, z: 0.008, n: 2.7 }, { at: 0.43, w: 0.056, d: 0.062, x: 0.112, z: 0, n: 2.4 },
   ]);
   // Shin and boot are modelled straight, then turned out a little
   const shin = wrap([
@@ -569,9 +570,9 @@ function buildLegs(b: ModelBuilder): void {
       [solid(sole, -0.125, 0.195, 10, 3, 0.005)],
       ...[-0.075, 0.0, 0.095].flatMap((z) => [-1, 1].map((x) => [lug, { at: [0.077 * x, 0.012, z] as Vec3 }] as const)),
     ]), S.rubber],
-    ['foot', shell(boot, { u: [-0.27, 0.27], v: [0.128, 0.186], grid: [8, 2], t: 0.02, raise: 0.012, bevel: 0.007 }), STEEL],
-    ['foot', shell(boot, { u: [-0.255, 0.255], v: [0.066, 0.12], grid: [6, 1], t: 0.02, raise: 0.013, bevel: 0.006 }), MECH],
-    ['foot', shell(boot, { u: [-0.24, 0.24], v: [0.03, 0.062], grid: [6, 1], t: 0.018, raise: 0.008, bevel: 0 }), DARK],
+    ['foot', shell(boot, { u: [-0.27, 0.27], v: [0.104, 0.186], grid: [8, 2], t: 0.02, raise: 0.013, bevel: 0.007 }), RIM],
+    ['foot', shell(boot, { u: [-0.255, 0.255], v: [0.05, 0.096], grid: [6, 1], t: 0.02, raise: 0.013, bevel: 0.006 }), MECH],
+    ['foot', shell(boot, { u: [-0.24, 0.24], v: [0.014, 0.046], grid: [6, 1], t: 0.018, raise: 0.008, bevel: 0 }), DARK],
     ['foot', shell(boot, { u: [0.13, 0.3], v: [-0.1, 0.02], grid: [2, 2], t: 0.018, raise: 0.012, bevel: 0.006 }), BARE],
     ['foot', shell(boot, { u: [-0.3, -0.13], v: [-0.1, 0.02], grid: [2, 2], t: 0.018, raise: 0.01, bevel: 0.006 }), MECH],
     ['foot', fuse([[block(0.09, 0.05, 0.03, { bevel: 0.009, taper: [0.85, 0.9] }), { at: [0, 0.052, -0.118] }]]), MECH],

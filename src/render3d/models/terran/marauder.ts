@@ -13,6 +13,8 @@ const SUIT = tint(S.hull, 0x596169, { metal: 0.55, rough: 0.48 });
 const TRIM = tint(S.hull, 0x9ca4ac, { metal: 0.6, rough: 0.4 });
 const MECH = tint(S.steel, 0x747c84, { metal: 0.75, rough: 0.4 });
 const DARK = tint(S.gunmetal, 0x30353c, { metal: 0.6 });
+/** Toe caps: paler than the armour, so that every step is seen from above. */
+const TOECAP = tint(S.hull, 0xe6e3d8, { metal: 0.05, rough: 0.6, wear: 0.3 });
 const HOSE = tint(S.rubber, 0x3a3e44);
 const GRILLE = tint(S.gunmetal, 0x596069, { pattern: Pattern.Grille });
 const LAMP = tint(S.lightWarm, 0xff9a3c, { glow: 2.2 });
@@ -21,14 +23,14 @@ const EMBER = tint(S.lightWarm, 0xff7a24, { glow: 0.7 });
 const VISOR = tint(S.visor, 0xff8a1c, { glow: 1.5, rough: 0.12 });
 
 /** Axis of the launchers, and where they begin and end. */
-const GUN_X = 0.49;
-const GUN_Y = 0.575;
+const GUN_X = 0.475;
+const GUN_Y = 0.625;
 const BORE_END = 0.68;
-const ELBOW: Vec3 = [GUN_X - 0.01, 0.59, -0.05];
+const ELBOW: Vec3 = [GUN_X - 0.01, GUN_Y + 0.015, -0.05];
 const SHOULDER: Vec3 = [0.31, 0.84, -0.01];
-const HIP: Vec3 = [0.165, 0.5, 0];
-const KNEE: Vec3 = [0.18, 0.31, 0.06];
-const ANKLE: Vec3 = [0.19, 0.1, -0.03];
+const HIP: Vec3 = [0.215, 0.5, 0];
+const KNEE: Vec3 = [0.235, 0.31, 0.06];
+const ANKLE: Vec3 = [0.255, 0.1, -0.03];
 const PELVIS: Vec3 = [0, 0.5, 0];
 
 /**
@@ -151,14 +153,16 @@ function animate(p: Poses, s: AnimState): void {
   hips.rz = 0.075 * over + 0.05 * wave(cycle * TURN_PACE - 0.17) * Math.abs(pivot) + 0.05 * slouch;
   const forward = kind === 0 ? hand : kind === 1 ? -hand : hand * 0.4;
   const apart = forward * (0.085 * stand + 0.035 * ease);
-  const wide = 0.02 * stand + 0.012 * ease;
+  const toes = 0.12 * stand + 0.072 * ease;
+  // On the march the boots go wide of the launchers, which are held higher
+  const wide = 0.02 * stand + 0.012 * ease + 0.035 * walk;
   stance.walk = walk;
   stance.pivot = pivot;
-  tread(p, legL, GAIT, cycle, stance, apart, wide, wide * 6);
-  tread(p, legR, GAIT, cycle + 0.5, stance, -apart, wide, wide * -6);
+  tread(p, legL, GAIT, cycle, stance, apart, wide, toes);
+  tread(p, legR, GAIT, cycle + 0.5, stance, -apart, wide, -toes);
 
   const blade = -0.1 * forward * stand;
-  torso.ry = Math.max(-1.1, Math.min(1.1, s.aim)) * s.combat + blade - hips.ry + 0.2 * reachLate + lean * (0.34 * kickChest - 0.1 * aimed + 0.05 * rattle) + turnOf * (0.06 * shrug - 0.1 * check) + (kind === 2 ? 0.16 * hand : 0.05 * hand) * ease;
+  torso.ry = Math.max(-1.1, Math.min(1.1, s.aim)) * s.combat + blade - hips.ry + 0.2 * reachLate + lean * (0.34 * kickChest - 0.1 * aimed + 0.05 * rattle) + turnOf * (0.06 * shrug - 0.1 * check) + (kind === 2 ? 0.26 * hand : 0.05 * hand) * ease;
   torso.rx = 0.1 + 0.12 * walk + 0.08 * dropChest + breath * 0.014 + 0.05 * stand + 0.07 * draw - 0.2 * kickChest + 0.05 * rattle;
   torso.rz = -hips.rz - 0.07 * overLate - bank * 0.05 * walk + lean * 0.08 * kickChest - turnOf * 0.05 * shrug - 0.03 * slouch;
   torso.y = -0.016 * dropChest;
@@ -168,7 +172,7 @@ function animate(p: Poses, s: AnimState): void {
   pack.rz = -0.03 * overLate - lean * 0.03 * rattle;
 
   const glance = Math.sin(s.time * 0.5 + s.seed * 20);
-  head.ry = -blade + (glance * Math.abs(glance) * 0.6 * (1 - check) - (kind === 2 ? 0.16 * hand : 0)) * calm - 0.14 * reachLate + bank * 0.25 - lean * (0.2 * kickChest - 0.08 * aimed) + turnOf * (0.6 * check + 0.3 * shrug);
+  head.ry = -blade + (glance * Math.abs(glance) * 0.6 * (1 - check) - (kind === 2 ? -0.2 * hand : 0)) * calm - 0.14 * reachLate + bank * 0.25 - lean * (0.2 * kickChest - 0.08 * aimed) + turnOf * (0.6 * check + 0.3 * shrug);
   head.rx = -0.06 - 0.1 * walk - 0.06 * dropChest + 0.13 * kickChest - 0.05 * rattle + 0.25 * check;
   head.rz = -torso.rz * 0.5;
 
@@ -187,11 +191,12 @@ function animate(p: Poses, s: AnimState): void {
     const pad = p[k === 0 ? 'padL' : 'padR'];
     arm.rx = hang * (-0.06 + back * 0.2 - 0.25 * checks) + 0.02 * s.combat + 0.05 * draw * mine + (0.34 * mine - 0.07 * other) * kick;
     arm.rz = side * (hang * 0.04 + breath * 0.01 + 0.035 * dropLate - 0.08 * checks + 0.05 * kick * mine);
-    arm.y = 0.02 * shrugs * Math.sin(circle);
-    const low = kind === 0 ? 0.4 : kind === 1 ? (side === hand ? 0.5 : 0.28) : 0.34;
+    arm.y = 0.02 * shrugs * Math.sin(circle) + 0.04 * walk;
+    // Both launchers down, one of them up, or both level and spread while the chest is turned aside
+    const low = kind === 0 ? 0.56 : kind === 1 ? (side === hand ? 0.5 : -0.5) : 0.16;
     const swing = 0.14 - back * 0.12 + 0.05 * dropLate;
     gun.rx = hang * (lerp(low + breath * 0.025, swing, walk) - 0.6 * checks) + 0.09 * s.combat * (1 - aimed * mine) - torso.rx * 0.8 * Math.max(s.combat, walk) - 0.46 * kick * mine + 0.12 * kick * other + 0.04 * rattle;
-    gun.ry = side * (hang * still * (kind === 2 ? -0.12 : 0.07) - 0.3 * checks) + 0.04 * side * s.combat;
+    gun.ry = side * (hang * still * (kind === 2 ? 0.2 : 0.07) - 0.3 * checks) + 0.04 * side * s.combat;
     gun.z = (-0.02 * draw - 0.05 * kick) * mine;
     p[k === 0 ? 'boreL' : 'boreR'].z = -0.15 * bolt * mine;
     // The slab of armour rides on the arm and gets there last
@@ -351,7 +356,7 @@ function head(b: ModelBuilder): void {
 
 /** Outline of a shoulder slab from above: x from the neck outward, z forward. Broadest at the outer end. */
 const ANVIL: ReadonlyArray<readonly [number, number]> = [
-  [-0.14, -0.13], [-0.14, 0.12], [-0.03, 0.185], [0.13, 0.205], [0.195, 0.13], [0.195, -0.15], [0.13, -0.215], [-0.03, -0.195],
+  [-0.125, -0.125], [-0.125, 0.11], [-0.03, 0.165], [0.115, 0.18], [0.172, 0.115], [0.172, -0.145], [0.115, -0.205], [-0.03, -0.185],
 ];
 const inset = (by: number): Array<readonly [number, number]> =>
   ANVIL.map(([x, z]) => [0.028 + (x - 0.028) * (1 - by / 0.167), z * (1 - by / 0.2)] as const);
@@ -360,7 +365,7 @@ function shoulders(b: ModelBuilder): void {
   b.add('torso', beam([-0.32, 0.84, -0.01], [0.32, 0.84, -0.01], 0.12, 0.12, { bevel: 0.03 }), S.frame);
   // Pale slab with a painted plate let into it, tilted so that its face shows from every side
   const TILT = -0.24;
-  const on = (x: number, y: number, z: number): Vec3 => [0.35 + x * Math.cos(TILT) - y * Math.sin(TILT), 0.965 + x * Math.sin(TILT) + y * Math.cos(TILT), z];
+  const on = (x: number, y: number, z: number): Vec3 => [0.34 + x * Math.cos(TILT) - y * Math.sin(TILT), 0.98 + x * Math.sin(TILT) + y * Math.cos(TILT), z];
   const rot: Vec3 = [0, 0, TILT];
   b.add('padL', loft('y', [{ t: 0.82, w: 0.2, h: 0.24, c: 0.05, x: 0.365 }, { t: 0.93, w: 0.27, h: 0.31, c: 0.06, x: 0.35 }], { bevel: 0.01 }), DARK, {}, 'padR');
   b.add('padL', slab(ANVIL, 0.085, 0.02), PALE, { at: on(0, 0, 0), rot }, 'padR');
@@ -368,8 +373,8 @@ function shoulders(b: ModelBuilder): void {
   // Raised ridge along the outer edge, bolts, and a skirt that hangs over the arm
   b.add('padL', slab([[0.055, -0.13], [0.055, 0.125], [0.125, 0.15], [0.15, 0.1], [0.15, -0.11], [0.125, -0.155]], 0.03, 0.01), S.armor, { at: on(0, 0.08, 0), rot }, 'padR');
   b.add('padL', bolts([[-0.075, 0, -0.105], [-0.075, 0, 0.1], [0.01, 0, 0.13], [0.01, 0, -0.14]], 0.013, 0.012), DARK, { at: on(0, 0.077, 0), rot }, 'padR');
-  b.add('padL', hull([[-0.15, 0.05], [-0.11, -0.06], [0.1, -0.06], [0.14, 0.05]], 0.032, { bevel: 0.01 }), PALE, { at: on(0.19, -0.055, 0), rot: [0, 0, 0.1] }, 'padR');
-  b.add('padL', block(0.09, 0.022, 0.014, { bevel: 0.005 }), LAMP, { at: on(0.05, -0.012, 0.2), rot: [0, -0.12, TILT] }, 'padR');
+  b.add('padL', hull([[-0.15, 0.05], [-0.11, -0.06], [0.1, -0.06], [0.14, 0.05]], 0.032, { bevel: 0.01 }), PALE, { at: on(0.168, -0.055, 0), rot: [0, 0, 0.1] }, 'padR');
+  b.add('padL', block(0.09, 0.022, 0.014, { bevel: 0.005 }), LAMP, { at: on(0.045, -0.012, 0.177), rot: [0, -0.12, TILT] }, 'padR');
 
   // Upper arm: ball, sleeve, rings, ram down to the elbow
   b.add('armL', turned([[0, 0], [0.07, 0], [0.09, 0.02], [0.09, 0.1], [0.07, 0.12], [0, 0.12]], 12).rotateY(HALF_PI), DARK, { at: [0.27, 0.84, -0.01] }, 'armR');
@@ -421,13 +426,13 @@ function launchers(b: ModelBuilder): void {
   add('gun', bolts([[-0.05, 0, -0.215], [0.05, 0, -0.215]], 0.01), DARK, { at: [X, Y + 0.106, 0] });
 }
 
-/** The legs stand this much further apart than they were drawn. */
-const WIDER = 0.02;
+/** The legs stand further apart than they were drawn, the boots most of all: they come out from under the launchers. */
+const WIDER: Readonly<Record<string, number>> = { thigh: 0.065, shin: 0.075, foot: 0.085 };
 
 function legs(b: ModelBuilder): void {
   const add = (part: string, ...rest: Parameters<ModelBuilder['add']> extends [string, ...infer R] ? R : never): void => {
     const { at = [0, 0, 0], rot } = rest[2] ?? {};
-    b.add(`${part}L`, rest[0], rest[1], { at: [at[0] + WIDER, at[1], at[2]], rot }, `${part}R`);
+    b.add(`${part}L`, rest[0], rest[1], { at: [at[0] + WIDER[part], at[1], at[2]], rot }, `${part}R`);
   };
   // Thigh: sleeve, front plate, flared outer plate, rams
   add('thigh', turned([[0, 0], [0.06, 0], [0.078, 0.016], [0.078, 0.1], [0.06, 0.116], [0, 0.116]], 12).rotateY(HALF_PI), S.frame, { at: [0.09, 0.495, 0] });
@@ -454,7 +459,7 @@ function legs(b: ModelBuilder): void {
   add('foot', loft('y', [{ t: 0.0, w: 0.215, h: 0.35, c: 0.085, x: 0.175, o: 0.02 }, { t: 0.035, w: 0.23, h: 0.37, c: 0.095, x: 0.175, o: 0.02 }], { round: 3, bevel: 0.008 }), S.rubber);
   add('foot', loft('y', [{ t: 0.03, w: 0.238, h: 0.382, c: 0.1, x: 0.175, o: 0.02 }, { t: 0.056, w: 0.226, h: 0.37, c: 0.095, x: 0.175, o: 0.02 }], { round: 3, bevel: 0.006 }), TRIM);
   add('foot', loft('y', [{ t: 0.045, w: 0.205, h: 0.3, c: 0.07, x: 0.175, o: -0.005 }, { t: 0.13, w: 0.17, h: 0.19, c: 0.06, x: 0.172, o: -0.025 }], { round: 2, bevel: 0.01 }), DARK);
-  add('foot', loft('y', [{ t: 0.05, w: 0.198, h: 0.17, c: 0.08, x: 0.175, o: 0.11 }, { t: 0.09, w: 0.19, h: 0.15, c: 0.07, x: 0.175, o: 0.1, tilt: -0.2 }, { t: 0.118, w: 0.15, h: 0.1, c: 0.048, x: 0.175, o: 0.085, tilt: -0.3 }], { round: 3, bevel: 0.007, crease: 0.6 }), PALE);
+  add('foot', loft('y', [{ t: 0.05, w: 0.198, h: 0.17, c: 0.08, x: 0.175, o: 0.11 }, { t: 0.09, w: 0.19, h: 0.15, c: 0.07, x: 0.175, o: 0.1, tilt: -0.2 }, { t: 0.118, w: 0.15, h: 0.1, c: 0.048, x: 0.175, o: 0.085, tilt: -0.3 }], { round: 3, bevel: 0.007, crease: 0.6 }), TOECAP);
   add('foot', block(0.07, 0.02, 0.1, { bevel: 0.006 }), TRIM, { at: [0.175, 0.114, 0.112], rot: [0.38, 0, 0] });
   add('foot', block(0.11, 0.05, 0.05, { bevel: 0.012, taper: [0.8, 0.8] }), MECH, { at: [0.175, 0.08, -0.155] });
 }

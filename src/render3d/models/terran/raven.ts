@@ -1,5 +1,5 @@
 import {
-  blow, block, clamp01, coil, cylinder, horn, lathe, lerp, ModelBuilder, recoil, ring, S, smooth, sphere, TAU, type AnimState, type Model, type Poses, type Surface,
+  blow, block, clamp01, coil, cylinder, horn, lathe, lerp, ModelBuilder, recoil, ring, S, smooth, sphere, TAU, tint, type AnimState, type Model, type Poses, type Surface,
   type Vec3,
 } from '../../kit';
 import { AFT, blink, burn, engine, hull, louvres, merge, PALE, row, wing } from './airkit';
@@ -13,8 +13,15 @@ const SIDE: Vec3 = [0, 0, Math.PI / 2];
 /** Pod centre line. */
 const PX = 0.47;
 /** Radar pivot and how far the bowl leans forward from straight up. */
-const DISH: Vec3 = [0, 0.345, -0.2];
-const LEAN = 0.9;
+const DISH: Vec3 = [0, 0.345, -0.07];
+const LEAN = 0.26;
+/** The bowl is the sign of the Raven: a white disc wider than its hull, open to the sky, so that the game camera always sees into it. */
+const WIDE = 1.75;
+const DEEP = 1.75;
+/** Middle of the bowl, a step darker, so that it looks hollow from high above. */
+const HOLLOW = tint(S.hull, 0x8d979e, { metal: 0.15, rough: 0.6, wear: 0.25 });
+const SWEEP = tint(S.lightBlue, 0x35b8ff, { glow: 1.6 });
+const REFLECTOR = tint(S.hull, 0xd9dcdb, { metal: 0.05, rough: 0.62, wear: 0.25 });
 /** The bowl sits this far in front of its axle. */
 const BOWL = 0.036;
 /** Smoked optics, near black until the light catches them. */
@@ -44,7 +51,7 @@ const IMPACT = 0.72;
 const other = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
 
 /**
- * Unmanned detector and support craft: a cluster of lenses for a head, a turning radar on its back, two
+ * Unmanned detector and support craft: a cluster of lenses for a head, a great white radar bowl turning on its back, two
  * outrigger pods with feathered wings, small tool arms, and a turret fabricator under the belly.
  */
 export function raven(): Model {
@@ -407,29 +414,31 @@ function radar(b: ModelBuilder): void {
   b.add('dish', block(0.022, 0.12, 0.05, { bevel: 0.006, taper: [1, 0.7] }), S.hull, { at: [0.05, 0.31, DISH[2]] }, true);
   b.add('dish', cylinder(0.02, 0.02, 0.15, 12), S.steel, { at: [0, DISH[1], DISH[2]], rot: SIDE });
   b.add('dish', block(0.075, 0.07, 0.07, { bevel: 0.012 }), S.gunmetal, { at: onDish(0, -0.045, 0), rot: [LEAN, 0, 0] });
-  b.add('dish', block(0.09, 0.05, 0.05, { bevel: 0.01 }), S.armorDark, { at: onDish(0, -0.115, 0), rot: [LEAN, 0, 0] });
+  b.add('dish', block(0.09, 0.05, 0.05, { bevel: 0.01 }), S.armorDark, { at: onDish(0, -0.075, 0), rot: [LEAN, 0, 0] });
 
   // Bowl: pale reflector with ribs, dark back, team-coloured rim in two arcs with a gap for the hinge side
   const place = { at: onDish(0, 0, 0), rot: [LEAN, 0, 0] as Vec3 };
-  b.add('dish', lathe([[0.215, 0.092], [0.2, 0.07], [0.15, 0.038], [0.08, 0.018], [0, 0.012]], 28), S.hull, place);
-  b.add('dish', lathe([[0, 0.0], [0.08, 0.004], [0.15, 0.022], [0.205, 0.056], [0.224, 0.09], [0.215, 0.092]], 28, true), S.steel, place)
+  const bowl = (profile: ReadonlyArray<readonly [number, number]>): Array<[number, number]> => profile.map(([r, y]) => [r * WIDE, y * DEEP]);
+  b.add('dish', lathe(bowl([[0.215, 0.092], [0.2, 0.07], [0.15, 0.038], [0.105, 0.0245]]), 28), REFLECTOR, place);
+  b.add('dish', lathe(bowl([[0.105, 0.0245], [0.08, 0.018], [0, 0.012]]), 28), HOLLOW, place);
+  b.add('dish', lathe(bowl([[0, 0.0], [0.08, 0.004], [0.15, 0.022], [0.205, 0.056], [0.224, 0.09], [0.215, 0.092]]), 28, true), S.steel, place);
   b.add('dish', lathe([[0.1, 0.0], [0.114, 0.0], [0.114, 0.016], [0.1, 0.016]], 24, true), S.gunmetal, place);
-  const rim = [[0.207, 0.082], [0.224, 0.074], [0.238, 0.084], [0.238, 0.1], [0.224, 0.108], [0.207, 0.1]] as const;
+  const rim = bowl([[0.205, 0.082], [0.224, 0.074], [0.238, 0.084], [0.238, 0.1], [0.224, 0.11], [0.205, 0.103]]);
   for (const a of [4, 94, 184, 274]) b.add('dish', arc(rim, a, a + 82, 7, 0.006), S.armor, place);
-  // Stiffening ribs: raised on the back, thin seams inside
+  // Stiffening ribs: raised on the back, thin seams inside. One of them is lit, so that the turning can be seen from afar
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
-    const along = (r: number, y: number): Vec3 => onDish(Math.sin(a) * r, y, Math.cos(a) * r);
+    const along = (r: number, y: number): Vec3 => onDish(Math.sin(a) * r * WIDE, y * DEEP, Math.cos(a) * r * WIDE);
     b.add('dish', horn([along(0.05, 0.0), along(0.14, 0.014), along(0.214, 0.07)], 0.011, 0.007, 5, 4), S.gunmetal);
-    b.add('dish', horn([along(0.04, 0.012), along(0.13, 0.031), along(0.2, 0.069)], 0.0035, 0.0035, 4, 3), S.steel);
+    b.add('dish', horn([along(0.04, 0.012), along(0.13, 0.031), along(0.2, 0.069)], i === 0 ? 0.02 : 0.0045, i === 0 ? 0.03 : 0.0045, 4, 3), i === 0 ? SWEEP : S.steel);
   }
   // Feed horn on a tripod that stands on the rim
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.3;
-    b.add('dish', horn([onDish(Math.sin(a) * 0.206, 0.085, Math.cos(a) * 0.206), onDish(0, 0.172, 0)], 0.006, 0.006, 5, 2), S.gunmetal);
+    b.add('dish', horn([onDish(Math.sin(a) * 0.206 * WIDE, 0.085 * DEEP, Math.cos(a) * 0.206 * WIDE), onDish(0, 0.262, 0)], 0.0075, 0.0075, 5, 2), S.gunmetal);
   }
-  b.add('dish', cylinder(0.016, 0.026, 0.04, 10), S.gunmetal, { at: onDish(0, 0.17, 0), rot: [LEAN, 0, 0] });
-  b.add('dish', cylinder(0.018, 0.018, 0.01, 10, 0), S.lightBlue, { at: onDish(0, 0.147, 0), rot: [LEAN, 0, 0] });
+  b.add('dish', cylinder(0.03, 0.05, 0.045, 10), S.gunmetal, { at: onDish(0, 0.255, 0), rot: [LEAN, 0, 0] });
+  b.add('dish', cylinder(0.034, 0.034, 0.01, 10, 0), S.lightBlue, { at: onDish(0, 0.281, 0), rot: [LEAN, 0, 0] });
 }
 
 function pods(b: ModelBuilder): void {
@@ -452,12 +461,12 @@ function pods(b: ModelBuilder): void {
     { z: 0.27, w: 0.046, top: 0.05, bot: -0.01, ct: [0.022, 0.03] },
     { z: 0.17, w: 0.072, top: 0.088, bot: -0.03, ct: [0.032, 0.05] },
     { z: -0.02, w: 0.078, top: 0.1, bot: -0.035, ct: [0.034, 0.055] },
-  ], 0.009), S.armor, { at }, both);
+  ], 0.009), S.armorDark, { at }, both);
   b.add('podL', hull([
     { z: -0.07, w: 0.078, top: 0.1, bot: -0.035, ct: [0.034, 0.055] },
     { z: -0.24, w: 0.074, top: 0.094, bot: -0.03, ct: [0.034, 0.052] },
     { z: -0.35, w: 0.058, top: 0.066, bot: -0.015, ct: [0.028, 0.035] },
-  ], 0.009), S.hull, { at }, both);
+  ], 0.009), MECH, { at }, both);
   b.add('podL', block(0.11, 0.02, 0.05, { bevel: 0.004 }), S.steel, { at: [PX, 0.108, -0.045] }, both);
   b.add('podL', block(0.045, 0.008, 0.1, { bevel: 0.003 }), PALE, { at: [PX, 0.127, 0.08], rot: [0.06, 0, 0] }, both);
   b.add('podL', louvres(0.05, 0.08, 4, 0.012), S.steel, { at: [PX, 0.128, -0.16], rot: [-0.03, 0, 0] }, both);
@@ -483,8 +492,8 @@ function pods(b: ModelBuilder): void {
     const blade = (u: number, c: number, t: number): { x: number; y: number; front: number; back: number; t: number } => ({
       x: x + reach * u, y: y - 0.045 * u * u, front: front - sweep * u ** 1.3, back: front - sweep * u ** 1.3 - chord * c, t,
     });
-    b.add('wingL', wing([blade(0, 1, 0.026), blade(0.5, 0.95, 0.022), blade(0.78, 0.82, 0.016)], 0.005), i === 0 ? S.armor : i === 1 ? MECH : S.hull, {}, 'wingR');
-    b.add('wingL', wing([blade(0.765, 0.84, 0.019), blade(0.9, 0.62, 0.012), blade(1, 0.2, 0.006)], 0.004), i === 0 ? S.hazard : S.hull, {}, 'wingR');
+    b.add('wingL', wing([blade(0, 1, 0.026), blade(0.5, 0.95, 0.022), blade(0.78, 0.82, 0.016)], 0.005), i === 0 ? S.armor : MECH, {}, 'wingR');
+    b.add('wingL', wing([blade(0.765, 0.84, 0.019), blade(0.9, 0.62, 0.012), blade(1, 0.2, 0.006)], 0.004), i === 0 ? S.hazard : MECH, {}, 'wingR');
   }
   b.add('podL', cylinder(0.011, 0.015, 0.016, 8, 0.002), S.gunmetal, { at: [PX, 0.114, -0.29] }, both);
   b.add('strobeL', sphere(0.011, 8), S.lightRed, { at: [PX, 0.124, -0.29] }, 'strobeR');

@@ -16,6 +16,9 @@ const CORE = tint(S.bile, 0xc24a16, { glow: 0.85 });
 const THROAT = tint(S.bile, 0x9c3410, { glow: 0.6 });
 const HEAT = tint(S.steel, 0x5a6fa8, { metal: 0.9, rough: 0.3 });
 
+/** Toes of the walker: the palest thing on it, so that every step is seen from above. */
+const TOECAP = tint(S.hull, 0xe2e4e0, { metal: 0.08, rough: 0.58, wear: 0.35 });
+
 const FRONT_R = 0.165;
 const REAR_R = 0.205;
 const FRONT_X = 0.305;
@@ -29,8 +32,9 @@ const HUB_Y = REAR_R - 0.24;
 // and are shrunk to nothing inside the chassis while it drives.
 const LEG_UP = 0.8;
 const LEG_Z = 0.18;
-const HIP_X = 0.15;
-const FOOT_X = 0.215;
+const HIP_X = 0.17;
+const KNEE_X = 0.225;
+const FOOT_X = 0.26;
 const HIP_Y = 0.385;
 /** Knee as [y, z], hip above z = 0. */
 const KNEE = [0.25, 0.12] as const;
@@ -74,7 +78,7 @@ export function hellion(): Model {
       .part(`rear${n}`, [REAR_X * side, REAR_R, REAR_Z], 'root')
       .part(`wheelR${n}`, [REAR_X * side, REAR_R, REAR_Z], `rear${n}`)
       .part(`thigh${n}`, [HIP_X * side, HIP_Y + LEG_UP, LEG_Z], 'pelvis')
-      .part(`shin${n}`, [0.19 * side, KNEE[0] + LEG_UP, KNEE[1] + LEG_Z], `thigh${n}`)
+      .part(`shin${n}`, [KNEE_X * side, KNEE[0] + LEG_UP, KNEE[1] + LEG_Z], `thigh${n}`)
       .part(`foot${n}`, [FOOT_X * side, 0.1 + LEG_UP, LEG_Z], `shin${n}`)
       .part(`gun${n}`, [BURNER_AT[0] * side, BURNER_AT[1], BURNER_AT[2]], 'root')
       .part(`flame${n}`, [BURNER_AT[0] * side, BURNER_AT[1], BURNER_AT[2] - 0.24], `gun${n}`);
@@ -228,7 +232,7 @@ export function hellion(): Model {
       const bumpR = left ? bumpRL : bumpRR;
       const back = stage(mech, 0.16, 0.64);
       const k = p[KNUCKLE[n]];
-      k.x = (0.115 + 0.03 * Math.sin(back * Math.PI)) * sideOf * back;
+      k.x = (0.145 + 0.03 * Math.sin(back * Math.PI)) * sideOf * back;
       // Between the foot and the burner there is little room: they follow the knee only part of the way
       k.y = lerp(bumpF, 0.25 + down * 0.6 + (HIP_Y + kneeY - KNEE[0]) * 0.25 - FRONT_R, back) + heave * back;
       k.z = lerp(0, kneeZ + Math.sin(calf) * 0.04 - Math.cos(calf) * 0.03 - FRONT_Z, back);
@@ -267,7 +271,10 @@ export function hellion(): Model {
       gun.y = lerp(p.torso.y + 0.24 + bodyY * cosU - bodyZ * sinU + roll * x * sideOf, HOLD[1] + down + heave - side * sideOf * 0.015, swing) - BURNER_AT[1];
       gun.z -= BURNER_AT[2];
       // At ease the burners hang; ready they come up level; the one that fires kicks up
-      const sag = lerp(0.16 + 0.08 * s.seed + 0.04 * breathe * sideOf + (0.05 * sink + side * sideOf * 0.06 - 0.09) * walk, 0.05 + 0.1 * draw * lead - 0.12 * push * lead, ready);
+      // At ease both burners hang, one of them points up, or both are level
+      const kind = Math.floor(s.seed * 2.999);
+      const rest = 0.3 - (kind === 1 && !left ? 0.85 : kind === 2 ? 0.22 : 0);
+      const sag = lerp(lerp(rest, 0.2, walk) + 0.04 * breathe * sideOf + (0.05 * sink + side * sideOf * 0.06 - 0.09) * walk, 0.05 + 0.1 * draw * lead - 0.12 * push * lead, ready);
       gun.rx = lerp(pitch - 0.2 * car, upright, tip) + (HALF_PI - pitch + sag) * swing;
       gun.ry = lerp(0.2 * sideOf * car, twist - 0.05 * sideOf * ready, tip);
       gun.sx = gun.sy = swell;
@@ -529,24 +536,24 @@ function turret(b: ModelBuilder): void {
 function legs(b: ModelBuilder): void {
   const up = (x: number, y: number, z: number): Vec3 => [x, y + LEG_UP, z + LEG_Z];
   b.add('pelvis', block(0.24, 0.1, 0.16, { bevel: 0.02, taper: [0.85, 0.9] }), DARK, { at: up(0, HIP_Y, -0.02) });
-  b.add('pelvis', cylinder(0.055, 0.055, 0.34, 14, 0.01).rotateZ(HALF_PI), MECH, { at: up(0, HIP_Y, 0) });
+  b.add('pelvis', cylinder(0.055, 0.055, 0.38, 14, 0.01).rotateZ(HALF_PI), MECH, { at: up(0, HIP_Y, 0) });
   b.add('pelvis', block(0.13, 0.12, 0.03, { bevel: 0.01, taper: [1.3, 1] }), S.armor, { at: up(0, HIP_Y - 0.045, -0.115), rot: [0.12, 0, 0] });
 
   // Short, thick legs set wide apart
-  b.add('thighL', beam(up(HIP_X, HIP_Y, 0), up(0.19, KNEE[0], KNEE[1]), 0.1, 0.11, { bevel: 0.02 }), MECH, {}, 'thighR');
-  b.add('thighL', hull([[-0.06, -0.02], [0.03, -0.045], [0.1, 0.06], [0.09, 0.13], [-0.01, 0.15], [-0.08, 0.1]], 0.14, { bevel: 0.018 }), S.armor, { at: up(0.19, 0.3, 0.045), rot: [0.25, 0, 0] }, 'thighR');
-  b.add('thighL', rod(up(0.12, 0.36, 0.05), up(0.14, 0.26, 0.11), 0.014), S.steel, {}, 'thighR');
+  b.add('thighL', beam(up(HIP_X, HIP_Y, 0), up(KNEE_X, KNEE[0], KNEE[1]), 0.1, 0.11, { bevel: 0.02 }), MECH, {}, 'thighR');
+  b.add('thighL', hull([[-0.06, -0.02], [0.03, -0.045], [0.1, 0.06], [0.09, 0.13], [-0.01, 0.15], [-0.08, 0.1]], 0.14, { bevel: 0.018 }), S.armor, { at: up(KNEE_X, 0.3, 0.045), rot: [0.25, 0, 0] }, 'thighR');
+  b.add('thighL', rod(up(0.14, 0.36, 0.05), up(0.17, 0.26, 0.11), 0.014), S.steel, {}, 'thighR');
 
-  b.add('shinL', cylinder(0.052, 0.052, 0.17, 12, 0.01).rotateZ(HALF_PI), DARK, { at: up(0.195, KNEE[0], KNEE[1]) }, 'shinR');
-  b.add('shinL', beam(up(0.195, KNEE[0], KNEE[1]), up(FOOT_X, 0.1, 0), 0.1, 0.1, { bevel: 0.018 }), MECH, {}, 'shinR');
-  b.add('shinL', hull([[0.12, 0.31], [0.19, 0.285], [0.19, 0.2], [0.12, 0.09], [0.06, 0.09], [0.09, 0.2]], 0.15, { bevel: 0.014, top: 0.92 }), S.armor, { at: up(0.205, 0, 0) }, 'shinR');
-  b.add('shinL', hull([[0.17, 0.295], [0.207, 0.28], [0.207, 0.225], [0.17, 0.225]], 0.08, { bevel: 0.007 }), PALE, { at: up(0.205, 0, 0) }, 'shinR');
+  b.add('shinL', cylinder(0.052, 0.052, 0.17, 12, 0.01).rotateZ(HALF_PI), DARK, { at: up(KNEE_X + 0.005, KNEE[0], KNEE[1]) }, 'shinR');
+  b.add('shinL', beam(up(KNEE_X + 0.005, KNEE[0], KNEE[1]), up(FOOT_X, 0.1, 0), 0.1, 0.1, { bevel: 0.018 }), MECH, {}, 'shinR');
+  b.add('shinL', hull([[0.12, 0.31], [0.19, 0.285], [0.19, 0.2], [0.12, 0.09], [0.06, 0.09], [0.09, 0.2]], 0.15, { bevel: 0.014, top: 0.92 }), S.armor, { at: up(KNEE_X + 0.02, 0, 0) }, 'shinR');
+  b.add('shinL', hull([[0.17, 0.295], [0.207, 0.28], [0.207, 0.225], [0.17, 0.225]], 0.08, { bevel: 0.007 }), PALE, { at: up(KNEE_X + 0.02, 0, 0) }, 'shinR');
   // Axle that carries the front wheel
-  b.add('shinL', cylinder(0.03, 0.03, 0.1, 10, 0.006).rotateZ(HALF_PI), DARK, { at: up(0.28, 0.2, 0.07) }, 'shinR');
+  b.add('shinL', cylinder(0.03, 0.03, 0.1, 10, 0.006).rotateZ(HALF_PI), DARK, { at: up(0.32, 0.2, 0.07) }, 'shinR');
 
   b.add('footL', cylinder(0.042, 0.042, 0.15, 10, 0.008).rotateZ(HALF_PI), DARK, { at: up(FOOT_X, 0.1, 0) }, 'footR');
   b.add('footL', hull([[-0.12, 0], [0.09, 0], [0.09, 0.05], [0.03, 0.105], [-0.06, 0.1], [-0.13, 0.05]], 0.17, { bevel: 0.016, top: 0.82 }), S.hull, { at: up(FOOT_X, 0, 0) }, 'footR');
-  b.add('footL', fuse([-0.045, 0.045].map((x) => [hull([[0.07, 0], [0.19, 0], [0.2, 0.03], [0.15, 0.068], [0.07, 0.074]], 0.078, { bevel: 0.01, front: 0.85 }), { at: up(FOOT_X + x, 0, 0) }])), PALE, {}, 'footR');
+  b.add('footL', fuse([-0.045, 0.045].map((x) => [hull([[0.07, 0], [0.19, 0], [0.2, 0.03], [0.15, 0.068], [0.07, 0.074]], 0.078, { bevel: 0.01, front: 0.85 }), { at: up(FOOT_X + x, 0, 0) }])), TOECAP, {}, 'footR');
 }
 
 /** The two burners, modelled as the afterburners of the car: they point backwards and lie against the engine. */

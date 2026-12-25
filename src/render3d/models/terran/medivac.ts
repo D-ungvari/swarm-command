@@ -10,8 +10,8 @@ const GREY = tint(S.hull, 0x78828c, { metal: 0.5, rough: 0.46 });
 /** The deck is paler than the shoulders of the troops it hovers over; nose and wing tips keep the colour of the side. */
 const DECK = tint(S.hull, 0xc6cccf, { metal: 0.12, rough: 0.55, wear: 0.45 });
 const LIGHT = tint(S.hull, 0xc9ced2, { metal: 0.35, rough: 0.48 });
-/** The sign is painted in mint on a dark field. */
-const MINT = tint(S.hull, 0x86dcae, { metal: 0.08, rough: 0.5, wear: 0.3 });
+/** The sign is painted in bright green on a dark field, a whole panel of the wing. */
+const MINT = tint(S.hull, 0x35e08c, { metal: 0.05, rough: 0.5, wear: 0.15, glow: 0.35 });
 const INK = tint(S.hull, 0x10282a, { metal: 0.1, rough: 0.8, wear: 0.1 });
 const BEAT = tint(S.lightGreen, 0x4dff9e, { glow: 2.6 });
 const DARK = tint(S.gunmetal, 0x33383f, { metal: 0.65 });
@@ -211,7 +211,7 @@ export function medivac(): Model {
   b.add('body', shellOf(span, 9, 14), DARK, {}, true);
   b.add('body', panel(span, 0.12, 0.29, 0.09, 0.27, { lift: 0.022 }), DECK, {}, true);
   b.add('body', panel(span, 0.12, 0.29, 0.285, 0.46, { lift: 0.016 }), DECK, {}, true);
-  b.add('body', panel(span, 0.31, 0.605, 0.085, 0.3, { lift: 0.018, nu: 6, nv: 5 }), DECK, {}, true);
+  b.add('body', panel(span, 0.31, 0.605, 0.085, 0.3, { lift: 0.018, nu: 6, nv: 5 }), INK, {}, true);
   b.add('body', panel(span, 0.31, 0.45, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), DECK, {}, true);
   b.add('body', panel(span, 0.465, 0.605, 0.315, 0.465, { lift: 0.014, nu: 3, nv: 3 }), DECK, {}, true);
   b.add('body', panel(span, 0.625, 0.8, 0.09, 0.46, { lift: 0.02, nu: 4, nv: 5 }), DECK, {}, true);
@@ -227,11 +227,11 @@ export function medivac(): Model {
   // Medical mark, handrails, hatches, bolts
   const sign = on(span, 0.45, 0.2, '-v', 0.022);
   b.add('body', field(0.142, 0.014), INK, on(span, 0.45, 0.2, '-v', 0.019), true);
-  b.add('body', beat(1, 0.062, 0.014), MINT, sign, true);
+  b.add('body', beat(1.15, 0.07, 0.014), MINT, sign, true);
   // The line lights up in time with the healing beam
   const [gx, gy, gz] = sign.at!;
   b.part('signL', [gx, gy, gz], 'body').part('signR', [-gx, gy, gz], 'body');
-  b.add('signL', beat(1.03, 0.07, 0.022), CARE, sign, 'signR');
+  b.add('signL', beat(1.18, 0.078, 0.022), CARE, sign, 'signR');
   b.add('body', block(0.05, 0.008, 0.06, { bevel: 0.003 }), S.armorDark, on(span, 0.2, 0.2, '-v', 0.024), true);
   b.add('body', block(0.05, 0.008, 0.035, { bevel: 0.003 }), LIGHT, on(span, 0.21, 0.36, '-v', 0.018), true);
   for (const [u, v, turn] of [[0.205, 0.14, Math.PI / 2]] as const) {

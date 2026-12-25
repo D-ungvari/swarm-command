@@ -1,7 +1,7 @@
 import type { BufferGeometry } from 'three';
 import {
   block, blow, clamp01, coil, cylinder, gem, horn, lathe, lerp, ModelBuilder, Pattern, S, smooth, tint,
-  type AnimState, type Model, type Poses, type Vec3,
+  type AnimState, type Model, type Poses, type Surface, type Vec3,
 } from '../../kit';
 import {
   along, beam, box, cap, DARK, fuse, globe, HALF_PI, hide, hose, hull, legSolver, MECH, onSurface, PALE, piston, rivets, rod, shell, solid,
@@ -24,6 +24,8 @@ const STRIPES = tint(YELLOW, 0xd9981c, { pattern: Pattern.Hazard });
 const VENT = tint(S.gunmetal, 0x4a5058, { pattern: Pattern.Grille });
 const FLAME = tint(S.thruster, 0x58b4ff, { glow: 2.4 });
 const CORE = tint(S.thruster, 0xd8f0ff, { glow: 5 });
+/** Toe caps: the palest plates on it, so that every step is seen from above. */
+const TOECAP = tint(S.hull, 0xe2e4e0, { metal: 0.08, rough: 0.58, wear: 0.35 });
 
 const SIDES = [[1, 'L'], [-1, 'R']] as const;
 /** Drill axis and tip, claw axis. */
@@ -31,6 +33,8 @@ const DX = -0.35;
 const DY = 0.4;
 const TIP = 0.49;
 const CX = 0.35;
+/** The legs stand this much further apart than they were drawn, so that tub and arms leave the boots in sight. */
+const WIDER = 0.055;
 const NOZZLE: Vec3 = [0.155, 0.435, -0.31];
 
 /** Skips along on its jets: a short push from one boot, then a float to the other. */
@@ -66,9 +70,9 @@ export function scv(): Model {
     .part('drill', [DX, DY, 0.2], 'foreR')
     .part('spark', [DX, DY, TIP], 'foreR');
   for (const [side, n] of SIDES) {
-    b.part(`thigh${n}`, [0.115 * side, 0.335, -0.015], 'hips')
-      .part(`shin${n}`, [0.13 * side, 0.205, 0.045], `thigh${n}`)
-      .part(`foot${n}`, [0.14 * side, 0.075, -0.015], `shin${n}`);
+    b.part(`thigh${n}`, [(0.115 + WIDER) * side, 0.335, -0.015], 'hips')
+      .part(`shin${n}`, [(0.13 + WIDER) * side, 0.205, 0.045], `thigh${n}`)
+      .part(`foot${n}`, [(0.14 + WIDER) * side, 0.075, -0.015], `shin${n}`);
   }
   tub(b);
   cockpit(b);
@@ -274,7 +278,7 @@ function die(p: Poses, s: AnimState): void {
 
 function tub(b: ModelBuilder): void {
   b.add('hips', cylinder(0.105, 0.09, 0.05, 14, 0.012), DARK, { at: [0, 0.35, -0.01] });
-  b.add('hips', rod([-0.15, 0.335, -0.015], [0.15, 0.335, -0.015], 0.036, 10), MECH);
+  b.add('hips', rod([-0.2, 0.335, -0.015], [0.2, 0.335, -0.015], 0.036, 10), MECH);
   b.add('hips', hull([[-0.03, -0.045], [0.02, -0.045], [0.04, 0.03], [-0.03, 0.03]], 0.09, { bevel: 0.01, top: 1.3 }), PALE, { at: [0, 0.325, 0.075] });
 
   // Dark steel bowl under painted cheeks, so the seams between them are real gaps
@@ -413,26 +417,29 @@ function arm(b: ModelBuilder, side: 1 | -1, n: 'L' | 'R'): void {
 }
 
 function leg(b: ModelBuilder, side: 1 | -1, n: 'L' | 'R'): void {
+  const add = (part: string, geometry: BufferGeometry, surface: Surface, { at = [0, 0, 0] }: { at?: Vec3 } = {}): void => {
+    b.add(part, geometry, surface, { at: [at[0] + WIDER * side, at[1], at[2]] });
+  };
   const x = 0.135 * side;
-  b.add(`thigh${n}`, cylinder(0.058, 0.058, 0.07, 12, 0.01).rotateZ(HALF_PI), DARK, { at: [0.12 * side, 0.335, -0.015] });
-  b.add(`thigh${n}`, beam([0.118 * side, 0.32, -0.01], [0.13 * side, 0.21, 0.042], 0.078, 0.08, { bevel: 0.018 }), MECH);
-  b.add(`thigh${n}`, cylinder(0.024, 0.024, 0.02, 8, 0.004).rotateZ(HALF_PI), PALE, { at: [0.162 * side, 0.335, -0.015] });
+  add(`thigh${n}`, cylinder(0.058, 0.058, 0.07, 12, 0.01).rotateZ(HALF_PI), DARK, { at: [0.12 * side, 0.335, -0.015] });
+  add(`thigh${n}`, beam([0.118 * side, 0.32, -0.01], [0.13 * side, 0.21, 0.042], 0.078, 0.08, { bevel: 0.018 }), MECH);
+  add(`thigh${n}`, cylinder(0.024, 0.024, 0.02, 8, 0.004).rotateZ(HALF_PI), PALE, { at: [0.162 * side, 0.335, -0.015] });
   // Knee cap, fat shin, ram behind
-  b.add(`shin${n}`, cylinder(0.042, 0.042, 0.096, 12, 0.008).rotateZ(HALF_PI), DARK, { at: [0.13 * side, 0.205, 0.045] });
+  add(`shin${n}`, cylinder(0.042, 0.042, 0.096, 12, 0.008).rotateZ(HALF_PI), DARK, { at: [0.13 * side, 0.205, 0.045] });
   const calf = wrap([{ at: 0.085, w: 0.058, d: 0.06, x, z: -0.012 }, { at: 0.13, w: 0.066, d: 0.066, x, z: 0.0 }, { at: 0.19, w: 0.05, d: 0.05, x: 0.132 * side, z: 0.022 }]);
-  b.add(`shin${n}`, solid(calf, 0.085, 0.19, 12, 3, 0.008), DARK);
-  b.add(`shin${n}`, shell(calf, { u: [-0.27, 0.27], v: [0.095, 0.205], grid: [8, 4], t: 0.024, raise: 0.02, bevel: 0.007, round: 0.2, relief: (_, t) => 0.012 * Math.max(0, t) ** 2 }), S.armor);
-  b.add(`shin${n}`, shell(calf, { u: [-0.08, 0.08], v: [0.112, 0.15], grid: [3, 1], t: 0.012, raise: 0.029, bevel: 0.004 }), PALE);
+  add(`shin${n}`, solid(calf, 0.085, 0.19, 12, 3, 0.008), DARK);
+  add(`shin${n}`, shell(calf, { u: [-0.27, 0.27], v: [0.095, 0.205], grid: [8, 4], t: 0.024, raise: 0.02, bevel: 0.007, round: 0.2, relief: (_, t) => 0.012 * Math.max(0, t) ** 2 }), S.armor);
+  add(`shin${n}`, shell(calf, { u: [-0.08, 0.08], v: [0.112, 0.15], grid: [3, 1], t: 0.012, raise: 0.029, bevel: 0.004 }), PALE);
   const [sleeve, shaft] = piston([x, 0.095, -0.085], [0.13 * side, 0.2, -0.01], 0.014);
-  b.add(`shin${n}`, sleeve, MECH);
-  b.add(`shin${n}`, shaft, PALE);
+  add(`shin${n}`, sleeve, MECH);
+  add(`shin${n}`, shaft, PALE);
   // Big round boot: rubber sole, dark upper, steel toe cap, jet-scorched heel
   const fx = 0.143 * side;
   const boot = wrap([{ at: -0.095, w: 0.055, d: 0.035, x: fx, z: 0.038, n: 3.2 }, { at: -0.03, w: 0.07, d: 0.045, x: fx, z: 0.05, n: 3 }, { at: 0.05, w: 0.077, d: 0.038, x: fx, z: 0.042, n: 3 }, { at: 0.12, w: 0.062, d: 0.024, x: fx, z: 0.03, n: 3 }], 'z');
-  b.add(`foot${n}`, solid(boot, -0.095, 0.115, 12, 6, 0.012), MECH);
-  b.add(`foot${n}`, shell(boot, { u: [-0.27, 0.27], v: [0.045, 0.125], grid: [8, 3], t: 0.016, raise: 0.01, bevel: 0.005 }), PALE);
-  b.add(`foot${n}`, shell(boot, { u: [-0.2, 0.2], v: [-0.06, 0.03], grid: [6, 2], t: 0.014, raise: 0.01, bevel: 0.005, round: 0.25 }), S.armor);
-  b.add(`foot${n}`, block(0.148, 0.02, 0.215, { bevel: 0.006 }), S.rubber, { at: [fx, 0.0105, 0.012] });
+  add(`foot${n}`, solid(boot, -0.095, 0.115, 12, 6, 0.012), MECH);
+  add(`foot${n}`, shell(boot, { u: [-0.27, 0.27], v: [0.03, 0.125], grid: [8, 3], t: 0.016, raise: 0.01, bevel: 0.005 }), TOECAP);
+  add(`foot${n}`, shell(boot, { u: [-0.2, 0.2], v: [-0.07, 0.015], grid: [6, 2], t: 0.014, raise: 0.01, bevel: 0.005, round: 0.25 }), S.armor);
+  add(`foot${n}`, block(0.148, 0.02, 0.215, { bevel: 0.006 }), S.rubber, { at: [fx, 0.0105, 0.012] });
 }
 
 /** Pincer: two fat curved jaws on a wrist drum. */

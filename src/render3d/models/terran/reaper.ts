@@ -2,15 +2,21 @@ import {
   block, clamp01, cylinder, horn, lathe, lerp, ModelBuilder, S, smooth, TAU, tint, type AnimState, type Model, type PartPose, type Placement, type Surface, type Vec3,
 } from '../../kit';
 import { Leg, tread, turnEdge, type Gait, type Stance } from './footwork';
-import { beam, bolts, DARK, fuse, HALF_PI, hide, hull, MECH, PALE, rod, solid, turned, wrap } from './parts';
+import { beam, bolts, fuse, HALF_PI, hide, hull, MECH, PALE, rod, solid, turned, wrap } from './parts';
 import {
-  bellows, boot, canister, chance, chip, fist, goggle, hold, onLimb, pulse, shell, stud, SUIT, SUIT_DARK, tube,
+  bellows, boot, canister, chance, chip, fist, goggle, hold, onLimb, pulse, shell, stud, tube,
 } from './suitKit';
 
+/** Suit, straps and machinery in middle greys: the smallest trooper must not be the darkest as well. */
+const SUIT = tint(S.rubber, 0x8c96a2, { metal: 0.12, rough: 0.6 });
+const SUIT_DARK = tint(S.rubber, 0x606976, { metal: 0.1, rough: 0.7 });
+const DARK = tint(S.gunmetal, 0x6c747e, { metal: 0.4, rough: 0.5 });
+/** The turbines idle: embers deep in both intakes, seen from above even while he stands. */
+const HEAT = tint(S.lightWarm, 0xff8420, { glow: 1.7 });
 const EMBER = tint(S.lightRed, 0xff5a1c, { glow: 2.1 });
 const RED = tint(S.lightRed, 0xff2a1a, { glow: 1.8 });
 const FLAME = tint(S.thruster, 0x3f9cff, { glow: 1.9 });
-const LEATHER = tint(S.rubber, 0x4a3b2e, { rough: 0.8 });
+const LEATHER = tint(S.rubber, 0x866b4d, { rough: 0.8 });
 
 // Rest joints: [x (left side), y, z]
 const HIP: Vec3 = [0.066, 0.47, 0];
@@ -339,13 +345,14 @@ function addBody(b: ModelBuilder): void {
   b.add('torso', shell([[0.748, 0.09, 0.078, 2.4], [0.776, 0.084, 0.074, 2.4], [0.806, 0.092, 0.084, 1.9]], { turn: Math.PI, thickness: 0.013, across: 8, inner: true }), S.hull);
   b.add('torso', tube([[-0.02, 0.054, 0.052], [0.03, 0.048, 0.048]], 9), SUIT_DARK, { at: [0, 0.785, 0.01] });
 
-  // Small shoulder caps: two shells and a painted edge, kept clear of the pods
+  // Shoulder caps, as large as the pods leave room for: two shells and a painted edge
+  const cap: Placement = { at: [0.162, 0.735, 0.03], rot: [0, 0, -0.22], scale: [1.3, 1.25, 1.35] };
   b.add('torso', shell([[-0.034, 0.056, 0.066, 1.3], [0, 0.06, 0.071, 1.4], [0.03, 0.047, 0.057, 1.45], [0.048, 0.022, 0.03, 1.5], [0.052, 0.004, 0.006, 1.5]],
-    { turn: HALF_PI, thickness: 0.014, across: 8 }), S.armor, { at: [0.15, 0.728, 0.008], rot: [0, 0, -0.22] }, true);
+    { turn: HALF_PI, thickness: 0.014, across: 8 }), S.armor, cap, true);
   b.add('torso', shell([[-0.075, 0.052, 0.053, 0.7], [-0.05, 0.055, 0.062, 0.95], [-0.024, 0.051, 0.06, 1.05]],
     { turn: HALF_PI, thickness: 0.012, bevel: 0, across: 6 }), S.armorDark, { at: [0.153, 0.728, 0.008], rot: [0, 0, -0.14] }, true);
-  b.add('torso', shell([[-0.031, 0.06, 0.071, 1.3], [-0.016, 0.0625, 0.074, 1.33]], { turn: HALF_PI, thickness: 0.006, bevel: 0, across: 8 }), S.hazard, { at: [0.151, 0.728, 0.008], rot: [0, 0, -0.22] }, true);
-  b.add('torso', bolts([[0, 0, 0.034], [0, 0, -0.034]], 0.008), DARK, { at: [0.196, 0.742, 0.008], rot: [0, 0, -0.95] }, true);
+  b.add('torso', shell([[-0.031, 0.06, 0.071, 1.3], [-0.016, 0.0625, 0.074, 1.33]], { turn: HALF_PI, thickness: 0.006, bevel: 0, across: 8 }), PALE, cap, true);
+  b.add('torso', bolts([[0, 0, 0.034], [0, 0, -0.034]], 0.008), DARK, { at: [0.222, 0.752, 0.03], rot: [0, 0, -0.95] }, true);
 
   // Belt: pouches in front, demolition charges behind, open tassets on the hips
   b.add('hips', shell([[0.488, 0.098, 0.074, Math.PI], [0.514, 0.094, 0.071, Math.PI]], { thickness: 0.016, across: 14, bevel: 0 }), LEATHER);
@@ -354,7 +361,7 @@ function addBody(b: ModelBuilder): void {
   b.add('hips', canister(0.024, 0.052, 7), MECH, { at: [0.06, 0.49, -0.086], rot: [0, 0, HALF_PI] }, true);
   b.add('hips', fuse([0.034, 0.086].map((x) => [cylinder(0.0255, 0.0255, 0.007, 7, 0).rotateZ(HALF_PI), { at: [x, 0.49, -0.086] }])), S.hazard, {}, true);
   b.add('hips', stud(0.0095), RED, { at: [0.06, 0.514, -0.092], rot: [-0.25, 0, 0] }, true);
-  b.add('hips', shell([[0.4, 0.1, 0.07, 0.36], [0.44, 0.112, 0.08, 0.62], [0.485, 0.106, 0.077, 0.66]], { turn: HALF_PI + 0.1, thickness: 0.014 }), S.armorDark, {}, true);
+  b.add('hips', shell([[0.4, 0.1, 0.07, 0.36], [0.44, 0.112, 0.08, 0.62], [0.485, 0.106, 0.077, 0.66]], { turn: HALF_PI + 0.1, thickness: 0.014 }), S.armor, {}, true);
   b.add('hips', hull([[-0.022, -0.078], [0.012, -0.078], [0.028, 0.03], [-0.022, 0.03]], 0.05, { bevel: 0.007, top: 1.3 }), S.armor, { at: [0, 0.452, 0.062], rot: [0.1, 0, 0] });
 
   // Pack between the pods: housing, radiator, fuel bottle, warning light
@@ -373,13 +380,13 @@ function addJets(b: ModelBuilder): void {
   pod(lathe([[0.07, -0.09], [0.084, -0.02], [0.082, 0.15]], 12), DARK);
   // Intake: rolled lip, bore, fan and spinner
   pod(lathe([[0.084, 0.15], [0.095, 0.163], [0.093, 0.182], [0.08, 0.19], [0.07, 0.18], [0.068, 0.14]], S_), PALE);
-  pod(cylinder(0.07, 0.07, 0.004, S_, 0).translate(0, 0.142, 0), S.rubber);
+  pod(cylinder(0.07, 0.07, 0.004, S_, 0).translate(0, 0.142, 0), HEAT);
   pod(fuse(Array.from({ length: 6 }, (_, i) => [chip(0.052, 0.004, 0.026).rotateX(0.55).translate(0.04, 0, 0), { at: [0, 0.153, 0], rot: [0, (i / 6) * Math.PI * 2, 0] }] as const)), MECH);
   pod(lathe([[0.022, 0.146], [0.018, 0.165], [0.008, 0.178], [0, 0.18]], 10), S.hazard);
   // Cowl: three painted panels with gaps, darker lower skirt
   for (const turn of [0.35, 0.35 + (Math.PI * 2) / 3, 0.35 + (Math.PI * 4) / 3]) {
     pod(shell([[0.012, 0.094, 0.094, 0.72], [0.03, 0.101, 0.101, 0.92], [0.1, 0.103, 0.103, 0.94], [0.146, 0.095, 0.095, 0.82]], { turn, thickness: 0.016, bevel: 0.005, across: 6 }), S.armor);
-    pod(shell([[-0.082, 0.077, 0.077, 0.7], [-0.045, 0.089, 0.089, 0.9], [-0.004, 0.094, 0.094, 0.94]], { turn: turn + 0.35, thickness: 0.012, bevel: 0.004, across: 4 }), S.gunmetal);
+    pod(shell([[-0.082, 0.077, 0.077, 0.7], [-0.045, 0.089, 0.089, 0.9], [-0.004, 0.094, 0.094, 0.94]], { turn: turn + 0.35, thickness: 0.012, bevel: 0.004, across: 4 }), S.hull);
   }
   pod(shell([[0.052, 0.1035, 0.1035, 0.93], [0.072, 0.1045, 0.1045, 0.93]], { turn: 0.35 + (Math.PI * 2) / 3, thickness: 0.003, bevel: 0, across: 6 }), S.hazard);
   pod(shell([[0.052, 0.1035, 0.1035, 0.93], [0.072, 0.1045, 0.1045, 0.93]], { turn: 0.35 + (Math.PI * 4) / 3, thickness: 0.003, bevel: 0, across: 6 }), S.hazard);
@@ -392,7 +399,7 @@ function addJets(b: ModelBuilder): void {
   pod(cylinder(0.05, 0.05, 0.006, 14, 0).translate(0, -0.186, 0), S.thruster);
   // Swept fin with a hinged tab on the outside of each pod
   const fin = { at: POD, rot: [POD_ROT[0], 1.95, POD_ROT[2]] as Vec3 };
-  b.add('jetL', hull([[0.09, -0.02], [0.12, -0.02], [0.2, 0.1], [0.2, 0.2], [0.165, 0.2], [0.09, 0.09]], 0.018, { bevel: 0.005 }), S.armorDark, fin, 'jetR');
+  b.add('jetL', hull([[0.09, -0.02], [0.12, -0.02], [0.2, 0.1], [0.2, 0.2], [0.165, 0.2], [0.09, 0.09]], 0.018, { bevel: 0.005 }), S.armor, fin, 'jetR');
   b.add('jetL', hull([[0.115, -0.045], [0.15, -0.045], [0.218, 0.06], [0.206, 0.09]], 0.011, { bevel: 0.003 }), PALE, fin, 'jetR');
   b.add('jetL', block(0.024, 0.012, 0.028, { bevel: 0.003 }), RED, { at: podFin(0.186, 0.203), rot: fin.rot }, 'jetR');
   // Yoke, fuel lines
@@ -423,8 +430,8 @@ function addHead(b: ModelBuilder): void {
   b.add('head', solid(skull, 0.855, 0.944, 14, 4, 0.004), S.armor);
   // Brow plate, crown rib, neck guard
   b.add('head', shell([[0.88, 0.074, 0.093, 1.05], [0.9, 0.075, 0.094, 1.0], [0.92, 0.064, 0.078, 0.8]], { thickness: 0.014, bevel: 0.005, across: 10 }), PALE, { at: [0, 0, 0.004] });
-  b.add('head', hull([[-0.086, -0.04], [-0.04, 0.016], [0.028, 0.02], [0.066, -0.014], [0.05, -0.022], [-0.03, 0.002], [-0.076, -0.046]], 0.03, { bevel: 0.005 }), S.armorDark, { at: [0, 0.93, 0.004] });
-  b.add('head', shell([[0.822, 0.078, 0.092, 0.8], [0.842, 0.077, 0.09, 1.1], [0.866, 0.074, 0.084, 0.9]], { turn: Math.PI, thickness: 0.013, across: 8 }), S.armorDark, { at: [0, 0, 0.006] });
+  b.add('head', hull([[-0.086, -0.04], [-0.04, 0.016], [0.028, 0.02], [0.066, -0.014], [0.05, -0.022], [-0.03, 0.002], [-0.076, -0.046]], 0.03, { bevel: 0.005 }), PALE, { at: [0, 0.93, 0.004] });
+  b.add('head', shell([[0.822, 0.078, 0.092, 0.8], [0.842, 0.077, 0.09, 1.1], [0.866, 0.074, 0.084, 0.9]], { turn: Math.PI, thickness: 0.013, across: 8 }), S.armor, { at: [0, 0, 0.006] });
   // Goggles on a strap
   const [housing, lens] = goggle(0.0275, 0.042, 10);
   b.add('head', housing, MECH, { at: [0.0325, 0.86, 0.066], rot: [0.02, 0.28, 0] }, true);
@@ -445,7 +452,7 @@ function addHead(b: ModelBuilder): void {
 function addArms(b: ModelBuilder): void {
   b.add('armL', tube([[-0.01, 0.027, 0.027], [0.035, 0.034, 0.035], [0.068, 0.038, 0.042, 0.003], [0.1, 0.036, 0.039], [0.135, 0.043, 0.046], [0.17, 0.03, 0.03]], 9), SUIT, onLimb(ELBOW, SHOULDER, 0), 'armR');
   b.add('foreL', tube([[0.03, 0.024, 0.024], [0.09, 0.032, 0.033], [0.14, 0.037, 0.039], [0.185, 0.028, 0.03]], 10), SUIT, onLimb(HAND, ELBOW, 0), 'foreR');
-  b.add('armL', shell([[-0.024, 0.041, 0.041, 0.7], [0.0, 0.043, 0.043, 0.95], [0.034, 0.041, 0.042, 0.8]], { turn: HALF_PI, thickness: 0.011, across: 6 }), S.armorDark, onLimb(ELBOW, SHOULDER, 0.46), 'armR');
+  b.add('armL', shell([[-0.024, 0.041, 0.041, 0.7], [0.0, 0.043, 0.043, 0.95], [0.034, 0.041, 0.042, 0.8]], { turn: HALF_PI, thickness: 0.011, across: 6 }), S.armor, onLimb(ELBOW, SHOULDER, 0.46), 'armR');
   b.add('armL', bellows(0.033, 0.04, 2, 9), SUIT_DARK, onLimb(ELBOW, SHOULDER, 0.1), 'armR');
   b.add('foreL', shell([[-0.03, 0.034, 0.034, 0.9], [0.002, 0.039, 0.041, 1.2], [0.026, 0.034, 0.036, 0.8]], { turn: Math.PI, thickness: 0.012 }), MECH, onLimb(ELBOW, SHOULDER, 0.02), 'foreR');
   b.add('foreL', shell([[-0.06, 0.034, 0.034, 1.4], [-0.042, 0.038, 0.038, 1.7], [0.03, 0.045, 0.045, 1.8], [0.056, 0.041, 0.041, 1.2]], { turn: Math.PI, thickness: 0.013, across: 7 }), S.hull, onLimb(HAND, ELBOW, 0.54), 'foreR');
@@ -478,7 +485,7 @@ function addLegs(b: ModelBuilder): void {
   const quads = (a: number, row: number): number => 1 + (row > 0 && row < 5 ? 0.05 * Math.cos(a * 4 + 0.4) : 0);
   b.add('thighL', tube([[-0.01, 0.035, 0.037], [0.03, 0.039, 0.043, 0.004], [0.075, 0.049, 0.053, 0.004], [0.125, 0.057, 0.06, 0.002], [0.165, 0.059, 0.062], [0.195, 0.052, 0.057], [0.215, 0.034, 0.04]], 14, quads), SUIT, onLimb(KNEE, HIP, 0), 'thighR');
   b.add('thighL', shell([[-0.045, 0.049, 0.052, 0.4], [-0.02, 0.056, 0.059, 0.6], [0.04, 0.062, 0.066, 0.5]], { turn: Math.PI - 0.3, thickness: 0.011, bevel: 0, across: 4 }), S.armorDark, onLimb(KNEE, HIP, 0.5), 'thighR');
-  b.add('thighL', shell([[-0.058, 0.046, 0.05, 0.5], [-0.04, 0.052, 0.058, 0.85], [0.03, 0.058, 0.064, 0.95], [0.056, 0.055, 0.061, 0.5]], { turn: 0.3, thickness: 0.016, across: 6 }), S.armorDark, onLimb(KNEE, HIP, 0.5), 'thighR');
+  b.add('thighL', shell([[-0.058, 0.046, 0.05, 0.5], [-0.04, 0.052, 0.058, 0.85], [0.03, 0.058, 0.064, 0.95], [0.056, 0.055, 0.061, 0.5]], { turn: 0.3, thickness: 0.016, across: 6 }), S.armor, onLimb(KNEE, HIP, 0.5), 'thighR');
   // Holster strapped to the outside of each thigh
   b.add('thighL', shell([[-0.008, 0.055, 0.058, Math.PI], [0.008, 0.056, 0.059, Math.PI]], { thickness: 0.008, across: 12, bevel: 0 }), LEATHER, onLimb(KNEE, HIP, 0.62), 'thighR');
   b.add('thighL', hull([[-0.032, -0.056], [0.004, -0.062], [0.03, 0.022], [0.024, 0.04], [-0.036, 0.036]], 0.03, { bevel: 0.007 }), LEATHER, { at: [0.142, 0.392, 0.012], rot: [-0.15, 0, 0.1] }, 'thighR');
@@ -486,7 +493,7 @@ function addLegs(b: ModelBuilder): void {
   b.add('shinL', cylinder(0.034, 0.034, 0.076, 9, 0).rotateZ(HALF_PI), DARK, { at: KNEE }, 'shinR');
   b.add('shinL', rod(KNEE, ANKLE, 0.032, 8, 0.028), DARK, {}, 'shinR');
   // Knee pad, armoured jump boot reaching to the knee, calf cylinder
-  b.add('shinL', shell([[-0.042, 0.034, 0.04, 0.6], [-0.014, 0.045, 0.054, 1.0], [0.018, 0.045, 0.055, 1.0], [0.044, 0.032, 0.04, 0.55]], { thickness: 0.016, bevel: 0.0055 }), S.hazard, { at: [KNEE[0], KNEE[1], KNEE[2] - 0.004] }, 'shinR');
+  b.add('shinL', shell([[-0.042, 0.034, 0.04, 0.6], [-0.014, 0.045, 0.054, 1.0], [0.018, 0.045, 0.055, 1.0], [0.044, 0.032, 0.04, 0.55]], { thickness: 0.016, bevel: 0.0055 }), PALE, { at: [KNEE[0], KNEE[1], KNEE[2] - 0.004], scale: [1.18, 1.1, 1.15] }, 'shinR');
   b.add('shinL', shell([[-0.09, 0.042, 0.046, 1.0], [-0.06, 0.049, 0.053, 1.25], [0.02, 0.055, 0.06, 1.35], [0.052, 0.05, 0.057, 0.8]], { thickness: 0.017, bevel: 0.0055, across: 7 }), S.armor, onLimb(ANKLE, KNEE, 0.5), 'shinR');
   b.add('shinL', shell([[-0.06, 0.054, 0.058, 0.26], [0.03, 0.06, 0.066, 0.34], [0.045, 0.057, 0.064, 0.3]], { thickness: 0.012, across: 3 }), PALE, onLimb(ANKLE, KNEE, 0.5), 'shinR');
   b.add('shinL', shell([[-0.075, 0.042, 0.048, 0.9], [-0.03, 0.05, 0.062, 1.2], [0.03, 0.052, 0.064, 1.1], [0.05, 0.048, 0.056, 0.7]], { turn: Math.PI, thickness: 0.014, across: 7 }), S.hull, onLimb(ANKLE, KNEE, 0.52), 'shinR');
@@ -496,5 +503,5 @@ function addLegs(b: ModelBuilder): void {
   const at = { at: ANKLE, rot: [0, 0.12, 0] as Vec3 };
   b.add('footL', upper, DARK, at, 'footR');
   b.add('footL', sole, S.rubber, at, 'footR');
-  b.add('footL', cap, MECH, at, 'footR');
+  b.add('footL', cap, PALE, at, 'footR');
 }

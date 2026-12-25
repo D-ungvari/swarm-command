@@ -182,3 +182,42 @@ describe('Zerg life', () => {
     expect(C.hpCurrent[hatchery]).toBeCloseTo(53.8, 0);
   });
 });
+
+describe('An attack that cannot be carried out', () => {
+  const attack = (units: number[], victim: number) => ({ type: CommandType.Move, units, targetEid: victim, wx: C.posX[victim], wy: C.posY[victim] });
+
+  it('sends a unit without a weapon for it after the target, and lets the queue go on', () => {
+    const medivac = bench.unit(UnitType.Medivac, 10, 30);
+    const marauder = bench.unit(UnitType.Marauder, 10, 32);
+    const muta = dummy(UnitType.Mutalisk, 16, 30, Faction.Zerg);
+    bench.run(4, attack([medivac, marauder], muta));
+    expect(col(medivac)).toBeGreaterThan(13);
+    expect(col(marauder)).toBeGreaterThan(13);
+    C.hpCurrent[muta] = 0;
+    bench.run(8, { type: CommandType.Move, units: [medivac], wx: at(5), wy: at(30), shiftHeld: true });
+    expect(col(medivac)).toBeCloseTo(5, 0);
+  });
+
+  it('walks to where a target went out of sight, and does what comes next', () => {
+    const marine = bench.unit(UnitType.Marine, 10, 30);
+    const roach = dummy(UnitType.Roach, 18, 30, Faction.Zerg);
+    bench.run(0.5, attack([marine], roach), { type: CommandType.Move, units: [marine], wx: at(10), wy: at(40), shiftHeld: true });
+    C.burrowed[roach] = C.cloaked[roach] = 1;
+    bench.run(1);
+    expect(unitOrders(bench.world).active(marine)?.kind).toBe('Move');
+    bench.run(12);
+    expect(C.posY[marine] / TILE_SIZE - 0.5).toBeCloseTo(40, 0);
+  });
+
+  it('is given up by a sieged tank that cannot reach', () => {
+    const tank = bench.unit(UnitType.SiegeTank, 10, 30);
+    C.siegeMode[tank] = SiegeMode.Sieged;
+    const far = dummy(UnitType.Roach, 18, 30, Faction.Zerg);
+    bench.run(1);
+    const away = dummy(UnitType.Roach, 40, 30, Faction.Zerg);
+    bench.structure(BuildingType.SensorTower, 38, 32);
+    bench.run(1, attack([tank], away));
+    expect(unitOrders(bench.world).count(tank)).toBe(0);
+    expect(C.targetEntity[tank]).toBe(far);
+  });
+});

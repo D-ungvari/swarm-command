@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BuildingType, CommandMode, Faction, TILE_SIZE, UnitType } from '../../src/constants';
-import { commandMode, posX } from '../../src/ecs/components';
+import { BuildingType, Faction, TILE_SIZE, UnitType } from '../../src/constants';
+import { posX } from '../../src/ecs/components';
 import { CommandType } from '../../src/input/CommandQueue';
 import { at, Bench } from '../bench';
 
@@ -12,7 +12,7 @@ function through(type: UnitType, hold = false): number {
   const pack: number[] = [];
   for (let col = 20; col < 25; col++) for (let row = 24; row < 40; row++) pack.push(bench.unit(UnitType.Roach, col, row));
   bench.run(0.5, { type: CommandType.AttackMove, units: pack, wx: at(26), wy: at(32) });
-  if (hold) for (const eid of pack) commandMode[eid] = CommandMode.HoldPosition;
+  if (hold) bench.run(1 / 60, { type: CommandType.HoldPosition, units: pack });
   const big = bench.unit(type, 15, 32);
   bench.run(3, { type: CommandType.Move, units: [big], wx: at(25), wy: at(32) });
   const gone = (posX[big] - at(15)) / TILE_SIZE;

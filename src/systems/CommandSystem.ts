@@ -1,4 +1,5 @@
 import { leavePost } from './Posts';
+import { canHit } from './weapons';
 import { onCreep } from './CreepSystem';
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
@@ -486,7 +487,7 @@ export function commandSystem(
         const enemy = cmd.pointOnly ? 0 : cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | SELECTABLE | RENDERABLE | HEALTH, attackable)
           : findAttackTargetAt(world, cmd.wx!, cmd.wy!, playerFaction);
-        const units = focusStructures(world, cmd.units, enemy);
+        let units = focusStructures(world, cmd.units, enemy);
         const crawlers = cmd.units.filter((eid) => takesMoves(eid) && !MOBILE_FORMS[buildingType[eid]]?.air);
         if (!issuePathCommand(world, crawlers, cmd.wx!, cmd.wy!, map, CommandMode.Move, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
         if (units.length === 0) {
@@ -494,6 +495,12 @@ export function commandSystem(
           break;
         }
         if (enemy > 0) {
+          // Who has no weapon for it attack-moves there, and so a Medivac goes on healing
+          const unarmed = units.filter((eid) => unitType[eid] !== UnitType.WidowMine && !canHit(world, eid, enemy));
+          if (unarmed.length > 0) {
+            if (!issuePathCommand(world, unarmed, cmd.wx!, cmd.wy!, map, CommandMode.AttackMove, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+            units = units.filter((eid) => !unarmed.includes(eid));
+          }
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {
@@ -672,6 +679,12 @@ export function commandSystem(
           : findEnemyAt(world, wx, wy, playerFaction);
         if (enemy > 0) {
           units = focusStructures(world, units, enemy);
+          // Who has no weapon for it follows it (a Medivac, a tank under a Mutalisk)
+          const unarmed = units.filter((eid) => unitType[eid] !== UnitType.WidowMine && !canHit(world, eid, enemy));
+          if (unarmed.length > 0) {
+            if (!followInTurn(world, unarmed, enemy, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+            units = units.filter((eid) => !unarmed.includes(eid));
+          }
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {

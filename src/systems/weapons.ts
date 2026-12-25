@@ -5,7 +5,11 @@ import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrade
 import {
   aim, atkCooldown, atkDamage, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, mindHome, posX, posY,
   siegeMode, thorMode, unitType, zoneState,
+  canTargetAir,
+  canTargetGround,
 } from '../ecs/components';
+import { ATTACK } from '../ecs/components';
+import { hasComponents, type World } from '../ecs/world';
 import type { PlayerResources } from '../types';
 
 /** Units with a second weapon for flyers: what one volley does against ground (air = false) or air targets. */
@@ -111,3 +115,7 @@ export function callOff(eid: number): void {
 
 /** Whether the damage point of the blow under way has come, to the nearest tick. */
 export const due = (eid: number, versusAir: boolean, gameTime: number, dt: number): boolean => gameTime - blowStart[eid] >= damagePoint(eid, versusAir) - dt / 2;
+
+/** Whether a unit has a weapon that reaches this kind of target, on the ground or in the air. */
+export const canHit = (world: World, eid: number, target: number): boolean =>
+  hasComponents(world, eid, ATTACK) && atkDamage[eid] > 0 && (isAir[target] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1;

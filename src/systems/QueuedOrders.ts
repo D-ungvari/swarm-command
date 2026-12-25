@@ -1,7 +1,13 @@
-import { ArmorClass, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { ArmorClass, BuildState, CommandMode, Faction, SiegeMode, TILE_SIZE, UnitType, WorkerState } from '../constants';
+import { canHit, weaponRange } from './weapons';
+import { hidden } from './Targeting';
+import { sideSees } from './FogSystem';
+import { rooted } from './SpecialistSystem';
 import {
   armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, mindHome, morphTarget, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
   unitType, velX, velY, WORKER, workerCarrying, workerState,
+  siegeMode,
+  moveSpeed,
 } from '../ecs/components';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
 import { giveOrder } from '../simulation/AiOrders';
@@ -12,7 +18,7 @@ import type { MapData } from '../map/MapData';
 import { sendTo } from '../map/Routes';
 import { activateUnitOrder, finishActiveOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
 import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
-import { passengersOf, unloadNext } from './CargoSystem';
+import { passengersOf, standReach, unloadNext } from './CargoSystem';
 import { assignDropOff } from './DropOff';
 import { returnCargo } from './GatherSystem';
 
@@ -105,9 +111,30 @@ function next(world: World, eid: number, map: MapData, gameTime: number): void {
   if (finishActiveOrder(world, eid) && !runQueuedOrder(world, eid, map, gameTime)) activateUnitOrder(world, eid, map);
 }
 
+/**
+ * See whether an attack on one victim can still be carried out. A dead or unreachable one ends it; one that got out of sight is walked after,
+ * to where it was last seen. A structure out of sight is still where it was.
+ */
+function attackOver(world: World, eid: number, target: number | null, map: MapData, gameTime: number): boolean {
+  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0 || !canHit(world, eid, target)) { next(world, eid, map, gameTime); return true; }
+  const lost = faction[target] !== faction[eid] && (hidden(target) || (!hasComponents(world, target, BUILDING) && !sideSees(world, faction[eid], target, map)));
+  const fixed = siegeMode[eid] === SiegeMode.Sieged || moveSpeed[eid] === 0 || rooted(eid);
+  // Whoever cannot walk gives up what it cannot reach
+  if (fixed) {
+    if (!lost && bodyGap(eid, target) <= weaponRange(eid, isAir[target] === 1) + standReach(eid)) return false;
+    next(world, eid, map, gameTime);
+    return true;
+  }
+  if (!lost) return false;
+  unitOrders(world).redirect(eid, unitOrders(world).active(eid)!.kind === 'AttackMove' ? 'AttackMove' : 'Move', posX[target], posY[target]);
+  targetEntity[eid] = -1;
+  activateUnitOrder(world, eid, map);
+  return true;
+}
+
 /** Walk behind a unit until another order comes, or it is gone. It pays no heed to enemies, like any move. */
 function follow(world: World, eid: number, target: number | null, map: MapData, gameTime: number): void {
-  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0 || faction[target] !== faction[eid]) { next(world, eid, map, gameTime); return; }
+  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0 || (faction[target] !== faction[eid] && !sideSees(world, faction[eid], target, map))) { next(world, eid, map, gameTime); return; }
   commandMode[eid] = CommandMode.Move;
   targetEntity[eid] = -1;
   if (bodyGap(eid, target) <= FOLLOW_GAP) { movePathIndex[eid] = -1; velX[eid] = velY[eid] = 0; return; }
@@ -122,6 +149,9 @@ export function runQueuedOrder(world: World, eid: number, map: MapData, gameTime
   const order = unitOrders(world).active(eid);
   if (!order) return false;
   switch (order.kind) {
+    case 'AttackTarget':
+    case 'AttackMove':
+      return order.target !== null && attackOver(world, eid, resolveEntityRef(world, order.target), map, gameTime);
     case 'Follow':
       follow(world, eid, resolveEntityRef(world, order.target), map, gameTime);
       return true;

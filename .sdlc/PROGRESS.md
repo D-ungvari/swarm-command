@@ -340,3 +340,7 @@ An order to four or more units works out once how far every tile is from the goa
 - Counted in two matches of 13 minutes: Roaches dug in 52 times at 4 to 41 % of their life, and came up again with 86 % or more 49 times, after 19 seconds on average. Banshees were cloaked for 8 % of their time in another.
 - Known and unchanged: `buildSystem` sets the life of other structures under construction from their progress every tick, so hits on them are forgotten.
 - Tests: `Addons`, `AiHiding`, `Research`, `Upgrades`, `OverlordTransport`, `CommandCard`. The card, queue, double click and portrait of a Tech Lab were looked at in Chromium.
+
+## Damage to a structure going up stays
+
+`buildSystem` set the life of every structure under construction from its progress on each tick, so hits were forgotten and nothing could be killed while it grew. Life now rises by the work done (`BuildSystem.ts`), for every structure as it already did for add-ons.

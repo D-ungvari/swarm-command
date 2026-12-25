@@ -115,14 +115,13 @@ export function buildSystem(
     increment = Math.min(increment, 1 - buildProgress[eid]);
     buildProgress[eid] += increment;
 
-    // HP scales with progress; an add-on keeps the hits it has taken
-    if (addon) hpCurrent[eid] = Math.min(hpMax[eid], hpCurrent[eid] + hpMax[eid] * 0.9 * increment);
-    else hpCurrent[eid] = hpMax[eid] * (0.1 + 0.9 * buildProgress[eid]);
+    // Life grows with the work done, so the hits a structure has taken stay
+    hpCurrent[eid] = Math.min(hpMax[eid], hpCurrent[eid] + hpMax[eid] * 0.9 * increment);
 
     // Check completion
     if (buildProgress[eid] >= 1.0) {
       buildState[eid] = BuildState.Complete;
-      if (!addon || hpMax[eid] - hpCurrent[eid] < 0.5) hpCurrent[eid] = hpMax[eid];
+      if (hpMax[eid] - hpCurrent[eid] < 0.5) hpCurrent[eid] = hpMax[eid]; // Rounding
       buildProgress[eid] = 1.0;
 
       cargoCapacity[eid] = structureCargo(buildingType[eid]);

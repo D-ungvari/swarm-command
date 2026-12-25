@@ -169,6 +169,9 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - Community map sharing
 
 ### Completed (This Sprint)
+- Terran readability round: Marine crowds, Reaper, wider stances, Raven dish, Medivac sign; dug-in Siege Tank, Ghost Academy, numbered Supply Depots. Open: Tech Lab/Reactor at work, Auto-Turret, Viking, Armory
+- Missiles deal damage on arrival, effects readable in big fights, Zerg eggs show what grows, shared way-finding field, Zerg morphs keep selection, selectable Tech Labs and Reactors with their own research
+- Damage to a structure under construction stays
 - ~~Fix Zerg skirmish faction~~ — activePlayerFaction system
 - ~~Terrain visuals upgrade~~ — elevation system, tile transitions, fog vision
 - ~~Remaining unit animations~~ — all 24 units have detailed rendering

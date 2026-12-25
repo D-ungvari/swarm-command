@@ -45,6 +45,21 @@ describe('BuildSystem', () => {
   // ── Construction progress ──
 
   describe('construction progress', () => {
+    it('keeps the hits a structure takes while it goes up, to the end', () => {
+      const building = track(spawnBuilding(world, { x: 200, y: 200, buildingTypeId: BuildingType.Barracks, buildStateId: BuildState.UnderConstruction, progress: 0, buildTime: 40, hp: 1000 }));
+      builderEid[building] = track(spawnWorker(world, { x: 220, y: 200 }));
+      hpCurrent[building] = 100; // As spawned: a tenth
+      buildSystem(world, 20, resources);
+      expect(hpCurrent[building]).toBeCloseTo(550, 1);
+
+      hpCurrent[building] -= 300;
+      buildSystem(world, 1, resources);
+      expect(hpCurrent[building]).toBeCloseTo(272.5, 1);
+      for (let i = 0; i < 30; i++) buildSystem(world, 1, resources);
+      expect(buildState[building]).toBe(BuildState.Complete);
+      expect(hpCurrent[building]).toBeCloseTo(700, 1);
+    });
+
     it('increments progress by dt/buildTimeTotal when builder is adjacent', () => {
       const building = track(spawnBuilding(world, {
         x: 200, y: 200,
@@ -159,6 +174,7 @@ describe('BuildSystem', () => {
 
       const scv = track(spawnWorker(world, { x: 210, y: 200 }));
       builderEid[building] = scv;
+      hpCurrent[building] = 100; // The game starts a structure at a tenth; the helper does not
 
       // dt = 20s -> progress = 20/40 = 0.5
       buildSystem(world, 20, resources);

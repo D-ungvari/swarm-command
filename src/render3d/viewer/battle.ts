@@ -25,10 +25,10 @@ import { openGround } from './openGround';
 /**
  * Two whole armies that fight each other with their spells, at the camera of the game, for `tools/battle-shot.mjs`. The rules and all chances
  * are seeded, so the same moment can be compared before and after a change of the effects. URL parameters:
- *   battle   bio | mech        endless  1 = whoever falls is replaced from behind, to see what a long battle leaves on the ground
+ *   battle   bio | mech | menu  endless  1 = whoever falls is replaced from behind, to see what a long battle leaves on the ground
  *   map      0..7 (default 6)  at       col,row of the middle instead of open ground near the middle of the map
  *   bars     0 = without the health bars of the game        quality  low | medium | high (default) | ultra
- *   zoom     1 (default) = the zoom a match starts with
+ *   zoom     1 (default) = the zoom a match starts with     pan   tiles the camera looks left of the fight
  * `window.shoot(second)` plays on to that second and returns a picture and what it cost; `window.cost(from, to)` measures the drawing side
  * alone, without the graphics card.
  */
@@ -52,6 +52,17 @@ const BATTLES: Record<string, readonly [Army, Army]> = {
     {
       line: [[U.Roach, 30], [U.Ravager, 14], [U.Queen, 4], [U.Corruptor, 6], [U.Infestor, 3], [U.Viper, 3]],
       spells: [[U.Ravager, CommandType.CorrosiveBile, 2, 1.1], [U.Infestor, CommandType.FungalGrowth, 3, 3], [U.Viper, CommandType.ParasiticBomb, 4, 5, true]],
+    },
+  ],
+  // The clip behind the main menu (tools/menu-clip.mjs): fewer and bigger bodies, so each still reads
+  menu: [
+    {
+      line: [[U.Marine, 26], [U.Marauder, 10], [U.SiegeTank, 5], [U.Thor, 3], [U.Viking, 3], [U.Battlecruiser, 2]],
+      spells: [[U.Battlecruiser, CommandType.Yamato, 2.5, 4]],
+    },
+    {
+      line: [[U.Zergling, 36], [U.Roach, 16], [U.Ravager, 6], [U.Hydralisk, 12], [U.Ultralisk, 4], [U.Mutalisk, 7]],
+      spells: [[U.Ravager, CommandType.CorrosiveBile, 6, 5]],
     },
   ],
 };
@@ -104,7 +115,9 @@ modelPool.active = false;
 const view = await WorldView.create(map, () => undefined, (params.get('quality') ?? 'high') as QualitySetting);
 view.stage.resize(innerWidth, innerHeight);
 view.camera.setZoom(number('zoom', 1), true);
-view.camera.snapTo(middle.x, middle.y);
+// Tiles the camera looks left of the fight, so that the fight stands to the right of the middle
+const look = middle.x - number('pan', 0) * TILE_SIZE;
+view.camera.snapTo(look, middle.y);
 document.body.replaceChildren(view.stage.canvas);
 const overlay = new BattlefieldOverlay(document.body);
 overlay.resize(innerWidth, innerHeight);
@@ -239,6 +252,21 @@ function shoot(second: number): { picture: string; note: string } {
   return { picture: sheet.toDataURL('image/jpeg', 0.93), note };
 }
 
+/**
+ * One picture of a film at 30 a second, without the bars of the game. `turn` runs from 0 to 1 over the length of the loop and
+ * carries the camera once round a small ellipse, so it is back where it began when the film starts over.
+ */
+function frame(turn: number): string {
+  view.camera.snapTo(look + Math.sin(turn * 2 * Math.PI) * TILE_SIZE, middle.y + Math.cos(turn * 2 * Math.PI) * 0.4 * TILE_SIZE);
+  for (let i = 0; i < 2; i++) {
+    step();
+    keep = i === 1;
+    draw();
+  }
+  keep = false;
+  return view.stage.canvas.toDataURL('image/jpeg', 0.95);
+}
+
 const heap = (): number => (performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize;
 
 function cost(from: number, to: number): string {
@@ -262,4 +290,4 @@ function cost(from: number, to: number): string {
   const at = (share: number): string => took[Math.floor(took.length * share)].toFixed(2);
   return `KB a frame ${(grown / counted / 1024).toFixed(1)}; ms p10 ${at(0.1)} p25 ${at(0.25)} median ${at(0.5)}; most particles ${live}`;
 }
-Object.assign(window, { shoot, cost, viewerReady: true });
+Object.assign(window, { shoot, frame, cost, viewerReady: true });

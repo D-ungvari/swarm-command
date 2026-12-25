@@ -25,6 +25,9 @@ import { getScenarioBestScore } from './scenarios/ScenarioProgress';
 const startScreen = document.getElementById('start-screen');
 const watchReplayBtn = document.getElementById('watch-replay-btn') as HTMLButtonElement | null;
 const container = document.getElementById('game-container');
+const backdrop = document.querySelector<HTMLVideoElement>('#start-screen video.backdrop');
+// Refused autoplay leaves the first picture standing, which will do
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) void backdrop?.play().catch(() => undefined);
 
 if (!container) throw new Error('Missing #game-container element');
 
@@ -183,6 +186,8 @@ void mapsPainted.then(async (themes) => {
 /** Build the models behind a progress bar, then hand over to the match. */
 async function launch(title: string, tips: readonly string[], configure: (game: Game) => void): Promise<void> {
   if (startScreen) startScreen.style.display = 'none';
+  // Nobody sees it any more, and decoding would cost the match frames
+  backdrop?.pause();
   const screen = document.getElementById('loading-screen');
   const bar = document.getElementById('loading-bar');
   const heading = document.getElementById('loading-title');

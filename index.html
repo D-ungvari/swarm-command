@@ -11,9 +11,10 @@
 </head>
 <body>
   <div id="start-screen">
-    <div class="backdrop"></div>
+    <!-- A recorded battle (tools/menu-clip.mjs); main.ts starts it, and stands it still where motion is not wanted -->
+    <video class="backdrop" muted loop playsinline preload="auto" poster="/menu.webp" aria-hidden="true" tabindex="-1"><source src="/menu.mp4" type="video/mp4"></video>
     <div class="menu">
-      <h1>Swarm Command</h1>
+      <h1><span>Swarm</span> <span>Command</span></h1>
 
       <div id="main-menu">
         <p class="tagline">Drill build orders, control groups and army control against the AI, on StarCraft II timings and unit stats.</p>

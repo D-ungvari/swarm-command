@@ -90,6 +90,20 @@ describe('unit bodies', () => {
     expect(isAir[friend]).toBe(0);
   });
 
+  it('does not call on those who can only strike from under the ground', () => {
+    const victim = unit(UnitType.Roach, Faction.Zerg, 30, 30);
+    hpCurrent[victim] = 1e6;
+    atkDamage[victim] = 1e-3;
+    const lurker = unit(UnitType.Lurker, Faction.Zerg, 32, 31);
+    atkDamage[lurker] = 20;
+    const marine = unit(UnitType.Marine, Faction.Terran, 26, 30);
+    atkDamage[marine] = 6;
+    atkRange[marine] = 5 * TILE_SIZE;
+    run(3, [], true);
+    expect(hpCurrent[victim]).toBeLessThan(1e6);
+    expect(targetEntity[lurker]).toBeLessThan(1);
+  });
+
   it('keeps idle workers out of fights', () => {
     const scv = unit(UnitType.SCV, Faction.Terran, 10, 10);
     atkDamage[scv] = 5;

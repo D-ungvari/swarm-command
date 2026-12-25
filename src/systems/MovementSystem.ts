@@ -12,8 +12,9 @@ import {
   loadedInto,
   boostEndTime, gatherLegSpeed, workerState, unitType,
 } from '../ecs/components';
+import { bodyGap } from '../ecs/bodies';
 import { spatialHash } from '../ecs/SpatialHash';
-import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MUSCULAR_AUGMENTS_ON_CREEP } from '../constants';
+import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MEDIVAC_HEAL_RANGE, MUSCULAR_AUGMENTS_ON_CREEP } from '../constants';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
 import { MAX_UNIT_RADIUS } from '../data/bodies';
@@ -35,9 +36,16 @@ const restX = new Float32Array(MAX_ENTITIES).fill(-1e6);
 const restY = new Float32Array(MAX_ENTITIES).fill(-1e6);
 /** The tick in which friends were found on the spot an order leads to, and that spot: it says nothing about any later order. */
 const crowdedAt = new Int32Array(MAX_ENTITIES).fill(-1);
+const jostledAt = new Int32Array(MAX_ENTITIES).fill(-1);
+const jostleTime = new Float32Array(MAX_ENTITIES);
+const jostleX = new Float32Array(MAX_ENTITIES);
+const jostleY = new Float32Array(MAX_ENTITIES);
 const crowdedX = new Float32Array(MAX_ENTITIES);
 const crowdedY = new Float32Array(MAX_ENTITIES);
+/** How long a unit has been bumping into friends on the spot of one order, and that spot. */
 const crowdTime = new Float32Array(MAX_ENTITIES);
+const bumpX = new Float32Array(MAX_ENTITIES);
+const bumpY = new Float32Array(MAX_ENTITIES);
 
 function isGathering(world: World, eid: number): boolean {
   if (!hasComponents(world, eid, WORKER)) return false;
@@ -89,8 +97,8 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     }
 
     // On the attack-move a Medivac stays with its patient, then flies on
-    if (unitType[eid] === UnitType.Medivac && commandMode[eid] === CommandMode.AttackMove && targetEntity[eid] > 0) {
-      velX[eid] = velY[eid] = 0;
+    if (unitType[eid] === UnitType.Medivac && targetEntity[eid] > 0 && (commandMode[eid] === CommandMode.AttackMove || (commandMode[eid] === CommandMode.Idle && movePathIndex[eid] < 0))) {
+      flyToPatient(eid, targetEntity[eid], dt, gameTime);
       lastMovedTime[eid] = gameTime;
       continue;
     }
@@ -227,6 +235,11 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     // The spot is taken by friends sent to the same place: settle beside them instead of shoving
     if (crowdedAt[eid] === tick - 1) {
       const order = unitOrders(world).active(eid);
+      if (!order && commandMode[eid] === CommandMode.Idle && targetEntity[eid] < 1) {
+        movePathIndex[eid] = -1;
+        velX[eid] = velY[eid] = 0;
+        continue;
+      }
       if (order && Math.fround(order.x) === crowdedX[eid] && Math.fround(order.y) === crowdedY[eid] && targetEntity[eid] < 1 && (order.kind === 'Move' || order.kind === 'AttackMove')) {
         restX[eid] = order.x;
         restY[eid] = order.y;
@@ -244,7 +257,7 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
     const dy = ty - posY[eid];
     const distSq = dx * dx + dy * dy;
 
-    if (distSq < ARRIVAL_THRESHOLD * ARRIVAL_THRESHOLD) {
+    if (distSq < ARRIVAL_THRESHOLD * ARRIVAL_THRESHOLD || jostledAt[eid] === tick - 1) {
       movePathIndex[eid]++;
       if (movePathIndex[eid] >= pathLengths[eid]) {
         // Path complete
@@ -351,13 +364,32 @@ export function movementSystem(world: World, dt: number, map?: MapData, gameTime
   separationPass(world, dt, map, gameTime);
 }
 
+/** Close in until it can heal with a little to spare, so that it does not start and stop behind a patient that walks. */
+function flyToPatient(eid: number, patient: number, dt: number, gameTime: number): void {
+  const gap = bodyGap(eid, patient);
+  const range = MEDIVAC_HEAL_RANGE * TILE_SIZE;
+  if (gap > range) closing[eid] = 1;
+  else if (gap <= range - TILE_SIZE) closing[eid] = 0;
+  velX[eid] = velY[eid] = 0;
+  if (closing[eid] === 0) return;
+  const dx = posX[patient] - posX[eid], dy = posY[patient] - posY[eid];
+  const distance = Math.max(1, Math.hypot(dx, dy));
+  const speed = moveSpeed[eid] * (1 - slowFactor[eid]) * (gameTime < boostEndTime[eid] ? MEDIVAC_BOOST_SPEED_MULT : 1);
+  velX[eid] = dx / distance * speed;
+  velY[eid] = dy / distance * speed;
+  posX[eid] += velX[eid] * dt;
+  posY[eid] += velY[eid] * dt;
+}
+const closing = new Uint8Array(MAX_ENTITIES);
+
 /** Friends may push a unit back behind the corner it has just turned. It walks to that corner again instead of leaning on the wall. */
 function aroundTheCorner(eid: number, map: MapData): void {
   const at = movePathIndex[eid];
   const next = getPathWaypoint(eid, at);
   if (!next || clearWalkFor(eid, map, posX[eid], posY[eid], next[0], next[1], 1)) return;
   const corner = at > 0 ? getPathWaypoint(eid, at - 1) : null;
-  if (corner && clearWalkFor(eid, map, posX[eid], posY[eid], corner[0], corner[1], 1)) {
+  // Something new stands on the way from that corner: it is no use going back to it
+  if (corner && clearWalkFor(eid, map, corner[0], corner[1], next[0], next[1], 1) && clearWalkFor(eid, map, posX[eid], posY[eid], corner[0], corner[1], 1)) {
     if (Math.hypot(corner[0] - posX[eid], corner[1] - posY[eid]) > ARRIVAL_THRESHOLD) movePathIndex[eid] = at - 1;
   } else if ((tick + eid) % 32 === 0) {
     const goal = getPathWaypoint(eid, pathLengths[eid] - 1)!;
@@ -400,6 +432,8 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
       if (!hasComponents(world, other, bits) || standsStill(world, other)) continue;
       // "Mineral walk": gathering workers pass through other units, as in SC2
       if (gathering || isGathering(world, other)) continue;
+      // Whoever is burrowed is walked over
+      if (burrowed[eid] !== burrowed[other]) continue;
       const reach = bodyRadius[eid] + bodyRadius[other];
       let dx = posX[other] - posX[eid];
       let dy = posY[other] - posY[eid];
@@ -413,6 +447,7 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
       }
       // Two on the way to the same spot both have it once they are this close; pushing each other off it would never end
       if (movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && faction[eid] === faction[other] && nearlyThere(world, eid) && nearlyThere(world, other)) { crowd(world, eid); crowd(world, other); }
+      else if (movePathIndex[eid] >= 0 && movePathIndex[other] >= 0 && faction[eid] === faction[other]) jostle(eid, other, dt);
       let dist = Math.sqrt(distSq);
       if (dist < 0.1) { const angle = eid * 2.4; dx = Math.cos(angle); dy = Math.sin(angle); dist = 1; }
 
@@ -434,10 +469,36 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
   }
 }
 
+/**
+ * Friends who want the same corner push each other off it, and may circle around it for ever when what lies beyond
+ * cannot be seen from there. After half a second the nearer one has reached it, which leaves it free for the next.
+ */
+function jostle(eid: number, other: number, dt: number): void {
+  const mine = getPathWaypoint(eid, movePathIndex[eid]), theirs = getPathWaypoint(other, movePathIndex[other]);
+  if (!mine || !theirs || mine[0] !== theirs[0] || mine[1] !== theirs[1]) return;
+  const a = Math.hypot(mine[0] - posX[eid], mine[1] - posY[eid]), b = Math.hypot(mine[0] - posX[other], mine[1] - posY[other]);
+  if (a >= bodyRadius[eid] * 1.5 || b >= bodyRadius[other] * 1.5) return;
+  const nearer = a <= b ? eid : other;
+  if (jostledFor(eid, mine, dt) > 0.5 && nearer === eid) jostledAt[eid] = tick;
+  if (jostledFor(other, mine, dt) > 0.5 && nearer === other) jostledAt[other] = tick;
+}
+
+/** Seconds this unit has been pushed about at this corner. */
+function jostledFor(eid: number, corner: readonly [number, number], dt: number): number {
+  if (Math.fround(corner[0]) !== jostleX[eid] || Math.fround(corner[1]) !== jostleY[eid]) { jostleTime[eid] = 0; jostleX[eid] = corner[0]; jostleY[eid] = corner[1]; }
+  return jostleTime[eid] += dt;
+}
+
 /** Whether a unit is all but where it was sent. */
 function nearlyThere(world: World, eid: number): boolean {
   const order = unitOrders(world).active(eid);
-  return order !== null && order !== undefined && (order.kind === 'Move' || order.kind === 'AttackMove') && Math.hypot(order.x - posX[eid], order.y - posY[eid]) < bodyRadius[eid] * 1.5;
+  if (!order) {
+    // Several who gave up a chase walk to where they last saw the same enemy, without any order
+    if (commandMode[eid] !== CommandMode.Idle || targetEntity[eid] >= 1) return false;
+    const end = getPathWaypoint(eid, pathLengths[eid] - 1);
+    return end !== null && Math.hypot(end[0] - posX[eid], end[1] - posY[eid]) < bodyRadius[eid] * 1.5;
+  }
+  return (order.kind === 'Move' || order.kind === 'AttackMove') && Math.hypot(order.x - posX[eid], order.y - posY[eid]) < bodyRadius[eid] * 1.5;
 }
 
 /** Whoever comes to rest under a new structure, a rising depot or the corner of a cliff walks out to the nearest open tile. */
@@ -459,8 +520,8 @@ function leaveSolidGround(eid: number, map: MapData, dt: number): void {
 /** Friends have taken the spot this unit's order leads to. */
 function crowd(world: World, eid: number): void {
   const order = unitOrders(world).active(eid);
-  if (!order) return;
   crowdedAt[eid] = tick;
+  if (!order) return;
   crowdedX[eid] = order.x;
   crowdedY[eid] = order.y;
 }
@@ -469,10 +530,13 @@ function crowd(world: World, eid: number): void {
 function checkCrowded(world: World, mover: number, resting: number, dt: number): void {
   if (movePathIndex[mover] < 0 || movePathIndex[resting] >= 0) return;
   const order = unitOrders(world).active(mover);
+  if (!order && nearlyThere(world, mover)) crowd(world, mover);
   if (!order || (order.kind !== 'Move' && order.kind !== 'AttackMove')) return;
   // Somebody who will not budge has dug in on the very spot: beside it is there
   if (yields(resting) === 0 && Math.hypot(order.x - posX[resting], order.y - posY[resting]) < bodyRadius[resting] + bodyRadius[mover]) { crowd(world, mover); return; }
   if (Math.hypot(order.x - restX[resting], order.y - restY[resting]) > 1.5 * TILE_SIZE) return;
+  // One who has rested there before and now stands shooting on the way there holds no place
+  if (unitOrders(world).active(resting) || targetEntity[resting] >= 1) return;
   const away = Math.hypot(order.x - posX[mover], order.y - posY[mover]);
   if (away > 8 * TILE_SIZE) return;
   // Settle once inside the disc the crowd needs; until then keep working around it, but not forever
@@ -480,8 +544,11 @@ function checkCrowded(world: World, mover: number, resting: number, dt: number):
   for (const eid of spatialHash.queryRadius(order.x, order.y, 5 * TILE_SIZE)) {
     if (movePathIndex[eid] < 0 && faction[eid] === faction[mover] && Math.hypot(order.x - restX[eid], order.y - restY[eid]) <= 1.5 * TILE_SIZE) resters++;
   }
+  const crowdReach = bodyRadius[mover] * 1.25 * Math.sqrt(resters + 1);
+  if (away > crowdReach + 3 * TILE_SIZE) return;
+  if (Math.fround(order.x) !== bumpX[mover] || Math.fround(order.y) !== bumpY[mover]) { crowdTime[mover] = 0; bumpX[mover] = order.x; bumpY[mover] = order.y; }
   crowdTime[mover] += dt;
-  if (away <= bodyRadius[mover] * 1.25 * Math.sqrt(resters + 1) || crowdTime[mover] > 1.2) { crowd(world, mover); crowdTime[mover] = 0; }
+  if (away <= crowdReach || crowdTime[mover] > 1.2) { crowd(world, mover); crowdTime[mover] = 0; }
 }
 
 const standable = (map: MapData, x: number, y: number): boolean => map.walkable[tileAt(map, x, y)] === 1;

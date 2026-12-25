@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BuildingType, CommandMode, Faction, MAX_ENTITIES, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
-import { commandMode, hpCurrent, movePathIndex, posX, posY, resetComponents, setPath, stoppedAt } from '../../src/ecs/components';
+import { BuildingType, BuildState, CommandMode, Faction, MAX_ENTITIES, TILE_SIZE, UnitType, UpgradeType, WorkerState } from '../../src/constants';
+import { atkLastTime, buildState, commandMode, hpCurrent, movePathIndex, posX, posY, resetComponents, setPath, stoppedAt, workerState } from '../../src/ecs/components';
 import { createWorld } from '../../src/ecs/world';
 import { generateMap } from '../../src/map/MapData';
 import { Watchdog } from '../../src/observer/Watchdog';
@@ -61,6 +61,20 @@ describe('Watchdog', () => {
     commandMode[marine] = CommandMode.AttackMove;
     watch(1, 30, (t) => { posX[marine] = at(40) + (Math.round(t * 2) % 2) * TILE_SIZE; });
     expect(dog.tally().get('jitter')).toBe(1);
+    // One that shoots in between is in a fight
+    const fighter = spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, at(40), at(60));
+    commandMode[fighter] = CommandMode.AttackMove;
+    watch(30, 60, (t) => { posX[fighter] = at(40) + (Math.round(t * 2) % 2) * TILE_SIZE; if (t % 3 === 0) atkLastTime[fighter] = t; });
+    expect(dog.reports.filter(({ eid }) => eid === fighter)).toEqual([]);
+    // A Drone that mines on a short way and flees at the end of the window has not been running on the spot
+    const drone = spawner.spawnUnitAt(UnitType.Drone, Faction.Zerg, at(80), at(60));
+    watch(60, 90, (t) => {
+      const mining = t % 6 < 3;
+      workerState[drone] = mining ? WorkerState.MovingToResource : WorkerState.Idle;
+      commandMode[drone] = mining ? CommandMode.Gather : CommandMode.Move;
+      posX[drone] = at(80) + (Math.round(t * 2) % 2) * TILE_SIZE;
+    });
+    expect(dog.reports.filter(({ eid, kind }) => eid === drone && kind === 'jitter')).toEqual([]);
   });
 
   it('hears an order that is carried out between two looks', () => {
@@ -120,5 +134,17 @@ describe('Watchdog', () => {
     expect(found).toContain(`passive ${roach}`);
     expect(found).toContain(`idle-worker ${worker}`);
     expect(posY[worker]).toBe(at(100));
+  });
+
+  it('notices an unfinished structure that nobody works on, but not one that the enemy holds', () => {
+    const depot = spawner.spawnBuilding(BuildingType.SupplyDepot, Faction.Terran, 60, 60);
+    buildState[depot] = BuildState.UnderConstruction;
+    const roach = spawner.spawnUnitAt(UnitType.Roach, Faction.Zerg, at(63), at(60));
+    const sites = (): number => dog.reports.filter(({ kind, eid }) => kind === 'construction' && eid === depot).length;
+    watch(0, 40);
+    expect(sites()).toBe(0);
+    hpCurrent[roach] = 0;
+    watch(40, 80);
+    expect(sites()).toBe(1);
   });
 });

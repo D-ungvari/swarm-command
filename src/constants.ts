@@ -384,6 +384,8 @@ export const MEDIVAC_HEAL_PER_ENERGY = 3;
 export const MEDIVAC_ENERGY_MAX = 200;
 export const MEDIVAC_ENERGY_REGEN = 0.7875;
 export const MEDIVAC_HEAL_RANGE = 4;
+/** Within this distance a Medivac that is idle or on an attack-move flies to a patient by itself. From memory of the game's data (AutoCastRange), not confirmed by a source. */
+export const MEDIVAC_SEEK_RANGE = 6;
 
 // Roach Regen
 export const ROACH_REGEN_COMBAT = 0.38;

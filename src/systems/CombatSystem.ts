@@ -618,6 +618,8 @@ function callForHelp(world: World, victim: number, attacker: number): void {
   for (const ally of spatialHash.queryRadius(posX[victim], posY[victim], HELP_RANGE)) {
     if (faction[ally] !== faction[victim] || commandMode[ally] !== CommandMode.Idle || targetEntity[ally] >= 1 || atkDamage[ally] <= 0 || hpCurrent[ally] <= 0
       || siegeMode[ally] === SiegeMode.Sieged || burrowed[ally] === 1 || !hasComponents(world, ally, ATTACK | MOVEMENT) || hasComponents(world, ally, WORKER)) continue;
+    // These have no weapon above the ground, and would never let go of the target
+    if (unitType[ally] === UnitType.Lurker || unitType[ally] === UnitType.WidowMine) continue;
     if ((isAir[attacker] === 1 ? canTargetAir[ally] : canTargetGround[ally]) !== 1) continue;
     if (Math.hypot(posX[ally] - posX[victim], posY[ally] - posY[victim]) > HELP_RANGE || bodyGap(ally, attacker) > CHASE_LEASH_RANGE) continue;
     targetEntity[ally] = attacker;

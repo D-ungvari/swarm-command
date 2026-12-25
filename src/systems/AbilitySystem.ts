@@ -1,4 +1,4 @@
-import { blowTarget, hellbatMode, targetEntity } from '../ecs/components';
+import { blowTarget, commandMode, hellbatMode, movePathIndex, targetEntity } from '../ecs/components';
 import { castAbility, castStart } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { inTransit, stunned } from '../ecs/casting';
@@ -20,8 +20,8 @@ import {
 import { entityExists } from '../ecs/world';
 import { UNIT_DEFS } from '../data/units';
 import {
-  UnitType, Faction, SiegeMode, TILE_SIZE, SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
-  MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
+  UnitType, CommandMode, Faction, SiegeMode, TILE_SIZE, SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
+  MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_SEEK_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
   MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_RADIUS,
   PARASITIC_BOMB_DPS,
@@ -170,27 +170,33 @@ function processSiegeTransitions(world: World, gameTime: number): void {
 
 const PATIENTS: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.SCV, UnitType.Ghost, UnitType.Reaper]);
 
-function canHeal(world: World, medivac: number, other: number): boolean {
+function canHeal(world: World, medivac: number, other: number, range: number): boolean {
   if (other <= 0 || other === medivac || faction[other] !== faction[medivac] || hpCurrent[other] <= 0 || hpCurrent[other] >= hpMax[other] || loadedInto[other] > 0) return false;
   if (!hasComponents(world, other, POSITION | HEALTH | UNIT_TYPE) || hasComponents(world, other, BUILDING)) return false;
   if (!PATIENTS.has(unitType[other]) && !(unitType[other] === UnitType.Hellion && hellbatMode[other] === 1)) return false;
-  return bodyGap(medivac, other) <= MEDIVAC_HEAL_RANGE * TILE_SIZE;
+  return bodyGap(medivac, other) <= range * TILE_SIZE;
 }
 
-/** One patient per Medivac, kept until whole; the patient is its `targetEntity`, so the model turns its emitter that way. */
+/**
+ * One patient per Medivac, kept until whole; the patient is its `targetEntity`, so the model turns its emitter that way.
+ * Healing is an order of its own in StarCraft II: on a plain move a Medivac heals nobody, idle or on an attack-move
+ * it also flies to patients nearby (`movementSystem`), and when holding position it takes those in reach.
+ */
 function processMedivacHeal(world: World, dt: number, gameTime: number): void {
   attended.clear();
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (unitType[eid] !== UnitType.Medivac || hpCurrent[eid] <= 0 || !hasComponents(world, eid, POSITION | ABILITY | UNIT_TYPE | HEALTH) || hasComponents(world, eid, BUILDING)) continue;
     energy[eid] = Math.min(MEDIVAC_ENERGY_MAX, energy[eid] + MEDIVAC_ENERGY_REGEN * (hasTrait(eid, Trait.Caduceus) ? CADUCEUS_REGEN : 1) * dt);
     // Out of energy: wait until there is enough for a worthwhile heal instead of flickering
+    const busy = commandMode[eid] === CommandMode.Move && movePathIndex[eid] >= 0;
+    const seek = commandMode[eid] === CommandMode.HoldPosition ? MEDIVAC_HEAL_RANGE : MEDIVAC_SEEK_RANGE;
     let patient = targetEntity[eid];
-    if (!canHeal(world, eid, patient) || attended.has(patient) || energy[eid] <= 0.1) {
+    if (busy || !canHeal(world, eid, patient, seek) || attended.has(patient) || energy[eid] <= 0.1) {
       patient = 0;
-      if (energy[eid] >= 1) {
+      if (!busy && energy[eid] >= 1) {
         let nearest = Infinity;
         for (let other = 1; other < world.nextEid; other++) {
-          if (attended.has(other) || !canHeal(world, eid, other)) continue;
+          if (attended.has(other) || !canHeal(world, eid, other, seek)) continue;
           const gap = bodyGap(eid, other);
           if (gap < nearest) { nearest = gap; patient = other; }
         }
@@ -200,6 +206,7 @@ function processMedivacHeal(world: World, dt: number, gameTime: number): void {
     targetEntity[eid] = patient > 0 ? patient : -1;
     if (patient <= 0) continue;
     attended.add(patient);
+    if (bodyGap(eid, patient) > MEDIVAC_HEAL_RANGE * TILE_SIZE) continue;
     const amount = Math.min(MEDIVAC_HEAL_RATE * dt, hpMax[patient] - hpCurrent[patient], energy[eid] * MEDIVAC_HEAL_PER_ENERGY);
     hpCurrent[patient] += amount;
     energy[eid] -= amount / MEDIVAC_HEAL_PER_ENERGY;

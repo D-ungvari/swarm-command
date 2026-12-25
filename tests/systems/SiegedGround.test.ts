@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CommandMode, Faction, SiegeMode, TILE_SIZE, UnitType } from '../../src/constants';
-import { bodyRadius, commandMode, hpCurrent, isAir, movePathIndex, posX, posY, resetComponents, setPath, siegeMode } from '../../src/ecs/components';
+import { bodyRadius, burrowed, commandMode, hpCurrent, isAir, movePathIndex, posX, posY, resetComponents, setPath, siegeMode, targetEntity } from '../../src/ecs/components';
 import { spatialHash } from '../../src/ecs/SpatialHash';
 import { createWorld, type World } from '../../src/ecs/world';
 import { unitRadius } from '../../src/data/bodies';
@@ -9,6 +9,7 @@ import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS, unitOrders } from '..
 import { issuePathCommand } from '../../src/systems/CommandSystem';
 import { movementSystem } from '../../src/systems/MovementSystem';
 import { siegedGroundSystem } from '../../src/systems/SiegedGround';
+import { shutsPassage } from '../../src/systems/TankRoom';
 import { spawnUnit } from '../helpers';
 
 const STEP = 1 / 60;
@@ -134,6 +135,94 @@ describe('ways past things that do not move', () => {
       if (map.walkable[tileOf(pushed)] !== 1) inside++;
     }
     expect(inside).toBe(0);
+  });
+
+  it('keeps its order when friends who once rested at its goal stand shooting on the way there', () => {
+    for (let row = 0; row < SIZE; row++) if (row !== 20) for (let col = 10; col <= 12; col++) map.walkable[row * SIZE + col] = 0;
+    const friends = [18, 19, 20].map((col) => unit(UnitType.Marauder, col, 20));
+    issuePathCommand(world, friends, at(18), at(20), map, CommandMode.Move);
+    run(3);
+    const enemy = unit(UnitType.Roach, 30, 5, Faction.Zerg);
+    issuePathCommand(world, friends, at(35), at(20), map, CommandMode.AttackMove);
+    const marine = unit(UnitType.Marine, 8, 20);
+    issuePathCommand(world, [marine], at(18), at(20), map, CommandMode.AttackMove);
+    run(2.5, () => {
+      friends.forEach((eid, i) => { posX[eid] = at(11 + i); posY[eid] = at(20); movePathIndex[eid] = -1; targetEntity[eid] = enemy; });
+    });
+    expect(posX[marine]).toBeLessThan(at(15));
+    expect(unitOrders(world).active(marine)).not.toBeNull();
+  });
+
+  it('looks for a new way when something is built beyond the corner it has just turned', () => {
+    wall(21, 18, 18);
+    wall(22, 18, 18);
+    for (const col of [15, 16, 17, 22, 23]) map.walkable[23 * SIZE + col] = 0;
+    const site = [[19, 24], [20, 24], [21, 24], [19, 25], [20, 25], [21, 25]].map(([col, row]) => row * SIZE + col);
+    // Whether it can still see the corner from the new wall depends on a hair's breadth, so try many starts
+    let turns = 0;
+    for (let start = 0; start < 60; start++) {
+      for (const tile of site) map.walkable[tile] = 1;
+      const hellion = unit(UnitType.Hellion, 18, 19 + start * 0.013);
+      issuePathCommand(world, [hellion], at(29), at(32), map, CommandMode.Move);
+      run(0.2);
+      for (const tile of site) map.walkable[tile] = 0;
+      let back = 0, last = 0;
+      run(8, () => { if (movePathIndex[hellion] < last) back++; last = movePathIndex[hellion]; });
+      expect(posY[hellion]).toBeGreaterThan(at(29));
+      turns = Math.max(turns, back);
+      hpCurrent[hellion] = 0;
+      posX[hellion] = posY[hellion] = 0;
+    }
+    expect(turns).toBe(2); // the new path and its end
+  });
+
+  it('walks over burrowed units, friend or foe', () => {
+    wall(20, 18, 18);
+    const lurker = unit(UnitType.Lurker, 18, 20);
+    const mine = unit(UnitType.WidowMine, 18, 22, Faction.Zerg);
+    burrowed[lurker] = burrowed[mine] = 1;
+    const roaches = Array.from({ length: 4 }, (_, i) => unit(UnitType.Roach, 17 + i, 14));
+    issuePathCommand(world, roaches, at(18), at(30), map, CommandMode.Move);
+    run(9);
+    for (const eid of roaches) expect(Math.hypot(posX[eid] - at(18), posY[eid] - at(30))).toBeLessThan(2.5 * TILE_SIZE);
+    expect([posX[lurker], posY[lurker]]).toEqual([at(18), at(20)]);
+  });
+
+  it('stops idle units that walk to the same spot without an order, instead of letting them circle', () => {
+    const banelings = [[19, 20], [21, 20], [20, 22]].map(([col, row]) => unit(UnitType.Baneling, col, row));
+    for (const eid of banelings) setPath(eid, [[at(20), at(20.5)]]);
+    run(4);
+    for (const eid of banelings) {
+      expect(movePathIndex[eid]).toBe(-1);
+      expect(Math.hypot(posX[eid] - at(20), posY[eid] - at(20.5))).toBeLessThan(1.5 * TILE_SIZE);
+    }
+  });
+
+  it('knows when the next tank to dig in would shut a passage, and when there is still a way around', () => {
+    // The way out of a natural in match 2:63: a mouth five tiles wide into open ground, tanks dug in just outside
+    for (let row = 5; row < 18; row++) for (const col of [12, 18]) map.walkable[row * SIZE + col] = 0;
+    for (let col = 0; col < SIZE; col++) if (col < 13 || col > 17) map.walkable[17 * SIZE + col] = 0;
+    const [first, second, third] = [[17.5, 18.3], [15.7, 19], [13.3, 19]].map(([x, y]) => { const eid = unit(UnitType.SiegeTank, 0, 0); posX[eid] = x * TILE_SIZE; posY[eid] = y * TILE_SIZE; return eid; });
+    expect(shutsPassage(map, first, [])).toBe(false);
+    expect(shutsPassage(map, second, [first])).toBe(false);
+    siegeMode[first] = siegeMode[second] = SiegeMode.Sieged;
+    siegedGroundSystem(world, map);
+    expect(shutsPassage(map, third, [])).toBe(true);
+    // In the open it may
+    posY[third] = 28 * TILE_SIZE;
+    expect(shutsPassage(map, third, [])).toBe(false);
+  });
+
+  it('lets three friends past a corner that all of them want and that no longer shows the way on', () => {
+    // As in match 3:24: the way on from the corner was shut after the route was laid
+    for (let col = 14; col < 27; col++) map.walkable[16 * SIZE + col] = 0;
+    const group = [[19.6, 20.2], [20.5, 20.2], [20, 21]].map(([col, row]) => unit(UnitType.Marine, col, row));
+    for (const eid of group) {
+      setPath(eid, [[at(20), at(20.5)], [at(20), at(10)]]);
+      commandMode[eid] = CommandMode.Move;
+    }
+    run(12);
+    for (const eid of group) expect(posY[eid]).toBeLessThan(at(12));
   });
 
   it('never drops a new order because friends had taken the last spot', () => {

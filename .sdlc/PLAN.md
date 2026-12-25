@@ -35,7 +35,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - [ ] Overlords that carry units (25/25 each, with a Lair); a rolling gait for Banelings with Centrifugal Hooks (`rolls(eid)` in `systems/UnitTraits.ts` tells the renderer)
 - [x] Import of StarCraft II hotkey profiles (`.SC2Hotkeys`)
 - [x] Watch AI vs AI, with a watchdog for confused units, and `npm run observe` for the same matches without a screen
-- [x] Units obey: no lost orders, ways past dug-in tanks that fit the unit's body, and a computer player whose parts no longer give one unit contradicting orders
+- [x] Units obey: no lost orders, ways past dug-in tanks that fit the unit's body, and a computer player whose parts no longer give one unit contradicting orders; Medivacs that seek patients and stay with their army; burrowed units block nobody
 - [x] Computer player gives the same orders as a person, keeps a proper worker count, and finishes its matches
 - [x] One routing function for all units: exact goals, no jams at corners or dug-in tanks, flyers go straight
 - [x] Gas: the builder of a Refinery starts collecting, early SCVs wait for it to open

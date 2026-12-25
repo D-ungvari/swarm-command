@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BuildingType, Difficulty, Faction, MAX_ENTITIES, STARTING_MINERALS, TILE_SIZE, UnitType, UpgradeType, WorkerState } from '../../src/constants';
-import { atkDamage, buildingType, burrowed, cloaked, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, resourceRemaining, stoppedAt, traits, vanished, workerState, workerTargetEid } from '../../src/ecs/components';
+import { BuildingType, CommandMode, Difficulty, Faction, MAX_ENTITIES, STARTING_MINERALS, TILE_SIZE, UnitType, UpgradeType, WorkerState } from '../../src/constants';
+import { atkDamage, buildingType, burrowed, cloaked, commandMode, faction, hpCurrent, hpMax, moveSpeed, posX, posY, resetComponents, resourceRemaining, stoppedAt, traits, unitType, vanished, workerState, workerTargetEid } from '../../src/ecs/components';
 import { Trait } from '../../src/data/upgrades';
 import { createWorld, type World } from '../../src/ecs/world';
 import type { CameraView } from '../../src/input/CameraView';
@@ -139,6 +139,84 @@ describe('orders of the Zerg computer player', () => {
     expect(dog.reports.filter(({ kind, name }) => name === 'Queen' && (kind === 'torn' || kind === 'jitter')).map(({ kind, detail }) => `${kind}: ${detail}`)).toEqual([]);
     expect(getAIState().phase).not.toBe('defending');
     for (const eid of queens) expect(Math.hypot(posX[eid] - posX[hall], posY[eid] - posY[hall])).toBeLessThan(9 * TILE_SIZE);
+  });
+
+  it('does not call Drones to arms and stand them down in turn', () => {
+    const hall = hallOf(Faction.Zerg);
+    const col = Math.floor(posX[hall] / TILE_SIZE);
+    const row = Math.floor(posY[hall] / TILE_SIZE);
+    for (let i = 0; i < 12; i++) unit(UnitType.Drone, Faction.Zerg, col - 3 + (i % 6), row - 4 - Math.floor(i / 6));
+    run(5);
+    // Four Marines and a fifth that keeps crossing the line up to which they count: the odds go up and down
+    const marines = dummies(UnitType.Marine, 5, col - 9, row - 7);
+    for (const eid of marines) atkDamage[eid] = 6;
+    let calls = 0;
+    const armed = new Set<number>();
+    run(20, () => {
+      posX[marines[4]] = posX[hall] - (Math.floor(time) % 2 ? 10 : 18) * TILE_SIZE;
+      for (let eid = 1; eid < world.nextEid; eid++) {
+        if (faction[eid] !== Faction.Zerg || unitType[eid] !== UnitType.Drone || hpCurrent[eid] <= 0) continue;
+        hpCurrent[eid] = hpMax[eid];
+        const fights = commandMode[eid] === CommandMode.AttackMove;
+        if (fights && !armed.has(eid)) calls++;
+        if (fights) armed.add(eid); else armed.delete(eid);
+      }
+    });
+    const drones = Array.from({ length: world.nextEid }, (_, eid) => eid).filter((eid) => faction[eid] === Faction.Zerg && unitType[eid] === UnitType.Drone).length;
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(drones);
+    expect(torn()).toEqual([]);
+  });
+
+  it('sends a tower guard back to its tower after a chase', () => {
+    const pack = Array.from({ length: 24 }, (_, i) => unit(UnitType.Zergling, Faction.Zerg, 24 + (i % 6), 40 + Math.floor(i / 6)));
+    const distance = (eid: number): number => Math.min(...map.watchtowerPositions.map(({ col, row }) => Math.hypot(posX[eid] - at(col), posY[eid] - at(row)))) / TILE_SIZE;
+    run(30);
+    const guards = pack.filter((eid) => distance(eid) < 3);
+    expect(guards.length).toBeGreaterThan(0);
+    for (const eid of guards) { posX[eid] += 7 * TILE_SIZE; }
+    run(6);
+    for (const eid of guards) expect(distance(eid)).toBeLessThan(3);
+  });
+
+  /** How often the busiest Drone gets another patch to go to before it has reached the last one. */
+  function redirected(seconds: number): number {
+    const sent = new Map<number, number>();
+    const before = new Map<number, number>();
+    run(seconds, () => {
+      for (let eid = 1; eid < world.nextEid; eid++) {
+        if (faction[eid] !== Faction.Zerg || workerState[eid] !== WorkerState.MovingToResource) continue;
+        if (before.has(eid) && before.get(eid) !== workerTargetEid[eid]) sent.set(eid, (sent.get(eid) ?? 0) + 1);
+        before.set(eid, workerTargetEid[eid]);
+      }
+    });
+    return Math.max(0, ...sent.values());
+  }
+
+  it('does not move Drones for ever between two Hatcheries at the same minerals', () => {
+    const hall = hallOf(Faction.Zerg);
+    const col = Math.floor(posX[hall] / TILE_SIZE), row = Math.floor(posY[hall] / TILE_SIZE);
+    // A second Hatchery on the far side of the first one: its minerals are all nearer to the other
+    spawner.spawnCompletedBuilding(BuildingType.Hatchery, Faction.Zerg, col - 6, row);
+    for (let i = 0; i < 10; i++) unit(UnitType.Drone, Faction.Zerg, col - 3 + (i % 5), row - 4 - Math.floor(i / 5));
+    expect(redirected(24)).toBeLessThan(4);
+  });
+
+  it('leaves Drones where they are when the way to an emptier base is watched', () => {
+    const hall = hallOf(Faction.Zerg);
+    const col = Math.floor(posX[hall] / TILE_SIZE), row = Math.floor(posY[hall] / TILE_SIZE);
+    let patch = 0, near = Infinity;
+    for (let eid = 1; eid < world.nextEid; eid++) {
+      const away = Math.hypot(posX[eid] - posX[hall], posY[eid] - posY[hall]) / TILE_SIZE;
+      if (resourceRemaining[eid] > 0 && away > 25 && away < near) { patch = eid; near = away; }
+    }
+    // Six tiles this side of those minerals stands the other base, and three Marines on the way to it
+    const dx = (posX[hall] - posX[patch]) / TILE_SIZE / near, dy = (posY[hall] - posY[patch]) / TILE_SIZE / near;
+    const spot = (tiles: number): [number, number] => [Math.floor(posX[patch] / TILE_SIZE + dx * tiles), Math.floor(posY[patch] / TILE_SIZE + dy * tiles)];
+    spawner.spawnCompletedBuilding(BuildingType.Hatchery, Faction.Zerg, ...spot(6));
+    dummies(UnitType.Marine, 3, ...spot(14));
+    for (let i = 0; i < 14; i++) unit(UnitType.Drone, Faction.Zerg, col - 3 + (i % 5), row - 4 - Math.floor(i / 5));
+    expect(redirected(20)).toBeLessThan(4);
   });
 
   it('sends nobody to the gas of a base it has just cleared', () => {

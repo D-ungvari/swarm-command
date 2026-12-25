@@ -84,6 +84,7 @@ export class Watchdog {
   private readonly windowX = new Float32Array(MAX_ENTITIES);
   private readonly windowY = new Float32Array(MAX_ENTITIES);
   private readonly looks = new Uint8Array(MAX_ENTITIES);
+  private readonly fought = new Uint8Array(MAX_ENTITIES);
   /** Where the last order sent it; -1 when that was no place, or when it got there. */
   private readonly goalX = new Float32Array(MAX_ENTITIES).fill(-1);
   private readonly goalY = new Float32Array(MAX_ENTITIES);
@@ -177,7 +178,7 @@ export class Watchdog {
     for (const row of this.since) row[eid] = 0;
     this.anchorX[eid] = this.lastX[eid] = this.windowX[eid] = posX[eid];
     this.anchorY[eid] = this.lastY[eid] = this.windowY[eid] = posY[eid];
-    this.travelled[eid] = this.looks[eid] = this.strayed[eid] = 0;
+    this.travelled[eid] = this.looks[eid] = this.strayed[eid] = this.fought[eid] = 0;
     this.progress[eid] = 0;
     this.goalX[eid] = this.ideaX[eid] = this.formerX[eid] = -1;
     this.turns[eid] = this.lastJob[eid] = this.hidingUntil[eid] = 0;
@@ -216,7 +217,9 @@ export class Watchdog {
     const value = underConstruction ? buildProgress[eid] : prodUnitType[eid] > 0 ? 1 + prodProgress[eid] : 0;
     const still = value === this.progress[eid];
     this.progress[eid] = value;
-    this.note('construction', eid, underConstruction && still, time, () => `${Math.round(buildProgress[eid] * 100)}% done`);
+    // Nobody is sent to a site that the enemy holds
+    const abandoned = underConstruction && still && !this.soldierNear(eid, posX[eid], posY[eid], SOLDIER_RADIUS);
+    this.note('construction', eid, abandoned, time, () => `${Math.round(buildProgress[eid] * 100)}% done`);
     this.note('production', eid, !underConstruction && value > 0 && still, time, () => `${UNIT_DEFS[prodUnitType[eid]]?.name}, ${prodProgress[eid].toFixed(1)} s left`);
   }
 
@@ -242,15 +245,17 @@ export class Watchdog {
     this.lastX[eid] = posX[eid];
     this.lastY[eid] = posY[eid];
     this.strayed[eid] = Math.max(this.strayed[eid], Math.hypot(posX[eid] - this.windowX[eid], posY[eid] - this.windowY[eid]));
+    // Whoever shoots between its steps is in a fight, where targets change and lines give way; a miner walks to and fro
+    if (attacking || working) this.fought[eid] = 1;
     if (++this.looks[eid] >= JITTER_LOOKS) {
       const net = Math.hypot(posX[eid] - this.windowX[eid], posY[eid] - this.windowY[eid]);
       // Out and back again is fine; never getting anywhere is not
-      const restless = this.travelled[eid] > 5 * TILE_SIZE && net < TILE_SIZE && this.strayed[eid] < 2 * TILE_SIZE && !working && !attacking && !planted && mode !== CommandMode.Patrol;
+      const restless = this.travelled[eid] > 5 * TILE_SIZE && net < TILE_SIZE && this.strayed[eid] < 2 * TILE_SIZE && this.fought[eid] === 0 && !planted && mode !== CommandMode.Patrol;
       this.note('jitter', eid, restless, time, facts);
       if (restless) this.note('jitter', eid, true, time + PATIENCE.jitter, facts);
       this.windowX[eid] = posX[eid];
       this.windowY[eid] = posY[eid];
-      this.travelled[eid] = this.looks[eid] = this.strayed[eid] = 0;
+      this.travelled[eid] = this.looks[eid] = this.strayed[eid] = this.fought[eid] = 0;
     }
 
     // An order that ended early

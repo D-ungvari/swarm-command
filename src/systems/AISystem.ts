@@ -43,7 +43,7 @@ import {
 import type { TilePos } from '../map/layouts';
 import type { PlayerResources } from '../types';
 import { productionOrder, UNIT_TECH } from '../data/techTree';
-import { addUnitsInProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount, SUPPLY_CAP, supplyInProduction } from './ProductionQueue';
+import { addUnitsInProduction, countOf, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount, SUPPLY_CAP, supplyInProduction } from './ProductionQueue';
 import { canPlace, startAddon, type CreateBuilding } from './Construction';
 import { resolveOrderRelationship } from '../simulation/OrderTransitions';
 import { UNIT_DEFS } from '../data/units';
@@ -396,7 +396,7 @@ function aiQueueUnit(
     if (!isHatchType(buildingType[eid]) && queuedCount(eid) >= (addonType[eid] === AddonType.Reactor ? 2 : 1)) continue;
 
     // Check queue not full
-    if (addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid])) || !hasQueueRoom(eid, uType) || !hasLarvaFor(eid, uType)) continue;
+    if (addonPending[eid] > 0 || (upgradingTo[eid] > 0 && (!isHatchType(buildingType[eid]) || uType === UnitType.Queen)) || !hasQueueRoom(eid, uType) || !hasLarvaFor(eid, uType)) continue;
 
     // Zerg: check larva — pick building with most larva
     if (isHatchType(buildingType[eid])) {
@@ -865,7 +865,7 @@ function advanceHatchery(world: World, res: PlayerResources, gameTime: number): 
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0) continue;
     if (upgradingTo[eid] !== 0 || buildingType[eid] === BuildingType.Hive) return;
-    if (hall === 0 && buildingType[eid] === from && buildState[eid] === BuildState.Complete) hall = eid;
+    if (hall === 0 && buildingType[eid] === from && buildState[eid] === BuildState.Complete && countOf(eid, UnitType.Queen) === 0) hall = eid;
   }
   if (hall === 0 || !payable(res, def.costMinerals, def.costGas, gameTime, gameTime > HIVE_OVERDUE)) return;
   res.minerals -= def.costMinerals;
@@ -951,7 +951,7 @@ function queensDue(world: World): boolean {
   let idleHall = false;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (!hasComponents(world, eid, BUILDING) || faction[eid] !== brain.currentAIFaction || hpCurrent[eid] <= 0 || !isHatchType(buildingType[eid]) || buildState[eid] !== BuildState.Complete) continue;
-    if (prodUnitType[eid] === UnitType.Queen) queens++; else idleHall = true;
+    if (prodUnitType[eid] === UnitType.Queen) queens++; else if (upgradingTo[eid] === 0) idleHall = true;
   }
   return idleHall && queens < Math.min(4, countAIBases(world) + (brain.currentDifficulty === Difficulty.Easy ? 0 : 1));
 }

@@ -21,7 +21,8 @@ export function queuedCount(eid: number): number {
   return (prodUnitType[eid] !== 0 ? 1 : 0) + (prodSlot2UnitType[eid] !== 0 ? 1 : 0) + prodQueueLen[eid];
 }
 
-function countOf(eid: number, type: number): number {
+/** How many of `type` are being made or waiting here. */
+export function countOf(eid: number, type: number): number {
   let count = prodUnitType[eid] === type ? 1 : 0;
   for (let i = 0; i < prodQueueLen[eid]; i++) if (prodQueue[eid * PROD_QUEUE_MAX + i] === type) count++;
   return count;

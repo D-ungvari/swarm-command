@@ -23,7 +23,7 @@ import {
 import { productionOrder, UNIT_TECH } from '../data/techTree';
 import { untieAddon } from '../ecs/addons';
 import { siteProblem, clearFootprint, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
-import { cancelEgg, cancelLastProduction, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
+import { cancelEgg, cancelLastProduction, countOf, enqueueProduction, hasLarvaFor, hasQueueRoom, hasSupplyFor, queuedCount } from './ProductionQueue';
 import { UNIT_DEFS } from '../data/units';
 import { BUILDING_DEFS } from '../data/buildings';
 import { isAddon, MOBILE_FORMS } from '../data/mobileStructures';
@@ -971,7 +971,8 @@ function executeResearch(
   playerFaction: Faction,
 ): CommandEffectResult {
   const eid = cmd.units?.[0];
-  if (!eid || (cmd.units?.length ?? 0) !== 1 || faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid)) {
+  if (!eid || (cmd.units?.length ?? 0) !== 1 || faction[eid] !== playerFaction || buildState[eid] !== BuildState.Complete || adrift(eid) ||
+    (isHatchType(buildingType[eid]) && upgradingTo[eid] > 0)) {
     return effectRejected('invalid-state');
   }
   const type = cmd.data as UpgradeType;
@@ -1022,7 +1023,7 @@ function executeBuildingUpgrade(
   const type = cmd.data as BuildingType;
   const current = buildingType[eid];
   // A Hatchery goes on hatching meanwhile; the others have to be idle
-  if (!NEXT_FORMS[current]?.includes(type) || (!isHatchType(current) && queuedCount(eid) > 0)) return effectRejected('invalid-state');
+  if (!NEXT_FORMS[current]?.includes(type) || (isHatchType(current) ? countOf(eid, UnitType.Queen) : queuedCount(eid)) > 0) return effectRejected('invalid-state');
   const res = resources?.[playerFaction];
   const def = BUILDING_DEFS[type];
   if (!res || !def) return effectRejected('unavailable');
@@ -1111,7 +1112,8 @@ function handleProductionCommand(
     const tech = UNIT_TECH[type];
     if ((tech !== undefined && !hasCompletedBuilding(world, faction[eid] as Faction, tech)) || (TECHLAB_UNITS.has(type) && addonType[eid] !== AddonType.TechLab)) {
       rejection = effectRejected('missing-prerequisite');
-    } else if (adrift(eid) || addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !isHatchType(buildingType[eid]))) {
+    // A hatchery that turns into its next form goes on with its larvae, but not with Queens (DisableAbils)
+    } else if (adrift(eid) || addonPending[eid] > 0 || (upgradingTo[eid] > 0 && !(isHatchType(buildingType[eid]) && type !== UnitType.Queen))) {
       rejection = effectRejected('invalid-state');
     } else if (!hasLarvaFor(eid, type)) {
       rejection = effectRejected('no-larva');
@@ -1124,10 +1126,10 @@ function handleProductionCommand(
     } else if (!hasSupplyFor(world, faction[eid] as Faction, res, type)) {
       return effectRejected('insufficient-supply');
     } else {
-      // Spread orders: larvae come from the fullest hatchery, training goes to the shortest queue
-      const load = isHatchType(buildingType[eid]) && type !== UnitType.Queen
-        ? -larvaCount[eid]
-        : queuedCount(eid) / (addonType[eid] === AddonType.Reactor ? 2 : 1);
+      // Spread orders: larvae come from the fullest hatchery, training goes to the shortest queue. Eggs do not hold a Queen up
+      const load = !isHatchType(buildingType[eid]) ? queuedCount(eid) / (addonType[eid] === AddonType.Reactor ? 2 : 1)
+        : type !== UnitType.Queen ? -larvaCount[eid]
+          : countOf(eid, UnitType.Queen) + (labResearch[eid] > 0 ? 1 : 0);
       if (load < bestLoad) { bestLoad = load; best = eid; }
     }
   }

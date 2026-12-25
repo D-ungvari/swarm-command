@@ -1,4 +1,5 @@
 import { isEgg } from '../systems/Eggs';
+import { countOf } from '../systems/ProductionQueue';
 import { AddonType, BuildingType, BuildState, Faction, morphsOf, NEXT_FORMS, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
 import { Autocast, autocastsOf } from '../data/autocast';
 import { BUILDING_DEFS } from '../data/buildings';
@@ -304,6 +305,7 @@ function trainButton(ctx: CardContext, group: Subgroup, type: number, slot: numb
   let locked = requirement(ctx, UNIT_TECH[type]);
   if (!locked && TECHLAB_UNITS.has(type) && !group.ids.some((eid) => addonType[eid] === AddonType.TechLab)) locked = 'Requires Tech Lab';
   locked ??= occupied(group.ids);
+  if (type === UnitType.Queen && group.ids.every((eid) => upgradingTo[eid] > 0)) locked ??= `Becoming ${withArticle(BUILDING_DEFS[upgradingTo[group.ids[0]]]!.name)}`;
   return {
     slot, ids: [TRAIN_IDS[type] ?? ''], key: key(UNIT_KEYS[type]), label: order.units > 1 ? `Morph to ${def.name}s` : def.name, icon: { kind: 'unit', type }, locked, repeat: true,
     minerals: order.minerals, gas: order.gas, supply: order.supply, time: order.time,
@@ -322,7 +324,7 @@ function researchButton(ctx: CardContext, group: Subgroup, upgrade: UpgradeType,
   const actor = able.find((eid) => researchWaitingLen[eid] === 0 && canStartResearch(eid, upgrade)) ?? able.reduce((best, eid) => (researchWaitingLen[eid] < researchWaitingLen[best] ? eid : best), able[0] ?? group.ids[0]);
   return {
     slot, ids: UPGRADE_IDS[upgrade], key: key(letter), label: `${UPGRADE_NAMES[upgrade]}${levelled ? ` Level ${level + 1}` : ''}`, icon: glyph(upgradeGlyph(upgrade)),
-    locked: requirement(ctx, researchRequirement(upgrade, level)),
+    locked: requirement(ctx, researchRequirement(upgrade, level)) ?? (group.ids.every((eid) => isHatchType(buildingType[eid]) && upgradingTo[eid] > 0) ? 'Morphing' : undefined),
     minerals: cost.minerals, gas: cost.gas, time: cost.time, action: { kind: 'command', command: CommandType.Research, data: upgrade, actors: [actor] },
   };
 }
@@ -365,7 +367,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
 
   if (isHatchType(group.type)) {
     if (ctx.allowProduction !== false) {
-      const larvae = finished.reduce((sum, eid) => sum + larvaCount[eid], 0);
+      const larvae = townHallIds(ctx).reduce((sum, eid) => sum + larvaCount[eid], 0);
       card.push({ slot: 0, key: key('S'), label: `Select Larva (${larvae})`, icon: glyph('larva'), action: { kind: 'page', page: 'larva' } });
       card.push(trainButton(ctx, ready, UnitType.Queen, 1));
     }
@@ -375,12 +377,14 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
 
   const growth = MUTATE_KEYS[group.type];
   const larger = growth && NEXT_FORMS[group.type]![0];
-  const seed = finished.find((eid) => upgradingTo[eid] === 0 && prodUnitType[eid] === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
+  const growing = isHatchType(group.type);
+  // A Queen in the making holds a hatchery back; eggs do not
+  const seed = finished.find((eid) => upgradingTo[eid] === 0 && (growing ? countOf(eid, UnitType.Queen) : prodUnitType[eid]) === 0) ?? finished.find((eid) => upgradingTo[eid] === 0);
   if (growth && larger && seed !== undefined) {
     const to = BUILDING_DEFS[larger]!;
     card.push({
       slot: 10, ids: [BUILDING_IDS[larger]!], key: key(growth), label: `Mutate into ${to.name}`, icon: { kind: 'building', type: larger }, minerals: to.costMinerals, gas: to.costGas, time: to.buildTime,
-      locked: requirement(ctx, to.requires) ?? (!isHatchType(group.type) && prodUnitType[seed] > 0 ? 'Finish the research first' : undefined),
+      locked: requirement(ctx, to.requires) ?? (growing ? (countOf(seed, UnitType.Queen) > 0 ? 'Finish the Queen first' : undefined) : prodUnitType[seed] > 0 ? 'Finish the research first' : undefined),
       action: { kind: 'command', command: CommandType.BuildingUpgrade, data: larger, actors: [seed] },
     });
   }
@@ -457,9 +461,14 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   return card;
 }
 
+/** The selected Hatcheries, Lairs and Hives. Larvae are those of all of them, whichever is in front. */
+const townHallIds = (ctx: CardContext): number[] => ctx.groups.filter((group) => group.building && !group.adrift && isHatchType(group.type)).flatMap((group) => group.ids);
+
 function larvaCard(ctx: CardContext): CardButton[] {
-  const hatcheries = ctx.groups.find((group) => group.building && isHatchType(group.type));
-  if (!hatcheries) return [];
+  const first = ctx.groups.find((group) => group.building && isHatchType(group.type));
+  if (!first) return [];
+  // All three forms list what they make in the same order, so one button serves them all
+  const hatcheries: Subgroup = { ...first, ids: townHallIds(ctx) };
   const units = BUILDING_DEFS[hatcheries.type]!.produces.filter((type) => type !== UnitType.Queen);
   return [
     ...units.map((type) => trainButton(ctx, hatcheries, type, slotOf(TRAIN_SLOTS, type))),

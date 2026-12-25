@@ -132,3 +132,18 @@ describe('Fungal Growth', () => {
     expect(C.revealed[banshee]).toBe(0);
   });
 });
+
+describe('EMP', () => {
+  it('uncovers the cloaked for a while, but not the burrowed', () => {
+    const ghost = bench.unit(UnitType.Ghost, 20, 30);
+    const banshee = dummy(UnitType.Banshee, 27, 30, Faction.Zerg);
+    const roach = dummy(UnitType.Roach, 27, 31, Faction.Zerg);
+    C.cloaked[banshee] = C.cloaked[roach] = C.burrowed[roach] = 1;
+    C.energy[ghost] = 100;
+    bench.run(4, { type: CommandType.EMP, units: [ghost], wx: at(27), wy: at(30) });
+    expect(C.revealed[banshee]).toBe(1);
+    expect(C.revealed[roach]).toBe(0);
+    bench.run(8);
+    expect(C.revealed[banshee]).toBe(0);
+  });
+});

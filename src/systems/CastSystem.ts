@@ -9,7 +9,7 @@ import { ABDUCT_PULL, BILE_FLIGHT, castTimes, faster, flightSeconds, JUMP_INTERR
 import {
   abilityReadyAt, armorClass, armorShredEnd, cargoCount, atkFlashTimer, bileLandTime, bileLandX, bileLandY, blindingCloudEndTime, burrowed, castAbility, castLength,
   castStage, castStart, castTarget, castTargetGeneration, castX, castY, causticTarget, cloaked, commandMode, digState, draggedBy, draggedSince, draggedUntil, energy,
-  faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
+  empRevealEnd, faction, fungalEnd, fungalLandTime, fungalLandX, fungalLandY, hpCurrent, hpMax, injectQueue, injectTimer, isAir, jammedUntil, jumpChannelEnd, jumpCooldownEnd,
   jumpTargetX, jumpTargetY, kd8LandTime, kd8LandX, kd8LandY, killCount, lastCombatTime, loadedInto, movePathIndex, moveTargetX, moveTargetY, neuralEndTime,
   neuralTarget, parasiticBombCasterFaction, parasiticBombEndTime, POSITION, posX, posY, slowEndTime, slowFactor, snipeEnd, snipeHealth,
   snipeTarget, targetEntity, unitType, velX, velY,
@@ -252,6 +252,8 @@ function processClouds(world: World, gameTime: number): void {
   }
 }
 
+const EMP_REVEAL_TIME = faster(10);
+
 /** A spell has arrived. `target` is the unit it was meant for, 0 when there is none or it got away. */
 function land(world: World, flight: Projectile, target: number, gameTime: number, map?: MapData, events?: SimulationEventSink): void {
   const { owner } = flight;
@@ -270,7 +272,7 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       events?.emit({ type: 'sound', cue: 'yamato', x, y });
       return;
     case CommandType.EMP:
-      eachInArea(world, EMP_AREA, owner, x, y, undefined, (eid) => { energy[eid] = Math.max(0, energy[eid] - EMP_ENERGY_DRAIN); answer(world, eid, caster, map, gameTime); });
+      eachInArea(world, EMP_AREA, owner, x, y, undefined, (eid) => { energy[eid] = Math.max(0, energy[eid] - EMP_ENERGY_DRAIN); if (burrowed[eid] === 0) empRevealEnd[eid] = gameTime + EMP_REVEAL_TIME; answer(world, eid, caster, map, gameTime); });
       events?.emit({ type: 'sound', cue: 'emp', x, y });
       return;
     case CommandType.FungalGrowth:

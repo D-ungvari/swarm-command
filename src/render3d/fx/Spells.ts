@@ -46,6 +46,9 @@ interface Track {
   way: number;
   x: number; y: number; z: number;
   released: boolean;
+  /** 0..1: how much of its way is behind it, and how steeply it goes. Only for what is tossed. */
+  done: number;
+  slope: number;
   /** Tiles since the last piece of its trail, and its place in the last frame. */
   trailed: number;
   px: number; py: number; pz: number;
@@ -60,6 +63,8 @@ const STEP = 1 / 60;
 export const YAMATO_MUZZLE = 6;
 /** Height above the ground at which a Battlecruiser flies, at its middle. */
 const SHIP_HEIGHT = 2.9;
+/** Pieces of the jet of a Corruptor: each begins as wide as the last one ends. */
+const GUSH = 16;
 const JOINTS = 9;
 /** Height from which a bile falls, and the share of its flight that it climbs: 2 of 3 seconds in the rules. */
 const BILE_PEAK = 6.5;
@@ -80,6 +85,15 @@ const ARCS: Partial<Record<number, number>> = {
 };
 /** The same for what the rules land at a set time and that is simply tossed there. */
 const LOBS: Partial<Record<number, number>> = { [CommandType.PlantTumor]: 0.3, [CommandType.AutoTurret]: 0.1 };
+/** Tiles after which the slime behind a creep seed tears, and the pieces it is drawn in. */
+const STRAND_TEARS = 2.6;
+const STRAND_PIECES = 5;
+/** Numbers kept for each thing that has just landed, and the seconds that a seed and a turret are drawn there: until the tumor and the real turret are. */
+const LYING = 8;
+const SEED_RESTS = 0.35;
+const TURRET_RESTS = 0.03;
+/** Tiles from the middle of a folded turret to its jets. */
+const JET_CIRCLE = 0.3;
 /** Light that is spilt when a cast is broken off. */
 const SPILL: Partial<Record<number, number>> = {
   [CommandType.Yamato]: 0xff6a2a, [CommandType.TacticalJump]: 0x7ab8ff, [CommandType.Snipe]: 0x40e0ff, [CommandType.EMP]: 0x7ab8ff, [CommandType.Abduct]: 0xa8525e,
@@ -118,6 +132,9 @@ export class Spells {
   /** Webs on the ground: x, z, start. */
   private readonly webs = new Float32Array(8 * 3).fill(-99);
   private nextWeb = 0;
+  /** What has just landed: ability, owner, x, y, z, heading, seed, time. */
+  private readonly lying = new Float32Array(8 * LYING);
+  private nextLying = 0;
   /** Start of the last cloud that has been seen. */
   private lastCloud = 0;
 
@@ -146,7 +163,8 @@ export class Spells {
     this.lieLow(world);
     for (let eid = 1; eid < world.nextEid; eid++) {
       if (castAbility[eid] !== 0 || this.ability[eid] !== 0) this.follow(eid);
-      if (this.away[eid] !== 0 || (loadedInto[eid] === eid && hpCurrent[eid] > 0)) this.jumps(eid);
+      // Seeds and pods are nowhere for a while too, but only ships jump
+      if (this.away[eid] !== 0 || (loadedInto[eid] === eid && unitType[eid] === UnitType.Battlecruiser && hpCurrent[eid] > 0)) this.jumps(eid);
       if (this.bodies.drawn[eid] === 1 && hpCurrent[eid] > 0) this.ails(eid);
     }
   }
@@ -157,6 +175,7 @@ export class Spells {
     for (const track of this.tracks) { track.flight = null; this.spare.push(track); }
     this.tracks.length = 0;
     this.webs.fill(-99);
+    this.lying.fill(-99);
     this.blackout.fill(-99);
     this.away.fill(0);
     this.lastCloud = time;
@@ -200,14 +219,14 @@ export class Spells {
 
   private launch(flight: Projectile): Track {
     const track = this.spare.pop() ?? {
-      flight: null, caster: 0, target: 0, born: 0, seen: 0, offX: 0, offY: 0, offZ: 0, way: 0, x: 0, y: 0, z: 0, released: false, trailed: 0, px: 0, py: 0, pz: 0, seed: 0,
+      flight: null, caster: 0, target: 0, born: 0, seen: 0, offX: 0, offY: 0, offZ: 0, way: 0, x: 0, y: 0, z: 0, released: false, done: 0, slope: 0, trailed: 0, px: 0, py: 0, pz: 0, seed: 0,
     };
     track.flight = flight;
     track.caster = flight.caster?.id ?? 0;
     track.born = this.time;
     track.way = 0.01;
     track.released = false;
-    track.trailed = 0;
+    track.trailed = track.done = track.slope = 0;
     track.seed = random();
     this.tracks.push(track);
     if (flight.at > 0) return track;
@@ -223,7 +242,7 @@ export class Spells {
     const x = flight.x * TILE;
     const z = flight.y * TILE;
     const muzzle = flight.ability === CommandType.Yamato ? YAMATO_MUZZLE : flight.ability === CommandType.KD8Charge ? 1 : 0;
-    if (caster === 0 || !bodies.muzzleOf(caster, muzzle, at)) { at.x = x; at.y = (caster > 0 ? bodies.y[caster] : this.field.heightAt(x, z)) + 0.6; at.z = z; }
+    if (caster === 0 || !bodies.muzzleOf(caster, muzzle, at)) { at.x = x; at.y = (caster > 0 ? bodies.y[caster] : this.field.heightAt(x, z)) + (flight.ability === CommandType.PlantTumor ? 0.25 : 0.6); at.z = z; }
     track.released = true;
     track.born = this.time;
     track.offX = at.x - x; track.offY = at.y; track.offZ = at.z - z;
@@ -246,9 +265,12 @@ export class Spells {
       const u = clamp01((this.time - track.born) / Math.max(0.05, flight.at - track.born));
       const fromX = flight.x * TILE + track.offX;
       const fromZ = flight.y * TILE + track.offZ;
+      const wide = Math.hypot(toX - fromX, toZ - fromZ);
+      track.done = u;
       track.x = fromX + (toX - fromX) * u;
       track.z = fromZ + (toZ - fromZ) * u;
-      track.y = track.offY + (ground + 0.15 - track.offY) * u + Math.sin(u * Math.PI) * Math.hypot(toX - fromX, toZ - fromZ) * lob;
+      track.y = track.offY + (ground + 0.15 - track.offY) * u + Math.sin(u * Math.PI) * wide * lob;
+      track.slope = Math.atan2(ground + 0.15 - track.offY + Math.cos(u * Math.PI) * Math.PI * wide * lob, Math.max(0.1, wide));
       return;
     }
     if (flight.at > 0) {
@@ -416,13 +438,102 @@ export class Spells {
         break;
       }
       case CommandType.PlantTumor:
-        p.still(Sprite.Glow, x, y, z, 0.7, 0xa040c0, 0.6);
-        p.still(Sprite.Drop, x, y, z, 0.34 * (1 + Math.sin(time * 26) * 0.08), 0x6a2a7a, 1, 1, 0.1);
+        // The seed itself is a model
+        p.still(Sprite.Glow, x, y, z, 0.6, 0xffa860, 0.13);
+        this.strand(track, flight);
+        if (!moved || !this.trails(track, step, 0.32)) break;
+        p.draft();
+        o.x = px + spread(0.08); o.y = py - 0.05; o.z = pz + spread(0.08); o.vx = dx * 1.2 + spread(0.4); o.vz = dz * 1.2 + spread(0.4); o.life = 0.5; o.size = 0.09; o.endSize = 0.03;
+        o.color = 0x8a3a34; o.gain = 0.8; o.additive = 0; o.gravity = 8;
+        p.emit(Sprite.Drop);
         break;
-      case CommandType.AutoTurret: p.still(Sprite.Glow, x, y, z, 0.5, 0x9ad0ff, 0.9); break;
+      case CommandType.AutoTurret: this.thrusters(track); break;
       default: p.still(Sprite.Glow, x, y, z, 0.6, 0xffffff, 1);
     }
     track.px = x; track.py = y; track.pz = z;
+  }
+
+  /** Things that are tossed are models, drawn by whoever draws the bodies. Call after `render`. */
+  forEachTossed(draw: (ability: number, owner: number, x: number, y: number, z: number, heading: number, slope: number, done: number, seed: number) => void): void {
+    for (let i = 0; i < this.tracks.length; i++) {
+      const track = this.tracks[i];
+      const flight = track.flight!;
+      if (LOBS[flight.ability] === undefined || !track.released) continue;
+      draw(flight.ability, flight.owner, track.x, track.y, track.z, Math.atan2(flight.toX - flight.x, flight.toY - flight.y), track.slope, track.done, track.seed);
+    }
+    // What it turns into comes a moment after it has landed
+    const { lying } = this;
+    for (let i = 0; i < lying.length; i += LYING) {
+      const rests = lying[i] === CommandType.PlantTumor ? SEED_RESTS : TURRET_RESTS;
+      const u = (this.time - lying[i + 7]) / rests;
+      if (u >= 0 && u < 1) draw(lying[i], lying[i + 1], lying[i + 2], lying[i + 3] - u * (rests === SEED_RESTS ? 0.2 : 0), lying[i + 4], lying[i + 5], 0, 1, lying[i + 6]);
+    }
+  }
+
+  private lie(track: Track, flight: Projectile): void {
+    const { lying } = this;
+    const i = this.nextLying;
+    this.nextLying = (i + LYING) % lying.length;
+    lying[i] = flight.ability; lying[i + 1] = flight.owner;
+    lying[i + 2] = flight.toX * TILE; lying[i + 3] = this.field.heightAt(lying[i + 2], flight.toY * TILE) + 0.15; lying[i + 4] = flight.toY * TILE;
+    lying[i + 5] = Math.atan2(flight.toX - flight.x, flight.toY - flight.y); lying[i + 6] = track.seed; lying[i + 7] = this.time;
+  }
+
+  /** A rope of slime from the mouth that threw the seed: it stretches, thins, tears, and what is left of it whips along behind. */
+  private strand(track: Track, flight: Projectile): void {
+    const { particles: p, time } = this;
+    const { x, y, z, done, seed } = track;
+    const fromX = flight.x * TILE + track.offX;
+    const fromZ = flight.y * TILE + track.offZ;
+    const wide = Math.hypot(x - fromX, z - fromZ);
+    if (wide < 0.05) return;
+    // Up to here it still hangs on the mouth
+    const held = wide < STRAND_TEARS;
+    const long = held ? wide : Math.max(0.9, STRAND_TEARS - (wide - STRAND_TEARS) * 2.2);
+    const back = done * (long / wide);
+    const thin = held ? 1 - (wide / STRAND_TEARS) * 0.55 : 0.6;
+    let ax = x;
+    let ay = y;
+    let az = z;
+    for (let i = 1; i <= STRAND_PIECES; i++) {
+      const u = i / STRAND_PIECES;
+      // Along the way it has come, sagging in the middle, and loose at the end once it is torn
+      const v = done - back * u;
+      const share = done > 0 ? v / done : 0;
+      const wag = Math.sin(time * 19 - u * 5 + seed * 9) * 0.07 * u * (held ? 1 - u : 1);
+      const bx = fromX + (x - fromX) * share - ((z - fromZ) / wide) * wag;
+      const bz = fromZ + (z - fromZ) * share + ((x - fromX) / wide) * wag;
+      const by = this.tossedHeight(track, flight, v) - Math.sin(u * Math.PI) * 0.12 * (held ? 1 : 0.4);
+      const size = 0.17 * thin * (1 - u * 0.55) + (held && i === STRAND_PIECES ? 0.04 : 0);
+      p.link(Sprite.Cord, ax, ay, az, bx, by, bz, size, 0x8a3438, 1, 1, 0, size * 0.8, 0xb05a4c);
+      p.link(Sprite.Beam, ax, ay + size * 0.3, az, bx, by + size * 0.3, bz, size * 0.4, 0xffd8c0, 0.7, 0.6);
+      ax = bx; ay = by; az = bz;
+    }
+  }
+
+  private tossedHeight(track: Track, flight: Projectile, u: number): number {
+    const toX = flight.toX * TILE;
+    const toZ = flight.toY * TILE;
+    const wide = Math.hypot(toX - flight.x * TILE - track.offX, toZ - flight.y * TILE - track.offZ);
+    return track.offY + (this.field.heightAt(toX, toZ) + 0.15 - track.offY) * u + Math.sin(u * Math.PI) * wide * (LOBS[flight.ability] ?? 0);
+  }
+
+  /** Four small jets under a folded turret: a cough as it is let go, full power just before the ground. */
+  private thrusters(track: Track): void {
+    const { particles: p, time } = this;
+    const { x, y, z, done } = track;
+    const power = Math.max(1 - done * 5, smooth((done - 0.3) / 0.35)) * (0.85 + Math.sin(time * 90) * 0.15);
+    const floor = this.bursts.groundAt(x, z);
+    p.still(Sprite.Pool, x, floor + 0.04, z, 1.9, 0x5ab4ff, power * 0.5 * clamp01(1.6 - (y - floor)));
+    for (let i = 0; i < 4; i++) {
+      const a = i * (TAU / 4) + TAU / 8;
+      const jx = x + Math.sin(a) * JET_CIRCLE;
+      const jz = z + Math.cos(a) * JET_CIRCLE;
+      const long = 0.15 + power * 0.5;
+      p.still(Sprite.Glow, jx, y + 0.05, jz, 0.2 + power * 0.16, 0x9ad8ff, 0.5 + power);
+      p.link(Sprite.Tongue, jx, y + 0.06, jz, jx + Math.sin(a) * 0.1, y + 0.06 - long, jz + Math.cos(a) * 0.1, 0.2, 0x7ac4ff, 0.6 + power);
+    }
+    if (done > 0.5 && y - floor < 0.9 && this.often(60)) this.bursts.dust(x, floor, z, 2, 0.6);
   }
 
   /** Whether the next piece of a trail is due, one every so many tiles. */
@@ -501,6 +612,19 @@ export class Spells {
           const s = 9 + random() * 4;
           p.spawn(Sprite.Spark, { x, y: y + 0.1, z, vx: Math.cos(a) * s, vy: random() * 1.4, vz: Math.sin(a) * s, life: (ANTI_ARMOR.radius / s) * 1.1, size: 0.12, color: 0xffa070, gain: 2.4 });
         }
+        return;
+      case CommandType.PlantTumor:
+        this.lie(track, flight);
+        bursts.spray(0x8a3a34, x, ground + 0.12, z, 0, 1, 0, 9, 0.1, bursts.groundAt(x, z), 0.4);
+        bursts.splat(x, z, 0.55, 0x5a2030, 6);
+        bursts.dirt(x, z, 5, 1.8);
+        p.spawn(Sprite.Glow, { x, y: ground + 0.15, z, life: 0.14, size: 0.8, endSize: 0.3, color: 0xffa860, gain: 0.22 });
+        return;
+      case CommandType.AutoTurret:
+        this.lie(track, flight);
+        bursts.dust(x, ground, z, 5, 0.6);
+        at.y = ground + 0.1;
+        bursts.sparks(at, 5, 0xffd090, 2.2);
         return;
       default:
     }
@@ -807,26 +931,36 @@ export class Spells {
     const toX = x + dx * share;
     const toZ = z + dz * share;
     const toY = bodies.y[target] + bodies.height[target] * 0.55;
-    const thick = 0.12 + strength * 0.24;
+    const thick = 0.12 + strength * 0.3;
     let px = x;
     let py = y;
     let pz = z;
-    for (let i = 1; i <= 7; i++) {
-      const u = i / 7;
-      const shiver = Math.sin(time * 31 - i * 1.9) * 0.05 * u;
+    let last = thick * 0.6;
+    for (let i = 1; i <= GUSH; i++) {
+      const u = i / GUSH;
+      const shiver = Math.sin(time * 31 - u * 13) * 0.05 * u;
       const nx = x + (toX - x) * u - (dz / away) * shiver;
       const ny = y + (toY - y) * u + Math.sin(u * Math.PI) * 0.4;
       const nz = z + (toZ - z) * u + (dx / away) * shiver;
-      const wide = thick * (0.6 + u * 0.8) * (1 + Math.sin(time * 40 - i * 2.4) * 0.16);
-      p.link(Sprite.Beam, px, py, pz, nx, ny, nz, wide * 2.6, 0x9ae020, 0.35 + strength * 0.4, 0.5);
-      p.link(Sprite.Cord, px, py, pz, nx, ny, nz, wide, 0xb8e030, 1.1, 0.9, 0.15, wide * 1.06);
-      px = nx; py = ny; pz = nz;
+      const wide = thick * (0.6 + u * 0.8) * (1 + Math.sin(time * 40 - u * 17) * 0.16 * u);
+      p.link(Sprite.Beam, px, py, pz, nx, ny, nz, wide * 2, 0x4aa010, 0.3, 0.45);
+      p.link(Sprite.Cord, px, py, pz, nx, ny, nz, last, 0x62b414, 0.8, 0.95, 0, wide);
+      px = nx; py = ny; pz = nz; last = wide;
     }
-    for (let i = 0; i < 4; i++) {
-      const u = (time * 3 + i / 4) % 1;
-      p.still(Sprite.Drop, x + (toX - x) * u, y + (toY - y) * u + Math.sin(u * Math.PI) * 0.4, z + (toZ - z) * u, thick * 1.5, 0xe0ff70, 1.1, 1, 0.1);
+    // The longer it runs, the thicker it is and the more it foams; it never gets brighter
+    const bubbles = 3 + Math.round(strength * 6);
+    for (let i = 0; i < bubbles; i++) {
+      const u = (time * 2.6 + i * 0.382) % 1;
+      const off = Math.sin(i * 2.4 + time * 9) * thick * 0.5;
+      p.still(Sprite.Drop, x + (toX - x) * u - (dz / away) * off, y + (toY - y) * u + Math.sin(u * Math.PI) * 0.4 + Math.cos(i * 1.7 + time * 7) * thick * 0.4, z + (toZ - z) * u + (dx / away) * off, thick * (0.3 + (i % 3) * 0.13), i % 2 === 0 ? 0x8ccc30 : 0x3c7a0c, 0.8, 0.95, 0);
     }
-    p.still(Sprite.Glow, toX, toY, toZ, 1 + strength * 1.6, 0xa0e828, 0.5 + strength * 0.4);
+    for (let i = 0; i < 2 + strength * 5; i++) {
+      // Blisters on the hull: each swells and bursts
+      const u = (time * 1.9 + i * 0.618) % 1;
+      const a = i * 2.4;
+      p.still(Sprite.Drop, toX + Math.cos(a) * half * 0.55, toY + 0.12 + Math.sin(a) * 0.16, toZ + 0.2 + Math.sin(a) * half * 0.45, (0.08 + strength * 0.16) * u, 0x7cbc24, 0.8, 1 - u * u, 0);
+    }
+    p.still(Sprite.Glow, toX, toY, toZ, 0.8 + strength * 0.9, 0x4c9410, 0.3);
     const floor = bursts.groundAt(toX, toZ);
     if (this.often(16 + strength * 26)) bursts.spray(0xa8e028, toX + spread(0.2), toY, toZ + spread(0.2), dx / away, 0, dz / away, 2, 0.1 + strength * 0.07, floor, 0.4);
     if (this.often(8 + strength * 14)) bursts.fumes(0xb8d868, toX + spread(half * 0.6), toY + 0.1, toZ + spread(half * 0.6), 1);

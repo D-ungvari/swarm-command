@@ -1,17 +1,20 @@
 import type { BufferAttribute, InstancedBufferAttribute } from 'three';
-import { BuildingType, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../constants';
-import { atkDamage, atkLastTime, burrowed, cloaked, commandMode, energy, hpCurrent, hpMax, injectTimer, larvaCount, posX, posY, resetComponents, targetEntity, vanished } from '../../ecs/components';
+import { BuildingType, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, TileType, UnitType, UpgradeType } from '../../constants';
+import { atkDamage, atkLastTime, burrowed, thorMode, cloaked, commandMode, energy, hpCurrent, hpMax, injectTimer, larvaCount, moveSpeed, posX, posY, resetComponents, targetEntity, tumorReadyAt, vanished } from '../../ecs/components';
 import { disposeEntity } from '../../ecs/EntityLifecycle';
 import { createWorld } from '../../ecs/world';
 import type { CameraView } from '../../input/CameraView';
 import { CommandType } from '../../input/CommandQueue';
-import { generateMap, playerStart, type MapType } from '../../map/MapData';
+import { generateMap, getElevation, playerStart, type MapType } from '../../map/MapData';
 import { sendTo } from '../../map/Routes';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../simulation/Orders';
 import { SimulationEventQueue } from '../../simulation/SimulationEvents';
 import { Simulation } from '../../simulation/Simulation';
 import { Spawner } from '../../simulation/Spawner';
 import { beginCast, breakOff } from '../../systems/CastSystem';
+import { toggleSiegeMode } from '../../systems/CommandSystem';
+import { plantTumor } from '../../systems/CreepTumorSystem';
+import { dropAutoTurret, spawnLocusts } from '../../systems/SpecialistSystem';
 import type { PlayerResources } from '../../types';
 import { seedRng } from '../../utils/SeededRng';
 import { modelPool } from '../modelPool';
@@ -61,6 +64,12 @@ interface Scene {
   leave?: number;
   /** No spell: the first attacks the second, once; times count from the start of that attack. */
   duel?: boolean;
+  /** A Thor with its Explosive Payload. */
+  payload?: boolean;
+  /** No spell: structures that are left with these shares of their health at a blow; times count from there. */
+  bleed?: readonly number[];
+  /** No spell: they are led east over the nearest cliff, for the rules send nobody that way yet. */
+  cliff?: boolean;
 }
 const B = (type: BuildingType): number => -type;
 const marines = (x: number, z: number): Actor[] => [[0, 0], [0.9, 0.5], [0.8, -0.7], [-0.7, 0.7], [-0.6, -0.8]].map(([dx, dz]) => [UnitType.Marine, Terran, x + dx, z + dz] as const);
@@ -96,6 +105,31 @@ const SCENES: Record<string, Scene> = {
   burrowZerg: { title: 'Dug in, detected', ability: CommandType.Move, hide: 'burrow', seen: 1, actors: [[UnitType.Lurker, Zerg, -2.8, 0.2], [UnitType.Roach, Zerg, -0.9, 0.5], [UnitType.Zergling, Zerg, 0.6, 0.2], [UnitType.Infestor, Zerg, 2.4, 0.3], [UnitType.Raven, Terran, 3.8, 3.4]], times: [0.1, 0.4, 0.8, 1.3, 2, 3] },
   brood: { title: 'Broodlings', ability: CommandType.Move, duel: true, actors: [[UnitType.BroodLord, Zerg, -3.6, -0.8], [UnitType.Marauder, Terran, 2.8, 0.6]], times: [0.02, 0.08, 0.14, 0.22, 0.3, 0.38, 0.46, 0.6] },
   glaive: { title: 'Glaive', ability: CommandType.Move, duel: true, actors: [[UnitType.Mutalisk, Zerg, -1.8, 1.3], [UnitType.Marine, Terran, 1, 0.2], [UnitType.Marine, Terran, 2.1, 0.9], [UnitType.Marine, Terran, 2.9, -0.1]], times: [0.02, 0.07, 0.12, 0.2, 0.27, 0.34, 0.42, 0.5] },
+  laser: { title: 'Laser batteries', ability: CommandType.Move, duel: true, actors: [[UnitType.Battlecruiser, Terran, -2.6, 1], [UnitType.Ultralisk, Zerg, 2.2, 0.4]], times: [0.02, 0.1, 0.19, 0.27, 0.36, 0.44] },
+  spores: { title: 'Corruptor', ability: CommandType.Move, duel: true, actors: [[UnitType.Corruptor, Zerg, -2.4, 1], [UnitType.Viking, Terran, 1.8, 1.4]], times: [0.1, 0.2, 0.3, 0.4, 0.6, 1] },
+  missiles: { title: 'Viking', ability: CommandType.Move, duel: true, actors: [[UnitType.Viking, Terran, -3, 1], [UnitType.Corruptor, Zerg, 2.6, 1.4]], times: [0.05, 0.1, 0.15, 0.22, 0.32, 0.5] },
+  banshee: { title: 'Banshee', ability: CommandType.Move, duel: true, actors: [[UnitType.Banshee, Terran, -3, 1], [UnitType.Roach, Zerg, 2.4, 0.2]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  liberator: { title: 'Liberator', ability: CommandType.Move, duel: true, actors: [[UnitType.Liberator, Terran, -2.4, 1], [UnitType.Mutalisk, Zerg, 2.2, 1.4]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  thorAir: { title: 'Thor, Explosive Payload', ability: CommandType.Move, duel: true, payload: true, actors: [[UnitType.Thor, Terran, -3.4, 0], [UnitType.Mutalisk, Zerg, 2.6, 1.4]], times: [0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.55, 0.8] },
+  thorGround: { title: 'Thor', ability: CommandType.Move, duel: true, actors: [[UnitType.Thor, Terran, -2.8, 0], [UnitType.Ultralisk, Zerg, 2.8, 0.2]], times: [0.3, 0.62, 0.66, 0.72, 0.8, 0.9, 1, 1.2] },
+  battery: { title: 'Missile Turret', ability: CommandType.Move, duel: true, actors: [[B(BuildingType.MissileTurret), Terran, -3, 0], [UnitType.Mutalisk, Zerg, 2.4, 1.4]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  sporeCrawler: { title: 'Spore Crawler', ability: CommandType.Move, duel: true, actors: [[B(BuildingType.SporeCrawler), Zerg, -3, 0], [UnitType.Viking, Terran, 2.4, 1.4]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  spine: { title: 'Spine Crawler', ability: CommandType.Move, duel: true, actors: [[B(BuildingType.SpineCrawler), Zerg, -3, 0], [UnitType.Marauder, Terran, 2.8, 0.2]], times: [0.1, 0.25, 0.33, 0.38, 0.43, 0.48, 0.58, 0.75] },
+  queenAir: { title: 'Queen', ability: CommandType.Move, duel: true, actors: [[UnitType.Queen, Zerg, -2.6, 0.2], [UnitType.Viking, Terran, 2.2, 1.4]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  hydra: { title: 'Hydralisk', ability: CommandType.Move, duel: true, actors: [[UnitType.Hydralisk, Zerg, -2, 0.2], [UnitType.Marauder, Terran, 2, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  cyclone: { title: 'Cyclone', ability: CommandType.Move, duel: true, actors: [[UnitType.Cyclone, Terran, -2.4, 0.2], [UnitType.Roach, Zerg, 2.4, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  marauder: { title: 'Marauder', ability: CommandType.Move, duel: true, actors: [[UnitType.Marauder, Terran, -2.6, 0.2], [UnitType.Roach, Zerg, 2.4, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  roach: { title: 'Roach', ability: CommandType.Move, duel: true, actors: [[UnitType.Roach, Zerg, -1.6, 0.2], [UnitType.Marauder, Terran, 1.6, 0]], times: [0.04, 0.1, 0.16, 0.22, 0.28, 0.35, 0.45, 0.6] },
+  mine: { title: 'Widow Mine', ability: CommandType.Move, duel: true, actors: [[UnitType.WidowMine, Terran, -2.2, 0.2], [UnitType.Roach, Zerg, 2, 0]], times: [1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.15] },
+  seed: { title: 'Creep seed', ability: CommandType.PlantTumor, actors: [[B(BuildingType.CreepTumor), Zerg, -3, 0]], spot: [3, 0.6], times: [0.06, 0.25, 0.5, 0.75, 0.98, 1.08, 1.25, 2.4] },
+  turret: { title: 'Auto-Turret', ability: CommandType.AutoTurret, actors: [[UnitType.Raven, Terran, -1.2, 0.8]], spot: [0.8, 0.8], times: [0.03, 0.06, 0.09, 0.12, 0.16, 0.3, 0.5, 0.8] },
+  locusts: { title: 'Locusts', ability: CommandType.SpawnLocusts, actors: [[UnitType.SwarmHost, Zerg, -1.6, 0.4]], spot: [5, 0.4], times: [0.2, 0.4, 0.7, 0.95, 1.1, 1.4, 1.7, 2] },
+  pistols: { title: 'P-45 pistols', ability: CommandType.Move, duel: true, actors: [[UnitType.Reaper, Terran, -2, 0.4], [UnitType.Roach, Zerg, 1.6, 0.2]], times: [0.01, 0.03, 0.05, 0.08, 0.11, 0.15, 0.2, 0.3] },
+  siege: { title: 'Siege and back', ability: CommandType.SiegeToggle, actors: [[UnitType.SiegeTank, Terran, 0, 0.2]], broken: 3.4, times: [0.3, 0.8, 1.3, 1.9, 2.4, 2.8, 3.8, 4.6, 5.4, 6.2] },
+  cliff: { title: 'Over the cliff', ability: CommandType.Move, cliff: true, actors: [[UnitType.Reaper, Terran, -2.4, 0], [UnitType.Reaper, Terran, -3.4, 0.8]], times: [0.3, 0.45, 0.6, 0.7, 0.8, 0.9, 1.05, 1.3] },
+  bleed: { title: 'Hurt', ability: CommandType.Move, bleed: [0.6, 0.42, 0.2], actors: [[B(BuildingType.RoachWarren), Zerg, -3.4, 0], [B(BuildingType.SpawningPool), Zerg, 0, 0], [B(BuildingType.HydraliskDen), Zerg, 3.4, 0]], times: [0.3, 0.8, 1.3, 2.5, 8, 30] },
+  bleedHatchery: { title: 'Hurt', ability: CommandType.Move, bleed: [0.2, 0.45, 0.2, 0.2], actors: [[B(BuildingType.Hatchery), Zerg, -1.6, -1], [B(BuildingType.SpineCrawler), Zerg, 2.6, -1.4], [B(BuildingType.SporeCrawler), Zerg, 2.6, 1.2], [B(BuildingType.CreepTumor), Zerg, 4, 0]], times: [0.3, 0.8, 1.3, 2.5, 8, 30] },
+  bleedMore: { title: 'Hurt', ability: CommandType.Move, bleed: [0.2, 0.2, 0.2], actors: [[B(BuildingType.EvolutionChamber), Zerg, -3.4, 0], [B(BuildingType.Spire), Zerg, 0, 0], [B(BuildingType.Extractor), Zerg, 3.4, 0]], times: [0.3, 0.8, 1.3, 2.5, 8, 30] },
   zergFlyers: { title: 'Off, on, and back', ability: CommandType.Move, back: 0.9, spot: [4, 0], actors: [[UnitType.Mutalisk, Zerg, -3, 0.2], [UnitType.BroodLord, Zerg, -2.6, 3.1]], times: [0.05, 0.2, 0.45, 0.85, 1, 1.15] },
   terranFlyers: { title: 'Off, on, and back', ability: CommandType.Move, back: 0.9, spot: [4, 0], actors: [[UnitType.Viking, Terran, -3, -0.2], [UnitType.Battlecruiser, Terran, -2.2, 3]], times: [0.05, 0.2, 0.45, 0.85, 1, 1.15] },
 };
@@ -152,6 +186,9 @@ view.stage.render = (ms) => {
   drawStage(ms);
 };
 
+/** Units that go straight on, whatever is in their way. */
+const led = new Map<number, { x: number; y: number }>();
+
 function step(kept: boolean): void {
   view.entities.capturePositions(world);
   time += STEP;
@@ -160,19 +197,37 @@ function step(kept: boolean): void {
     dt: STEP, gameTime: time, commands: [], viewport: {} as CameraView, playerFaction: Terran, fogEnabled: false,
     spawnUnit, spawnProducedUnit: spawnUnit, clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; },
   });
-  // As Game does it
-  for (const event of (simulation.events as SimulationEventQueue).drain()) {
-    if (event.type !== 'projectile' || event.attacker !== undefined || event.unitType !== UnitType.Mutalisk) continue;
-    const point = (px: number, py: number): { x: number; y: number; z: number } => ({ x: px / TILE_SIZE, y: view.terrain.field.heightAtPx(px, py) + 0.8, z: py / TILE_SIZE });
-    view.effects.bolt(point(event.fromX, event.fromY), point(event.toX, event.toY), event.unitType, event.speed / TILE_SIZE);
-  }
+  for (const [eid, at] of led) { at.x += moveSpeed[eid] * STEP; posX[eid] = at.x; posY[eid] = at.y; }
+  (simulation.events as SimulationEventQueue).drain();
   keep = kept;
   view.render({ world, playerFaction: Terran, time, alpha: 1, dt: STEP, fogEnabled: false }, 16);
+}
+
+const made: ReadonlySet<number> = new Set([CommandType.PlantTumor, CommandType.AutoTurret, CommandType.SpawnLocusts]);
+
+/** The spot nearest to the middle of the map where a cliff runs across the way east. */
+function cliffEdge(): { x: number; y: number } {
+  const open = (c: number, r: number): boolean => map.walkable[r * map.cols + c] === 1;
+  let best = { x: 0, y: 0 };
+  let nearest = Infinity;
+  for (let r = 8; r < map.rows - 8; r++) for (let c = 10; c < map.cols - 10; c++) {
+    const away = Math.hypot(c - map.cols / 2, r - map.rows / 2);
+    if (away >= nearest || open(c, r) || map.tiles[r * map.cols + c] !== TileType.Unbuildable) continue;
+    let wide = 1;
+    while (wide < 7 && !open(c + wide, r) && map.tiles[r * map.cols + c + wide] === TileType.Unbuildable) wide++;
+    if (wide === 7 || ![1, 2, 3].every((k) => open(c - k, r) && open(c + wide - 1 + k, r))) continue;
+    if (getElevation(map, c - 2, r) === getElevation(map, c + wide + 1, r)) continue;
+    nearest = away;
+    best = { x: (c + 0.5) * TILE_SIZE, y: (r + 0.5) * TILE_SIZE };
+  }
+  if (nearest === Infinity) throw new Error('No cliff on this map');
+  return best;
 }
 
 scenes.forEach((scene, line) => {
   const hall = scene.base ? playerStart(map) : { col, row };
   const at = { x: (hall.col + 0.5) * TILE_SIZE, y: (hall.row + 0.5) * TILE_SIZE };
+  if (scene.cliff) { const edge = cliffEdge(); at.x = edge.x; at.y = edge.y; view.camera.snapTo(at.x, at.y); }
   const place = (x: number, z: number): [number, number] => [at.x + x * TILE_SIZE, at.y + z * TILE_SIZE];
   if (scene.base) {
     const side = scene.actors[0][1];
@@ -192,11 +247,12 @@ scenes.forEach((scene, line) => {
   if (scene.hurt) hpCurrent[target] = hpMax[target] - scene.hurt;
   if (scene.base) spawner.sendWorkersToMine(scene.actors[0][1]);
   else for (let i = 0; i < 40; i++) step(false);
+  if (scene.payload) thorMode[caster] = 1;
   if (scene.duel) {
     for (const eid of cast.slice(1)) atkDamage[eid] = 0;
     hpCurrent[target] = hpMax[target] = 200;
-    commandMode[caster] = CommandMode.AttackTarget;
-    targetEntity[caster] = target;
+    if (scene.actors[0][0] === UnitType.WidowMine) burrowed[caster] = 1;
+    else { commandMode[caster] = CommandMode.AttackTarget; targetEntity[caster] = target; }
     const before = atkLastTime[caster];
     for (let i = 0; i < 240 && atkLastTime[caster] === before; i++) step(false);
   }
@@ -208,12 +264,22 @@ scenes.forEach((scene, line) => {
   let ripens = scene.ripens ? 1.8 : Infinity;
   let leaves = scene.leave ?? Infinity;
   if (scene.back) send(9);
-  else if (!scene.base && !scene.hide && !scene.duel) beginCast(world, caster, scene.ability, scene.spot ? 0 : target, x, y, time + STEP);
+  else if (scene.cliff) for (const eid of cast) led.set(eid, { x: posX[eid], y: posY[eid] });
+  else if (scene.ability === CommandType.PlantTumor) {
+    map.creepMap.fill(1);
+    tumorReadyAt[caster] = 0.01;
+    const refused = plantTumor(world, caster, x, y, map, time, (type, side, c, r) => spawner.spawnBuilding(type as BuildingType, side, c, r));
+    if (refused) throw new Error(`No tumor: ${refused}`);
+  } else if (scene.ability === CommandType.AutoTurret) dropAutoTurret(world, caster, x, y, map, time);
+  else if (scene.ability === CommandType.SpawnLocusts) spawnLocusts(world, caster, x, y, time);
+  else if (scene.ability === CommandType.SiegeToggle) toggleSiegeMode(world, [caster], time);
+  else if (!scene.base && !scene.hide && !scene.duel && !scene.bleed) beginCast(world, caster, scene.ability, scene.spot ? 0 : target, x, y, time + STEP);
+  scene.bleed?.forEach((share, i) => { hpCurrent[cast[i]] = hpMax[cast[i]] * share; });
   let broken = scene.broken ?? Infinity;
   let turned = scene.back ?? Infinity;
   scene.times.forEach((moment, i) => {
     while (time - start < moment - STEP / 2) {
-      if (time - start >= broken) { broken = Infinity; breakOff(world, caster, time); }
+      if (time - start >= broken) { broken = Infinity; if (scene.ability === CommandType.SiegeToggle) toggleSiegeMode(world, [caster], time); else breakOff(world, caster, time); }
       if (time - start >= ripens) { ripens = Infinity; injectTimer[target] = start + scene.ripens!; larvaCount[target] = 2; }
       if (time - start >= leaves) { leaves = Infinity; for (const eid of hidden) { commandMode[eid] = CommandMode.Move; sendTo(eid, posX[eid] + 5 * TILE_SIZE, posY[eid], map); } }
       if (time - start >= turned) { turned = Infinity; send(-9); }
@@ -227,7 +293,10 @@ scenes.forEach((scene, line) => {
   });
   if (scene.base) for (let eid = 1; eid < world.nextEid; eid++) { if (world.generation[eid] > 0) disposeEntity(world, eid); }
   for (const eid of cast) if (world.generation[eid] > 0) disposeEntity(world, eid);
-  if (scene.base) view.camera.snapTo(middle.x, middle.y - (0.9 / Math.sin(GAME_PITCH)) * TILE_SIZE);
+  led.clear();
+  // And whatever they have made
+  for (let eid = 1; eid < world.nextEid; eid++) if (made.has(scene.ability) && world.generation[eid] > 0 && hpCurrent[eid] > 0) disposeEntity(world, eid);
+  if (scene.base || scene.cliff) view.camera.snapTo(middle.x, middle.y - (0.9 / Math.sin(GAME_PITCH)) * TILE_SIZE);
   // Let the smoke clear
   for (let i = 0; i < 150; i++) step(false);
 });

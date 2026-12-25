@@ -1,7 +1,8 @@
 import {
+  DataTexture, FloatType, RedFormat,
   Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NormalBlending, PlaneGeometry, ShaderMaterial, type IUniform,
 } from 'three';
-import type { TerrainField } from '../world/TerrainField';
+import { FIELD_RESOLUTION, TERRAIN_MARGIN, type TerrainField } from '../world/TerrainField';
 import { FOG_GLSL } from '../world/fogOfWar';
 import type { SharedUniforms } from '../UnitMaterial';
 
@@ -33,15 +34,18 @@ export const CLOUD_RIM = 0.88;
 export class GroundDecals {
   readonly mesh: Mesh;
   private readonly place: InstancedBufferAttribute;
-  private readonly tilt: InstancedBufferAttribute;
+  private readonly kind: InstancedBufferAttribute;
   private readonly color: InstancedBufferAttribute;
   private readonly geometry: InstancedBufferGeometry;
   private readonly clock: IUniform<number> = { value: 0 };
   private readonly cache = new Map<number, Color>();
   private count = 0;
 
-  constructor(private readonly field: TerrainField, uniforms: SharedUniforms, private readonly capacity = 3000) {
-    const quad = new PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  constructor(field: TerrainField, uniforms: SharedUniforms, private readonly capacity = 3000) {
+    // Fine enough to bend over the ground, whose own grid is a quarter of a tile
+    const quad = new PlaneGeometry(2, 2, 6, 6).rotateX(-Math.PI / 2);
+    const relief = new DataTexture(field.heights, field.size, field.size, RedFormat, FloatType);
+    relief.needsUpdate = true;
     this.geometry = new InstancedBufferGeometry();
     this.geometry.index = quad.index;
     this.geometry.setAttribute('position', quad.attributes.position);
@@ -51,28 +55,41 @@ export class GroundDecals {
       return a;
     };
     this.place = make();
-    this.tilt = make();
+    this.kind = make();
     this.color = make();
     this.geometry.setAttribute('aPlace', this.place);
-    this.geometry.setAttribute('aTilt', this.tilt);
+    this.geometry.setAttribute('aKind', this.kind);
     this.geometry.setAttribute('aColor', this.color);
     const material = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: NormalBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-      uniforms: { uClock: this.clock, uFog: uniforms.uFog, uMapSize: uniforms.uMapSize },
+      uniforms: { uClock: this.clock, uFog: uniforms.uFog, uMapSize: uniforms.uMapSize, uRelief: { value: relief } },
+      // The numbers of a decal are flat: interpolated they differ in the last digit from line to line, which the random function turns into combs
       vertexShader: /* glsl */`
-        attribute vec4 aPlace; attribute vec4 aTilt; attribute vec4 aColor;
-        varying vec2 vQ; varying vec4 vColor; varying float vKind; varying float vRadius; varying float vParam; varying vec2 vTile;
+        attribute vec4 aPlace; attribute vec4 aKind; attribute vec4 aColor;
+        varying vec2 vQ; varying vec4 vColor; flat varying float vKind; flat varying float vRadius; flat varying float vParam; varying vec2 vTile;
+        uniform highp sampler2D uRelief;
+        float ground(vec2 tile) {
+          ivec2 last = textureSize(uRelief, 0) - 2;
+          vec2 at = max(vec2(0.0), (tile + ${TERRAIN_MARGIN.toFixed(1)}) * ${FIELD_RESOLUTION.toFixed(1)});
+          ivec2 i = min(ivec2(at), last); vec2 f = min(at - vec2(i), 1.0);
+          return mix(mix(texelFetch(uRelief, i, 0).r, texelFetch(uRelief, i + ivec2(1, 0), 0).r, f.x),
+            mix(texelFetch(uRelief, i + ivec2(0, 1), 0).r, texelFetch(uRelief, i + ivec2(1, 1), 0).r, f.x), f.y);
+        }
         void main() {
-          vQ = position.xz; vColor = aColor; vKind = floor(aTilt.z + 0.5); vParam = aTilt.w; vRadius = aPlace.w;
+          vQ = position.xz; vColor = aColor; vKind = floor(aKind.x + 0.5); vParam = aKind.y; vRadius = aPlace.w;
           vec3 p = aPlace.xyz + vec3(position.x, 0.0, position.z) * aPlace.w;
-          p.y += (position.x * aTilt.x + position.z * aTilt.y) * aPlace.w + 0.03;
+          p.y = ground(p.xz) + 0.03;
           vTile = p.xz;
-          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+          vec4 view = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * view;
+          // Between its corners the ground may still rise above a large one: tested as if it were a little nearer
+          vec4 nearer = projectionMatrix * vec4(view.xy, view.z + min(0.12, aPlace.w * 0.05), 1.0);
+          gl_Position.z = nearer.z / nearer.w * gl_Position.w;
         }`,
       fragmentShader: /* glsl */`
         ${FOG_GLSL}
         uniform float uClock;
-        varying vec2 vQ; varying vec4 vColor; varying float vKind; varying float vRadius; varying float vParam; varying vec2 vTile;
+        varying vec2 vQ; varying vec4 vColor; flat varying float vKind; flat varying float vRadius; flat varying float vParam; varying vec2 vTile;
         float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
@@ -191,24 +208,30 @@ export class GroundDecals {
   add(kind: Decal, x: number, z: number, radius: number, color: number, alpha = 1, param = 0): void {
     if (this.count >= this.capacity) return;
     const i = this.count++ * 4;
-    const reach = Math.min(0.5, radius);
-    const h = this.field.heightAt(x, z);
-    const sx = (this.field.heightAt(x + reach, z) - this.field.heightAt(x - reach, z)) / (2 * reach);
-    const sz = (this.field.heightAt(x, z + reach) - this.field.heightAt(x, z - reach)) / (2 * reach);
     const p = this.place.array as Float32Array;
-    p[i] = x; p[i + 1] = h; p[i + 2] = z; p[i + 3] = radius;
-    const t = this.tilt.array as Float32Array;
-    t[i] = Math.max(-1, Math.min(1, sx)); t[i + 1] = Math.max(-1, Math.min(1, sz)); t[i + 2] = kind; t[i + 3] = param;
+    p[i] = x; p[i + 2] = z; p[i + 3] = radius;
+    const t = this.kind.array as Float32Array;
+    t[i] = kind; t[i + 1] = param;
     let c = this.cache.get(color);
     if (!c) { c = new Color(color); this.cache.set(color, c); }
     const k = this.color.array as Float32Array;
     k[i] = c.r; k[i + 1] = c.g; k[i + 2] = c.b; k[i + 3] = alpha;
   }
 
+  /** The dark under a body. There is one for every body in every frame: small enough to be inlined, so that its numbers make no garbage. */
+  contact(x: number, z: number, radius: number, alpha: number): void {
+    if (this.count >= this.capacity) return;
+    const i = this.count++ * 4;
+    const place = this.place.array;
+    place[i] = x; place[i + 2] = z; place[i + 3] = radius;
+    this.kind.array[i] = Decal.Contact;
+    this.color.array[i + 3] = alpha;
+  }
+
   end(): void {
     this.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
-    for (const a of [this.place, this.tilt, this.color]) {
+    for (const a of [this.place, this.kind, this.color]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.count * 4);
       a.needsUpdate = true;

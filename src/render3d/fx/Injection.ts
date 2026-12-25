@@ -66,6 +66,13 @@ export class Injection {
     this.bursts.chips(0x7a4a3a, x, y + 0.25, z, 0, 0, 6, 0.09, this.bursts.groundAt(x, z));
   }
 
+  /** The pod of a Locust bursts: smaller than an egg of a hatchery, and there are always several at once. */
+  crack(x: number, y: number, z: number): void {
+    this.particles.spawn(Sprite.Glow, { x, y, z, life: 0.16, size: 0.7, endSize: 0.4, color: HUMOUR, gain: 0.6 });
+    this.drops(x, y, z, 9, 2.4);
+    this.bursts.chips(0x7a4a3a, x, y, z, 0, 0, 4, 0.06, this.bursts.groundAt(x, z));
+  }
+
   /** A larva in the air, wet and glowing. */
   leap(x: number, y: number, z: number, u: number): void { this.particles.still(Sprite.Glow, x, y, z, 0.95, HUMOUR, 0.6 * (1 - u * 0.6)); }
 

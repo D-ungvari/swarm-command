@@ -112,8 +112,6 @@ const ORDER_LINES: Partial<Record<CommandType, LineKind>> = {
   [CommandType.Move]: 'move', [CommandType.Patrol]: 'move', [CommandType.LoadTransport]: 'move', [CommandType.UnloadTransport]: 'move',
   [CommandType.AttackMove]: 'attack', [CommandType.AttackTarget]: 'attack', [CommandType.Gather]: 'work', [CommandType.ReturnCargo]: 'work', [CommandType.Repair]: 'work', [CommandType.BuildPlace]: 'build',
 };
-/** Their projectiles are spells, which `render3d/fx/Spells.ts` draws from the rules themselves. */
-const SPELL_THROWERS: ReadonlySet<UnitType> = new Set([UnitType.Battlecruiser, UnitType.Ghost, UnitType.Raven, UnitType.Viper, UnitType.Infestor]);
 const ATTACK_NOTICES: ReadonlySet<Notice> = new Set<Notice>(['base-attacked', 'workers-attacked', 'army-attacked']);
 
 const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
@@ -1003,10 +1001,9 @@ export class Game {
         case 'build-failed':
           if (event.faction === this.playerFaction) this.showCommandFailure(event.reason);
           break;
+        // Read from the shots, the spells in flight and the state of the ship
         case 'projectile':
-          this.showProjectile(event);
-          break;
-        case 'warp': break; // Read from the state of the ship, by the spells
+        case 'warp': break;
         case 'warning':
           if (event.faction === this.playerFaction) this.hear('army-attacked', event.x, event.y);
           break;
@@ -1152,16 +1149,6 @@ export class Game {
         this.paused = true;
       }
     }
-  }
-
-  /** Glaives that bounce on; weapon attacks are drawn from the attacker's own muzzle. */
-  private showProjectile(event: { fromX: number; fromY: number; toX: number; toY: number; unitType: number; speed: number; attacker?: number }): void {
-    // The mine's missile leaves the mine by itself, in time to arrive with its damage
-    if (event.attacker !== undefined || event.unitType === UnitType.WidowMine || SPELL_THROWERS.has(event.unitType)) return;
-    const { field } = this.view.terrain;
-    const point = (px: number, py: number): { x: number; y: number; z: number } =>
-      ({ x: px / TILE_SIZE, y: field.heightAtPx(px, py) + 0.8, z: py / TILE_SIZE });
-    this.view.effects.bolt(point(event.fromX, event.fromY), point(event.toX, event.toY), event.unitType, event.speed / TILE_SIZE);
   }
 
   private abilityRange(): RangePreview | null {

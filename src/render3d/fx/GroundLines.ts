@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Mesh, ShaderMaterial, DoubleSide, type IUniform } from 'three';
 import type { TerrainField } from '../world/TerrainField';
 
-const MAX_SEGMENTS = 3000;
+const MAX_SEGMENTS = 5000;
 
 /** Ribbons that follow the terrain: rally lines, queued orders, weapon ranges. Rebuilt every frame. */
 export class GroundLines {
@@ -63,7 +63,7 @@ export class GroundLines {
 
   /** `height` lifts the circle off the terrain to a fixed level, for flyers. */
   circle(x: number, z: number, radius: number, color: number, alpha = 0.7, width = 0.07, dash = 0, height?: number): void {
-    const steps = Math.min(96, Math.max(24, Math.round(radius * 9)));
+    const steps = Math.min(96, Math.max(48, Math.round(radius * 12)));
     const w = width * 0.5;
     const e = this.ends;
     e[0] = x + radius; e[1] = z; e[4] = w; e[5] = 0; e[8] = 0;

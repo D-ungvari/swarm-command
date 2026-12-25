@@ -1,4 +1,5 @@
 import { BuildingType, UnitType } from '../../constants';
+import { FASTER } from '../../data/castTimes';
 import { CommandType } from '../../input/CommandQueue';
 import { Tint } from './HitFlash';
 
@@ -53,6 +54,10 @@ export interface WeaponLook {
   tint: Tint;
   /** Height of the flight curve as a share of the distance. */
   arc?: number;
+  /** Before it turns to its target it is thrown out of its tube: so far up and to the side, in tiles, and the seconds that takes. */
+  path?: { readonly lift: number; readonly aside: number; readonly turns: number };
+  /** The rounds of a burst come in pairs, so many seconds apart. */
+  pairs?: number;
   /** Extra mark at the impact. */
   mark?: 'ring' | 'acid' | 'plasma' | 'spore' | 'crater';
   swing?: Swing;
@@ -72,18 +77,18 @@ const UNITS: Partial<Record<number, WeaponLook>> = {
     delivery: 'streak', color: 0x8fd6ff, size: 0.055, length: 2.6, speed: 52, muzzle: 'star', flash: 0.32, vapour: true, cases: true, blast: 0, weight: 0.6, tint: Tint.Cold,
   },
   [UnitType.Hellion]: { delivery: 'flame', color: 0xffa030, size: 0.3, speed: 17, muzzle: 'none', flash: 0.4, blast: 0, weight: 0.4, tint: Tint.Hot, splash: 0 },
-  [UnitType.WidowMine]: { delivery: 'missile', color: 0xff5a3a, size: 0.2, speed: 14, muzzle: 'puff', flash: 0.8, blast: 1.2, splash: 1.5, weight: 1, tint: Tint.Hot, arc: 0.3 },
-  [UnitType.Cyclone]: { delivery: 'missile', color: 0xffb060, size: 0.12, speed: 19, burst: 2, gap: 0.09, muzzle: 'puff', flash: 0.4, blast: 0.24, weight: 0.4, tint: Tint.Hot, arc: 0.09 },
+  [UnitType.WidowMine]: { delivery: 'missile', color: 0xff5a3a, size: 0.2, speed: 14, muzzle: 'puff', flash: 0.8, blast: 1.2, splash: 1.5, weight: 1, tint: Tint.Hot, path: { lift: 1.4, aside: 0, turns: 0.34 } },
+  [UnitType.Cyclone]: { delivery: 'missile', color: 0xffb060, size: 0.15, speed: 19, alternate: true, muzzle: 'puff', flash: 0.45, blast: 0.28, weight: 0.45, tint: Tint.Hot, arc: 0.09 },
   [UnitType.SiegeTank]: {
     delivery: 'streak', color: 0xffc26a, size: 0.13, length: 1.1, speed: 36, burst: 2, gap: 0.05, muzzles: [1, 2], muzzle: 'cannon', flash: 0.62, blast: 0.32, weight: 0.6, tint: Tint.Hot,
   },
   [UnitType.Thor]: {
-    delivery: 'streak', color: 0xffd078, size: 0.15, length: 1.2, speed: 34, burst: 4, gap: 0.06, muzzles: [0, 4], muzzle: 'cannon', flash: 0.62, cases: true, blast: 0.34, weight: 0.6, tint: Tint.Hot,
+    delivery: 'streak', color: 0xffd078, size: 0.15, length: 1.2, speed: 34, burst: 4, gap: 0.05, pairs: 0.375 / FASTER, muzzles: [0, 4], muzzle: 'cannon', flash: 0.62, cases: true, blast: 0.34, weight: 0.6, tint: Tint.Hot,
   },
-  [UnitType.Viking]: { delivery: 'missile', color: 0x9fd0ff, size: 0.15, speed: 20, burst: 2, gap: 0.1, muzzles: [0, 2], muzzle: 'puff', flash: 0.4, blast: 0.4, weight: 0.6, tint: Tint.Hot, arc: 0.1 },
-  [UnitType.Banshee]: { delivery: 'missile', color: 0xff8a3a, size: 0.13, speed: 21, burst: 4, gap: 0.07, muzzle: 'puff', flash: 0.38, blast: 0.27, weight: 0.45, tint: Tint.Hot, arc: 0.05 },
-  [UnitType.Liberator]: { delivery: 'missile', color: 0x70f0d8, size: 0.13, speed: 19, burst: 2, gap: 0.08, muzzles: [1, 2], muzzle: 'puff', flash: 0.4, blast: 0.5, splash: 1.5, weight: 0.5, tint: Tint.Cold, arc: 0.14 },
-  [UnitType.Battlecruiser]: { delivery: 'laser', color: 0xff4a30, size: 0.1, speed: 0, muzzles: [0, 6], alternate: true, muzzle: 'none', flash: 0.4, blast: 0, weight: 0.3, tint: Tint.Hot },
+  [UnitType.Viking]: { delivery: 'missile', color: 0x9fd0ff, size: 0.15, speed: 20, muzzles: [0, 2], muzzle: 'puff', flash: 0.4, blast: 0.4, weight: 0.6, tint: Tint.Hot, path: { lift: -0.5, aside: 0, turns: 0.18 } },
+  [UnitType.Banshee]: { delivery: 'missile', color: 0xff8a3a, size: 0.15, speed: 21, muzzle: 'puff', flash: 0.38, blast: 0.27, weight: 0.45, tint: Tint.Hot, arc: 0.05 },
+  [UnitType.Liberator]: { delivery: 'missile', color: 0x70f0d8, size: 0.13, speed: 19, muzzles: [1, 2], muzzle: 'puff', flash: 0.4, blast: 0.5, splash: 1.5, weight: 0.5, tint: Tint.Cold, path: { lift: 0.1, aside: 0.85, turns: 0.27 } },
+  [UnitType.Battlecruiser]: { delivery: 'laser', color: 0xff4a30, size: 0.19, speed: 0, muzzles: [0, 6], alternate: true, muzzle: 'cannon', flash: 0.6, blast: 0, weight: 0.45, tint: Tint.Hot },
   [UnitType.Raven]: { delivery: 'missile', color: 0x8fe0ff, size: 0.18, speed: 14, muzzle: 'puff', flash: 0.4, blast: 0.3, weight: 0.4, tint: Tint.Cold, arc: 0.1, mark: 'ring' },
   [UnitType.AutoTurret]: { ...RIFLE, color: 0xffd070, size: 0.075, length: 1.2, burst: 4, gap: 0.045, flash: 0.5, stray: 0.06, weight: 0.32 },
   [UnitType.SCV]: { delivery: 'melee', swing: 'weld', color: 0xffc070, size: 0.3, speed: 0, muzzle: 'none', flash: 0.3, blast: 0, weight: 0.3, tint: Tint.Hot },
@@ -96,18 +101,18 @@ const UNITS: Partial<Record<number, WeaponLook>> = {
   [UnitType.Roach]: { delivery: 'glob', color: 0x9be82a, size: 0.19, speed: 15, muzzle: 'spit', flash: 0.4, blast: 0, weight: 0.6, tint: Tint.Acid, arc: 0.13, mark: 'acid' },
   [UnitType.Ravager]: { delivery: 'glob', color: 0xff8a2a, size: 0.23, speed: 14, muzzle: 'spit', flash: 0.5, blast: 0.3, weight: 0.65, tint: Tint.Hot, arc: 0.26, mark: 'plasma' },
   [UnitType.Hydralisk]: {
-    delivery: 'streak', color: 0xd8ffa0, size: 0.075, length: 0.55, speed: 25, burst: 2, gap: 0.05, solid: true, muzzle: 'spit', flash: 0.26, blast: 0, weight: 0.45, tint: Tint.Acid,
+    delivery: 'streak', color: 0xd8ffa0, size: 0.075, length: 0.7, speed: 25, solid: true, muzzle: 'spit', flash: 0.26, blast: 0, weight: 0.45, tint: Tint.Acid,
   },
-  [UnitType.Queen]: { delivery: 'streak', color: 0xf0c8e8, size: 0.09, length: 0.7, speed: 24, burst: 2, gap: 0.08, solid: true, muzzle: 'spit', flash: 0.3, blast: 0, weight: 0.4, tint: Tint.Plain },
+  [UnitType.Queen]: { delivery: 'streak', color: 0xf0c8e8, size: 0.09, length: 0.7, speed: 24, solid: true, muzzle: 'spit', flash: 0.3, blast: 0, weight: 0.4, tint: Tint.Plain },
   [UnitType.Lurker]: { delivery: 'spines', color: 0xe8d0a0, size: 0.5, speed: 26, muzzle: 'none', flash: 0, blast: 0, weight: 0.8, tint: Tint.Plain },
   [UnitType.Mutalisk]: { delivery: 'glaive', color: 0xb8f04a, size: 0.22, speed: 17, arc: 0.06, muzzle: 'spit', flash: 0.3, blast: 0, weight: 0.45, tint: Tint.Acid },
-  [UnitType.Corruptor]: { delivery: 'glob', color: 0xb06cff, size: 0.2, speed: 17, burst: 2, gap: 0.12, muzzle: 'spit', flash: 0.45, blast: 0, weight: 0.5, tint: Tint.Cold, arc: 0.05, mark: 'spore' },
-  [UnitType.BroodLord]: { delivery: 'brood', color: 0xc8583a, size: 0.8, speed: 12, burst: 2, gap: 0.1, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0.8, tint: Tint.Plain, arc: 0.1 },
+  [UnitType.Corruptor]: { delivery: 'glob', color: 0xb06cff, size: 0.25, speed: 17, muzzle: 'spit', flash: 0.45, blast: 0, weight: 0.5, tint: Tint.Cold, arc: 0.05, mark: 'spore' },
+  [UnitType.BroodLord]: { delivery: 'brood', color: 0xc8583a, size: 0.8, speed: 12, muzzle: 'spit', flash: 0.6, blast: 0, weight: 0.8, tint: Tint.Plain, path: { lift: 0.45, aside: 0.7, turns: 0.37 } },
   [UnitType.Locust]: { delivery: 'glob', color: 0xc8f050, size: 0.1, speed: 17, muzzle: 'spit', flash: 0.24, blast: 0, weight: 0.3, tint: Tint.Acid, arc: 0.05, mark: 'acid' },
 };
 
 const STRUCTURES: Partial<Record<number, WeaponLook>> = {
-  [BuildingType.MissileTurret]: { delivery: 'missile', color: 0xffb060, size: 0.15, speed: 18, burst: 2, gap: 0.09, alternate: true, muzzle: 'puff', flash: 0.5, blast: 0.35, weight: 0.5, tint: Tint.Hot, arc: 0.12 },
+  [BuildingType.MissileTurret]: { delivery: 'missile', color: 0xffb060, size: 0.15, speed: 18, alternate: true, muzzle: 'puff', flash: 0.5, blast: 0.35, weight: 0.5, tint: Tint.Hot, arc: 0.12 },
   [BuildingType.PlanetaryFortress]: {
     delivery: 'streak', color: 0xffb450, size: 0.22, length: 1.3, speed: 30, burst: 2, gap: 0.09, muzzle: 'cannon', flash: 1.15, blast: 0.75, splash: 1.25, weight: 0.9, tint: Tint.Hot, mark: 'crater',
   },
@@ -124,7 +129,7 @@ const DEFENDER_GUN: WeaponLook = {
 const HELLBAT_FLAME: WeaponLook = { delivery: 'flame', color: 0xff8a20, size: 0.75, speed: 9, muzzle: 'none', flash: 0.5, blast: 0, weight: 0.5, splash: 0.9, tint: Tint.Hot };
 const WALKER_GATLING: WeaponLook = { ...RIFLE, color: 0xffd880, size: 0.08, length: 1.3, burst: 4, gap: 0.1, muzzles: [0, 2], flash: 0.6, weight: 0.4, stray: 0.05 };
 const THOR_MISSILES: WeaponLook = {
-  delivery: 'missile', color: 0xffc070, size: 0.17, speed: 18, burst: 4, gap: 0.07, muzzle: 'puff', flash: 0.6, blast: 0.4, splash: 0.5, weight: 0.5, tint: Tint.Hot, arc: 0.2,
+  delivery: 'missile', color: 0xffc070, size: 0.17, speed: 18, muzzle: 'puff', flash: 0.6, blast: 0.4, splash: 0.5, weight: 0.5, tint: Tint.Hot, arc: 0.2,
   ports: [{ part: 'rackL', at: [0.45, 1.48, 0.63] }, { part: 'rackR', at: [-0.45, 1.48, 0.63] }],
 };
 /** High Impact Payload: the siege guns on its back. */

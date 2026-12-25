@@ -25,7 +25,7 @@ export const BILE_THROW = 0.14;
 /** The simulation lands a blow on the tick nearest to its moment; whoever compares times with contactTime allows for half a tick. */
 export const HALF_TICK = 1 / 120;
 
-/** The rules hit at once with every weapon, so whatever flies has to be quick: seconds from muzzle to target at most. */
+/** For weapons that the rules let hit at once, which has to be quick: seconds from muzzle to target at most. Missiles fly as the rules say. */
 const LONGEST_STREAK = 0.066;
 const LONGEST_LOB = 0.125;
 
@@ -35,8 +35,6 @@ export function flightTime(distance: number, speed: number, streak: boolean): nu
 
 /** Seconds in which flames and spines run the length of their reach. */
 const SWEEP_TIME = 0.085;
-/** A beam crosses any distance in this time. */
-export const BEAM_TIME = 0.05;
 /** The later rounds of a volley follow the first one within this time, for the rules count them all at once. */
 const VOLLEY_SPREAD = 0.1;
 
@@ -48,7 +46,6 @@ export function travelTime(delivery: Delivery, distance: number, speed: number, 
   switch (delivery) {
     case 'melee': case 'burst': case 'lash': return 0;
     case 'flame': case 'spines': return distance / frontSpeed(speed, reach);
-    case 'laser': return BEAM_TIME;
     default: return flightTime(distance, speed, delivery === 'streak');
   }
 }

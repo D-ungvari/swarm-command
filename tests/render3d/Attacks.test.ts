@@ -24,7 +24,6 @@ describe('flight', () => {
   it('brings every shot to its target soon after the damage of the rules', () => {
     for (const distance of [0.5, 2, 5, 9, 13]) {
       expect(flightTime(distance, weaponLook(UnitType.Marine, 0, false).speed, true)).toBeLessThanOrEqual(0.07);
-      expect(flightTime(distance, weaponLook(UnitType.Roach, 0, false).speed, false)).toBeLessThanOrEqual(0.15);
       expect(flightTime(distance, 20, true)).toBeGreaterThanOrEqual(0.03);
     }
   });
@@ -37,7 +36,7 @@ describe('a shot and its damage', () => {
   };
 
   it('arrive together where the wind-up is long enough for the flight', () => {
-    for (const type of [UnitType.Roach, UnitType.Hydralisk, UnitType.Queen, UnitType.SiegeTank, UnitType.Thor, UnitType.Hellion, UnitType.Banshee, UnitType.Battlecruiser]) {
+    for (const type of [UnitType.SiegeTank, UnitType.Thor, UnitType.Hellion]) {
       expect(lands(type, 5), `unit ${type}`).toBeLessThanOrEqual(0.034);
     }
   });

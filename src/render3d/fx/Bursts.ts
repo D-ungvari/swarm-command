@@ -268,14 +268,28 @@ export class Bursts {
         if (low) this.drop(x, z, 0.38, 0xb0480c, 3);
         break;
       case 'spore':
-        p.spawn(Sprite.Glow, { x, y, z, life: 0.18, size: 1, color: look.color, gain: 1.2 });
-        for (let i = this.some(5); i > 0; i--) p.spawn(Sprite.Smoke, { x, y, z, vx: spread(1.1), vy: spread(0.8), vz: spread(1.1), life: 0.5 + random() * 0.4, size: 0.2, endSize: 0.55, color: look.color, alpha: 0.42, additive: 0.25, drag: 2.4, spin: spread(1) });
+        // A small cloud that is gone at once: what stays is the stain
+        p.spawn(Sprite.Glow, { x, y, z, life: 0.12, size: 0.6, color: look.color, gain: 1.1 });
+        for (let i = this.some(3); i > 0; i--) p.spawn(Sprite.Smoke, { x, y, z, vx: spread(0.7), vy: spread(0.5), vz: spread(0.7), life: 0.22 + random() * 0.16, size: 0.12, endSize: 0.3, color: look.color, alpha: 0.4, additive: 0.2, drag: 2.4, spin: spread(1) });
+        this.spray(look.color, x, y, z, dx, 0, dz, 3 + power * 4, 0.07, floor, 0.3);
         break;
       case 'crater':
         if (low) this.scorch(x, z, 0.4 + look.blast * 0.75, 12);
         break;
       default:
         if (look.tint === Tint.Acid && look.solid) p.spawn(Sprite.Glow, { x, y, z, life: 0.1, size: 0.34, color: look.color, gain: 0.9 });
+    }
+  }
+
+  /** Slime that sticks where it hit and creeps down the body; (vx, vz) is how the body moves, so that it goes along. */
+  stain(color: number, x: number, y: number, z: number, vx: number, vz: number, size: number): void {
+    const dark = (color >> 1) & 0x7f7f7f;
+    for (let i = 0; i < 5; i++) {
+      const o = this.particles.draft();
+      o.x = x + spread(size * 1.1); o.y = y + spread(size * 0.8); o.z = z + spread(size * 0.8); o.vx = vx; o.vy = -0.1 - random() * 0.12; o.vz = vz;
+      o.life = 0.8 + random() * 0.7; o.size = size * (i === 0 ? 0.6 : 0.2 + random() * 0.25); o.endSize = o.size * 0.6; o.color = i % 2 === 0 ? dark : color;
+      o.gain = 0.8; o.additive = 0;
+      this.particles.emit(Sprite.Drop);
     }
   }
 

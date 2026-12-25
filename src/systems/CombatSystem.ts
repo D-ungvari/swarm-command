@@ -21,7 +21,6 @@ import {
   flies, flyShots, load, passOn, send, shotAir, shotAway, shotBonus, shotBonusStep, shotDamage, shotForm, shotFrom, shotFromX, shotFromY, shotIndex, shotOwner, shotSkipA,
   shotSkipB, shotStep, shotStructure, shotTarget, shotToX, shotToY, shotVersus, shotWeapon,
 } from './Shots';
-import { PACE } from '../data/missiles';
 import { altForm, armorBonus, blowSlack, callOff, due, levelOf, volleyBonus, volleyBonusTags, volleyDamage, volleyInUse, weaponCooldown, weaponLevel, weaponRange, weaponStep, windUp } from './weapons';
 import { BANELING_BUILDING_STEP } from '../data/upgrades';
 import { transforming } from './Transform';
@@ -423,7 +422,7 @@ function hit(world: World, i: number, map: MapData, gameTime: number, resources:
   if (type === UnitType.Mutalisk) {
     // Each jump does a third of the hit before, upgrades included
     if (target > 0) wound(world, from, owner, target, Math.max(0.5, (shotDamage[i] + level * shotStep[i]) / 3 ** shotIndex[i] - armorNow(target, gameTime, resources)), map, gameTime, events);
-    if (shotIndex[i] < 2) bounce(world, i, x, y, gameTime, events);
+    if (shotIndex[i] < 2) bounce(world, i, x, y, gameTime);
     return;
   }
   if (target > 0) {
@@ -446,7 +445,7 @@ function hit(world: World, i: number, map: MapData, gameTime: number, resources:
 }
 
 /** The glaive jumps on: threats first, then by priority, then the nearest, and to nobody twice (GlaiveWurm's TargetSorts). */
-function bounce(world: World, i: number, x: number, y: number, gameTime: number, events?: SimulationEventSink): void {
+function bounce(world: World, i: number, x: number, y: number, gameTime: number): void {
   const reach = GLAIVE_JUMP * TILE_SIZE;
   const last = shotTarget[i];
   let next = 0;
@@ -465,7 +464,6 @@ function bounce(world: World, i: number, x: number, y: number, gameTime: number,
   shotSkipA[jump] = shotSkipB[i];
   shotSkipB[jump] = last;
   send(jump, gameTime);
-  events?.emit({ type: 'projectile', fromX: x, fromY: y, toX: posX[next], toY: posY[next], unitType: UnitType.Mutalisk, speed: 18.75 * PACE, time: gameTime });
 }
 
 /** The Sentinel Missile of a Widow Mine, which no armour stops: its target, and everyone near it, friends too, except the owner's other mines. */

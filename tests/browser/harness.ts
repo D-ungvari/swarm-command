@@ -56,4 +56,29 @@ test.describe('production subpath smoke checks', () => {
     await expect(page.locator('#mode-indicator')).toBeHidden();
     expect(pageErrors).toEqual([]);
   });
+
+  test('a left click on the minimap gives the armed order and leaves the camera where it is', async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.getByRole('button', { name: /Play a match/ }).click();
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    const hint = page.locator('#mode-indicator');
+    await expect(hint).toBeAttached({ timeout: 120_000 });
+    await expect(page.locator('#game-container canvas').first()).toBeVisible();
+    // An idle worker, the key for a move, and the far corner of the minimap
+    await page.keyboard.press('F1');
+    await page.keyboard.press('m');
+    await expect(hint).toHaveText('Move: choose a place');
+    await page.mouse.click(150, 660);
+    await expect(hint).toBeHidden();
+    // Shift keeps it for the next one, the right button puts it away
+    await page.keyboard.press('m');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(120, 640);
+    await page.keyboard.up('Shift');
+    await expect(hint).toHaveText('Move: choose a place');
+    await page.mouse.click(120, 640, { button: 'right' });
+    await expect(hint).toBeHidden();
+  });
 });

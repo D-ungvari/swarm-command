@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addEntity, createWorld } from '../../src/ecs/world';
-import { addUnitComponents, addWorkerComponent, selected, faction, hpCurrent, posX, posY, unitType } from '../../src/ecs/components';
+import { addUnitComponents, addWorkerComponent, cargoCapacity, selected, faction, hpCurrent, posX, posY, unitType } from '../../src/ecs/components';
 import { GameCommandQueue, CommandType } from '../../src/input/CommandQueue';
 import { InputProcessor } from '../../src/input/InputProcessor';
 import { InputManager, type InputState } from '../../src/input/InputManager';
@@ -9,6 +9,7 @@ import { selectionSystem } from '../../src/systems/SelectionSystem';
 import { Game } from '../../src/Game';
 import { BuildingType, Faction, UnitType } from '../../src/constants';
 import { SIM_DT, SimulationClock } from '../../src/simulation/SimulationClock';
+import { spawnUnit } from '../helpers';
 
 const viewport = { toWorld: (x: number, y: number) => ({ x, y }), toScreen: (x: number, y: number) => ({ x, y }), screenWidth: 1280, screenHeight: 720 } as never;
 
@@ -118,6 +119,96 @@ describe('revival integration: ordered player input', () => {
 
     expect(issued).toEqual([{ selected: [marine], x: 900, y: 700 }]);
     expect(simulationQueue.flush()).toEqual([]);
+  });
+
+  describe('an armed order on the minimap', () => {
+    const at = { kind: 'pointer', source: 'mouse', pointerId: 'mouse:1', repeat: false, shift: false, ctrl: false, alt: false } as const;
+
+    function setUp() {
+      const world = createWorld();
+      const marine = addEntity(world);
+      addUnitComponents(world, marine);
+      faction[marine] = Faction.Terran;
+      selected[marine] = 1;
+      const jumps: Array<[number, number]> = [];
+      const events: OrderedInputEvent[] = [];
+      const game = Object.create(Game.prototype) as Game;
+      const inner = game as unknown as Record<string, unknown> & { handleOrderedPointerEvent(event: PointerInputEvent): boolean; handleMinimapClick(): void };
+      const jump = (x: number, y: number): boolean => { jumps.push([x, y]); return true; };
+      inner.minimapRenderer = {
+        containsScreenPoint: (x: number, y: number) => x <= 200 && y <= 200, handleClick: jump, handleDrag: (x: number, y: number, down: boolean) => { if (down) jump(x, y); },
+        handleRightClick: (x: number, y: number) => ({ x: x * 10, y: y * 10 }),
+      };
+      inner.minimapPointerGestures = new Map();
+      inner.controls = { minimapJumps: 0 };
+      const harness = createOrderedInputHarness(world, events, undefined, (event) => inner.handleOrderedPointerEvent(event));
+      inner.inputProcessor = harness.processor;
+      inner.interactionMode = harness.processor.interactionMode;
+      inner.input = harness.input;
+      let sequence = 0;
+      const button = (type: PointerInputEvent['type'], x: number, y: number, more: Partial<PointerInputEvent> = {}): void => {
+        sequence++;
+        harness.input.state.mouse.x = x;
+        harness.input.state.mouse.y = y;
+        if (type === 'leftdown') harness.input.state.mouse.leftDown = true;
+        if (type === 'leftup') harness.input.state.mouse.leftDown = false;
+        events.push({ ...at, type, x, y, time: sequence, sequence, ...more });
+        inner.handleMinimapClick();
+        harness.processor.processFrame();
+        inner.handleMinimapClick();
+      };
+      const click = (x: number, y: number, more: Partial<PointerInputEvent> = {}): void => { button('leftdown', x, y, more); button('leftup', x, y, more); };
+      return { world, marine, jumps, click, button, ...harness };
+    }
+
+    it.each([['attackMove', CommandType.AttackMove], ['patrol', CommandType.Patrol], ['move', CommandType.Move]] as const)('%s: a left click gives it once and leaves the camera where it is', (target, type) => {
+      const { processor, simulationQueue, marine, jumps, click } = setUp();
+      processor.interactionMode.setTargeting(target, true);
+      click(80, 90);
+      expect(simulationQueue.flush()).toEqual([expect.objectContaining({ type, units: [marine], wx: 800, wy: 900 })]);
+      expect(jumps).toEqual([]);
+      expect(processor.interactionMode.current.kind).toBe('normal');
+      // The next one is an ordinary click again
+      click(80, 90);
+      expect(simulationQueue.flush()).toEqual([]);
+      expect(jumps.length).toBeGreaterThan(0);
+    });
+
+    it('stays armed with Shift, for one queued order per click', () => {
+      const { processor, simulationQueue, jumps, click } = setUp();
+      processor.interactionMode.setTargeting('attackMove', true);
+      click(80, 90, { shift: true });
+      click(20, 30, { shift: true });
+      expect(simulationQueue.flush().map(({ wx, wy, shiftHeld }) => [wx, wy, shiftHeld])).toEqual([[800, 900, true], [200, 300, true]]);
+      expect(jumps).toEqual([]);
+      expect(processor.interactionMode.isTargeting('attackMove')).toBe(true);
+    });
+
+    it('is put away by the right button, which then orders again', () => {
+      const { processor, simulationQueue, marine, button } = setUp();
+      processor.interactionMode.setTargeting('attackMove', true);
+      button('rightdown', 80, 90);
+      expect(simulationQueue.flush()).toEqual([]);
+      button('rightdown', 80, 90);
+      expect(simulationQueue.flush()).toEqual([expect.objectContaining({ type: CommandType.Move, units: [marine], wx: 800, wy: 900 })]);
+    });
+
+    it('takes in the unit nearest to the click for Load', () => {
+      const { world, marine, processor, simulationQueue, click } = setUp();
+      const passenger = addEntity(world);
+      addUnitComponents(world, passenger);
+      faction[passenger] = Faction.Terran;
+      unitType[passenger] = UnitType.Marine;
+      hpCurrent[passenger] = 45;
+      posX[passenger] = 820;
+      posY[passenger] = 910;
+      unitType[marine] = UnitType.Medivac;
+      cargoCapacity[marine] = 8;
+      processor.interactionMode.setTargeting('load', true);
+      click(80, 90);
+      expect(simulationQueue.flush()).toEqual([expect.objectContaining({ type: CommandType.LoadTransport, units: [marine], data: passenger })]);
+      cargoCapacity[marine] = 0;
+    });
   });
 
   function selectedScv(world: ReturnType<typeof createWorld>): number {
@@ -285,6 +376,7 @@ describe('revival integration: ordered player input', () => {
       { kind: 'pointer', type: 'leftdown', x: 200, y: 200, time: 4, sequence: 4, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
       { kind: 'pointer', type: 'leftup', x: 200, y: 200, time: 5, sequence: 5, pointerId: 'mouse:1', source: 'mouse', repeat: false, shift: false, ctrl: false, alt: false },
     ];
+    spawnUnit(world, { x: 200, y: 200, factionId: Faction.Zerg });
     const { processor, simulationQueue } = createOrderedInputHarness(world, events);
 
     processor.processFrame();

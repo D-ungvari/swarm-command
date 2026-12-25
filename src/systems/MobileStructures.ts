@@ -5,17 +5,17 @@ import { ADDON_BUILDING, ADDON_OFFSET, isAddon, MOBILE_FORMS, takesAddon } from 
 import {
   addonPending, addonType, atkDamage, atkRange, ATTACK, bodyRadius, BUILDING, buildingType, buildProgress, buildState, burrowed, canTargetAir, canTargetGround, commandMode,
   detectionRange, faction, hpCurrent, hpMax, isAir, isDetector, labResearch, landCol, landRow, lastMovedTime, mobility, mobilityUntil, MOVEMENT, movePathIndex, moveSpeed,
-  posX, posY, rallyX, rallyY, targetEntity, upgradingTo, vanished, velX, velY, VELOCITY,
+  posX, posY, targetEntity, upgradingTo, vanished, velX, velY, VELOCITY,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import { occupyGround, siteCentre, vacateGround } from '../map/Footprint';
 import { worldToTile, type MapData } from '../map/MapData';
 import { activateOrderRoute, activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
-import { setOrderRelationship } from '../simulation/OrderTransitions';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { armStructure, startDetecting } from './BuildSystem';
 import { addonSite, canPlace, clearFootprint, type CreateBuilding } from './Construction';
 import { queuedCount } from './ProductionQueue';
+import { clearRally } from './Rally';
 import { rooted } from './SpecialistSystem';
 import { callOff } from './weapons';
 
@@ -56,8 +56,7 @@ export function leaveGround(world: World, eid: number, map: MapData, gameTime: n
   isDetector[eid] = detectionRange[eid] = 0;
   targetEntity[eid] = -1;
   commandMode[eid] = CommandMode.Idle;
-  rallyX[eid] = rallyY[eid] = -1;
-  setOrderRelationship(world, 'rally', eid, 0);
+  clearRally(world, eid);
   unitOrders(world).clear(eid);
   return true;
 }

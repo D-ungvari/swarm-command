@@ -8,6 +8,7 @@ import { UNIT_DEFS } from '../data/units';
 import { addonPending, addonType, buildState, burrowed, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
+import { standing } from '../systems/CasterChoice';
 import { takesMoves, whyItStays } from '../systems/MobileStructures';
 import { canBuildingResearch, canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
@@ -17,7 +18,7 @@ import { Keymap } from './Keymap';
 import {
   arePair, BUILDING_IDS, FORTRESS_STOP, LAB_IDS, LIBERATOR_FIGHTER, LURKER_BURROW, LURKER_UNBURROW, MORPH_IDS, ORDER_IDS, REACTOR_IDS, ROOT_IDS, TRAIN_IDS, UPGRADE_IDS, UPROOT_IDS,
 } from './sc2Ids';
-import type { CommandTarget } from './InteractionMode';
+import { TARGET_COMMANDS, type CommandTarget } from './InteractionMode';
 import type { Subgroup } from './Subgroups';
 
 export type CardPage = 'main' | 'build' | 'advanced' | 'larva' | 'targeting';
@@ -58,6 +59,10 @@ export interface CardButton {
   text?: string;
   /** Why the button cannot work yet, such as a missing structure. */
   locked?: string;
+  /** Nobody of the group can use it this moment. */
+  tired?: 'insufficient-energy' | 'on-cooldown';
+  /** 1 to 0: how much of the cooldown is left. */
+  cooldown?: number;
   /** Repeats while the key is held. */
   repeat?: boolean;
 }
@@ -338,9 +343,8 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
     }
   }
   if (group.type === BuildingType.OrbitalCommand) {
-    const charged = finished.some((eid) => energy[eid] >= ORBITAL_CALL_COST);
     for (const [slot, letter, label, name, target] of ORBITAL_CALLS) {
-      card.push({ slot, key: key(letter), label, icon: glyph(name), energy: ORBITAL_CALL_COST, locked: charged ? undefined : 'Not enough energy', action: { kind: 'target', target } });
+      card.push({ slot, key: key(letter), label, icon: glyph(name), energy: ORBITAL_CALL_COST, ...state(ctx, finished, TARGET_COMMANDS[target]), action: { kind: 'target', target } });
     }
   }
 
@@ -371,7 +375,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
   if (group.type === BuildingType.CreepTumor) {
     const spent = finished.every((eid) => tumorReadyAt[eid] === 0);
     const growing = !spent && ctx.gameTime !== undefined && finished.every((eid) => tumorReadyAt[eid] === 0 || tumorReadyAt[eid] > ctx.gameTime!);
-    if (!spent) card.push({ slot: 10, key: key('C'), label: 'Creep Tumor', icon: glyph('tumor'), locked: growing ? 'Still taking root' : undefined, action: { kind: 'target', target: 'tumor' } });
+    if (!spent) card.push({ slot: 10, key: key('C'), label: 'Creep Tumor', icon: glyph('tumor'), locked: growing ? 'Still taking root' : undefined, cooldown: state(ctx, finished, CommandType.PlantTumor).cooldown, action: { kind: 'target', target: 'tumor' } });
   }
   if (group.type === BuildingType.Bunker) {
     const garrison: number[] = [];
@@ -395,6 +399,7 @@ function structureCard(ctx: CardContext, group: Subgroup): CardButton[] {
       locked: finished.some((eid) => whyItStays(eid) === null) ? undefined : whyItStays(finished[0])!, action: { kind: 'command', command: CommandType.LeaveGround, actors: finished },
     });
   }
+  if (isHatchType(group.type)) card.push({ slot: 8, key: key('G'), label: 'Set Worker Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rallyWorkers' } });
   if (def.produces.length > 0) card.push({ slot: 9, key: key('Y'), label: 'Set Rally Point', icon: glyph('rally'), action: { kind: 'target', target: 'rally' } });
   if (busy) card.push(cancel);
   return card;
@@ -466,6 +471,7 @@ function unitCard(ctx: CardContext): CardButton[] {
       const actors = units.filter((other) => UNIT_ABILITIES[other.type]?.some((a) => a.key === ability.key && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
       add({
         slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group.type, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
+        ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
         action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
       });
     }
@@ -478,6 +484,12 @@ function unitCard(ctx: CardContext): CardButton[] {
     }
   }
   return card;
+}
+
+/** Whether a group could use an ability now, and how long it takes. Time stands still where there is none, as in the list of hotkeys. */
+function state(ctx: CardContext, ids: readonly number[], command: CommandType): Pick<CardButton, 'tired' | 'cooldown'> {
+  const { refusal, cooldown } = standing(ctx.world, ids, command, ctx.gameTime ?? Infinity);
+  return { ...(refusal ? { tired: refusal } : {}), ...(cooldown !== undefined ? { cooldown } : {}) };
 }
 
 const ABILITY_ENERGY: Partial<Record<CommandTarget, number>> = {
@@ -598,6 +610,7 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
       ...(def.type === BuildingType.CommandCenter ? ([[BuildingType.OrbitalCommand, 10, 'B'], [BuildingType.PlanetaryFortress, 11, 'P']] as const).map(([type, slot, letter]): readonly [string, string] =>
         [show([BUILDING_IDS[type]!], slot, letter), `Upgrade to ${BUILDING_DEFS[type]!.name}`]) : []),
       ...(def.type === BuildingType.OrbitalCommand ? ORBITAL_CALLS.map(([slot, letter, label]) => order(label, slot, letter)) : []),
+      ...(hatchery ? [order('Set Worker Rally Point', 8, 'G')] : []),
       ...(def.type === BuildingType.CreepTumor ? [order('Creep Tumor', 10, 'C')] : []),
       ...(def.type === BuildingType.Bunker ? [order('Use Stimpack', 5, 'T'), order('Load', 10, 'L'), order('Unload All', 11, 'D'), order('Salvage', 12, 'R')] : []),
       ...(MOBILE_FORMS[def.type]?.air ? pair(order('Lift Off', 13, 'L'), order('Land', 13, 'L')) : []),

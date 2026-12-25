@@ -1,3 +1,4 @@
+import { inTransit } from '../ecs/casting';
 import { loadedInto } from '../ecs/components';
 import {
   faction, hpCurrent, posX, posY, selected, unitType, buildingType, BUILDING, SELECTABLE,
@@ -61,7 +62,8 @@ export class SelectionController {
     const ids: number[] = [];
     for (const ref of this.selection) {
       const eid = resolveEntityRef(this.world, ref);
-      if (eid === null || loadedInto[eid] > 0) continue;
+      // Passengers drop out; a ship on a Tactical Jump stays selected
+      if (eid === null || (loadedInto[eid] > 0 && !inTransit(eid))) continue;
       live.push(ref);
       ids.push(eid);
     }

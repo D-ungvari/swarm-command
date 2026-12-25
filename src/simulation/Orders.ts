@@ -11,7 +11,9 @@ import { routeTo } from '../map/Routes';
 /** Development-only capacity. B03 must supply and certify the release ruleset limit. */
 export const DEVELOPMENT_MAX_UNIT_ORDERS = 64;
 
-export type UnitOrderKind = 'Move' | 'AttackMove' | 'AttackTarget' | 'Patrol' | 'HoldPosition' | 'LeaveGround' | 'Settle';
+export type UnitOrderKind = 'Move' | 'AttackMove' | 'AttackTarget' | 'Patrol' | 'HoldPosition' | 'LeaveGround' | 'Settle'
+  // Carried out by systems/QueuedOrders.ts
+  | 'Follow' | 'Gather' | 'Repair';
 export interface UnitOrder {
   readonly token: string;
   readonly kind: UnitOrderKind;
@@ -155,7 +157,8 @@ export function modeForOrder(order: UnitOrder): CommandMode {
     case 'AttackTarget': return CommandMode.AttackTarget;
     case 'Patrol': return CommandMode.Patrol;
     case 'HoldPosition': return CommandMode.HoldPosition;
-    case 'Settle': return CommandMode.Move;
+    case 'Settle': case 'Follow': return CommandMode.Move;
+    case 'Gather': case 'Repair': return CommandMode.Gather;
     case 'LeaveGround': return CommandMode.Idle;
   }
 }

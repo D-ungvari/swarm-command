@@ -96,6 +96,7 @@ export class Console {
   readonly element = document.createElement('div');
   private readonly slots: HTMLElement[] = [];
   private readonly slotKeys: string[] = [];
+  private readonly sweeps: string[] = [];
   private readonly tabs = el('div', 'group-tabs');
   private readonly body: HTMLElement;
   private readonly portrait = document.createElement('canvas');
@@ -205,6 +206,7 @@ export class Console {
         if (button) {
           const subject = this.subject(button.icon);
           if (subject) this.icon(node, subject, this.owner); else if (button.icon.kind === 'glyph') node.innerHTML = glyphSvg(button.icon.name);
+          el('i', 'card-sweep', node);
           el('span', 'card-key', node).textContent = chordLabel(button.key);
         }
       }
@@ -212,7 +214,9 @@ export class Console {
       const poor = state.resources.minerals < (button.minerals ?? 0) || state.resources.gas < (button.gas ?? 0);
       node.classList.add('on');
       node.classList.toggle('locked', button.locked !== undefined);
-      node.classList.toggle('poor', poor);
+      node.classList.toggle('poor', poor || button.tired !== undefined);
+      const sweep = `${Math.ceil((button.cooldown ?? 0) * 360)}deg`;
+      if (this.sweeps[slot] !== sweep) { this.sweeps[slot] = sweep; node.style.setProperty('--left', sweep); }
       node.classList.toggle('armed', state.armed === button.key);
     }
   }
@@ -228,7 +232,7 @@ export class Console {
     if (button.energy) cost.push(`<span class="e">${button.energy} energy</span>`);
     if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
     if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
-    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}`;
+    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}${button.tired ? `<div class="bad">${button.tired === 'on-cooldown' ? 'On cooldown' : 'Not enough energy'}</div>` : ''}`;
     if (this.tip.innerHTML !== html) this.tip.innerHTML = html;
   }
 

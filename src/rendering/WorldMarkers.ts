@@ -10,10 +10,11 @@ import { WEAPON_RADII } from '../data/bodies';
 import { siteCentre } from '../map/Footprint';
 import { forEachPlannedSite } from '../systems/Construction';
 import { takesMoves } from '../systems/MobileStructures';
+import { forEachRallyLeg } from '../systems/Rally';
 import {
   atkRange, blowStart, blowTarget, buildingType, buildState, commandMode, detectionRange, faction,
   fungalEnd, hpCurrent, isAir, isDetector, lockOnEndTime, lockOnTarget, movePathIndex,
-  MOVEMENT, pathLengths, paths, POSITION, rallyX, rallyY, selected,
+  MOVEMENT, pathLengths, paths, POSITION, selected,
   slowEndTime, targetEntity, unitType,
 } from '../ecs/components';
 import { damagePoint } from '../systems/weapons';
@@ -50,6 +51,8 @@ const OWN = 0x35ff4a;
 const ENEMY = 0xff3a2a;
 const NEUTRAL = 0xffe14a;
 const MOVE = 0x4dff6a;
+/** Rally of the workers of a hatchery, beside that of its army. */
+const WORKER_RALLY = 0x6fd8ff;
 const PLAN = 0x3dff5a;
 const SCAN_COLOR = 0x6fd8ff;
 const ATTACK = 0xff4a3a;
@@ -107,12 +110,9 @@ export class WorldMarkers {
     const z = entities.z[eid];
     if (buildingType[eid] > 0) {
       const produces = (BUILDING_DEFS[buildingType[eid]]?.produces.length ?? 0) > 0;
-      if (produces && buildState[eid] === BuildState.Complete && rallyX[eid] >= 0) {
-        const rx = rallyX[eid] / TILE_SIZE;
-        const rz = rallyY[eid] / TILE_SIZE;
-        lines.line(x, z, rx, rz, MOVE, 0.75, 0.09, 0.9);
-        const flag = propModel('rallyFlag');
-        if (flag) this.view.drawProp(flag, rx, rz, input.playerFaction, input.time); else decals.add(Decal.Area, rx, rz, 0.4, MOVE, 0.9);
+      if (produces && buildState[eid] === BuildState.Complete) {
+        this.rally(world, eid, false, MOVE, input);
+        this.rally(world, eid, true, WORKER_RALLY, input);
       }
       if (atkRange[eid] > 0) lines.circle(x, z, atkRange[eid] / TILE_SIZE + (WEAPON_RADII[buildingType[eid] as BuildingType] ?? 0), ATTACK, 0.35, 0.05, 0.7);
       if (isDetector[eid] === 1 && detectionRange[eid] > 0) lines.circle(x, z, detectionRange[eid] / TILE_SIZE, 0x6fd8ff, 0.3, 0.05, 0.7);
@@ -139,6 +139,22 @@ export class WorldMarkers {
     } else if (attacking && targetEntity[eid] > 0) {
       lines.line(x, z, entities.x[targetEntity[eid]], entities.z[targetEntity[eid]], color, 0.5, 0.06, 0.6);
     }
+  }
+
+  /** The chain of rally points of a structure: a line from each to the next, a flag on every one. */
+  private rally(world: World, eid: number, workers: boolean, color: number, input: MarkerInput): void {
+    const { entities, lines, decals } = this.view;
+    let x = entities.x[eid];
+    let z = entities.z[eid];
+    forEachRallyLeg(world, eid, workers, (legX, legY) => {
+      const rx = legX / TILE_SIZE;
+      const rz = legY / TILE_SIZE;
+      lines.line(x, z, rx, rz, color, 0.75, 0.09, 0.9);
+      const flag = propModel('rallyFlag');
+      if (flag) this.view.drawProp(flag, rx, rz, input.playerFaction, input.time); else decals.add(Decal.Area, rx, rz, 0.4, color, 0.9);
+      x = rx;
+      z = rz;
+    });
   }
 
   /** Defender Mode: a circle both sides can see, thin while the Liberator is still setting up. */

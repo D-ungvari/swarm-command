@@ -1,14 +1,15 @@
 import { takesMoves } from '../systems/MobileStructures';
 import { chordOf, type KeyPress } from './KeyChord';
 import { getKeymap, type Keymap } from './Keymap';
-import { LOCUST } from '../constants';
 import { castsAhead } from '../systems/CastOrders';
-import { CASTERS, unfit, type Unfit } from '../systems/CasterChoice';
+import { wrongAim } from '../systems/Aim';
+import { RALLY_UNITS, RALLY_WORKERS } from '../systems/Rally';
+import { CASTERS, readyAt, unfit, type Unfit } from '../systems/CasterChoice';
 import { canBoard } from '../systems/CargoSystem';
 import { waitingBuilds } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
-  atkLastTime, BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, isAir, plannedBuilding, posX, posY, resourceType, selected, unitType,
+  BUILDING, buildingType, cargoCapacity, cargoCount, commandMode, energy, faction, hpCurrent, isAir, loadedInto, plannedBuilding, posX, posY, resourceType, selected, unitType,
   WORKER,
 } from '../ecs/components';
 import type { PlayerResources } from '../types';
@@ -20,51 +21,19 @@ import { InputManager, type InputState } from './InputManager';
 import type { KeyInputEvent, PointerInputEvent } from './InputEvents';
 import { CommandType, type GameCommand, GameCommandQueue } from './CommandQueue';
 import type { CommandAdmission } from '../simulation/Commands';
-import { CommandMode, Faction, UnitType } from '../constants';
+import { CommandMode, Faction, TILE_SIZE, UnitType } from '../constants';
 import type { CameraView } from './CameraView';
-import { InteractionModeController, type CommandTarget } from './InteractionMode';
+import { InteractionModeController, TARGET_COMMANDS, type CommandTarget } from './InteractionMode';
 
 const GROUP_DOUBLE_TAP_MS = 400;
+/** Tiles that a click on the minimap may miss a unit by. */
+const MINIMAP_REACH = 1.5;
 
 interface DoubleClickTarget {
   entity: EntityRef;
   /** Unit type, or 1000 + building type. */
   unitType: number;
 }
-
-const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
-  attackMove: CommandType.AttackMove,
-  patrol: CommandType.Patrol,
-  corrosiveBile: CommandType.CorrosiveBile,
-  fungal: CommandType.FungalGrowth,
-  snipe: CommandType.Snipe,
-  yamato: CommandType.Yamato,
-  abduct: CommandType.Abduct,
-  transfuse: CommandType.Transfuse,
-  lockOn: CommandType.LockOn,
-  causticSpray: CommandType.CausticSpray,
-  blindingCloud: CommandType.BlindingCloud,
-  parasiticBomb: CommandType.ParasiticBomb,
-  emp: CommandType.EMP,
-  kd8Charge: CommandType.KD8Charge,
-  neuralParasite: CommandType.NeuralParasite,
-  tacticalJump: CommandType.TacticalJump,
-  mule: CommandType.CalldownMule,
-  scan: CommandType.ScannerSweep,
-  extraSupplies: CommandType.ExtraSupplies,
-  move: CommandType.Move,
-  gather: CommandType.Move,
-  rally: CommandType.Move,
-  consume: CommandType.ViperConsume,
-  load: CommandType.LoadTransport,
-  inject: CommandType.InjectLarva,
-  tumor: CommandType.PlantTumor,
-  locusts: CommandType.SpawnLocusts,
-  zone: CommandType.DefenderZone,
-  autoTurret: CommandType.AutoTurret,
-  matrix: CommandType.InterferenceMatrix,
-  antiArmor: CommandType.AntiArmorMissile,
-};
 
 export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | 'invalid-location';
 
@@ -120,6 +89,8 @@ export class InputProcessor {
   onRefused?: (reason: Refusal, detail?: string) => void;
   /** Whether a structure fits at a world point. A bad spot is refused without leaving placement. */
   canPlaceAt: (type: number, wx: number, wy: number, queued?: boolean) => boolean = () => true;
+  /** Why an ability cannot be used on this ground, in the words for the player, or null. */
+  wrongPlace: (target: CommandTarget, wx: number, wy: number) => string | null = () => null;
   /** Middle of the site a structure would take when placed at a point. */
   siteAt: (type: number, wx: number, wy: number) => { x: number; y: number } = (_type, x, y) => ({ x, y });
 
@@ -169,11 +140,24 @@ export class InputProcessor {
     const active = this.mode.current;
     if (active.kind === 'modal' || active.kind === 'build-placement') return undefined;
     if (active.kind === 'command-targeting') {
-      const admission = this.orderAt(active.command, { x: wx, y: wy }, 0, shiftHeld);
+      const answer = this.orderAt(active.command, { x: wx, y: wy }, active.command === 'load' ? this.passengerNear(wx, wy) : 0, shiftHeld);
+      if (answer === 'missed') return undefined;
       if (!shiftHeld) this.cancelAllPending();
-      return admission;
+      return answer;
     }
     return this.pushSimulation({ type: CommandType.Move, wx, wy, units: this.snapshotSelection(), ...(shiftHeld ? { shiftHeld: true } : {}) });
+  }
+
+  /** Own ground unit under the cursor on the minimap, where a tile is only two pixels wide. */
+  private passengerNear(wx: number, wy: number): number {
+    let best = 0;
+    let bestDistance = MINIMAP_REACH * TILE_SIZE;
+    for (let eid = 1; eid < this.world.nextEid; eid++) {
+      if (faction[eid] !== this.playerFaction || hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || isAir[eid] === 1 || buildingType[eid] > 0 || unitType[eid] === 0) continue;
+      const distance = Math.hypot(posX[eid] - wx, posY[eid] - wy);
+      if (distance < bestDistance) { best = eid; bestDistance = distance; }
+    }
+    return best;
   }
 
   setSimulationCommandsEnabled(enabled: boolean): void { this.acceptSimulationCommands = enabled; }
@@ -242,6 +226,7 @@ export class InputProcessor {
 
   /** Run a card button, from its hotkey or from a click. */
   press(button: CardButton, shiftHeld = false): void {
+    if (button.tired) { this.onRefused?.(button.tired); return; }
     if (button.locked) { this.onRefused?.('missing-prerequisite', button.locked); return; }
     const { resources } = this.cardSettings();
     if (resources && resources.minerals < (button.minerals ?? 0)) { this.onRefused?.('insufficient-minerals'); return; }
@@ -298,7 +283,7 @@ export class InputProcessor {
   private chooseTarget(shift: boolean): boolean {
     const { x, y } = this.input.state.mouse;
     const click: PointerInputEvent = { kind: 'pointer', type: 'leftdown', source: 'mouse', pointerId: 'key', x, y, time: performance.now(), sequence: 0, shift, ctrl: false, alt: false, repeat: false };
-    if (this.mode.current.kind === 'command-targeting') this.issueTargetedOrder(click, shift);
+    if (this.mode.current.kind === 'command-targeting') { if (!this.handleOrderedPointerEvent(click)) this.issueTargetedOrder(click, shift); }
     else if (this.mode.current.kind === 'build-placement') this.placeStructure(click, shift);
     else return false;
     return true;
@@ -334,7 +319,7 @@ export class InputProcessor {
       case 'smartcommand': {
         const { x, y } = this.input.state.mouse;
         const click: PointerInputEvent = { kind: 'pointer', type: 'rightdown', source: 'mouse', pointerId: 'key', x, y, time, sequence: 0, shift: press.shift, ctrl: press.ctrl, alt: press.alt, repeat: false };
-        this.processPointerEvent(click, { ...this.input.state, shiftHeld: press.shift, ctrlHeld: press.ctrl, altHeld: press.alt });
+        if (!this.handleOrderedPointerEvent(click)) this.processPointerEvent(click, { ...this.input.state, shiftHeld: press.shift, ctrlHeld: press.ctrl, altHeld: press.alt });
         return true;
       }
       default: return false;
@@ -355,30 +340,36 @@ export class InputProcessor {
   private issueTargetedOrder(evt: PointerInputEvent, shiftHeld: boolean): void {
     const mode = this.mode.current;
     if (mode.kind !== 'command-targeting') return;
-    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'load');
-    this.orderAt(mode.command, at, at.eid, shiftHeld);
-    // Shift keeps the cursor armed so orders can be chained
-    if (!shiftHeld) this.cancelAllPending();
+    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'load' || mode.command === 'rally');
+    const answer = this.orderAt(mode.command, at, at.eid, shiftHeld, () => this.orderPoint(evt.x, evt.y, true).eid);
+    // Shift keeps the cursor armed so orders can be chained, and a wrong target leaves it for another try
+    if (!shiftHeld && answer !== 'missed') this.cancelAllPending();
     this.lastCompletedClickTarget = null;
   }
 
-  private orderAt(target: CommandTarget, at: { x: number; y: number }, eid: number, shiftHeld: boolean): CommandAdmission | undefined {
+  /** `other` finds whatever is drawn at the click, to say why it will not do. */
+  private orderAt(target: CommandTarget, at: { x: number; y: number }, eid: number, shiftHeld: boolean, other: () => number = () => eid): CommandAdmission | undefined | 'missed' {
     let units = this.snapshotSelection();
     const queued = shiftHeld ? { shiftHeld: true } : {};
     if (target === 'load') {
       const transport = units.find((unit) => cargoCapacity[unit] > cargoCount[unit]);
-      if (transport === undefined || eid <= 0 || faction[eid] !== this.playerFaction || buildingType[eid] > 0 || isAir[eid] === 1) { this.onRefused?.('invalid-target'); return undefined; }
+      if (transport === undefined || eid <= 0 || faction[eid] !== this.playerFaction || buildingType[eid] > 0 || isAir[eid] === 1) { this.onRefused?.('invalid-target', eid > 0 ? "Can't load that unit" : 'Must target unit'); return 'missed'; }
       return this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: eid });
     }
     if (target === 'gather') units = units.filter((unit) => hasComponents(this.world, unit, WORKER));
-    if (target === 'rally') units = units.filter((unit) => hasComponents(this.world, unit, BUILDING));
+    if (target === 'rally' || target === 'rallyWorkers') {
+      units = units.filter((unit) => hasComponents(this.world, unit, BUILDING));
+      return this.pushSimulation({ type: CommandType.Move, wx: at.x, wy: at.y, units, data: target === 'rally' ? RALLY_UNITS : RALLY_WORKERS, ...queued });
+    }
     // Every Swarm Host answers at once, as in SC2
     if (target === 'locusts') {
       const now = this.cardSettings().gameTime ?? 0;
-      const ready = units.filter((unit) => unitType[unit] === UnitType.SwarmHost && (atkLastTime[unit] === 0 || now - atkLastTime[unit] >= LOCUST.cooldown));
+      const ready = units.filter((unit) => unitType[unit] === UnitType.SwarmHost && readyAt(unit, CommandType.SpawnLocusts) <= now);
       if (ready.length === 0) { this.onRefused?.('on-cooldown'); return undefined; }
       return this.pushSimulation({ type: CommandType.SpawnLocusts, wx: at.x, wy: at.y, units: ready });
     }
+    const wrong = wrongAim(this.world, TARGET_COMMANDS[target], this.playerFaction, eid, at.x, at.y, other) ?? this.wrongPlace(target, at.x, at.y);
+    if (wrong !== null) { this.onRefused?.('invalid-target', wrong); return 'missed'; }
     if (CASTERS[TARGET_COMMANDS[target]]) {
       units = this.casters(units, TARGET_COMMANDS[target], at, shiftHeld);
       if (units.length === 0) return undefined;
@@ -507,7 +498,8 @@ export class InputProcessor {
         }
         // Right-click: issue move/attack/gather command
         // CommandSystem reclassifies based on what's at wx/wy
-        const worldPos = this.orderPoint(evt.x, evt.y);
+        // Structures alone set a rally point, and that may be on any own unit
+        const worldPos = this.orderPoint(evt.x, evt.y, this.snapshotSelection().every((eid) => hasComponents(this.world, eid, BUILDING)));
         const passengers = cargoCapacity[worldPos.eid] > 0 && faction[worldPos.eid] === this.playerFaction
           ? this.snapshotSelection().filter((eid) => canBoard(this.world, worldPos.eid, eid)) : [];
         if (passengers.length > 0) {

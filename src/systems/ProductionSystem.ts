@@ -7,7 +7,7 @@ import {
   prodUnitType, prodProgress, prodTimeTotal,
   prodSlot2UnitType, prodSlot2Progress, prodSlot2TimeTotal,
   prodQueue, prodQueueLen, prodQueueProgress, PROD_QUEUE_MAX,
-  posX, posY, faction, rallyX, rallyY, rallyTargetEid, hpCurrent, hpMax,
+  posX, posY, faction, hpCurrent, hpMax,
   commandMode,
   workerState, workerTargetEid, workerBaseX, workerBaseY,
   WORKER,
@@ -25,6 +25,7 @@ import { productionOrder } from '../data/techTree';
 import { findNearestMineral } from '../ecs/queries';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { hasSupplyFor, removeQueued } from './ProductionQueue';
+import { sendToRally } from './Rally';
 import { UPGRADE_RESEARCH_OFFSET } from './UpgradeSystem';
 
 type SpawnFn = (type: number, fac: number, x: number, y: number) => number;
@@ -116,35 +117,15 @@ export function productionSystem(
     const newEid = spawnFn(uType, fac, sx, sy);
     events?.emit({ type: 'sound', cue: 'production-complete', unitType: uType, faction: fac });
 
-    if (rallyX[eid] >= 0 && newEid > 0) {
-      const isWorker = hasComponents(world, newEid, WORKER);
-      const rallyRes = rallyTargetEid[eid];
-
-      // Smart rally: worker rallied to resource → auto-gather
-      if (isWorker && rallyRes > 0) {
-        workerTargetEid[newEid] = rallyRes;
-        workerState[newEid] = WorkerState.MovingToResource;
-        commandMode[newEid] = CommandMode.Gather;
-        workerBaseX[newEid] = posX[eid];
-        workerBaseY[newEid] = posY[eid];
-        sendTo(newEid, posX[rallyRes], posY[rallyRes], map);
-      } else {
-        // Combat units: attack-move to rally. Workers without resource target: move.
-        commandMode[newEid] = isWorker ? CommandMode.Move : CommandMode.AttackMove;
-        sendTo(newEid, rallyX[eid], rallyY[eid], map);
-      }
-    }
-
-    if (newEid > 0 && hasComponents(world, newEid, WORKER) && rallyX[eid] < 0) {
-      const mineral = findNearestMineral(world, sx, sy);
-      if (mineral > 0) {
-        workerTargetEid[newEid] = mineral;
-        workerState[newEid] = WorkerState.MovingToResource;
-        commandMode[newEid] = CommandMode.Gather;
-        workerBaseX[newEid] = posX[eid];
-        workerBaseY[newEid] = posY[eid];
-        sendTo(newEid, posX[mineral], posY[mineral], map);
-      }
+    if (newEid <= 0 || sendToRally(world, eid, newEid, map) || !hasComponents(world, newEid, WORKER)) return;
+    const mineral = findNearestMineral(world, sx, sy);
+    if (mineral > 0) {
+      workerTargetEid[newEid] = mineral;
+      workerState[newEid] = WorkerState.MovingToResource;
+      commandMode[newEid] = CommandMode.Gather;
+      workerBaseX[newEid] = posX[eid];
+      workerBaseY[newEid] = posY[eid];
+      sendTo(newEid, posX[mineral], posY[mineral], map);
     }
   }
 

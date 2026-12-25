@@ -75,6 +75,7 @@ import { Simulation } from './simulation/Simulation';
 import { SimulationEventQueue } from './simulation/SimulationEvents';
 import { DEVELOPMENT_MAX_UNIT_ORDERS } from './simulation/Orders';
 import type { CommandAdmission } from './simulation/Commands';
+import { inArmy } from './data/army';
 import { getKeymap } from './input/Keymap';
 import { Spawner } from './simulation/Spawner';
 import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
@@ -83,7 +84,7 @@ import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 const GEYSER_SNAP_TILES = 3;
 const TARGET_HINTS: Record<CommandTarget, string> = {
   attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas',
-  rally: 'Rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep',
+  rally: 'Rally: choose a place, resource or unit', rallyWorkers: 'Worker rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep',
   locusts: 'Spawn Locusts: choose where to attack', zone: 'Defender Mode: choose an area', autoTurret: 'Auto-Turret: choose a place',
   matrix: 'Interference Matrix: choose a machine or caster', antiArmor: 'Anti-Armor Missile: choose an area', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
   corrosiveBile: 'Corrosive Bile: choose an area', fungal: 'Fungal Growth: choose an area', snipe: 'Steady Targeting: choose an enemy', yamato: 'Yamato Cannon: choose an enemy',
@@ -94,7 +95,7 @@ const TARGET_HINTS: Record<CommandTarget, string> = {
 };
 const FAILURE_TEXT: Record<string, string> = {
   'insufficient-minerals': 'Not enough minerals', 'insufficient-gas': 'Not enough gas', 'insufficient-resources': 'Not enough resources',
-  'insufficient-supply': 'Not enough supply', 'insufficient-energy': 'Not enough energy', 'on-cooldown': 'Ability is on cooldown', 'queue-full': 'Queue is full',
+  'insufficient-supply': 'Not enough supply', 'insufficient-energy': 'Not enough energy', 'on-cooldown': 'Cooldown is active', 'queue-full': 'Queue is full',
   'no-larva': 'No larvae left', 'no-worker': 'Select a worker to build', 'missing-prerequisite': 'Requires more tech', 'invalid-location': "Can't build there",
   'invalid-target': 'Not a valid target', 'invalid-state': "Can't do that right now", 'incapable-actor': "Can't do that right now", 'unavailable': 'Not available',
 };
@@ -172,7 +173,7 @@ export class Game {
   private lastSelectionCameraRevision = 0;
   private selectionController: SelectionController;
   private containerEl?: HTMLElement;
-  private readonly pendingEconomyCommands = new Map<string, CommandType>();
+  private readonly pendingCommands = new Map<string, CommandType>();
 
   private getInteractionModeController(): InteractionModeController {
     this.interactionMode ??= new InteractionModeController();
@@ -463,6 +464,7 @@ export class Game {
         allowBuilding: !setup?.disableBuilding, allowProduction: !setup?.disableProduction,
       };
     };
+    this.inputProcessor.wrongPlace = (target, wx, wy) => this.wrongPlace(target, wx, wy);
     this.inputProcessor.onGroupKey = (centred, group) => this.recordControl(centred ? 'centre' : 'recall', group);
     this.inputProcessor.onRefused = (reason, detail) => this.showCommandFailure(reason, detail);
     this.visibilityHandler = () => {
@@ -934,7 +936,9 @@ export class Game {
   /** Claim minimap pointer gestures in stream order so commands see prior selection changes. */
   private handleOrderedPointerEvent(event: PointerInputEvent): boolean {
     if (event.type === 'leftdown' && this.isMinimapPoint(event.x, event.y)) {
-      this.minimapPointerGestures.set(event.pointerId, { x: event.x, y: event.y });
+      // An armed order goes to the place on the map; the button moves the camera only when there is none
+      if (this.getInteractionModeController().current.kind === 'command-targeting') this.orderOnMinimap(event);
+      else this.minimapPointerGestures.set(event.pointerId, { x: event.x, y: event.y });
       return true;
     }
     if (event.type === 'leftup') {
@@ -953,11 +957,11 @@ export class Game {
     }
     if (event.type === 'cancel' && this.minimapPointerGestures.delete(event.pointerId)) return true;
     if (event.type === 'rightdown' && this.isMinimapPoint(event.x, event.y)) {
-      if (this.getInteractionModeController().current.kind === 'modal') return true;
-      if (this.getInteractionModeController().current.kind === 'build-placement') { this.getInteractionModeController().reset(); return true; }
-      const screen = this.toViewportPoint(event.x, event.y);
-      const dest = this.minimapRenderer.handleRightClick(screen.x, screen.y);
-      if (dest) this.issueMinimapCommand(dest.x, dest.y, event.shift);
+      const mode = this.getInteractionModeController();
+      if (mode.current.kind === 'modal') return true;
+      // As on the battlefield, the right button puts an armed order or a structure away
+      if (mode.current.kind === 'build-placement' || mode.current.kind === 'command-targeting') { mode.reset(); return true; }
+      this.orderOnMinimap(event);
       return true;
     }
 
@@ -977,8 +981,10 @@ export class Game {
     return this.cameraController?.toWorld(clientX, clientY) ?? this.viewport.toWorld(clientX, clientY);
   }
 
-  private issueMinimapCommand(wx: number, wy: number, shiftHeld = false): void {
-    this.moveSelectedUnitsTo(wx, wy, shiftHeld);
+  private orderOnMinimap(event: PointerInputEvent): void {
+    const screen = this.toViewportPoint(event.x, event.y);
+    const at = this.minimapRenderer.handleRightClick(screen.x, screen.y);
+    if (at) this.moveSelectedUnitsTo(at.x, at.y, event.shift);
   }
 
   private moveSelectedUnitsTo(wx: number, wy: number, shiftHeld = false): void {
@@ -1502,6 +1508,8 @@ export class Game {
   /** Keep camera movement responsive while a minimap pointer remains held. */
   private handleMinimapClick(): void {
     const m = this.input.state.mouse;
+    // A button that gave an order, or that went down on the battlefield, leaves the camera alone
+    if (!this.replayMode && this.minimapPointerGestures.size === 0) return;
     const screen = this.toViewportPoint(m.x, m.y);
     this.minimapRenderer.handleDrag(screen.x, screen.y, m.leftDown);
   }
@@ -1532,8 +1540,7 @@ export class Game {
 
   private isArmy(eid: number): boolean {
     if (!hasComponents(this.world, eid, UNIT_TYPE | POSITION | SELECTABLE) || hasComponents(this.world, eid, BUILDING)) return false;
-    const type = unitType[eid] as UnitType;
-    return type !== UnitType.SCV && type !== UnitType.Drone && type !== UnitType.MULE;
+    return inArmy(unitType[eid]);
   }
 
   /** Step through production structures that have nothing to do. */
@@ -1607,14 +1614,27 @@ export class Game {
     return !!hit && hit !== this.view?.stage.canvas && hit !== document.body && hit !== document.documentElement;
   }
 
+  /** Ground that will not do for an ability, in StarCraft II's words. */
+  private wrongPlace(target: CommandTarget, wx: number, wy: number): string | null {
+    const { col, row } = worldToTile(wx, wy);
+    const { cols, rows, walkable, creepMap } = this.map;
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return 'Must target visible location';
+    const at = row * cols + col;
+    if (target === 'tumor') return creepMap[at] === 0 ? 'Must place on Creep' : this.siteFree(BuildingType.CreepTumor, { col, row }, false) ? null : 'Unsuitable placement location';
+    if (target === 'autoTurret') return walkable[at] === 1 ? null : 'Unsuitable placement location';
+    if (target === 'mule') return !this.fogEnabled || isTileVisible(wx, wy) ? null : 'Must target visible ground or minerals';
+    return null;
+  }
+
   private onSimulationAdmission(admission: CommandAdmission | undefined, command: GameCommand): void {
     if (admission?.status !== 'rejected') this.answer(command);
-    if (!ECONOMY_COMMANDS.has(command.type) || !admission) return;
+    if (!admission) return;
     if (admission.status === 'rejected') {
-      this.showCommandFailure(admission.reason);
+      // An order to nobody is nothing to complain about
+      if (ECONOMY_COMMANDS.has(command.type)) this.showCommandFailure(admission.reason);
       return;
     }
-    this.pendingEconomyCommands.set(admission.envelope.token, command.type);
+    this.pendingCommands.set(admission.envelope.token, command.type);
   }
 
   /** One of the units given an order says so. */
@@ -1627,14 +1647,15 @@ export class Game {
 
   private flushCommandFeedback(): void {
     for (const result of this.simulation?.lastCommandResults ?? []) {
-      const type = this.pendingEconomyCommands.get(result.token);
+      const type = this.pendingCommands.get(result.token);
       if (type === undefined) continue;
+      // The rules say why an order came to nothing; that its unit died in the meantime matters only where something was to be bought
       const reason = result.status === 'rejected'
-        ? result.reason
+        ? ECONOMY_COMMANDS.has(type) ? result.reason : undefined
         : result.effect?.status === 'rejected' ? result.effect.reason : undefined;
       if (reason) this.showCommandFailure(reason);
       else if (type === CommandType.BuildPlace && result.status === 'dispatched') soundManager.ui('place');
-      this.pendingEconomyCommands.delete(result.token);
+      this.pendingCommands.delete(result.token);
     }
   }
 
@@ -1645,7 +1666,7 @@ export class Game {
   }
 
   destroy(): void {
-    this.pendingEconomyCommands.clear();
+    this.pendingCommands.clear();
     this.cameraController?.destroy();
     this.cameraController = undefined;
     this.simulation?.dispose();

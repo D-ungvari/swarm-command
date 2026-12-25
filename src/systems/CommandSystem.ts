@@ -13,7 +13,7 @@ import { castTimes, faster } from '../data/castTimes';
 import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   pathLengths, faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown,
-  siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, rallyX, rallyY, buildState, buildingType, addonPending, addonType, plannedBuilding,
+  siegeMode, siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding,
   plannedCol, plannedPatience, plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround,
   canTargetAir, atkRange, atkHitCount, atkDamage, bonusDmg, bonusVsTag, abilityReadyAt, castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget,
   lockOnEndTime, thorMode, hellbatMode, renderWidth, renderHeight, atkSplash, morphTarget, morphProgress, morphTimeTotal, cargoCount,
@@ -44,7 +44,8 @@ import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
-import { assignDropOff } from './DropOff';
+import { canRepair, gatherFrom, repairable, repairWith } from './QueuedOrders';
+import { RALLY_UNITS, RALLY_WORKERS, setRally } from './Rally';
 import { returnCargo } from './GatherSystem';
 import { bodyGap } from '../ecs/bodies';
 import type { CommandEffectRejectionReason, CommandEffectResult } from '../simulation/Commands';
@@ -481,11 +482,13 @@ export function commandSystem(
           ? capturedTarget(world, cmd, POSITION | RENDERABLE, (eid) => resourceRemaining[eid] > 0
             && (hasComponents(world, eid, BUILDING) ? isGasBuilding(buildingType[eid]) && faction[eid] === playerFaction : resourceType[eid] === ResourceType.Mineral))
           : findResourceAt(world, wx, wy);
+        // Or one of the player's own units, which the new ones will follow
+        const rallyTarget = rallyResource > 0 ? rallyResource : cmd.targetEid !== undefined
+          ? capturedTarget(world, cmd, POSITION | HEALTH | UNIT_TYPE, (eid) => faction[eid] === playerFaction && !hasComponents(world, eid, BUILDING))
+          : findFriendlyAt(world, wx, wy, playerFaction);
         for (const eid of selectedBuildings) {
           if (BUILDING_DEFS[buildingType[eid]]?.produces.length === 0 || adrift(eid)) continue;
-          rallyX[eid] = wx;
-          rallyY[eid] = wy;
-          setOrderRelationship(world, 'rally', eid, rallyResource);
+          if (!setRally(world, eid, wx, wy, rallyTarget, cmd.shiftHeld ?? false, cmd.data === RALLY_UNITS ? 'units' : cmd.data === RALLY_WORKERS ? 'workers' : 'smart')) effect = effectRejected('queue-full');
         }
 
         if (units.length === 0) break;
@@ -518,7 +521,7 @@ export function commandSystem(
             const eid = workers[wi];
             // Round-robin assignment: each worker gets the next least-saturated patch
             const patch = patches[wi % patches.length];
-            if (!cmd.shiftHeld || !queueWorkerTask(world, eid, { kind: 'gather', target: entityRef(world, patch)! })) gatherFrom(world, eid, patch, map);
+            mineAt(world, eid, patch, map, cmd.shiftHeld ?? false);
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
           if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44bbff, gameTime);
@@ -544,7 +547,7 @@ export function commandSystem(
           for (const eid of workers) {
             // Its own builder goes in by itself when it is done
             if (buildState[refinery] === BuildState.UnderConstruction && resolveOrderRelationship(world, 'builder', refinery) === eid) continue;
-            if (!cmd.shiftHeld || !queueWorkerTask(world, eid, { kind: 'gather', target: entityRef(world, refinery)! })) gatherFrom(world, eid, refinery, map);
+            mineAt(world, eid, refinery, map, cmd.shiftHeld ?? false);
           }
           if (nonWorkers.length > 0) issuePathCommand(world, nonWorkers, wx, wy, map, CommandMode.Move);
           if (workers.length > 0) emitCommandPing(events, wx, wy, 0x44ff66, gameTime);
@@ -584,17 +587,9 @@ export function commandSystem(
           const scvs: number[] = [];
           const others: number[] = [];
           for (const eid of units) {
-            (unitType[eid] === UnitType.SCV || isMule(eid) ? scvs : others).push(eid);
+            (canRepair(eid) ? scvs : others).push(eid);
           }
-            for (const eid of scvs) {
-              cancelWorkerActivity(world, eid);
-              releaseBuilderAssignment(world, eid);
-              setOrderRelationship(world, 'worker', eid, friendlyBuilding);
-            workerState[eid] = WorkerState.Repairing;
-            commandMode[eid] = CommandMode.Gather;
-            targetEntity[eid] = -1;
-            sendTo(eid, posX[friendlyBuilding], posY[friendlyBuilding], map);
-          }
+          if (!repairInTurn(world, scvs, friendlyBuilding, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
           if (others.length > 0) issuePathCommand(world, others, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
           if (scvs.length > 0) emitCommandPing(events, wx, wy, 0x44ff44, gameTime);
           break;
@@ -610,30 +605,15 @@ export function commandSystem(
           const others: number[] = [];
           for (const eid of units) {
             if (unitType[eid] === UnitType.Medivac) medivacs.push(eid);
-            else if (unitType[eid] === UnitType.SCV || isMule(eid)) scvs.push(eid);
+            else if (canRepair(eid)) scvs.push(eid);
             else others.push(eid);
           }
           if (medivacs.length > 0) {
             issuePathCommand(world, medivacs, posX[friendly], posY[friendly], map, CommandMode.Move);
             emitCommandPing(events, posX[friendly], posY[friendly], 0x00ffff, gameTime);
           }
-          // SCV repair: target must be damaged and Terran faction (mechanical)
-          if (scvs.length > 0 && hpCurrent[friendly] < hpMax[friendly] && faction[friendly] === Faction.Terran) {
-            for (const eid of scvs) {
-              cancelWorkerActivity(world, eid);
-              releaseBuilderAssignment(world, eid);
-              setOrderRelationship(world, 'worker', eid, friendly);
-              workerState[eid] = WorkerState.Repairing;
-              commandMode[eid] = CommandMode.Gather;
-              targetEntity[eid] = -1;
-            }
-            issuePathCommand(world, scvs, posX[friendly], posY[friendly], map, CommandMode.Move);
-            // Re-set worker state after issuePathCommand (it clears workerState to Idle)
-            for (const eid of scvs) {
-              workerState[eid] = WorkerState.Repairing;
-              setOrderRelationship(world, 'worker', eid, friendly);
-              commandMode[eid] = CommandMode.Gather;
-            }
+          if (scvs.length > 0 && repairable(world, friendly, playerFaction)) {
+            if (!repairInTurn(world, scvs.filter((eid) => eid !== friendly), friendly, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
             emitCommandPing(events, posX[friendly], posY[friendly], 0x44ff44, gameTime);
           } else if (scvs.length > 0) {
             others.push(...scvs);
@@ -915,17 +895,21 @@ function bringHome(world: World, units: readonly number[], map: MapData): Array<
   });
 }
 
-/** Send a worker to mine a patch or a gas building. */
-function gatherFrom(world: World, worker: number, target: number, map: MapData): void {
-  cancelWorkerActivity(world, worker);
-  releaseBuilderAssignment(world, worker);
-  unitOrders(world).clear(worker);
-  setOrderRelationship(world, 'worker', worker, target);
-  assignDropOff(world, worker, posX[target], posY[target]);
-  workerState[worker] = WorkerState.MovingToResource;
-  commandMode[worker] = CommandMode.Gather;
-  targetEntity[worker] = -1;
-  sendTo(worker, posX[target], posY[target], map);
+/** Send a worker mining, with Shift after what it has to do already. */
+function mineAt(world: World, worker: number, target: number, map: MapData, append: boolean): void {
+  if (append && queueWorkerTask(world, worker, { kind: 'gather', target: entityRef(world, target)! })) return;
+  if (append && unitOrders(world).count(worker) > 0) issueSemanticOrder(world, worker, 'Gather', posX[target], posY[target], true, target);
+  else gatherFrom(world, worker, target, map);
+}
+
+/** Set SCVs and MULEs to mend something, with Shift after what they have to do already. False when a queue is full. */
+function repairInTurn(world: World, workers: readonly number[], target: number, map: MapData, append: boolean): boolean {
+  if (append && workers.some((eid) => !canAppendOrder(world, eid))) return false;
+  for (const eid of workers) {
+    // It has no order to wait for while it mines or builds, so with Shift the repair starts at once
+    if (issueSemanticOrder(world, eid, 'Repair', posX[target], posY[target], append, target).activated) repairWith(world, eid, target, map);
+  }
+  return true;
 }
 
 function hasUnfinishedConstruction(world: World, worker: number): boolean {

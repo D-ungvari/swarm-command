@@ -1,8 +1,46 @@
+import { CommandType } from './CommandQueue';
+
 export type CommandTarget =
   | 'attackMove' | 'patrol' | 'corrosiveBile' | 'fungal' | 'snipe' | 'yamato'
   | 'abduct' | 'transfuse' | 'lockOn' | 'causticSpray' | 'blindingCloud'
   | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump'
-  | 'move' | 'gather' | 'rally' | 'consume' | 'load' | 'inject' | 'tumor' | 'locusts' | 'zone' | 'autoTurret' | 'matrix' | 'antiArmor' | 'mule' | 'scan' | 'extraSupplies';
+  | 'move' | 'gather' | 'rally' | 'rallyWorkers' | 'consume' | 'load' | 'inject' | 'tumor' | 'locusts' | 'zone' | 'autoTurret' | 'matrix' | 'antiArmor' | 'mule' | 'scan' | 'extraSupplies';
+
+/** The command that each armed order gives in the end. */
+export const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
+  attackMove: CommandType.AttackMove,
+  patrol: CommandType.Patrol,
+  corrosiveBile: CommandType.CorrosiveBile,
+  fungal: CommandType.FungalGrowth,
+  snipe: CommandType.Snipe,
+  yamato: CommandType.Yamato,
+  abduct: CommandType.Abduct,
+  transfuse: CommandType.Transfuse,
+  lockOn: CommandType.LockOn,
+  causticSpray: CommandType.CausticSpray,
+  blindingCloud: CommandType.BlindingCloud,
+  parasiticBomb: CommandType.ParasiticBomb,
+  emp: CommandType.EMP,
+  kd8Charge: CommandType.KD8Charge,
+  neuralParasite: CommandType.NeuralParasite,
+  tacticalJump: CommandType.TacticalJump,
+  mule: CommandType.CalldownMule,
+  scan: CommandType.ScannerSweep,
+  extraSupplies: CommandType.ExtraSupplies,
+  move: CommandType.Move,
+  gather: CommandType.Move,
+  rally: CommandType.Move,
+  rallyWorkers: CommandType.Move,
+  consume: CommandType.ViperConsume,
+  load: CommandType.LoadTransport,
+  inject: CommandType.InjectLarva,
+  tumor: CommandType.PlantTumor,
+  locusts: CommandType.SpawnLocusts,
+  zone: CommandType.DefenderZone,
+  autoTurret: CommandType.AutoTurret,
+  matrix: CommandType.InterferenceMatrix,
+  antiArmor: CommandType.AntiArmorMissile,
+};
 
 export type InteractionMode =
   | { kind: 'normal' }

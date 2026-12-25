@@ -19,6 +19,8 @@ import { transformSystem } from '../systems/Transform';
 import { upgradeSystem } from '../systems/UpgradeSystem';
 import { mobileStructureSystem } from '../systems/MobileStructures';
 import { movementSystem } from '../systems/MovementSystem';
+import { queuedOrderSystem } from '../systems/QueuedOrders';
+import { rallySystem } from '../systems/Rally';
 import { fogSystem } from '../systems/FogSystem';
 import { detectionSystem } from '../systems/DetectionSystem';
 import { combatSystem } from '../systems/CombatSystem';
@@ -128,6 +130,8 @@ export class Simulation {
     productionSystem(world, dt, resources, map, input.spawnProducedUnit, gameTime, tickEvents);
     upgradeSystem(world, dt, resources);
     mobileStructureSystem(world, dt, gameTime, map, input.spawnBuilding, tickEvents);
+    rallySystem(world);
+    queuedOrderSystem(world, map);
     movementSystem(world, dt, map, gameTime);
     if (input.fogEnabled) fogSystem(world, map, input.fogViewer);
 

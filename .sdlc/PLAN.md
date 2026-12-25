@@ -215,3 +215,16 @@ src/
 
 ## Audio
 178 effects (`tools/audio/effects.py`, then edited by ear; `tools/audio/masters` holds the originals now), 403 spoken lines for the Terran units, 349 calls for the Zerg units and 50 announcer lines, in `public/audio`. `src/audio/manifest.json` is written by the tools. In the game: `SoundManager` is what the match calls, `WorldEars` watches the world after every step for changes that make a sound, `Speech` decides who may talk, `cues.ts` says which sound belongs to what, `AudioEngine` mixes. Sounds fade and pan with distance from the camera and stay silent in the fog. The under-attack alert now works for Zerg players too.
+
+## Control after the playtest
+| Point | Status |
+|---|---|
+| Armed orders by a left click on the minimap | Done |
+| Rally points: plain moves, chains, following a unit, Drones apart | Done |
+| Refusals with StarCraft II's words, cooldown and energy on the buttons | Done |
+| F2 without Overlords | Done |
+| Medivac and Bunker: Unload All at a place, one by one, passenger portraits | Open |
+| Card of the focused subgroup only | Open |
+| Repair button | Open |
+| Creep as last seen | Open |
+| Info panel at 1280x720 | Open |

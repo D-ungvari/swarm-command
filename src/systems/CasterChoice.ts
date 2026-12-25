@@ -1,10 +1,10 @@
 import {
-  ABDUCT_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, BuildingType, BuildState, CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, EMP_ENERGY_COST, FUNGAL_COST, INJECT_LARVA_COST,
-  INTERFERENCE, NEURAL_PARASITE_COST, ORBITAL_CALL_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TILE_SIZE, TRANSFUSE_ENERGY_COST, UnitType,
+  ABDUCT_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, BuildingType, BuildState, CREEP_TUMOR_COOLDOWN, CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, EMP_ENERGY_COST, FUNGAL_COST, INJECT_LARVA_COST,
+  INTERFERENCE, LOCUST, MEDIVAC_BOOST_COOLDOWN, NEURAL_PARASITE_COST, ORBITAL_CALL_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TILE_SIZE, TRANSFUSE_ENERGY_COST, UnitType,
 } from '../constants';
 import { castTimes, faster } from '../data/castTimes';
 import {
-  abilityReadyAt, BUILDING, buildingType, buildState, castAbility, castStage, energy, fungalEnd, hpCurrent, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, UNIT_TYPE, unitType,
+  abilityReadyAt, atkLastTime, boostCooldownEnd, BUILDING, buildingType, buildState, castAbility, castStage, energy, fungalEnd, hpCurrent, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, tumorReadyAt, UNIT_TYPE, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { casting, CastStage, stunned } from '../ecs/casting';
@@ -60,7 +60,51 @@ export const energyCost = (ability: number): number => CASTERS[ability as Comman
 
 /** A cooldown so short that a queued cast waits for it. */
 export const briefly = (ability: number): boolean => (castTimes(ability).cooldown ?? 0) <= 1;
-export const readyAt = (eid: number, ability: number): number => (ability === CommandType.TacticalJump ? jumpCooldownEnd[eid] : abilityReadyAt[eid]);
+/** When an ability can be used again, wherever its clock is kept. Whoever wants to know asks here. */
+export function readyAt(eid: number, ability: number): number {
+  switch (ability) {
+    case CommandType.TacticalJump: return jumpCooldownEnd[eid];
+    case CommandType.MedivacBoost: return boostCooldownEnd[eid];
+    case CommandType.SpawnLocusts: return atkLastTime[eid] > 0 ? atkLastTime[eid] + LOCUST.cooldown : 0;
+    case CommandType.PlantTumor: return isTumor(eid) ? tumorReadyAt[eid] : 0;
+    default: return abilityReadyAt[eid];
+  }
+}
+/** Seconds from one use to the next, or 0. */
+function cooldownOf(ability: number): number {
+  switch (ability) {
+    case CommandType.MedivacBoost: return MEDIVAC_BOOST_COOLDOWN;
+    case CommandType.SpawnLocusts: return LOCUST.cooldown;
+    case CommandType.PlantTumor: return CREEP_TUMOR_COOLDOWN;
+    default: return faster(castTimes(ability).cooldown ?? 0);
+  }
+}
+
+export interface Standing {
+  /** Why nobody of them can use it now. */
+  readonly refusal?: 'insufficient-energy' | 'on-cooldown';
+  /** 1 to 0: how much of the cooldown is left for the one who is ready first. */
+  readonly cooldown?: number;
+}
+const READY: Standing = {};
+
+/** What a button shows for a group: whether any of them could use an ability right now. */
+export function standing(world: World, ids: readonly number[], ability: CommandType, gameTime: number): Standing {
+  const length = cooldownOf(ability);
+  // A click waits for a very short one by itself
+  const short = length <= 1;
+  let left = Infinity;
+  let refusal: Standing['refusal'];
+  for (const eid of ids) {
+    const wait = !short ? readyAt(eid, ability) - gameTime : 0;
+    const why = CASTERS[ability] ? unfit(world, eid, ability, {}, [], gameTime) : wait > 0 ? 'on-cooldown' : null;
+    if (why === null || (why === 'on-cooldown' && length > 0 && short)) return READY;
+    if (why === 'insufficient-energy') refusal ??= why;
+    if (why === 'on-cooldown') { refusal = why; if (wait > 0) left = Math.min(left, wait); }
+  }
+  if (refusal === undefined) return READY;
+  return left < Infinity ? { refusal, cooldown: Math.min(1, left / length) } : { refusal };
+}
 
 /** A second cast is out of the question while the first is on its way. */
 const onlyOnce = (ability: number): boolean => CASTERS[ability as CommandType]?.once === true || !briefly(ability);

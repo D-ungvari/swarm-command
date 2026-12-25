@@ -135,14 +135,14 @@ describe('revival integration: economy entrypoints', () => {
   it('[C04] economy entrypoints stay quiet on success and explain failures', () => {
     const shown: string[] = [];
     const game = Object.create(Game.prototype) as {
-      pendingEconomyCommands: Map<string, CommandType>;
+      pendingCommands: Map<string, CommandType>;
       gameTime: number;
       alertRenderer: { warn: (message: string, gameTime: number) => void };
       simulation: { lastCommandResults: CommandExecutionResult[] };
       onSimulationAdmission: (admission: CommandAdmission | undefined, command: GameCommand) => void;
       flushCommandFeedback: () => void;
     };
-    game.pendingEconomyCommands = new Map();
+    game.pendingCommands = new Map();
     game.gameTime = 0;
     game.alertRenderer = { warn: (message) => shown.push(message) };
     game.simulation = { lastCommandResults: [] };
@@ -157,7 +157,7 @@ describe('revival integration: economy entrypoints', () => {
     game.onSimulationAdmission(admission(1, CommandType.Produce), { type: CommandType.Produce, data: 0, units: [1] });
     game.onSimulationAdmission(admission(2, CommandType.Produce), { type: CommandType.Produce, data: 0, units: [2] });
     expect(shown).toEqual([]);
-    expect(game.pendingEconomyCommands.size).toBe(2);
+    expect(game.pendingCommands.size).toBe(2);
 
     game.simulation.lastCommandResults = [
       { sessionId: 'test', sequence: 1, token: 'test:1', executeTick: 1, status: 'dispatched', actors: [], effect: { status: 'applied' } },
@@ -165,6 +165,17 @@ describe('revival integration: economy entrypoints', () => {
     ];
     game.flushCommandFeedback();
     expect(shown).toEqual(['Not enough minerals']);
-    expect(game.pendingEconomyCommands.size).toBe(0);
+    expect(game.pendingCommands.size).toBe(0);
+
+    // Abilities answer too, and an order whose unit died on the way stays quiet
+    game.onSimulationAdmission(admission(3, CommandType.PlantTumor), { type: CommandType.PlantTumor, units: [1] });
+    game.onSimulationAdmission(admission(4, CommandType.Move), { type: CommandType.Move, units: [1] });
+    game.simulation.lastCommandResults = [
+      { sessionId: 'test', sequence: 3, token: 'test:3', executeTick: 2, status: 'dispatched', actors: [], effect: { status: 'rejected', reason: 'insufficient-energy' } },
+      { sessionId: 'test', sequence: 4, token: 'test:4', executeTick: 2, status: 'rejected', reason: 'dead-actor', actors: [] },
+    ];
+    game.flushCommandFeedback();
+    expect(shown).toEqual(['Not enough minerals', 'Not enough energy']);
+    expect(game.pendingCommands.size).toBe(0);
   });
 });

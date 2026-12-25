@@ -1,7 +1,7 @@
 import { cargoSize } from '../data/cargo';
 import { resetCombatEntity } from '../systems/CombatSystem';
 import {
-  builderEid, causticTarget, cargoCount, loadedInto, lockOnTarget, neuralTarget,
+  builderEid, causticTarget, cargoCount, loadedInto, lockOnTarget, neuralTarget, nextAutoAcquireTime,
   rallyTargetEid, resetComponents, selected, targetEntity, workerCountOnResource, workerTargetEid, unitType } from './components';
 import { entityAllocated, entityExists, entityIsAlive, removeEntity, type World } from './world';
 import { clearOrderRelationships } from '../simulation/OrderTransitions';
@@ -37,7 +37,10 @@ export function markEntityDead(world: World, eid: number): boolean {
 
   for (let other = 1; other < world.nextEid; other++) {
     if (!entityExists(world, other) || other === eid) continue;
-    if (targetEntity[other] === eid) targetEntity[other] = -1;
+    if (targetEntity[other] === eid) {
+      targetEntity[other] = -1;
+      nextAutoAcquireTime[other] = 0; // It looks for the next one at once, not after some more steps ahead
+    }
     if (workerTargetEid[other] === eid) {
       workerTargetEid[other] = -1;
       if (workerCountOnResource[eid] > 0) workerCountOnResource[eid]--;

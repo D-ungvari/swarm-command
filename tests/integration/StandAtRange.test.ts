@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { bodyGap } from '../../src/ecs/bodies';
+import { atkLastTime, atkRange, hpCurrent, hpMax, posX, resetComponents, targetEntity } from '../../src/ecs/components';
+import { markEntityDead } from '../../src/ecs/EntityLifecycle';
+import { createWorld, type World } from '../../src/ecs/world';
+import { generateMap, type MapData, type MapType } from '../../src/map/MapData';
+import { DEVELOPMENT_MAX_UNIT_ORDERS } from '../../src/simulation/Orders';
+import { Simulation } from '../../src/simulation/Simulation';
+import { Spawner } from '../../src/simulation/Spawner';
+import { issuePathCommand } from '../../src/systems/CommandSystem';
+import type { PlayerResources } from '../../src/types';
+import { seedRng } from '../../src/utils/SeededRng';
+
+const STEP = 1 / 60;
+const X = 64 * TILE_SIZE;
+const Y = 64 * TILE_SIZE;
+let world: World;
+let map: MapData;
+let simulation: Simulation;
+let spawner: Spawner;
+let time: number;
+
+const clear = (): void => { for (let eid = 0; eid < MAX_ENTITIES; eid++) resetComponents(eid); };
+beforeEach(() => {
+  clear();
+  world = createWorld();
+  map = generateMap(6 as MapType); // A flat field
+  const pool = (): PlayerResources => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 200, upgrades: new Uint8Array(UpgradeType.COUNT) });
+  const resources = { [Faction.Terran]: pool(), [Faction.Zerg]: pool() };
+  simulation = new Simulation({ world, map, resources, unitOrderCapacity: DEVELOPMENT_MAX_UNIT_ORDERS });
+  spawner = new Spawner(world, map, resources);
+  seedRng(7);
+  setActivePlayerFaction(Faction.None);
+  time = 100; // Every weapon is loaded
+});
+afterEach(() => { simulation.dispose(); clear(); });
+
+function run(seconds: number, each?: () => void): void {
+  for (let i = Math.round(seconds / STEP); i > 0; i--) {
+    time += STEP;
+    simulation.step({
+      dt: STEP, gameTime: time, commands: [], viewport: {} as never, playerFaction: Faction.Terran, fogEnabled: false,
+      spawnUnit: () => -1, spawnProducedUnit: () => -1, clearEntity: (eid) => { hpCurrent[eid] = 0; },
+    });
+    each?.();
+  }
+}
+/** A victim that takes everything and does not run. */
+function dummy(tiles: number, aside = 0): number {
+  const eid = spawner.spawnUnitAt(UnitType.Overlord, Faction.Terran, X + tiles * TILE_SIZE, Y + aside * TILE_SIZE);
+  hpCurrent[eid] = hpMax[eid] = 50_000;
+  return eid;
+}
+
+describe('Units stand at their range', () => {
+  it.each([['Mutalisk', UnitType.Mutalisk], ['Hydralisk', UnitType.Hydralisk], ['Queen', UnitType.Queen]])('a %s whose target slipped out of range while it reloads goes no nearer than it must', (_, type) => {
+    const shooter = spawner.spawnUnitAt(type, Faction.Zerg, X, Y);
+    const victim = dummy(11);
+    issuePathCommand(world, [shooter], X + 20 * TILE_SIZE, Y, map, CommandMode.AttackMove, false);
+    const armed = atkLastTime[shooter];
+    let shots = 0;
+    for (let i = 0; i < 600 && shots === 0; i++) run(STEP, () => { if (atkLastTime[shooter] !== armed) shots++; });
+    expect(shots).toBe(1);
+    run(0.15); // The blow has landed, the weapon reloads
+    posX[victim] += 1.5 * TILE_SIZE;
+    expect(bodyGap(shooter, victim)).toBeGreaterThan(atkRange[shooter] + TILE_SIZE);
+    let nearest = Infinity;
+    run(2.5, () => { nearest = Math.min(nearest, bodyGap(shooter, victim)); });
+    expect(targetEntity[shooter]).toBe(victim);
+    expect(nearest).toBeGreaterThan(atkRange[shooter] - 0.75 * TILE_SIZE);
+  });
+
+  it('whoever loses the target to death turns to the next one in range without another step', () => {
+    const shooter = spawner.spawnUnitAt(UnitType.Mutalisk, Faction.Zerg, X, Y);
+    const first = dummy(3.2, -1.2);
+    const second = dummy(3.2, 1.2);
+    issuePathCommand(world, [shooter], X + 12 * TILE_SIZE, Y, map, CommandMode.AttackMove, false);
+    run(2);
+    const aimed = targetEntity[shooter];
+    expect([first, second]).toContain(aimed);
+    const stood = posX[shooter];
+    hpCurrent[aimed] = 0;
+    markEntityDead(world, aimed);
+    run(0.2);
+    expect(targetEntity[shooter]).toBe(aimed === first ? second : first);
+    expect(Math.abs(posX[shooter] - stood)).toBeLessThan(0.15 * TILE_SIZE);
+  });
+});

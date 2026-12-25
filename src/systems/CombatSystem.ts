@@ -339,7 +339,11 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
     // --- Attack execution ---
     // Convert cooldown from ms to seconds for comparison
     const cooldownSec = weaponCooldown(eid, versusAir) / 1000;
-    if (gameTime - atkLastTime[eid] < cooldownSec) continue;
+    if (gameTime - atkLastTime[eid] < cooldownSec) {
+      // Near enough: the way of a chase ends here, not in the middle of the target
+      if (commandMode[eid] !== CommandMode.Move) movePathIndex[eid] = -1;
+      continue;
+    }
 
     // Stand still and swing
     movePathIndex[eid] = -1;

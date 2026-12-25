@@ -55,15 +55,10 @@ const BATTLES: Record<string, readonly [Army, Army]> = {
     },
   ],
   // The clip behind the main menu (tools/menu-clip.mjs): fewer and bigger bodies, so each still reads
+  // Its units stand in MELEE, below
   menu: [
-    {
-      line: [[U.Marine, 26], [U.Marauder, 10], [U.SiegeTank, 5], [U.Thor, 3], [U.Viking, 3], [U.Battlecruiser, 2]],
-      spells: [[U.Battlecruiser, CommandType.Yamato, 2.5, 4]],
-    },
-    {
-      line: [[U.Zergling, 36], [U.Roach, 16], [U.Ravager, 6], [U.Hydralisk, 12], [U.Ultralisk, 4], [U.Mutalisk, 7]],
-      spells: [[U.Ravager, CommandType.CorrosiveBile, 6, 5]],
-    },
+    { line: [], spells: [[U.Battlecruiser, CommandType.Yamato, 2.5, 4]] },
+    { line: [], spells: [[U.Ravager, CommandType.CorrosiveBile, 6, 5]] },
   ],
 };
 const armies = BATTLES[params.get('battle')!];
@@ -109,7 +104,45 @@ function enlist(side: number, types: readonly U[], behind: number): void {
   }
   issuePathCommand(world, ids, middle.x, middle.y, map, CommandMode.AttackMove, false);
 }
-armies.forEach((army, side) => enlist(side, army.line.flatMap(([type, count]) => Array.from({ length: count }, () => type)), 0));
+/**
+ * A clump of one kind: `back` tiles behind the middle and `down` tiles below it, within `spread` tiles. It charges a point of its own, so
+ * that the armies meet unevenly.
+ */
+type Clump = readonly [type: U, count: number, back: number, down: number, spread: number];
+const MELEE: readonly [readonly Clump[], readonly Clump[]] = [
+  [
+    [U.Marine, 9, 3, -4, 1.8], [U.Marine, 11, 4.5, 0.8, 2.2], [U.Marine, 6, 2.5, 4.5, 1.4], [U.Marauder, 4, 3.5, -1.5, 1.3], [U.Marauder, 6, 5, 4, 1.8],
+    [U.SiegeTank, 2, 8, -3.5, 1.5], [U.SiegeTank, 3, 9, 2.5, 2], [U.Thor, 1, 5, -2, 0], [U.Thor, 2, 6.5, 3, 1.6],
+    [U.Viking, 3, 7, -5, 2], [U.Battlecruiser, 1, 6, -4, 0], [U.Battlecruiser, 1, 8.5, 4.5, 0],
+  ],
+  [
+    [U.Zergling, 12, 2.5, -1.5, 2], [U.Zergling, 9, 4, 3.5, 1.8], [U.Zergling, 8, 1, -6, 1.5], [U.Zergling, 7, 0.5, 6, 1.5],
+    [U.Roach, 7, 5.5, -3.5, 1.8], [U.Roach, 9, 5, 1.5, 2.2], [U.Ravager, 6, 7.5, -0.5, 3], [U.Hydralisk, 5, 6.5, 5, 1.6], [U.Hydralisk, 7, 7.5, -4.5, 2],
+    [U.Ultralisk, 1, 4.5, -2, 0], [U.Ultralisk, 2, 5.5, 3, 1.6], [U.Mutalisk, 7, 8, 1, 2.5],
+  ],
+];
+let shuffle = 1;
+/** Of its own, so that the staging takes nothing from the chances of the fight. */
+const chance = (): number => (shuffle = (shuffle * 48271) % 2147483647) / 2147483647;
+function scatter(side: number): void {
+  const sign = side === 0 ? -1 : 1;
+  for (const [type, count, back, down, spread] of MELEE[side]) {
+    const ids: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const eid = spawner.spawnUnitAt(type, side === 0 ? Terran : Zerg, middle.x, middle.y);
+      // A sunflower's seeds fill a disc evenly; the jitter takes the order out of it
+      const out = count > 1 ? spread * Math.sqrt((i + 0.5) / count) : 0;
+      const turn = i * 2.4;
+      posX[eid] = middle.x + (sign * (back + Math.cos(turn) * out) + (chance() - 0.5) * 0.7) * TILE_SIZE;
+      posY[eid] = middle.y + (down + Math.sin(turn) * out + (chance() - 0.5) * 0.7) * TILE_SIZE;
+      energy[eid] = 200;
+      ids.push(eid);
+    }
+    issuePathCommand(world, ids, middle.x - sign * chance() * 3 * TILE_SIZE, middle.y + (down * 0.4 + (chance() - 0.5) * 4) * TILE_SIZE, map, CommandMode.AttackMove, false);
+  }
+}
+if (params.get('battle') === 'menu') { scatter(0); scatter(1); }
+else armies.forEach((army, side) => enlist(side, army.line.flatMap(([type, count]) => Array.from({ length: count }, () => type)), 0));
 
 modelPool.active = false;
 const view = await WorldView.create(map, () => undefined, (params.get('quality') ?? 'high') as QualitySetting);
@@ -253,16 +286,14 @@ function shoot(second: number): { picture: string; note: string } {
 }
 
 /**
- * One picture of a film at 30 a second, without the bars of the game. `turn` runs from 0 to 1 over the length of the loop and
+ * One picture of a film without the bars of the game. It is one tick of the rules, so played at 30 a second the fight runs at half speed. `turn` runs from 0 to 1 over the length of the loop and
  * carries the camera once round a small ellipse, so it is back where it began when the film starts over.
  */
 function frame(turn: number): string {
   view.camera.snapTo(look + Math.sin(turn * 2 * Math.PI) * TILE_SIZE, middle.y + Math.cos(turn * 2 * Math.PI) * 0.4 * TILE_SIZE);
-  for (let i = 0; i < 2; i++) {
-    step();
-    keep = i === 1;
-    draw();
-  }
+  step();
+  keep = true;
+  draw();
   keep = false;
   return view.stage.canvas.toDataURL('image/jpeg', 0.95);
 }

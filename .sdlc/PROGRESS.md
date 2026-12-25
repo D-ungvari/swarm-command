@@ -392,6 +392,6 @@ A replay holds only commands, so under changed rules it played out as another ma
 
 ## Main menu and held mouse
 
-The menu plays an 11 s recorded battle (`tools/menu-clip.mjs`, staged as `battle=menu` in `render3d/viewer/battle.ts`); it stands still under reduced motion and stops when a match starts. The loop's end dissolves into its beginning over one second.
+The menu plays an 11 s battle recorded at half speed (`tools/menu-clip.mjs`, staged as `battle=menu` in `render3d/viewer/battle.ts`); it stands still under reduced motion and stops when a match starts. The loop's end dissolves into its beginning over one second.
 A match locks the pointer and draws its own cursor (`input/CursorCapture.ts`), handing events to what lies under it; pause, end screens and the hotkey list give it back, and a lock the browser takes away opens the menu. Not for spectating or touch. Tested with real X input in Chromium only.
 The unfinished patches in `.sdlc/model-wip/` were superseded by the later model batches and are removed (in git history).

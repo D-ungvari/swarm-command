@@ -1,5 +1,5 @@
 // The looping battle behind the main menu: public/menu.mp4 and a still from it, public/menu.webp.
-//   node tools/menu-clip.mjs [seconds=11] [start=2] [crf=32] [option=value ...]
+//   node tools/menu-clip.mjs [seconds=11] [start=1.5] [crf=32] [option=value ...]
 // Options go to src/render3d/viewer/battle.ts (zoom=, pan=, map=, seed=); width= and height= set the picture.
 // Needs ffmpeg and the dev server (npm run dev -- --port 3000 --no-open); set VIEWER_URL to use another address.
 import { spawn } from 'node:child_process';
@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
 const given = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=')));
-const { seconds = '11', start = '2', crf = '32', width = '1280', height = '720', ...query } = given;
+const { seconds = '11', start = '1.5', crf = '32', width = '1280', height = '720', ...query } = given;
 const base = process.env.VIEWER_URL ?? 'http://localhost:3000/swarm-command/model-viewer.html';
 const fps = 30;
 const loop = Math.round(Number(seconds) * fps);
@@ -42,7 +42,7 @@ try {
     writeFileSync(name(i), Buffer.from(picture.slice(picture.indexOf(',') + 1), 'base64'));
     if (i % 60 === 0) console.log(`${i}/${loop + fade}`);
   }
-  console.log('end', (await page.evaluate((s) => window.shoot(s), Number(start) + (loop + fade) / fps)).note);
+  console.log('end', (await page.evaluate((s) => window.shoot(s), Number(start) + (loop + fade) / 60)).note);
 
   const input = ['-framerate', String(fps), '-i', join(frames, '%04d.jpg')];
   const graph = `[0:v]split[a][b];[a]trim=start_frame=${fade},setpts=PTS-STARTPTS[body];[b]trim=end_frame=${fade},setpts=PTS-STARTPTS[head];`

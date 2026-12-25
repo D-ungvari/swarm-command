@@ -1,12 +1,12 @@
 import {
   ANTI_ARMOR, AUTO_TURRET, BROODLING, CommandMode, DEFENDER_ZONE, INTERFERENCE, LOCUST, RAVEN_ENERGY_MAX, RAVEN_ENERGY_REGEN,
-  ArmorClass, makeup, TILE_SIZE, UnitType,
+  ArmorClass, makeup, SiegeMode, TILE_SIZE, UnitType,
 } from '../constants';
 import { UNIT_DEFS } from '../data/units';
 import { ADAPTIVE_TALONS, BURROW_TIMES, DRILLING_CLAWS, Trait } from '../data/upgrades';
 import {
   armorShredEnd, atkLastTime, BUILDING, burrowed, cloaked, commandMode, digState, digUntil, energy, expiresAt, faction, hpCurrent, isAir, jammedUntil, loadedInto,
-  morphTarget, movePathIndex, posX, posY, targetEntity, transformUntil, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
+  morphTarget, movePathIndex, posX, posY, siegeMode, targetEntity, transformUntil, UNIT_TYPE, unitType, velX, velY, zoneState, zoneUntil, zoneX, zoneY,
 } from '../ecs/components';
 import { flightSeconds } from '../data/castTimes';
 import { bodyGap, gapToPoint } from '../ecs/bodies';
@@ -32,6 +32,16 @@ const tunnels = (eid: number): boolean => unitType[eid] === UnitType.Infestor ||
 export function rooted(eid: number): boolean {
   return zoneState[eid] !== Zone.None || digState[eid] !== Dig.None || (burrowed[eid] === 1 && !tunnels(eid)) || transformUntil[eid] > 0 || (morphTarget[eid] > 0 && isAir[eid] === 0);
 }
+/** Whether the unit is changing its shape, digging or setting itself up. Nothing interrupts that, so orders wait for it. */
+export const changingForm = (eid: number): boolean =>
+  transformUntil[eid] > 0 || digState[eid] !== Dig.None || zoneState[eid] === Zone.Deploying || zoneState[eid] === Zone.Leaving
+  || siegeMode[eid] === SiegeMode.Packing || siegeMode[eid] === SiegeMode.Unpacking;
+/** Dug in, or about to be: it goes nowhere before it is told to come up again. */
+export const planted = (eid: number): boolean =>
+  siegeMode[eid] === SiegeMode.Sieged || siegeMode[eid] === SiegeMode.Unpacking || zoneState[eid] === Zone.Deploying || zoneState[eid] === Zone.Active
+  || ((burrowed[eid] === 1 || digState[eid] === Dig.Down) && !tunnels(eid));
+/** Underground only Lurkers fight. */
+export const canFight = (eid: number): boolean => unitType[eid] === UnitType.Lurker || (burrowed[eid] === 0 && digState[eid] !== Dig.Down);
 export const jammed = (eid: number, gameTime: number): boolean => jammedUntil[eid] > gameTime;
 
 function halt(world: World, eid: number): void {

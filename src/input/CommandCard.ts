@@ -11,6 +11,7 @@ import { CastStage } from '../ecs/casting';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
 import { standing, type Standing } from '../systems/CasterChoice';
+import { canFight, planted } from '../systems/SpecialistSystem';
 import { canRepair } from '../systems/QueuedOrders';
 import { takesMoves, whyItStays } from '../systems/MobileStructures';
 import { canBuildingResearch, canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
@@ -450,7 +451,10 @@ const orders = (everyone: number[]): CardButton[] => [
 function unitCard(ctx: CardContext): CardButton[] {
   const units = ctx.groups.filter((group) => !group.building);
   const everyone = [...units, ...ctx.groups.filter((group) => group.adrift)].flatMap((group) => group.ids);
-  const card = orders(everyone);
+  // Whoever has dug in has no legs, and underground only Lurkers have a weapon (AbilArray of the sieged and burrowed units)
+  const walks = everyone.some((eid) => !planted(eid));
+  const fights = everyone.some(canFight);
+  const card = orders(everyone).filter(({ slot }) => (slot === 4 ? fights : slot === 1 ? walks || fights : walks));
   const slots = new Set(card.map((button) => button.slot));
   const add = (button: CardButton): void => {
     let { slot } = button;

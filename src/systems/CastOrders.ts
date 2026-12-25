@@ -1,4 +1,4 @@
-import { jammed } from './SpecialistSystem';
+import { changingForm, jammed } from './SpecialistSystem';
 import { CommandMode, TILE_SIZE } from '../constants';
 import { castTimes, TRANSIENT } from '../data/castTimes';
 import { BUILDING, castAbility, castStage, commandMode, hpCurrent, movePathIndex, posX, posY, velX, velY } from '../ecs/components';
@@ -79,6 +79,11 @@ export function pendingCast(world: World, eid: number): CommandType | undefined 
   return pendingByWorld.get(world)?.get(eid)?.command.type;
 }
 
+/** Taking another shape, or going into the ground and out of it. With Shift they wait for what comes before them. */
+const FORM_CHANGES: ReadonlySet<CommandType> = new Set([CommandType.SiegeToggle, CommandType.Burrow, CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.FighterMode]);
+/** The computer looks again by itself and gives its orders anew. */
+const waitsForForm = (eid: number, command: GameCommand): boolean => command.computer !== true && changingForm(eid);
+
 /** Whether an order has to wait for the cast of this unit. The computer lets its own preparations finish. */
 function mustWait(eid: number, command: GameCommand): boolean {
   const { firm, firmFinish } = castTimes(castAbility[eid]);
@@ -87,6 +92,7 @@ function mustWait(eid: number, command: GameCommand): boolean {
 
 /**
  * Orders to units that are casting: some casts nothing can interrupt, and then the order waits, as every order with Shift does; the others are broken off by it.
+ * Neither can anything interrupt a change of shape.
  * Stop is the Cancel button of what can be cancelled. Returns the commands to run now, in place, followed by those whose wait is over.
  */
 export function holdOrders(world: World, commands: readonly GameCommand[], gameTime: number): GameCommand[] {
@@ -106,11 +112,12 @@ export function holdOrders(world: World, commands: readonly GameCommand[], gameT
     }
     let kept: number[] | null = null;
     for (const eid of command.units) {
-      const behind = command.shiftHeld === true && (casting(eid) || told?.has(eid) === true || waiting.has(eid) || (CAST_RANGE[command.type] === undefined && onItsWay(world, eid)));
+      const behind = command.shiftHeld === true && (casting(eid) || waitsForForm(eid, command) || told?.has(eid) === true || waiting.has(eid)
+        || (FORM_CHANGES.has(command.type) && command.computer !== true && unitOrders(world).count(eid) > 0) || (CAST_RANGE[command.type] === undefined && onItsWay(world, eid)));
       if (casting(eid) && !behind) {
         if (command.type === CommandType.Stop && castTimes(castAbility[eid]).cancelable) breakOff(world, eid, gameTime);
         if (!casting(eid) || !mustWait(eid, command)) { breakOff(world, eid, gameTime); waiting.delete(eid); continue; }
-      } else if (!behind) {
+      } else if (!behind && !waitsForForm(eid, command)) {
         waiting.delete(eid);
         if (CAST_RANGE[command.type] !== undefined || command.type === CommandType.TacticalJump) (told ??= new Set()).add(eid);
         continue;
@@ -125,7 +132,9 @@ export function holdOrders(world: World, commands: readonly GameCommand[], gameT
   });
   for (const [eid, list] of waiting) {
     if (hpCurrent[eid] <= 0) { waiting.delete(eid); continue; }
-    if (casting(eid) || told?.has(eid) === true || onItsWay(world, eid) || catchesBreath(eid, list[0].command, gameTime)) continue;
+    if (casting(eid) || changingForm(eid) || told?.has(eid) === true || onItsWay(world, eid)) continue;
+    if (FORM_CHANGES.has(list[0].command.type) && unitOrders(world).count(eid) > 0) continue;
+    if (catchesBreath(eid, list[0].command, gameTime)) continue;
     const { command, target } = list.shift()!;
     if (list.length === 0) waiting.delete(eid);
     // Whoever it was aimed at may be gone by now, and the number belong to another

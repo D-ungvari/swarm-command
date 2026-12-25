@@ -2,7 +2,7 @@ import { inTransit } from '../ecs/casting';
 import { isGasBuilding } from '../systems/Construction';
 import { adrift, takesMoves } from '../systems/MobileStructures';
 import { cocoonAnswers, inCocoon } from '../systems/MorphSystem';
-import { rooted } from '../systems/SpecialistSystem';
+import { changingForm, planted, rooted } from '../systems/SpecialistSystem';
 import { canAimAt } from '../systems/FogSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
@@ -95,7 +95,7 @@ const BURROWED_ANSWERS = new Set<number>([
   CommandType.Burrow, CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.Stop, CommandType.HoldPosition,
   CommandType.Explode, CommandType.StructureAttack,
 ]);
-/** Orders that dug-in and deployed units ignore. */
+/** Orders that dug-in and deployed units ignore. Those that are coming up take them, and go once they are out. */
 const ROOTED_REFUSES = new Set<number>([CommandType.Move, CommandType.AttackMove, CommandType.Patrol]);
 const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.Stim, [UnitType.Marine, UnitType.Marauder]],
@@ -344,13 +344,15 @@ export class CommandGateway {
       }
       this.lastConsumedSequence = envelope.sequence;
 
+      const aim = envelope.target ? resolveEntityRef(this.world, envelope.target) : null;
+      const shoots = aim !== null && faction[aim] !== playerFaction && faction[aim] !== 0;
       const validActors: EntityRef[] = [];
       const actorResults: ActorCommandResult[] = [];
       for (const actor of envelope.actors) {
         const eid = resolveEntityRef(this.world, actor);
         const actorReason: CommandRejectionReason | undefined = eid === null ? 'dead-actor'
           : faction[eid] !== playerFaction ? 'foreign-issuer'
-          : !this.canActorExecute(envelope.action.type, eid, envelope.action.data, resources, playerFaction) ? 'incapable-actor'
+          : !this.canActorExecute(envelope.action.type, eid, envelope.action.data, resources, playerFaction, shoots) ? 'incapable-actor'
           : undefined;
         if (actorReason) actorResults.push({ actor, status: 'rejected', reason: actorReason });
         else {
@@ -413,6 +415,8 @@ export class CommandGateway {
     data: number | undefined,
     resources: Record<number, PlayerResources> | undefined,
     playerFaction: Faction,
+    /** The order is aimed at an enemy. */
+    shoots = false,
   ): boolean {
     if (commandType === CommandType.BuildPlace) return hasComponents(this.world, eid, WORKER);
     if (commandType === CommandType.LeaveGround || commandType === CommandType.Settle) {
@@ -464,7 +468,7 @@ export class CommandGateway {
     }
     if (BUILDING_COMMANDS.has(commandType)) return hasComponents(this.world, eid, BUILDING);
     if (inCocoon(eid)) return cocoonAnswers(eid, commandType);
-    if (rooted(eid) && ROOTED_REFUSES.has(commandType)) return false;
+    if (rooted(eid) && ROOTED_REFUSES.has(commandType) && (planted(eid) || !changingForm(eid)) && !(shoots && unitType[eid] === UnitType.Lurker)) return false;
     if (commandType === CommandType.Move) {
       if (hasComponents(this.world, eid, BUILDING)) return buildState[eid] === BuildState.Complete;
       return hasComponents(this.world, eid, UNIT_TYPE | MOVEMENT);

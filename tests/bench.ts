@@ -1,5 +1,5 @@
 import { BuildingType, Faction, TILE_SIZE, type UnitType, UpgradeType } from '../src/constants';
-import { posX, posY, resetComponents } from '../src/ecs/components';
+import { hpCurrent, posX, posY, resetComponents, vanished } from '../src/ecs/components';
 import { createWorld, type World } from '../src/ecs/world';
 import type { GameCommand } from '../src/input/CommandQueue';
 import type { MapData } from '../src/map/MapData';
@@ -52,7 +52,7 @@ export class Bench {
       this.time += STEP;
       this.simulation.step({
         dt: STEP, gameTime: this.time, commands: i === 0 ? admitted : [], viewport: null as never, playerFaction: this.player, fogEnabled: this.fog,
-        spawnUnit: spawn, spawnProducedUnit: spawn, clearEntity: () => {}, spawnBuilding: (type, side, col, row) => this.spawner.spawnBuilding(type, side, col, row),
+        spawnUnit: spawn, spawnProducedUnit: spawn, clearEntity: (eid) => { vanished[eid] = 1; hpCurrent[eid] = 0; }, spawnBuilding: (type, side, col, row) => this.spawner.spawnBuilding(type, side, col, row),
       });
     }
   }

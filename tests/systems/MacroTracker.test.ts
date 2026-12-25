@@ -23,11 +23,33 @@ describe('MacroTracker', () => {
     structure(world, BuildingType.CommandCenter);
     const tracker = new MacroTracker(Faction.Terran, BUILD_ORDERS.find((order) => order.faction === Faction.Terran)!);
     expect(tracker.update(world, resources(), 10)).toBe(false);
-    expect(tracker.nextStep).toBe(0);
+    expect(tracker.nextStep(10)).toBe(0);
     structure(world, BuildingType.SupplyDepot, BuildState.UnderConstruction);
     expect(tracker.update(world, resources(), 19)).toBe(true);
-    expect(tracker.nextStep).toBe(1);
+    expect(tracker.nextStep(19)).toBe(1);
     expect(tracker.report().steps[0]).toMatchObject({ target: 17, done: 19 });
+  });
+
+  it('passes over a step that was left out, and is done once the build is long past', () => {
+    const world = createWorld();
+    structure(world, BuildingType.CommandCenter);
+    const order = BUILD_ORDERS.find((one) => one.id === 'reaper-expand')!;
+    const tracker = new MacroTracker(Faction.Terran, order);
+    // Depot and Refinery, no Barracks: that comes first as long as it could still be meant
+    structure(world, BuildingType.SupplyDepot);
+    structure(world, BuildingType.Refinery);
+    tracker.update(world, resources(), 45);
+    expect(order.steps[1].label).toBe('Barracks');
+    expect(tracker.nextStep(50)).toBe(1);
+    expect(tracker.nextStep(70)).toBe(3);
+    expect(tracker.leftOut(1, 70)).toBe(true);
+    // Nobody is hurried past a step only because they are slow
+    expect(tracker.leftOut(3, order.steps[3].time + 100)).toBe(false);
+    // Done after all, it counts
+    structure(world, BuildingType.Barracks);
+    tracker.update(world, resources(), 80);
+    expect(tracker.leftOut(1, 80)).toBe(false);
+    expect(tracker.nextStep(4300)).toBe(-1);
   });
 
   it('adds up supply block, idle town hall and idle workers', () => {

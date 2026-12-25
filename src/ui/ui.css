@@ -75,14 +75,14 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; text-align: cent
 .toast { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 300; padding: 12px 30px; pointer-events: none; font: 600 18px var(--display); color: #ffd968; animation: layer-in .3s; transition: opacity .5s; }
 
 /* Build order coach */
-#coach { position: fixed; left: 12px; top: 84px; z-index: 9; width: 262px; font: 15px/1.35 var(--font); color: var(--ink); user-select: none; font-variant-numeric: tabular-nums; background: rgba(5, 10, 17, .84); border: 1px solid var(--trim-dim); border-left: 3px solid var(--trim); }
+#coach { position: fixed; left: 12px; top: 84px; z-index: 9; width: 270px; font: 15px/1.35 var(--font); color: var(--ink); user-select: none; font-variant-numeric: tabular-nums; background: rgba(5, 10, 17, .84); border: 1px solid var(--trim-dim); border-left: 3px solid var(--trim); }
 #coach header { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 10px 7px; cursor: pointer; font: 600 15px var(--display); color: #fff; border-bottom: 1px solid var(--trim-dim); }
 #coach header::after { content: 'Hide'; font: 500 13px var(--font); color: var(--dim); } #coach.folded header::after { content: 'Show'; } #coach.folded ol { display: none; } #coach.folded header { border: 0; }
 #coach ol { list-style: none; margin: 0; padding: 4px 0 6px; }
-#coach li { display: grid; grid-template-columns: 24px 1fr 38px 40px; gap: 8px; padding: 3px 9px; }
+#coach li { display: grid; grid-template-columns: 24px 1fr 38px 50px; gap: 8px; padding: 3px 9px; }
 #coach li span:first-child, #coach li span:nth-child(3) { text-align: right; color: var(--dim); } #coach li.done { opacity: .62; }
 #coach li.next { background: linear-gradient(90deg, var(--trim-dim), transparent); color: #fff; font-weight: 600; } #coach li.next span { color: #fff !important; }
-#coach b { font-weight: 600; text-align: right; }
+#coach b { font-weight: 600; text-align: right; white-space: nowrap; }
 .coach-good { color: var(--ok); } .coach-late { color: var(--warn); } .coach-bad { color: var(--bad); }
 
 /* Spectator: score of both sides on top, controls and findings on the left */

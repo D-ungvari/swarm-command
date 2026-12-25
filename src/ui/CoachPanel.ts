@@ -4,7 +4,7 @@ import { ON_TIME_MARGIN, type MacroReport, type MacroTracker } from '../training
 
 export const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
 const tone = (late: number): string => late <= ON_TIME_MARGIN ? 'coach-good' : late <= 20 ? 'coach-late' : 'coach-bad';
-const signed = (late: number): string => `${late >= 0 ? '+' : '-'}${Math.abs(Math.round(late))}s`;
+const signed = (late: number): string => `${late >= 0 ? '+' : '-'}${Math.abs(late) < 99.5 ? `${Math.abs(Math.round(late))}s` : clock(Math.abs(late))}`;
 
 /** The build order beside the match: what is next, when the reference starts it, and how far off you are. */
 export class CoachPanel {
@@ -22,16 +22,18 @@ export class CoachPanel {
   }
 
   update(time: number): void {
-    const { order, done, nextStep } = this.tracker;
+    const { order, done } = this.tracker;
     if (!order) return;
+    const nextStep = this.tracker.nextStep(time);
     // Two finished steps for feedback, then what lies ahead
     const from = nextStep < 0 ? Math.max(0, order.steps.length - 3) : Math.max(0, nextStep - 2);
     const html = order.steps.slice(from, from + 7).map((step, k) => {
       const i = from + k;
       const at = done[i];
       const late = (at ?? time) - step.time;
-      const note = at !== null ? `<b class="${tone(late)}">${signed(late)}</b>` : i === nextStep && late > 0 ? `<b class="${tone(late)}">${signed(late)}</b>` : '<b></b>';
-      return `<li class="${at !== null ? 'done' : i === nextStep ? 'next' : ''}"><span>${step.supply}</span><span>${step.label}</span><span>${clock(step.time)}</span>${note}</li>`;
+      const leftOut = this.tracker.leftOut(i, time);
+      const note = leftOut ? '<b class="coach-bad">left out</b>' : at !== null ? `<b class="${tone(late)}">${signed(late)}</b>` : i === nextStep && late > 0 ? `<b class="${tone(late)}">${signed(late)}</b>` : '<b></b>';
+      return `<li class="${at !== null || leftOut ? 'done' : i === nextStep ? 'next' : ''}"><span>${step.supply}</span><span>${step.label}</span><span>${clock(step.time)}</span>${note}</li>`;
     }).join('');
     if (html === this.last) return;
     this.last = html;

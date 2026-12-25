@@ -24,6 +24,9 @@ Implemented: 3D renderer and models, new console, control groups and camera save
 - Neural Parasite hands the unit over (`systems/MindControl.ts`): it changes sides, takes the place of an Infestor selected alone, has its card, fights and uses its abilities, counts in the supply of the one who holds it, and goes home idle when the channel ends in any way. Not sure what StarCraft II does: upgrades of weapons and armour count by the side that commands it now, everything else it had researched stays. Different from StarCraft II: an SCV taken over cannot build Terran structures.
 - The end screen counts units and structures lost and destroyed. Cancelled structures and what only lives for a while (Locusts, Broodlings, MULEs, Auto-Turrets) are no losses. An idle town hall counts by the clock and only with 50 minerals in the bank, build steps only if they were due while there was a base.
 - Achievements: a win gives "first win"; Brutal and an S in a drill work for the first time; replays give none. "War Hero" is gone, since veterancy is switched off for good.
+- Orders to a unit in the middle of a change of shape (unsieging, coming up, landing) got lost; now they wait until it is done, and a change of shape given with Shift waits for the orders before it. Dug-in units show no Move, Hold Position or Patrol, as the AbilArray of SiegeTankSieged and the burrowed units has none, and a right click says that they can't move. Burrowed Lurkers take aim at the enemy clicked on. The computer gives its orders as before.
+- The coach passes over a step that was left out once a later one has been started, and is done three minutes after the last step.
+- Two Hydralisks at the supply limit both become Lurkers: MorphToLurker asks for no supply. Pinned by a test, no fault.
 - Drills: nothing but the briefing during the countdown, and a supply limit of 200 where there is no base.
 
 ## Every upgrade of Terran and Zerg

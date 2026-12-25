@@ -12,6 +12,10 @@ import type { BuildOrder, StepGoal } from './buildOrders';
 const SAMPLE_INTERVAL = 0.25;
 /** A step within this many seconds of the reference counts as on time. */
 export const ON_TIME_MARGIN = 5;
+/** Seconds behind the reference after which a step counts as left out, once a later one has been started. */
+const PASSED_OVER = 20;
+/** Nobody is still on an opening this many seconds after its last step. */
+const BUILD_OVER = 180;
 
 export interface MacroReport {
   /** Seconds spent at the supply limit. */
@@ -54,8 +58,19 @@ export class MacroTracker {
     this.done = (order?.steps ?? []).map(() => null);
   }
 
-  /** First step not started yet, or -1 once the build is complete. */
-  get nextStep(): number { return this.done.indexOf(null); }
+  /**
+   * The step to do now, or -1 once the build is behind you. A step that you left out holds nobody up: it is passed over when a later one
+   * has been started and it is late itself.
+   */
+  nextStep(time: number): number { return this.over(time) ? -1 : this.done.findIndex((at, i) => at === null && !this.leftOut(i, time)); }
+
+  /** Not done, and either the player went on without it or the whole build is long past. */
+  leftOut(i: number, time: number): boolean {
+    if (this.done[i] !== null || !this.order) return false;
+    return this.over(time) || (time - this.order.steps[i].time > PASSED_OVER && this.done.some((at, later) => later > i && at !== null));
+  }
+
+  private over(time: number): boolean { return this.order !== null && time > (this.order.steps.at(-1)?.time ?? 0) + BUILD_OVER; }
 
   /** Returns true when a build step was completed. */
   update(world: World, res: PlayerResources, time: number): boolean {

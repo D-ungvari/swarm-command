@@ -6,6 +6,7 @@ import { wrongAim } from '../systems/Aim';
 import { RALLY_UNITS, RALLY_WORKERS } from '../systems/Rally';
 import { CASTERS, readyAt, unfit, type Unfit } from '../systems/CasterChoice';
 import { canBoard } from '../systems/CargoSystem';
+import { planted } from '../systems/SpecialistSystem';
 import { canRepair, repairable } from '../systems/QueuedOrders';
 import { waitingBuilds, type SiteProblem } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
@@ -146,7 +147,9 @@ export class InputProcessor {
       if (!shiftHeld) this.cancelAllPending();
       return answer;
     }
-    return this.pushSimulation({ type: CommandType.Move, wx, wy, units: this.snapshotSelection(), ...(shiftHeld ? { shiftHeld: true } : {}) });
+    const units = this.snapshotSelection();
+    if (!shiftHeld && this.staysPut(units, 0)) return undefined;
+    return this.pushSimulation({ type: CommandType.Move, wx, wy, units, ...(shiftHeld ? { shiftHeld: true } : {}) });
   }
 
   /** Own ground unit under the cursor on the minimap, where a tile is only two pixels wide. */
@@ -391,6 +394,13 @@ export class InputProcessor {
     return this.pushSimulation({ type: TARGET_COMMANDS[target], wx: at.x, wy: at.y, units, ...queued });
   }
 
+  /** Says so where nobody can go to the place clicked on, because all of them have dug in. An enemy they may still shoot at. */
+  private staysPut(units: readonly number[], eid: number): boolean {
+    if (units.length === 0 || !units.every(planted) || (eid > 0 && faction[eid] !== this.playerFaction && faction[eid] !== 0)) return false;
+    this.onRefused?.('invalid-target', "Can't move while dug in");
+    return true;
+  }
+
   /** Everybody of the group who could answer now. The rules pick the best placed of them, one per click (CasterChoice). */
   private casters(units: readonly number[], ability: CommandType, at: { x: number; y: number }, shiftHeld: boolean): number[] {
     const now = this.cardSettings().gameTime ?? Infinity;
@@ -530,6 +540,7 @@ export class InputProcessor {
           units = units.filter((eid) => eid !== transport);
           if (units.length === 0) return;
         }
+        if (!state.shiftHeld && this.staysPut(units, worldPos.eid)) return;
         this.pushSimulation({
           type: CommandType.Move,
           wx: worldPos.x, wy: worldPos.y,

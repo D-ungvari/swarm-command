@@ -267,6 +267,8 @@ src/
 | Morphs keep selection, groups and followers; cocoons with card, progress and Cancel | Done (open: a morph behind other orders with Shift) |
 | Baneling: Explode, Structure Attack on and off | Done |
 | Supply for a morph checked per unit | Done |
+| An SCV under Neural Parasite builds Terran structures | Open: rare, and building is tied to the player's race in the card, the queues and the hotkeys |
+| Orders wait while a unit sieges, digs in, lands or changes its shape; Shift queues these changes too | Done |
 | Reapers jump up and down cliffs by themselves | Done |
 | Info panel at 1280x720 | Done |
 | A right click on an own unit follows it, Medivacs take it in | Done |

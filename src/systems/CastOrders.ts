@@ -10,6 +10,7 @@ import { unitOrders } from '../simulation/Orders';
 import { CAST_RANGE, castRange } from './castRanges';
 import { briefly, readyAt } from './CasterChoice';
 import { breakOff } from './CastSystem';
+import { canBoard } from './CargoSystem';
 
 const REPATH_SECONDS = 0.4;
 
@@ -184,9 +185,12 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
     waiting.delete(mover);
     const at = destination(world, command, target);
     if (!at || inReach(command.type, mover, at)) { pending.delete(mover); return command; }
+    // A transport that can fly comes to meet whoever it is to take aboard
+    const transport = command.type === CommandType.LoadTransport ? command.units[0] : 0;
+    if (transport > 0 && !command.shiftHeld && !hasComponents(world, transport, BUILDING) && canBoard(world, transport, mover)) walk(transport, posX[mover], posY[mover]);
     const orderToken = approach(world, mover, at, walk);
-    if (orderToken === null) return command;
-    pending.set(mover, { command, target, orderToken, repathAt: gameTime + REPATH_SECONDS });
+    // Out of reach and unable to walk there: nothing comes of it
+    if (orderToken !== null) pending.set(mover, { command, target, orderToken, repathAt: gameTime + REPATH_SECONDS });
     return { ...command, units: [], data: undefined, targetEid: undefined };
   });
 

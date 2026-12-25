@@ -175,6 +175,7 @@ describe('casts on something out of reach', () => {
     expect(loadedInto[marine]).toBe(0);
     run(15, () => loadedInto[marine] > 0);
     expect(loadedInto[marine]).toBe(medivac);
-    expect(posX[medivac]).toBe(at(20));
+    // The Medivac comes to meet them, as in StarCraft II
+    expect(posX[medivac]).toBeLessThan(at(20));
   });
 });

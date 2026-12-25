@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CommandMode, Faction, TILE_SIZE, UnitType } from '../../src/constants';
+import { CommandMode, Faction, SiegeMode, TILE_SIZE, UnitType } from '../../src/constants';
 import * as C from '../../src/ecs/components';
 import { CommandType } from '../../src/input/CommandQueue';
 import { unitOrders } from '../../src/simulation/Orders';
@@ -66,5 +66,25 @@ describe('Lock On', () => {
     C.burrowed[roach] = C.cloaked[roach] = 1;
     bench.run(0.2);
     expect(C.lockOnTarget[cyclone]).toBe(-1);
+  });
+});
+
+describe('Loading', () => {
+  it('leaves a sieged tank where it is', () => {
+    const tank = bench.unit(UnitType.SiegeTank, 5, 30);
+    const medivac = bench.unit(UnitType.Medivac, 45, 30);
+    C.siegeMode[tank] = SiegeMode.Sieged;
+    bench.run(12, { type: CommandType.LoadTransport, units: [medivac], data: tank });
+    expect(C.loadedInto[tank]).toBe(0);
+  });
+
+  it('has the transport come to meet its passenger, and takes nobody aboard from afar', () => {
+    const marine = bench.unit(UnitType.Marine, 5, 30);
+    const medivac = bench.unit(UnitType.Medivac, 45, 30);
+    bench.run(0.5, { type: CommandType.LoadTransport, units: [medivac], data: marine });
+    expect(C.loadedInto[marine]).toBe(0);
+    expect(col(medivac)).toBeLessThan(44.5);
+    bench.run(9);
+    expect(C.loadedInto[marine]).toBe(medivac);
   });
 });

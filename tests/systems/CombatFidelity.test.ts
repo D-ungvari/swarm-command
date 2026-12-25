@@ -34,3 +34,27 @@ describe('Siege Mode as an order', () => {
     expect(unitOrders(bench.world).count(tank)).toBe(0);
   });
 });
+
+describe('Lock On', () => {
+  it('holds while the Cyclone is told to move, stop or hold', () => {
+    const cyclone = bench.unit(UnitType.Cyclone, 20, 30);
+    const roach = dummy(UnitType.Roach, 25, 30, Faction.Zerg, 2000);
+    bench.run(1);
+    expect(C.lockOnTarget[cyclone]).toBe(roach);
+    for (const type of [CommandType.Move, CommandType.Stop, CommandType.HoldPosition]) {
+      const before = C.hpCurrent[roach];
+      bench.run(1, { type, units: [cyclone], wx: at(18), wy: at(30) });
+      expect(C.lockOnTarget[cyclone]).toBe(roach);
+      expect(C.hpCurrent[roach]).toBeLessThan(before - 15);
+    }
+  });
+
+  it('breaks when the target goes into the ground unseen', () => {
+    const cyclone = bench.unit(UnitType.Cyclone, 20, 30);
+    const roach = dummy(UnitType.Roach, 25, 30, Faction.Zerg, 2000);
+    bench.run(1);
+    C.burrowed[roach] = C.cloaked[roach] = 1;
+    bench.run(0.2);
+    expect(C.lockOnTarget[cyclone]).toBe(-1);
+  });
+});

@@ -156,13 +156,17 @@ export function releaseBuilderAssignment(world: World, worker: number): void {
   }
 }
 
-/** Break channel relationships and their mirrored expiry state for one actor. */
+/** Break channel relationships and their mirrored expiry state for one actor. Lock On is no channel: a Cyclone keeps it whatever it is told. */
 export function cancelChannels(world: World, owner: number): void {
   setOrderRelationship(world, 'caustic', owner, -1);
-  setOrderRelationship(world, 'lock-on', owner, -1);
   setOrderRelationship(world, 'neural', owner, -1);
-  lockOnEndTime[owner] = 0;
   neuralEndTime[owner] = 0;
+}
+
+/** Let go of a Lock On. */
+export function releaseLockOn(world: World, owner: number): void {
+  setOrderRelationship(world, 'lock-on', owner, -1);
+  lockOnEndTime[owner] = 0;
 }
 
 /** Clear relationships to or from an allocation at logical death. */

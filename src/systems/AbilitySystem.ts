@@ -36,7 +36,8 @@ import {
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
-import { resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
+import { releaseLockOn, resolveOrderRelationship } from '../simulation/OrderTransitions';
+import { hidden } from './Targeting';
 
 function emitDamageIndicator(events: SimulationEventSink | undefined, damage: { x: number; y: number; amount: number; time: number; color: number }): void {
   events?.emit({ type: 'damage-indicator', damage });
@@ -406,7 +407,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
   }
 }
 
-/** Cyclone Lock-On: channeled damage over time while allowing movement. Breaks on range or death. */
+/** Cyclone Lock-On: channeled damage over time while allowing movement, whatever the Cyclone is told. */
 function processLockOn(world: World, dt: number, gameTime: number, map?: MapData, events?: SimulationEventSink): void {
   const BREAK_RANGE_PX = LOCKON_BREAK_RANGE * TILE_SIZE;
   const DPS = LOCKON_TOTAL_DAMAGE / LOCKON_DURATION;
@@ -416,31 +417,12 @@ function processLockOn(world: World, dt: number, gameTime: number, map?: MapData
     const tgt = resolveOrderRelationship(world, 'lock-on', eid) ?? lockOnTarget[eid];
     if (tgt < 0) continue;
 
-    // Caster dead — break lock
-    if (hpCurrent[eid] <= 0) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-      continue;
-    }
-
-    // Target dead, gone on a jump or doesn't exist — break lock
-    if (!entityExists(world, tgt) || hpCurrent[tgt] <= 0 || inTransit(tgt)) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-      continue;
-    }
-
-    // Lock expired — break
-    if (gameTime >= lockOnEndTime[eid]) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-      continue;
-    }
-
-    // Range check — break if target is more than 15 tiles away
-    if (bodyGap(eid, tgt) > BREAK_RANGE_PX) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
+    // The Cyclone dies, is carried, stunned or jammed; the target dies, leaves, hides, changes sides or gets too far; or the time is up
+    // (LockOnCasterFilters and LockOnTargetFilters of the data)
+    if (hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || stunned(eid, gameTime) || jammed(eid, gameTime)
+      || !entityExists(world, tgt) || hpCurrent[tgt] <= 0 || inTransit(tgt) || loadedInto[tgt] > 0 || hidden(tgt) || faction[tgt] === faction[eid]
+      || gameTime >= lockOnEndTime[eid] || bodyGap(eid, tgt) > BREAK_RANGE_PX) {
+      releaseLockOn(world, eid);
       continue;
     }
 
@@ -463,11 +445,7 @@ function processLockOn(world: World, dt: number, gameTime: number, map?: MapData
       });
     }
 
-    // If target died, break lock
-    if (hpCurrent[tgt] <= 0) {
-      setOrderRelationship(world, 'lock-on', eid, -1);
-      lockOnEndTime[eid] = 0;
-    }
+    if (hpCurrent[tgt] <= 0) releaseLockOn(world, eid);
   }
 }
 

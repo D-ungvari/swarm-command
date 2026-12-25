@@ -5,7 +5,7 @@ import {
 import { announceNewOwner } from '../ecs/EntityLifecycle';
 import { entityIsAlive, hasComponents, type World } from '../ecs/world';
 import { unitOrders } from '../simulation/Orders';
-import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
+import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, releaseLockOn, resolveOrderRelationship, setOrderRelationship } from '../simulation/OrderTransitions';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import type { PlayerResources } from '../types';
 import { passengersOf } from './CargoSystem';
@@ -66,7 +66,7 @@ function changeHands(world: World, eid: number, side: number, gameTime: number, 
       setOrderRelationship(world, 'target', other, -1);
       if (commandMode[other] === CommandMode.AttackTarget) commandMode[other] = CommandMode.Idle;
     }
-    if (lockOnTarget[other] === eid) cancelChannels(world, other);
+    if (lockOnTarget[other] === eid) releaseLockOn(world, other);
   }
 }
 
@@ -81,6 +81,7 @@ function drop(world: World, eid: number, gameTime: number): void {
   cancelWorkerActivity(world, eid);
   if (!hasComponents(world, eid, BUILDING)) releaseBuilderAssignment(world, eid);
   cancelChannels(world, eid);
+  releaseLockOn(world, eid);
   callOff(eid);
   leavePost(eid);
   setOrderRelationship(world, 'target', eid, -1);

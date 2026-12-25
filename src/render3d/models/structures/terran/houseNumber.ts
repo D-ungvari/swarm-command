@@ -35,11 +35,11 @@ export function paintNumber(rig: Rig, at: Vec3, size: number, surface: Surface =
 }
 
 /**
- * Shows the number that belongs to a seed: 1 to 97, no two alike among 97 entities made one after the other, and higher for later
- * ones. The renderer makes the seed as (entity * 73 mod 97) / 97; four times that undoes the 73.
+ * Shows the number that belongs to a seed: 1 to 97, no two alike among 97 entities made one after the other. The renderer makes the
+ * seed as (entity * 73 mod 97) / 97, so the numbers are in no order: in order they would tell how much the enemy has made so far.
  */
 export function showNumber(p: Poses, seed: number): void {
-  const n = (Math.round(seed * 97) * 4) % 97 || 97;
+  const n = Math.round(seed * 97) % 97 || 97;
   for (let i = 0; i < 2; i++) {
     const bits = LIT[i === 0 ? Math.floor(n / 10) : n % 10];
     for (let k = 0; k < 7; k++) {

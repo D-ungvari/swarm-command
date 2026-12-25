@@ -286,3 +286,4 @@ src/
 | Larva eggs selectable and groupable; production overview; rapid fire; unit upgrades in the panel; new command icons | Done |
 | Menu: still frame first, clip at quarter speed with a switch | Done |
 | Harvester counts over town halls and gas buildings | Done |
+| Fidelity audit: controls and macro | Done |

@@ -49,6 +49,16 @@ describe('Lock On', () => {
     }
   });
 
+  it('keeps the other gun silent meanwhile', () => {
+    const cyclone = bench.unit(UnitType.Cyclone, 20, 30);
+    const roach = dummy(UnitType.Roach, 25, 30, Faction.Zerg, 2000);
+    bench.run(1);
+    const near = dummy(UnitType.Roach, 22, 30, Faction.Zerg);
+    bench.run(3, { type: CommandType.AttackMove, units: [cyclone], wx: C.posX[near], wy: C.posY[near], targetEid: near, forced: true });
+    expect(C.lockOnTarget[cyclone]).toBe(roach);
+    expect(C.hpCurrent[near]).toBe(1000);
+  });
+
   it('breaks when the target goes into the ground unseen', () => {
     const cyclone = bench.unit(UnitType.Cyclone, 20, 30);
     const roach = dummy(UnitType.Roach, 25, 30, Faction.Zerg, 2000);

@@ -14,6 +14,7 @@ import {
   atkMinRange, atkFlashTimer, blowStart, blowTarget, targetEntity, commandMode, movePathIndex, setPath, unitType, slowEndTime, slowFactor, siegeMode, lastCombatTime,
   bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime, burrowed, isAir, canTargetGround, canTargetAir,
   thorMode, blindingCloudEndTime,
+  lockOnTarget,
 } from '../ecs/components';
 import { findBestTarget, hidden, rankOf, scanReach, TOP_RANK } from './Targeting';
 import {
@@ -128,7 +129,9 @@ function cannotFire(eid: number, gameTime: number): boolean {
     || transforming(eid)
     // A Lurker only attacks from the ground, and nobody else does
     || (unitType[eid] === UnitType.Lurker) !== (burrowed[eid] === 1)
-    || jammed(eid, gameTime) || casting(eid) || jumping(eid);
+    || jammed(eid, gameTime) || casting(eid) || jumping(eid)
+    // The launchers that hold a Lock On fire nothing else (LockOnDisableAttack)
+    || lockOnTarget[eid] > 0;
 }
 
 function fireIntoZone(world: World, eid: number, dt: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {

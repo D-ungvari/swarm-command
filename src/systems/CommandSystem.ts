@@ -772,6 +772,7 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
     unitOrders(world).clear(eid);
     leavePost(eid);
     callOff(eid);
+    setOrderRelationship(world, 'target', eid, -1);
     targetEntity[eid] = -1;
     commandMode[eid] = CommandMode.Idle;
     moveTargetX[eid] = moveTargetY[eid] = -1;

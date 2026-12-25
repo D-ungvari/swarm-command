@@ -19,7 +19,7 @@ import { spatialHash } from '../ecs/SpatialHash';
 import { SiegeMode, CommandMode, UnitType, WorkerState, MAP_WIDTH, MAP_HEIGHT, MAX_ENTITIES, TILE_SIZE, Faction, MEDIVAC_BOOST_SPEED_MULT, MEDIVAC_HEAL_RANGE, ANABOLIC_ON_CREEP, MUSCULAR_AUGMENTS_ON_CREEP, ARRIVAL_THRESHOLD } from '../constants';
 import type { MapData } from '../map/MapData';
 import { findNearestWalkableTile, worldToTile, tileToWorld } from '../map/MapData';
-import { MAX_UNIT_RADIUS } from '../data/bodies';
+import { MAX_UNIT_RADIUS, alliedPushPriority } from '../data/bodies';
 import { MOBILE_FORMS } from '../data/mobileStructures';
 import { gateStillShut, waitsAtGate, wayToGate } from '../map/Gates';
 import { clearWalkFor, sendTo } from '../map/Routes';
@@ -513,6 +513,12 @@ function separationPass(world: World, dt: number, map?: MapData, gameTime = 0): 
       let a = yields(eid);
       let b = yields(other);
       if (a + b === 0) { if (movePathIndex[eid] < 0 && movePathIndex[other] < 0 && siegeMode[eid] === SiegeMode.Mobile && siegeMode[other] === SiegeMode.Mobile) a = b = 0.5; else continue; }
+      // The big ones come through their own lines: whoever is smaller steps out of the whole overlap
+      if (faction[eid] === faction[other]) {
+        const rank = alliedPushPriority(unitType[eid]) - alliedPushPriority(unitType[other]);
+        if (rank > 0 && movePathIndex[eid] >= 0 && b > 0) { a = 0; b = 1; }
+        else if (rank < 0 && movePathIndex[other] >= 0 && a > 0) { a = 1; b = 0; }
+      }
       // An enemy cannot be shoved, only walked around
       if (faction[eid] !== faction[other] && a !== b) { if (a > b) b = 0; else a = 0; }
       const overlap = Math.min((reach - dist) * (air ? AIR_STIFFNESS : GROUND_STIFFNESS), 90 * dt + 1);

@@ -28,3 +28,9 @@ export const CRAWLER_RADIUS = 0.875;
 
 /** Collision radius in pixels. */
 export const unitRadius = (type: number): number => (RADII[type as UnitType] ?? 0.375) * TILE_SIZE;
+
+/**
+ * Who shoulders whom aside among friends: Blizzard's AlliedPushPriority (voidmulti UnitData). The higher one on the move goes through
+ * the lower, even where that one stands fighting. Holding and dug-in units stay put.
+ */
+export const alliedPushPriority = (type: number): number => (type === UnitType.Ultralisk || type === UnitType.Thor || type === UnitType.SiegeTank ? 1 : 0);

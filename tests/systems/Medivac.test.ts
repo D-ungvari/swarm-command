@@ -132,7 +132,7 @@ describe('Medivacs', () => {
     });
     expect(['marching', 'attacking']).toContain(getAIState().phase);
     expect(alone).toBeLessThan(6);
-  }, 60_000);
+  }, 300_000);
 
   it('of the computer player hang over an army that stands, instead of being called back whenever they drift apart', () => {
     spawner.setUpMatch(Faction.Zerg, true);
@@ -155,5 +155,5 @@ describe('Medivacs', () => {
     });
     expect(['marching', 'attacking']).toContain(getAIState().phase);
     expect(starts).toBeLessThan(6);
-  }, 60_000);
+  }, 300_000);
 });

@@ -2232,7 +2232,12 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
   for (const [eid, at] of brain.regroup) {
     if (gameTime < at) continue;
     brain.regroup.delete(eid);
-    if (!entityExists(world, eid) || hpCurrent[eid] <= 0 || !(brain.isAttacking || brain.isStaging || brain.defending)) continue;
+    if (!entityExists(world, eid) || hpCurrent[eid] <= 0) continue;
+    if (!(brain.isAttacking || brain.isStaging || brain.defending)) {
+      // Tank Mode drops what a tank was doing: one that was going home has to be told again
+      if (unitType[eid] === UnitType.SiegeTank && brain.rally.x > 0) moveTo(world, [eid], brain.rally.x, brain.rally.y);
+      continue;
+    }
     const goal = brain.goals.get(eid) ?? findAttackTarget();
     march(world, [eid], goal.x, goal.y);
   }

@@ -215,6 +215,8 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
   for (const [mover, list] of waiting) {
     if (hpCurrent[mover] <= 0) { waiting.delete(mover); continue; }
     if (casting(mover) || casts.has(mover) || unitOrders(world).count(mover) > 0 || catchesBreath(mover, list[0].command, gameTime)) continue;
+    // A cast let go in this very step has not begun yet: a second one beside it would take its place
+    if (out.some((command) => CAST_RANGE[command.type] !== undefined && command.units?.length && moverOf(command) === mover)) continue;
     const next = list.shift()!;
     if (list.length === 0) waiting.delete(mover);
     const at = destination(world, next.command, next.target);

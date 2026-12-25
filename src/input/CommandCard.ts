@@ -8,7 +8,8 @@ import { UNIT_DEFS } from '../data/units';
 import { addonPending, addonType, buildState, burrowed, cargoCount, cloaked, depotLowered, hellbatMode, isAir, siegeMode, thorMode, labResearch, larvaCount, researchWaitingLen, prodUnitType, upgradingTo, energy, loadedInto, tumorReadyAt, unitType, workerCarrying } from '../ecs/components';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
-import { standing } from '../systems/CasterChoice';
+import { standing, type Standing } from '../systems/CasterChoice';
+import { canRepair } from '../systems/QueuedOrders';
 import { takesMoves, whyItStays } from '../systems/MobileStructures';
 import { canBuildingResearch, canStartResearch, getUpgradeCost, isResearching, researchRequirement } from '../systems/UpgradeSystem';
 import type { PlayerResources } from '../types';
@@ -60,7 +61,7 @@ export interface CardButton {
   /** Why the button cannot work yet, such as a missing structure. */
   locked?: string;
   /** Nobody of the group can use it this moment. */
-  tired?: 'insufficient-energy' | 'on-cooldown';
+  tired?: Standing['refusal'];
   /** 1 to 0: how much of the cooldown is left. */
   cooldown?: number;
   /** Repeats while the key is held. */
@@ -202,10 +203,10 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   [UnitType.Cyclone]: [{ key: 'C', label: 'Lock On', glyph: 'snipe', slot: 10, target: 'lockOn' }],
   [UnitType.Medivac]: [
     { key: 'B', label: 'Ignite Afterburners', glyph: 'boost', slot: 10, command: CommandType.MedivacBoost },
-    { key: 'L', label: 'Load', glyph: 'load', slot: 11, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 12, command: CommandType.UnloadTransport },
+    { key: 'L', label: 'Load', glyph: 'load', slot: 11, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 12, target: 'unload' },
   ],
   [UnitType.OverlordTransport]: [
-    { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load', ids: SAC_LOAD }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, command: CommandType.UnloadTransport, ids: SAC_UNLOAD },
+    { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load', ids: SAC_LOAD }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, target: 'unload', ids: SAC_UNLOAD },
   ],
   [UnitType.Battlecruiser]: [
     { key: 'Y', label: 'Yamato Cannon', glyph: 'yamato', slot: 10, target: 'yamato' }, { key: 'T', label: 'Tactical Jump', glyph: 'jump', slot: 11, target: 'tacticalJump' },
@@ -447,50 +448,42 @@ function unitCard(ctx: CardContext): CardButton[] {
     { slot: 3, key: key('P'), label: 'Patrol', icon: glyph('patrol'), action: { kind: 'target', target: 'patrol' } },
     { slot: 4, key: key('A'), label: 'Attack', icon: glyph('attack'), action: { kind: 'target', target: 'attackMove' } },
   ];
-  // The focused type gets first claim on keys and slots; other types fill what is left
-  const taken = card.map((button) => withKeys(ctx, button));
   const slots = new Set(card.map((button) => button.slot));
-  let focused = true;
   const add = (button: CardButton): void => {
-    // Shared abilities appear once
-    if (card.some((other) => sc2Ids(other)[0] !== undefined && sc2Ids(other)[0] === sc2Ids(button)[0])) return;
     let { slot } = button;
     if (slots.has(slot)) slot = [10, 11, 12, 13, 14, 5, 6, 7, 8, 9].find((free) => !slots.has(free)) ?? -1;
     if (slot < 0) return;
-    const placed = withKeys(ctx, { ...button, slot });
-    // Commands of the focused type always show; commandCard() finds them a key
-    if (!focused && taken.some((other) => clash(other, placed))) return;
-    taken.push(placed);
     slots.add(slot);
     card.push({ ...button, slot });
   };
-  for (const group of units) {
-    focused = group === units[0];
-    if (group.type === UnitType.SCV || group.type === UnitType.Drone || group.type === UnitType.MULE) {
-      add({ slot: 5, key: key('G'), label: 'Gather', icon: glyph('gather'), action: { kind: 'target', target: 'gather' } });
-      if (group.ids.some((eid) => workerCarrying[eid] > 0)) {
-        add({ slot: 6, key: key('C'), label: 'Return Cargo', icon: glyph('unload'), action: { kind: 'command', command: CommandType.ReturnCargo, actors: group.ids } });
-      }
-      if (ctx.allowBuilding !== false && group.type !== UnitType.MULE) {
-        add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });
-        add({ slot: 11, key: key('V'), label: 'Build Advanced Structure', icon: glyph('advanced'), action: { kind: 'page', page: 'advanced' } });
-      }
+  // As in StarCraft II, only the focused subgroup shows its own commands; Tab goes to the next.
+  // Abilities of one AbilSetId (Stimpack, cloaking, burrowing) go to all others that have them
+  const group = units[0];
+  if (!group) return card;
+  if (group.type === UnitType.SCV || group.type === UnitType.Drone || group.type === UnitType.MULE) {
+    add({ slot: 5, key: key('G'), label: 'Gather', icon: glyph('gather'), action: { kind: 'target', target: 'gather' } });
+    if (group.ids.some((eid) => workerCarrying[eid] > 0)) {
+      add({ slot: 6, key: key('C'), label: 'Return Cargo', icon: glyph('unload'), action: { kind: 'command', command: CommandType.ReturnCargo, actors: group.ids } });
     }
-    // Stim and similar shared abilities go to everyone who has them
-    for (const ability of UNIT_ABILITIES[group.type] ?? []) {
-      const actors = units.filter((other) => UNIT_ABILITIES[other.type]?.some((a) => a.key === ability.key && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
-      add({
-        slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group.type, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
-        ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
-        action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
-      });
+    if (ctx.allowBuilding !== false && group.type !== UnitType.MULE) {
+      add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });
+      add({ slot: 11, key: key('V'), label: 'Build Advanced Structure', icon: glyph('advanced'), action: { kind: 'page', page: 'advanced' } });
     }
-    for (const morph of morphsOf(group.type)) {
-      add({
-        slot: morphSlot(morph.to), ids: [MORPH_IDS[morph.to] ?? ''], key: key(MORPH_KEYS[morph.to] ?? 'E'), label: `Morph to ${UNIT_DEFS[morph.to]!.name}`, icon: { kind: 'unit', type: morph.to }, locked: requirement(ctx, morph.requires),
-        minerals: morph.minerals, gas: morph.gas, time: morph.time, action: { kind: 'command', command: CommandType.Morph, data: morph.to, actors: group.ids.filter((eid) => cargoCount[eid] === 0) },
-      });
-    }
+    if (canRepair(group.ids[0])) add({ slot: 12, key: key('R'), label: 'Repair', icon: glyph('repair'), action: { kind: 'target', target: 'repair' } });
+  }
+  for (const ability of UNIT_ABILITIES[group.type] ?? []) {
+    const actors = units.filter((other) => UNIT_ABILITIES[other.type]?.some((a) => a.label === ability.label && a.command === ability.command && a.data === ability.data)).flatMap((other) => other.ids);
+    add({
+      slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group.type, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
+      ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
+      action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
+    });
+  }
+  for (const morph of morphsOf(group.type)) {
+    add({
+      slot: morphSlot(morph.to), ids: [MORPH_IDS[morph.to] ?? ''], key: key(MORPH_KEYS[morph.to] ?? 'E'), label: `Morph to ${UNIT_DEFS[morph.to]!.name}`, icon: { kind: 'unit', type: morph.to }, locked: requirement(ctx, morph.requires),
+      minerals: morph.minerals, gas: morph.gas, time: morph.time, action: { kind: 'command', command: CommandType.Morph, data: morph.to, actors: group.ids.filter((eid) => cargoCount[eid] === 0) },
+    });
   }
   return card;
 }
@@ -601,7 +594,7 @@ export function hotkeyReference(owner: Faction, keymap: Keymap = STANDARD): Hotk
   const pair = (on: readonly [string, string], off: readonly [string, string]): Array<readonly [string, string]> => on[0] === off[0] ? [[on[0], `${on[1]}, ${off[1]}`]] : [on, off];
   add('Orders', [
     order('Move', 0, 'M'), order('Stop', 1, 'S'), order('Hold Position', 2, 'H'), order('Patrol', 3, 'P'), order('Attack', 4, 'A'), order('Gather', 5, 'G'), order('Return Cargo', 6, 'C'),
-    order('Set Rally Point', 9, 'Y'), order('Cancel', 14, 'Escape'), ['Shift', 'Queue orders'],
+    ...(owner === Faction.Terran ? [order('Repair', 12, 'R')] : []), order('Set Rally Point', 9, 'Y'), order('Cancel', 14, 'Escape'), ['Shift', 'Queue orders'],
   ]);
   const [opener, advanced] = [order('Build Structure', 10, 'B')[0], order('Build Advanced Structure', 11, 'V')[0]];
   for (const page of ['build', 'advanced'] as const) {

@@ -69,6 +69,7 @@ export const enum CommandType {
   LeaveGround = 63,
   /** Land or take root at a point; `data` is the structure type meant. */
   Settle = 64,
+  Repair = 65,
 }
 
 export interface GameCommand {

@@ -6,6 +6,7 @@ import { wrongAim } from '../systems/Aim';
 import { RALLY_UNITS, RALLY_WORKERS } from '../systems/Rally';
 import { CASTERS, readyAt, unfit, type Unfit } from '../systems/CasterChoice';
 import { canBoard } from '../systems/CargoSystem';
+import { canRepair, repairable } from '../systems/QueuedOrders';
 import { waitingBuilds, type SiteProblem } from '../systems/Construction';
 import { type World, hasComponents, entityRef, resolveEntityRef, type EntityRef } from '../ecs/world';
 import {
@@ -35,7 +36,7 @@ interface DoubleClickTarget {
   unitType: number;
 }
 
-export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | SiteProblem;
+export type Refusal = 'insufficient-minerals' | 'insufficient-gas' | 'insufficient-energy' | 'on-cooldown' | 'no-cargo' | 'no-worker' | 'missing-prerequisite' | 'invalid-target' | SiteProblem;
 
 export interface CardSettings {
   resources?: PlayerResources;
@@ -328,11 +329,11 @@ export class InputProcessor {
 
   /**
    * World point for an order. Snaps to the unit or object drawn under the cursor, because a tall
-   * model or a flyer covers ground well behind its feet.
+   * model or a flyer covers ground well behind its feet. Own units on the ground count on demand, `except` those that are to go there.
    */
-  private orderPoint(screenX: number, screenY: number, ownUnits = false): { x: number; y: number; eid: number } {
+  private orderPoint(screenX: number, screenY: number, ownUnits = false, except: readonly number[] = []): { x: number; y: number; eid: number } {
     const eid = this.viewport.pickEntity?.(screenX, screenY, 4, (candidate) =>
-      ownUnits || faction[candidate] !== this.playerFaction || resourceType[candidate] > 0 || buildingType[candidate] > 0
+      (ownUnits && !except.includes(candidate)) || faction[candidate] !== this.playerFaction || resourceType[candidate] > 0 || buildingType[candidate] > 0
       || cargoCapacity[candidate] > 0 || isAir[candidate] === 1) ?? 0;
     return eid > 0 ? { x: posX[eid], y: posY[eid], eid } : { ...this.viewport.toWorld(screenX, screenY), eid: 0 };
   }
@@ -340,7 +341,7 @@ export class InputProcessor {
   private issueTargetedOrder(evt: PointerInputEvent, shiftHeld: boolean): void {
     const mode = this.mode.current;
     if (mode.kind !== 'command-targeting') return;
-    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'load' || mode.command === 'rally');
+    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'repair' || mode.command === 'load' || mode.command === 'rally' || mode.command === 'move', mode.command === 'move' ? this.snapshotSelection() : []);
     const answer = this.orderAt(mode.command, at, at.eid, shiftHeld, () => this.orderPoint(evt.x, evt.y, true).eid);
     // Shift keeps the cursor armed so orders can be chained, and a wrong target leaves it for another try
     if (!shiftHeld && answer !== 'missed') this.cancelAllPending();
@@ -356,6 +357,15 @@ export class InputProcessor {
       if (transport === undefined || eid <= 0 || faction[eid] !== this.playerFaction || buildingType[eid] > 0 || isAir[eid] === 1) { this.onRefused?.('invalid-target', eid > 0 ? "Can't load that unit" : 'Must target unit'); return 'missed'; }
       return this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: eid });
     }
+    if (target === 'unload') {
+      units = units.filter((unit) => !hasComponents(this.world, unit, BUILDING) && cargoCount[unit] > 0);
+      if (units.length === 0) { this.onRefused?.('no-cargo'); return undefined; }
+      // Clicked on one of them, that one lets its passengers out where it is
+      const itself = units.includes(eid);
+      const wrong = itself ? null : this.wrongPlace(target, at.x, at.y);
+      if (wrong !== null) { this.onRefused?.('invalid-location', wrong); return 'missed'; }
+      return this.pushSimulation({ type: CommandType.UnloadTransport, wx: at.x, wy: at.y, units, ...(itself ? { targetEid: eid } : {}), ...queued });
+    }
     if (target === 'gather') units = units.filter((unit) => hasComponents(this.world, unit, WORKER));
     if (target === 'rally' || target === 'rallyWorkers') {
       units = units.filter((unit) => hasComponents(this.world, unit, BUILDING));
@@ -370,6 +380,10 @@ export class InputProcessor {
     }
     const wrong = wrongAim(this.world, TARGET_COMMANDS[target], this.playerFaction, eid, at.x, at.y, other) ?? this.wrongPlace(target, at.x, at.y);
     if (wrong !== null) { this.onRefused?.('invalid-target', wrong); return 'missed'; }
+    if (target === 'repair') {
+      units = units.filter(canRepair);
+      return this.pushSimulation({ type: CommandType.Repair, wx: at.x, wy: at.y, units, ...(repairable(this.world, eid, this.playerFaction) ? { targetEid: eid } : {}), ...queued });
+    }
     if (CASTERS[TARGET_COMMANDS[target]]) {
       units = this.casters(units, TARGET_COMMANDS[target], at, shiftHeld);
       if (units.length === 0) return undefined;
@@ -500,18 +514,26 @@ export class InputProcessor {
         }
         // Right-click: issue move/attack/gather command
         // CommandSystem reclassifies based on what's at wx/wy
-        // Structures alone set a rally point, and that may be on any own unit
-        const worldPos = this.orderPoint(evt.x, evt.y, this.snapshotSelection().every((eid) => hasComponents(this.world, eid, BUILDING)));
+        // Clicked on an own unit they follow it, and a rally point sits on it. Among themselves the click means the ground.
+        let units = this.snapshotSelection();
+        const worldPos = this.orderPoint(evt.x, evt.y, true, units);
         const passengers = cargoCapacity[worldPos.eid] > 0 && faction[worldPos.eid] === this.playerFaction
-          ? this.snapshotSelection().filter((eid) => canBoard(this.world, worldPos.eid, eid)) : [];
+          ? units.filter((eid) => canBoard(this.world, worldPos.eid, eid)) : [];
         if (passengers.length > 0) {
           for (const eid of passengers) this.pushSimulation({ type: CommandType.LoadTransport, units: [worldPos.eid], data: eid });
           return;
         }
+        // A transport takes in the one clicked on, as in StarCraft II; the others go along
+        const transport = worldPos.eid > 0 && !state.shiftHeld ? units.find((eid) => !hasComponents(this.world, eid, BUILDING) && canBoard(this.world, eid, worldPos.eid)) : undefined;
+        if (transport !== undefined) {
+          this.pushSimulation({ type: CommandType.LoadTransport, units: [transport], data: worldPos.eid });
+          units = units.filter((eid) => eid !== transport);
+          if (units.length === 0) return;
+        }
         this.pushSimulation({
           type: CommandType.Move,
           wx: worldPos.x, wy: worldPos.y,
-          units: this.snapshotSelection(),
+          units,
           shiftHeld: state.shiftHeld,
         });
         if (this.mode.current.kind === 'build-menu') this.mode.reset();

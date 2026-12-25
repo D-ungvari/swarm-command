@@ -1,15 +1,17 @@
 import { ArmorClass, BuildState, CommandMode, Faction, TILE_SIZE, UnitType, WorkerState } from '../constants';
 import {
-  armorClass, BUILDING, buildState, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, movePathIndex, POSITION, posX, posY, resourceRemaining, targetEntity, UNIT_TYPE,
+  armorClass, BUILDING, buildState, cargoCount, commandMode, faction, hpCurrent, hpMax, isAir, loadedInto, movePathIndex, POSITION, posX, posY, resourceRemaining, steppingOut, targetEntity, UNIT_TYPE,
   unitType, velX, velY, workerState,
 } from '../ecs/components';
+import type { GameCommand } from '../input/CommandQueue';
 import { bodyGap } from '../ecs/bodies';
 import { findNearestMineral } from '../ecs/queries';
 import { hasComponents, resolveEntityRef, type World } from '../ecs/world';
 import type { MapData } from '../map/MapData';
 import { sendTo } from '../map/Routes';
-import { activateUnitOrder, finishActiveOrder, unitOrders } from '../simulation/Orders';
-import { cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
+import { activateUnitOrder, finishActiveOrder, issueSemanticOrder, unitOrders } from '../simulation/Orders';
+import { cancelChannels, cancelWorkerActivity, releaseBuilderAssignment, setOrderRelationship } from '../simulation/OrderTransitions';
+import { passengersOf, unloadNext } from './CargoSystem';
 import { assignDropOff } from './DropOff';
 
 /** A follower looks this often where its unit has gone. */
@@ -51,15 +53,43 @@ export function repairWith(world: World, worker: number, target: number, map: Ma
   sendTo(worker, posX[target], posY[target], map);
 }
 
-function next(world: World, eid: number, map: MapData): void {
+/**
+ * Unload: one passenger (`data`), or all of them. Without a point, or clicked on the transport itself, they get out where it is and it goes on with what it is doing;
+ * at a point it flies there first and stays until it is empty. False if no more orders fit in a queue.
+ */
+export function unload(world: World, { units, data, wx, wy, targetEid, shiftHeld }: GameCommand, map: MapData): boolean {
+  let fits = true;
+  for (const eid of units ?? []) {
+    if (hpCurrent[eid] <= 0 || cargoCount[eid] === 0) continue;
+    if (data !== undefined) { if (loadedInto[data] === eid) steppingOut[data] = 1; continue; }
+    const itself = targetEid === eid;
+    if (wx === undefined || wy === undefined || hasComponents(world, eid, BUILDING) || (itself && !shiftHeld)) {
+      for (const passenger of passengersOf(world, eid)) steppingOut[passenger] = 1;
+      continue;
+    }
+    const { accepted, activated } = issueSemanticOrder(world, eid, 'Unload', wx, wy, shiftHeld ?? false, itself ? eid : null);
+    fits &&= accepted;
+    if (!activated) continue;
+    cancelChannels(world, eid);
+    activateUnitOrder(world, eid, map);
+  }
+  return fits;
+}
+
+/** Stop also keeps those inside who have not got out yet. */
+export function stayInside(world: World, transport: number): void {
+  for (const passenger of passengersOf(world, transport)) steppingOut[passenger] = 0;
+}
+
+function next(world: World, eid: number, map: MapData, gameTime: number): void {
   velX[eid] = velY[eid] = 0;
   movePathIndex[eid] = -1;
-  if (finishActiveOrder(world, eid) && !runQueuedOrder(world, eid, map)) activateUnitOrder(world, eid, map);
+  if (finishActiveOrder(world, eid) && !runQueuedOrder(world, eid, map, gameTime)) activateUnitOrder(world, eid, map);
 }
 
 /** Walk behind a unit until another order comes, or it is gone. It pays no heed to enemies, like any move. */
-function follow(world: World, eid: number, target: number | null, map: MapData): void {
-  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0) { next(world, eid, map); return; }
+function follow(world: World, eid: number, target: number | null, map: MapData, gameTime: number): void {
+  if (target === null || hpCurrent[target] <= 0 || loadedInto[target] > 0) { next(world, eid, map, gameTime); return; }
   commandMode[eid] = CommandMode.Move;
   targetEntity[eid] = -1;
   if (bodyGap(eid, target) <= FOLLOW_GAP) { movePathIndex[eid] = -1; velX[eid] = velY[eid] = 0; return; }
@@ -70,24 +100,32 @@ function follow(world: World, eid: number, target: number | null, map: MapData):
  * Take the order of a unit one step further if it is of the kinds that more than a walk belongs to. False for all others, which the movement
  * ends by itself.
  */
-export function runQueuedOrder(world: World, eid: number, map: MapData): boolean {
+export function runQueuedOrder(world: World, eid: number, map: MapData, gameTime: number): boolean {
   const order = unitOrders(world).active(eid);
   if (!order) return false;
   switch (order.kind) {
     case 'Follow':
-      follow(world, eid, resolveEntityRef(world, order.target), map);
+      follow(world, eid, resolveEntityRef(world, order.target), map, gameTime);
       return true;
     case 'Gather': {
       const wanted = resolveEntityRef(world, order.target);
       // Whoever finds the patch gone looks for another nearby
       const target = wanted !== null && resourceRemaining[wanted] > 0 ? wanted : findNearestMineral(world, order.x, order.y);
-      if (target > 0) gatherFrom(world, eid, target, map); else next(world, eid, map);
+      if (target > 0) gatherFrom(world, eid, target, map); else next(world, eid, map, gameTime);
       return true;
     }
     case 'Repair': {
       if (workerState[eid] === WorkerState.Repairing) return true;
       const target = resolveEntityRef(world, order.target);
-      if (target !== null && repairable(world, target, faction[eid])) repairWith(world, eid, target, map); else next(world, eid, map);
+      if (target !== null && repairable(world, target, faction[eid])) repairWith(world, eid, target, map); else next(world, eid, map, gameTime);
+      return true;
+    }
+    case 'Unload': {
+      if (cargoCount[eid] === 0) { next(world, eid, map, gameTime); return true; }
+      // On its way
+      if (movePathIndex[eid] >= 0) return true;
+      commandMode[eid] = CommandMode.Move;
+      if (!unloadNext(world, eid, map, gameTime)) next(world, eid, map, gameTime);
       return true;
     }
     default: return false;
@@ -95,10 +133,10 @@ export function runQueuedOrder(world: World, eid: number, map: MapData): boolean
 }
 
 /** Orders that are more than a walk to a place. Runs before the movement. */
-export function queuedOrderSystem(world: World, map: MapData): void {
+export function queuedOrderSystem(world: World, map: MapData, gameTime: number): void {
   tick++;
   for (let eid = 1; eid < world.nextEid; eid++) {
     if (hpCurrent[eid] <= 0 || loadedInto[eid] > 0 || !hasComponents(world, eid, POSITION | UNIT_TYPE)) continue;
-    runQueuedOrder(world, eid, map);
+    runQueuedOrder(world, eid, map, gameTime);
   }
 }

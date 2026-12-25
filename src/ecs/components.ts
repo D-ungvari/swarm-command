@@ -165,6 +165,10 @@ export const cargoCapacity = new Uint8Array(MAX_ENTITIES);
 export const cargoCount = new Uint8Array(MAX_ENTITIES);
 /** Entity ID of the transport this unit is loaded into (0 = not loaded) */
 export const loadedInto = new Int16Array(MAX_ENTITIES);
+/** 1 = told to get out of its transport as soon as it can */
+export const steppingOut = new Uint8Array(MAX_ENTITIES);
+/** Game time at which a transport may let the next one out */
+export const nextUnloadAt = new Float32Array(MAX_ENTITIES);
 /** Medivac Boost: game time when boost expires (0 = no boost) */
 export const boostEndTime = new Float32Array(MAX_ENTITIES);
 /** Medivac Boost: game time when cooldown expires (0 = available) */
@@ -524,6 +528,8 @@ export function resetComponents(eid: number): void {
   cargoCapacity[eid] = 0;
   cargoCount[eid] = 0;
   loadedInto[eid] = 0;
+  steppingOut[eid] = 0;
+  nextUnloadAt[eid] = 0;
   boostEndTime[eid] = 0;
   boostCooldownEnd[eid] = 0;
   morphTarget[eid] = 0;

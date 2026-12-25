@@ -6,6 +6,7 @@ import { findEnemyAt, findFriendlyAt, findFriendlyBuildingAt } from '../ecs/quer
 import { hasComponents, type World } from '../ecs/world';
 import { CommandType } from '../input/CommandQueue';
 import { canTakeExtraSupplies } from './OrbitalSystem';
+import { repairable } from './QueuedOrders';
 import { canJam } from './SpecialistSystem';
 
 /**
@@ -33,6 +34,10 @@ const AIMS: Partial<Record<CommandType, Aim>> = {
   [CommandType.CausticSpray]: { own: false, checks: [onlyStructure] },
   [CommandType.ViperConsume]: { own: true, checks: [onlyStructure, [(_, eid) => buildState[eid] === BuildState.Complete, "Can't target units under construction"]] },
   [CommandType.Transfuse]: { own: true, checks: [[(_, eid) => hpCurrent[eid] < hpMax[eid], 'Target already at full Life']] },
+  [CommandType.Repair]: { own: true, checks: [
+    [(world, eid) => !structure(world, eid) || buildState[eid] === BuildState.Complete, "Can't target units under construction"],
+    [(world, eid) => repairable(world, eid, faction[eid]), 'Must target a damaged mechanical unit'],
+  ] },
   [CommandType.InjectLarva]: { own: true, checks: [[(world, eid) => structure(world, eid) && isHatchType(buildingType[eid]) && buildState[eid] === BuildState.Complete, 'Must target a Hatchery, Lair, or Hive']] },
   [CommandType.ExtraSupplies]: { own: true, checks: [[(world, eid) => canTakeExtraSupplies(world, eid, faction[eid]), 'Must target a friendly Supply Depot without Extra Supplies']] },
 };

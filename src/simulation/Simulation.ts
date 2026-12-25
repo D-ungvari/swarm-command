@@ -1,5 +1,5 @@
 import { specialistSystem } from '../systems/SpecialistSystem';
-import { salvageSystem } from '../systems/CargoSystem';
+import { salvageSystem, unloadSystem } from '../systems/CargoSystem';
 import type { CameraView } from '../input/CameraView';
 import type { GameCommand } from '../input/CommandQueue';
 import { takeOrders } from './AiOrders';
@@ -131,7 +131,8 @@ export class Simulation {
     upgradeSystem(world, dt, resources);
     mobileStructureSystem(world, dt, gameTime, map, input.spawnBuilding, tickEvents);
     rallySystem(world);
-    queuedOrderSystem(world, map);
+    queuedOrderSystem(world, map, gameTime);
+    unloadSystem(world, map, gameTime);
     movementSystem(world, dt, map, gameTime);
     if (input.fogEnabled) fogSystem(world, map, input.fogViewer);
 

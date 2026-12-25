@@ -1,4 +1,5 @@
 import { BuildingType, UnitType } from '../constants';
+import { faster } from './castTimes';
 
 /** Slots a passenger takes up. Anything missing takes one. */
 const CARGO_SIZE: Partial<Record<number, number>> = {
@@ -13,6 +14,9 @@ export const unitCargo = (type: number): number => (type === UnitType.Medivac ||
 
 /** Slots a structure offers once it is finished. */
 export const structureCargo = (type: number): number => (type === BuildingType.Bunker ? BUNKER_SLOTS : 0);
+
+/** Seconds between two passengers getting out: UnloadPeriod of MedivacTransport and OverlordTransport. BunkerTransport has none, so all come out at once. */
+export const UNLOAD_PERIOD = faster(1);
 
 export const BUNKER_SLOTS = 4;
 export const BUNKER_RANGE_BONUS = 1;         // tiles

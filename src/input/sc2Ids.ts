@@ -62,7 +62,7 @@ export const REACTOR_IDS: Partial<Record<number, string>> = {
 
 /** Orders and abilities, by the text on the button. */
 export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
-  Move: ['move'], Stop: ['stop'], 'Hold Position': ['moveholdposition'], Patrol: ['movepatrol'], Attack: ['attack'], Gather: ['gatherprot'], 'Return Cargo': ['returncargo'],
+  Move: ['move'], Stop: ['stop'], 'Hold Position': ['moveholdposition'], Patrol: ['movepatrol'], Attack: ['attack'], Gather: ['gatherprot'], Repair: ['repair'], 'Return Cargo': ['returncargo'],
   'Set Rally Point': ['rally'], 'Set Worker Rally Point': ['rallyegg'], Cancel: ['cancel'], Back: ['cancel'], 'Select Larva': ['larva'],
   'Use Stimpack': ['stim'], 'KD8 Charge': ['kd8charge/reaper'], 'Steady Targeting': ['channelsnipe/ghost', 'snipe/ghost'], 'EMP Round': ['emp/ghost'], Cloak: ['cloakonbanshee'], Decloak: ['cloakoff'],
   'Hellbat Mode': ['morphtohelliontank/hellion'], 'Hellion Mode': ['morphtohellion/hellion'], 'Siege Mode': ['siegemode'], 'Tank Mode': ['unsiege'],

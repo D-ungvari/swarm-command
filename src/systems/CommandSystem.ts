@@ -1,7 +1,7 @@
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
-import { board, salvage, unloadAll } from './CargoSystem';
+import { board, salvage } from './CargoSystem';
 import { isTileVisible } from './FogSystem';
 import { calldownMule, callExtraSupplies, canTakeExtraSupplies, mineralNear, scannerSweep } from './OrbitalSystem';
 import { type World, entityRef, hasComponents, resolveEntityRef } from '../ecs/world';
@@ -14,9 +14,9 @@ import {
   ATTACK, WORKER, workerCarrying, POSITION, SELECTABLE, RENDERABLE, UNIT_TYPE, BUILDING, HEALTH, RESOURCE, posX, posY, selected, moveTargetX, moveTargetY, hpMax,
   faction, movePathIndex, unitType, velX, velY, targetEntity, commandMode, stimEndTime, hpCurrent, stoppedAt, armorClass, moveSpeed, atkCooldown, siegeMode,
   siegeTransitionEnd, workerState, resourceType, resourceRemaining, buildState, buildingType, addonPending, addonType, plannedBuilding, plannedCol, plannedPatience,
-  plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt,
-  castAbility, draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, morphTarget, morphProgress, morphTimeTotal, cargoCount, digState,
-  labResearch, hellbatMode,
+  plannedRow, upgradingTo, upgradeProgress, upgradeTimeTotal, cloaked, burrowed, energy, larvaCount, isAir, canTargetGround, canTargetAir, abilityReadyAt, castAbility,
+  draggedBy, fungalEnd, loadedInto, depotLowered, lockOnTarget, lockOnEndTime, morphTarget, morphProgress, morphTimeTotal, cargoCount, digState, labResearch,
+  hellbatMode, bodyRadius,
 } from '../ecs/components';
 import { ADDON_DEFS, productionOrder, UNIT_TECH } from '../data/techTree';
 import { siteProblem, clearFootprint, dropAddon, inBuildRange, isGasBuilding, overlapsPlannedSite, queueWorkerTask, startAddon, assignBuilder, startConstruction, workerTasks, type CreateBuilding } from './Construction';
@@ -42,7 +42,7 @@ import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { abilityStructure, abilityUpgrade } from '../data/upgrades';
 import { beginTransform, inOtherForm } from './Transform';
 import { weaponRange } from './weapons';
-import { canRepair, gatherFrom, repairable, repairWith } from './QueuedOrders';
+import { canRepair, gatherFrom, repairable, repairWith, stayInside, unload } from './QueuedOrders';
 import { RALLY_UNITS, RALLY_WORKERS, setRally } from './Rally';
 import { returnCargo } from './GatherSystem';
 import { bodyGap } from '../ecs/bodies';
@@ -114,7 +114,7 @@ export function commandSystem(
       case CommandType.Stop:
         if (cmd.units) {
           for (const eid of cmd.units) if (hasComponents(world, eid, BUILDING)) targetEntity[eid] = -1;
-          for (const eid of cmd.units) { unitOrders(world).clear(eid); stoppedAt[eid] = gameTime; }
+          for (const eid of cmd.units) { unitOrders(world).clear(eid); stoppedAt[eid] = gameTime; if (cargoCount[eid] > 0 && !hasComponents(world, eid, BUILDING)) stayInside(world, eid); }
           stopUnits(world, cmd.units.filter((eid) => !standsStill(world, eid)));
         }
         break;
@@ -343,6 +343,15 @@ export function commandSystem(
         break;
       }
 
+      case CommandType.Repair: {
+        const target = capturedTarget(world, cmd, POSITION | HEALTH, (eid) => repairable(world, eid, playerFaction));
+        const menders = (cmd.units ?? []).filter((eid) => canRepair(eid) && eid !== target);
+        if (target <= 0 || menders.length === 0) { effect = effectRejected('invalid-target'); break; }
+        if (!repairInTurn(world, menders, target, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+        emitCommandPing(events, posX[target], posY[target], 0x44ff44, gameTime);
+        break;
+      }
+
       case CommandType.LoadTransport: {
         // Load: data = target unit to load
         if (!cmd.units) break;
@@ -353,8 +362,8 @@ export function commandSystem(
       }
 
       case CommandType.UnloadTransport: {
-        if (!cmd.units) break;
-        for (const eid of cmd.units) if (hpCurrent[eid] > 0 && cargoCount[eid] > 0) unloadAll(world, eid, map);
+        if (!unload(world, cmd, map)) effect = effectRejected('queue-full');
+        if (cmd.wx !== undefined && cmd.wy !== undefined && cmd.targetEid === undefined) emitCommandPing(events, cmd.wx, cmd.wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
         break;
       }
 
@@ -595,31 +604,21 @@ export function commandSystem(
           break;
         }
 
-        // Check if right-clicking on a friendly unit (Medivac heal-follow, SCV repair)
+        // Check if right-clicking on a friendly unit (SCVs repair, everybody else follows)
         const friendly = cmd.targetEid !== undefined
           ? capturedTarget(world, cmd, POSITION | HEALTH | UNIT_TYPE, (eid) => faction[eid] === playerFaction && !hasComponents(world, eid, BUILDING))
           : findFriendlyAt(world, wx, wy, playerFaction);
         if (friendly > 0) {
-          const medivacs: number[] = [];
-          const scvs: number[] = [];
-          const others: number[] = [];
-          for (const eid of units) {
-            if (unitType[eid] === UnitType.Medivac) medivacs.push(eid);
-            else if (canRepair(eid)) scvs.push(eid);
-            else others.push(eid);
-          }
-          if (medivacs.length > 0) {
-            issuePathCommand(world, medivacs, posX[friendly], posY[friendly], map, CommandMode.Move);
-            emitCommandPing(events, posX[friendly], posY[friendly], 0x00ffff, gameTime);
-          }
-          if (scvs.length > 0 && repairable(world, friendly, playerFaction)) {
-            if (!repairInTurn(world, scvs.filter((eid) => eid !== friendly), friendly, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
+          const menders = repairable(world, friendly, playerFaction) ? units.filter((eid) => canRepair(eid) && eid !== friendly) : [];
+          const others = menders.length > 0 ? units.filter((eid) => !menders.includes(eid)) : units;
+          if (menders.length > 0) {
+            if (!repairInTurn(world, menders, friendly, map, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
             emitCommandPing(events, posX[friendly], posY[friendly], 0x44ff44, gameTime);
-          } else if (scvs.length > 0) {
-            others.push(...scvs);
           }
+          // Clicked on its body they go with it; beside it, or among themselves, it is only a place to go to
+          const follows = !cmd.computer && !units.includes(friendly) && Math.hypot(posX[friendly] - wx, posY[friendly] - wy) <= bodyRadius[friendly] + 4;
           if (others.length > 0) {
-            issuePathCommand(world, others, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false);
+            if (!(follows ? followInTurn(world, others, friendly, map, cmd.shiftHeld ?? false) : issuePathCommand(world, others, wx, wy, map, CommandMode.Move, cmd.shiftHeld ?? false))) effect = effectRejected('queue-full');
             emitCommandPing(events, wx, wy, cmd.shiftHeld ? 0xffff44 : 0x44ff44, gameTime);
           }
           break;
@@ -909,6 +908,20 @@ function repairInTurn(world: World, workers: readonly number[], target: number, 
   for (const eid of workers) {
     // It has no order to wait for while it mines or builds, so with Shift the repair starts at once
     if (issueSemanticOrder(world, eid, 'Repair', posX[target], posY[target], append, target).activated) repairWith(world, eid, target, map);
+  }
+  return true;
+}
+
+/** Walk behind an own unit until it is gone or another order comes; with Shift after what they already have to do. */
+function followInTurn(world: World, units: readonly number[], target: number, map: MapData, append: boolean): boolean {
+  const able = units.filter((eid) => !standsStill(world, eid) && !rooted(eid) && siegeMode[eid] === SiegeMode.Mobile);
+  if (append && able.some((eid) => !canAppendOrder(world, eid))) return false;
+  for (const eid of able) {
+    if (!issueSemanticOrder(world, eid, 'Follow', posX[target], posY[target], append, target).activated) continue;
+    cancelWorkerActivity(world, eid);
+    releaseBuilderAssignment(world, eid);
+    cancelChannels(world, eid);
+    activateUnitOrder(world, eid, map);
   }
   return true;
 }

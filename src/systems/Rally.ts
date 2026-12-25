@@ -127,6 +127,6 @@ export function sendToRally(world: World, from: number, unit: number, map: MapDa
     else issueSemanticOrder(world, unit, 'Move', x, y, given++ > 0);
   });
   if (given === 0) return false;
-  if (!runQueuedOrder(world, unit, map)) activateUnitOrder(world, unit, map);
+  if (!runQueuedOrder(world, unit, map, 0)) activateUnitOrder(world, unit, map);
   return true;
 }

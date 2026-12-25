@@ -30,6 +30,7 @@ import { WorldView } from './render3d/WorldView';
 import { CameraGestures, type WorldCamera } from './render3d/WorldCamera';
 import { HudRenderer } from './rendering/HudRenderer';
 import { ModeIndicatorRenderer } from './rendering/ModeIndicatorRenderer';
+import { dropPoint } from './systems/CargoSystem';
 import { Console, type TileAction } from './ui/console/Console';
 import { PortraitStudio } from './ui/console/PortraitStudio';
 import { ControlDrill, type ControlAction } from './training/ControlDrill';
@@ -84,8 +85,8 @@ import { SimulationClock, SIM_DT } from './simulation/SimulationClock';
 /** A gas building jumps to a geyser this close to the cursor. */
 const GEYSER_SNAP_TILES = 3;
 const TARGET_HINTS: Record<CommandTarget, string> = {
-  attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas',
-  rally: 'Rally: choose a place, resource or unit', rallyWorkers: 'Worker rally: choose a place or resource', load: 'Load: choose a unit', tumor: 'Creep Tumor: choose a place on creep',
+  attackMove: 'Attack: choose a target or place', patrol: 'Patrol: choose a place', move: 'Move: choose a place', gather: 'Gather: choose minerals or gas', repair: 'Repair: choose a damaged machine or structure',
+  rally: 'Rally: choose a place, resource or unit', rallyWorkers: 'Worker rally: choose a place or resource', load: 'Load: choose a unit', unload: 'Unload: choose a place, or the transport itself to let them out on the way', tumor: 'Creep Tumor: choose a place on creep',
   locusts: 'Spawn Locusts: choose where to attack', zone: 'Defender Mode: choose an area', autoTurret: 'Auto-Turret: choose a place',
   matrix: 'Interference Matrix: choose a machine or caster', antiArmor: 'Anti-Armor Missile: choose an area', inject: 'Spawn Larva: choose a hatchery', consume: 'Consume: choose your own structure',
   corrosiveBile: 'Corrosive Bile: choose an area', fungal: 'Fungal Growth: choose an area', snipe: 'Steady Targeting: choose an enemy', yamato: 'Yamato Cannon: choose an enemy',
@@ -97,7 +98,7 @@ const TARGET_HINTS: Record<CommandTarget, string> = {
 const FAILURE_TEXT: Record<string, string> = {
   'insufficient-minerals': 'Not enough minerals', 'insufficient-gas': 'Not enough gas', 'insufficient-resources': 'Not enough resources',
   'insufficient-supply': 'Not enough supply', 'insufficient-energy': 'Not enough energy', 'on-cooldown': 'Cooldown is active', 'queue-full': 'Queue is full',
-  'no-larva': 'No larvae left', 'no-worker': 'Select a worker to build', 'missing-prerequisite': 'Requires more tech', 'invalid-location': "Can't build there",
+  'no-larva': 'No larvae left', 'no-cargo': 'No cargo to unload', 'no-worker': 'Select a worker to build', 'missing-prerequisite': 'Requires more tech', 'invalid-location': "Can't build there",
   'on-creep': "Can't place on Creep", 'needs-creep': 'Must place on Creep', 'near-resources': 'Too close to minerals or gas',
   'invalid-target': 'Not a valid target', 'invalid-state': "Can't do that right now", 'incapable-actor': "Can't do that right now", 'unavailable': 'Not available',
 };
@@ -109,7 +110,7 @@ const ECONOMY_COMMANDS: ReadonlySet<CommandType> = new Set([
 /** What a unit says to an order; anything else is an ability. */
 const ORDER_LINES: Partial<Record<CommandType, LineKind>> = {
   [CommandType.Move]: 'move', [CommandType.Patrol]: 'move', [CommandType.LoadTransport]: 'move', [CommandType.UnloadTransport]: 'move',
-  [CommandType.AttackMove]: 'attack', [CommandType.AttackTarget]: 'attack', [CommandType.Gather]: 'work', [CommandType.ReturnCargo]: 'work', [CommandType.BuildPlace]: 'build',
+  [CommandType.AttackMove]: 'attack', [CommandType.AttackTarget]: 'attack', [CommandType.Gather]: 'work', [CommandType.ReturnCargo]: 'work', [CommandType.Repair]: 'work', [CommandType.BuildPlace]: 'build',
 };
 /** Their projectiles are spells, which `render3d/fx/Spells.ts` draws from the rules themselves. */
 const SPELL_THROWERS: ReadonlySet<UnitType> = new Set([UnitType.Battlecruiser, UnitType.Ghost, UnitType.Raven, UnitType.Viper, UnitType.Infestor]);
@@ -490,6 +491,9 @@ export class Game {
       },
       onQuick: (action, all) => {
         if (action === 'army') this.selectAllCombatUnits(); else if (action === 'idle-workers') this.selectIdleWorkers(all); else this.selectIdleProduction();
+      },
+      onPassenger: (transport, eid) => {
+        if (this.acceptsOrders()) this.inputProcessor.pushSimulation({ type: CommandType.UnloadTransport, units: [transport], data: eid });
       },
       onCancelLast: () => {
         if (!this.acceptsOrders()) return;
@@ -1629,6 +1633,7 @@ export class Game {
     if (col < 0 || row < 0 || col >= cols || row >= rows) return 'Must target visible location';
     const at = row * cols + col;
     if (target === 'tumor') return creepMap[at] === 0 ? 'Must place on Creep' : this.problemAt(BuildingType.CreepTumor, { col, row }, false) === null ? null : 'Unsuitable placement location';
+    if (target === 'unload') return dropPoint(this.map, wx, wy) ? null : "Can't unload units there";
     if (target === 'autoTurret') return walkable[at] === 1 ? null : 'Unsuitable placement location';
     if (target === 'mule') return !this.fogEnabled || isTileVisible(wx, wy) ? null : 'Must target visible ground or minerals';
     return null;

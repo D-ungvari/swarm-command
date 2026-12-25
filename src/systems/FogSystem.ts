@@ -223,6 +223,17 @@ export function isTileVisible(worldX: number, worldY: number): boolean {
 }
 
 /**
+ * Whether an order of this side can mean an enemy: whoever it sees, and structures on ground it has been to, which are still drawn there. A hidden one gives nothing
+ * away, so the order counts for the ground. The computer goes by the eyes of its own units.
+ */
+export function canAimAt(world: World, side: number, eid: number): boolean {
+  if ((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] === 0) return false;
+  const structure = hasComponents(world, eid, BUILDING);
+  if (side !== activePlayerFaction) return structure || sideSees(world, side, eid);
+  return isTileVisible(posX[eid], posY[eid]) || (structure && isTileExplored(posX[eid], posY[eid]));
+}
+
+/**
  * Check if a tile has been explored (visible or previously seen).
  */
 export function isTileExplored(worldX: number, worldY: number): boolean {

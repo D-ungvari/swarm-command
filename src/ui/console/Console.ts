@@ -1,7 +1,7 @@
 import { armorBonus, volleyBonus, volleyBonusTags, volleyDamage, volleyShots, weaponCooldown, weaponLevel, weaponRange, weaponStep } from '../../systems/weapons';
 import { bonusDmg, bonusVsTag, labProgress, labResearch, labTimeTotal, RESEARCH_WAITING_MAX, researchWaiting, researchWaitingLen } from '../../ecs/components';
 import { tumorReady, isTumor } from '../../systems/CreepTumorSystem';
-import { isBunker } from '../../systems/CargoSystem';
+import { isBunker, passengersOf } from '../../systems/CargoSystem';
 import { adrift, takesMoves } from '../../systems/MobileStructures';
 import { MOBILE_FORMS } from '../../data/mobileStructures';
 import { expiresAt, mobility, mobilityUntil, tumorReadyAt } from '../../ecs/components';
@@ -51,6 +51,8 @@ export interface ConsoleHooks {
   onGroup(index: number, center: boolean): void;
   onPortrait(): void;
   onCancelLast(): void;
+  /** A passenger clicked on gets out. */
+  onPassenger(transport: number, eid: number): void;
   onQuick(action: QuickAction, all: boolean): void;
 }
 
@@ -89,6 +91,8 @@ interface QueueEntry { subject: Subject | null; glyph?: string; label: string; f
 /** Bottom bar: control groups, selection, live portrait and command card. The minimap sits on its left plate. */
 /** Armour tags as a list that starts with a comma. */
 const tagNames = (tags: number): string => (tags <= 0 ? '' : `${tags & ArmorClass.Light ? ', light' : ''}${tags & ArmorClass.Armored ? ', armored' : ''}${tags & ArmorClass.Biological ? ', biological' : ''}${tags & ArmorClass.Mechanical ? ', mechanical' : ''}${tags & ArmorClass.Psionic ? ', psionic' : ''}${tags & ArmorClass.Massive ? ', massive' : ''}`);
+
+const TIRED_TEXT = { 'on-cooldown': 'On cooldown', 'insufficient-energy': 'Not enough energy', 'no-cargo': 'No cargo to unload' } as const;
 
 type StatLine = (label: string, read: (state: ConsoleState) => string) => void;
 
@@ -232,7 +236,7 @@ export class Console {
     if (button.energy) cost.push(`<span class="e">${button.energy} energy</span>`);
     if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
     if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
-    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}${button.tired ? `<div class="bad">${button.tired === 'on-cooldown' ? 'On cooldown' : 'Not enough energy'}</div>` : ''}`;
+    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}${button.tired ? `<div class="bad">${TIRED_TEXT[button.tired]}</div>` : ''}`;
     if (this.tip.innerHTML !== html) this.tip.innerHTML = html;
   }
 
@@ -287,7 +291,8 @@ export class Console {
     const focused = state.subgroups[state.focus % Math.max(1, state.subgroups.length)];
     const lead = focused?.ids[0] ?? ids[0] ?? 0;
     const queue = ids.length === 1 ? this.queueOf(world, lead) : [];
-    const key = `${ids.join()}|${state.focus}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]}` : ''}`;
+    const inside = ids.length === 1 && faction[lead] === this.owner ? passengersOf(world, lead) : [];
+    const key = `${ids.join()}|${state.focus}|${inside.join()}|${this.page}|${queue.map((q) => q.label).join()}|${ids.length === 1 ? `${buildState[lead]}${addonType[lead]}${mobility[lead]}` : ''}`;
     if (key !== this.bodyKey) {
       const sameUnits = this.bodyKey.split('|')[0] === ids.join();
       if (!sameUnits) this.page = 0;
@@ -364,6 +369,7 @@ export class Console {
       this.live.push(() => { fill.style.width = `${energy[eid] / 2}%`; text.textContent = `${Math.floor(energy[eid])} / 200 energy`; });
     }
     if (structure) this.structureDetails(eid, sub, main, row, queue); else this.unitDetails(eid, sub, row);
+    if (faction[eid] === this.owner) this.passengers(world, eid, row);
   }
 
   private structureDetails(eid: number, sub: HTMLElement, main: HTMLElement, row: HTMLElement, queue: readonly QueueEntry[]): void {
@@ -470,9 +476,24 @@ export class Console {
       return `${num(baseArmor[eid])}${more > 0 ? ` + ${num(more)}` : ''}`;
     });
     line('Speed', () => num(moveSpeed[eid] / TILE_SIZE));
-    if (cargoCapacity[eid] > 0) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
+    if (cargoCapacity[eid] > 0 && faction[eid] === this.owner) line('Cargo', () => `${cargoCount[eid]} / ${cargoCapacity[eid]}`);
     line('Kills', () => String(killCount[eid]));
     el('p', 'sel-text', row).textContent = UNIT_TEXT[type] ?? '';
+  }
+
+  /** Who is inside a transport or Bunker, in place of the text. A click lets that one out. */
+  private passengers(world: World, transport: number, row: HTMLElement): void {
+    const inside = passengersOf(world, transport);
+    if (inside.length === 0) return;
+    row.querySelector('.sel-text')?.remove();
+    const grid = el('div', 'cargo', row);
+    for (const eid of inside) {
+      const tile = el('div', 'unit-tile focus', grid);
+      tile.title = `${UNIT_DEFS[unitType[eid]]?.name ?? 'Unit'}. Click to let it out`;
+      this.icon(tile, this.subjectOf(world, eid), faction[eid]);
+      this.tiles.push({ eid, bar: el('i', '', el('em', '', tile)) });
+      tile.addEventListener('pointerdown', (event) => { if (event.button === 0) this.hooks.onPassenger(transport, eid); });
+    }
   }
 
   private buildGrid(world: World, ids: readonly number[], focused: ReadonlySet<number>): void {

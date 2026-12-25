@@ -4,7 +4,7 @@ import {
 } from '../constants';
 import { castTimes, faster } from '../data/castTimes';
 import {
-  abilityReadyAt, atkLastTime, boostCooldownEnd, BUILDING, buildingType, buildState, castAbility, castStage, energy, fungalEnd, hpCurrent, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, tumorReadyAt, UNIT_TYPE, unitType,
+  abilityReadyAt, atkLastTime, boostCooldownEnd, BUILDING, buildingType, buildState, cargoCount, castAbility, castStage, energy, fungalEnd, hpCurrent, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, tumorReadyAt, UNIT_TYPE, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { casting, CastStage, stunned } from '../ecs/casting';
@@ -82,7 +82,7 @@ function cooldownOf(ability: number): number {
 
 export interface Standing {
   /** Why nobody of them can use it now. */
-  readonly refusal?: 'insufficient-energy' | 'on-cooldown';
+  readonly refusal?: 'insufficient-energy' | 'on-cooldown' | 'no-cargo';
   /** 1 to 0: how much of the cooldown is left for the one who is ready first. */
   readonly cooldown?: number;
 }
@@ -90,6 +90,7 @@ const READY: Standing = {};
 
 /** What a button shows for a group: whether any of them could use an ability right now. */
 export function standing(world: World, ids: readonly number[], ability: CommandType, gameTime: number): Standing {
+  if (ability === CommandType.UnloadTransport) return ids.some((eid) => cargoCount[eid] > 0) ? READY : { refusal: 'no-cargo' };
   const length = cooldownOf(ability);
   // A click waits for a very short one by itself
   const short = length <= 1;

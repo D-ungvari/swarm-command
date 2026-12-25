@@ -6,6 +6,7 @@ import {
 import { type Faction, ResourceType, BuildingType, countsAs, isCommandCenter, BuildState, MAX_ENTITIES, WorkerState, UnitType } from '../constants';
 import { spatialHash } from './SpatialHash';
 import { MAX_BODY_REACH } from '../data/bodies';
+import { canAimAt } from '../systems/FogSystem';
 
 /**
  * Find the closest unit at a world position (for click targeting).
@@ -37,7 +38,7 @@ export function findUnitAt(world: World, wx: number, wy: number): number {
 }
 
 /**
- * Find the closest enemy unit at a world position.
+ * Find the closest enemy at a world position that this side knows of.
  * Returns entity ID or 0 if none found.
  */
 export function findEnemyAt(world: World, wx: number, wy: number, myFaction: Faction): number {
@@ -59,7 +60,7 @@ export function findEnemyAt(world: World, wx: number, wy: number, myFaction: Fac
 
     if (Math.abs(dx) <= halfW && Math.abs(dy) <= halfH) {
       const dist = dx * dx + dy * dy;
-      if (dist < closestDist) {
+      if (dist < closestDist && canAimAt(world, myFaction, eid)) {
         closestDist = dist;
         closestEid = eid;
       }

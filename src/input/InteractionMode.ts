@@ -4,7 +4,7 @@ export type CommandTarget =
   | 'attackMove' | 'patrol' | 'corrosiveBile' | 'fungal' | 'snipe' | 'yamato'
   | 'abduct' | 'transfuse' | 'lockOn' | 'causticSpray' | 'blindingCloud'
   | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump'
-  | 'move' | 'gather' | 'rally' | 'rallyWorkers' | 'consume' | 'load' | 'inject' | 'tumor' | 'locusts' | 'zone' | 'autoTurret' | 'matrix' | 'antiArmor' | 'mule' | 'scan' | 'extraSupplies';
+  | 'move' | 'gather' | 'rally' | 'rallyWorkers' | 'consume' | 'load' | 'unload' | 'repair' | 'inject' | 'tumor' | 'locusts' | 'zone' | 'autoTurret' | 'matrix' | 'antiArmor' | 'mule' | 'scan' | 'extraSupplies';
 
 /** The command that each armed order gives in the end. */
 export const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
@@ -33,6 +33,8 @@ export const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   rallyWorkers: CommandType.Move,
   consume: CommandType.ViperConsume,
   load: CommandType.LoadTransport,
+  unload: CommandType.UnloadTransport,
+  repair: CommandType.Repair,
   inject: CommandType.InjectLarva,
   tumor: CommandType.PlantTumor,
   locusts: CommandType.SpawnLocusts,

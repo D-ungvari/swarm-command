@@ -124,6 +124,27 @@ describe('command card', () => {
     }
   });
 
+  it('shows only the commands of the focused subgroup and passes shared ones on, as StarCraft II does', () => {
+    const unit = (type: UnitType, owner = Faction.Terran): number => spawnUnit(world, { unitTypeId: type, factionId: owner });
+    const orders = ['Move', 'Stop', 'Hold Position', 'Patrol', 'Attack'];
+    const labels = (groups: ReturnType<typeof subgroupsOf>): string[] => commandCard({ world, owner: Faction.Terran, page: 'main', groups, resources: rich() }).map((button) => button.label);
+    const [marine, marauder, tank, viking, medivac] = [UnitType.Marine, UnitType.Marauder, UnitType.SiegeTank, UnitType.Viking, UnitType.Medivac].map((type) => unit(type));
+    const groups = subgroupsOf(world, [medivac, viking, tank, marauder, marine]);
+    expect(groups.map((group) => group.type)).toEqual([UnitType.Marine, UnitType.Marauder, UnitType.SiegeTank, UnitType.Viking, UnitType.Medivac]);
+    expect(labels(groups)).toEqual([...orders, 'Use Stimpack']);
+    const focus = (i: number): ReturnType<typeof subgroupsOf> => [groups[i], ...groups.filter((_, other) => other !== i)];
+    expect(labels(focus(2))).toEqual([...orders, 'Siege Mode', 'Tank Mode']);
+    expect(labels(focus(4))).toEqual([...orders, 'Ignite Afterburners', 'Load', 'Unload All']);
+    const actors = (i: number, label: string): readonly number[] => {
+      const action = commandCard({ world, owner: Faction.Terran, page: 'main', groups: focus(i), resources: rich() }).find((button) => button.label === label)!.action;
+      return action.kind === 'command' ? action.actors : [];
+    };
+    expect(actors(0, 'Use Stimpack')).toEqual([marine, marauder]);
+    expect(actors(0, 'Stop')).toHaveLength(5);
+    // The key and the command are the same for both, the ability is not
+    expect(actors(2, 'Siege Mode')).toEqual([tank]);
+  });
+
   it('swaps the work of a structure for orders to move once it is off the ground', () => {
     for (const [type, owner, down, up, key] of [
       [BuildingType.CommandCenter, Faction.Terran, 'Lift Off', 'Land', 'KeyL'], [BuildingType.Barracks, Faction.Terran, 'Lift Off', 'Land', 'KeyL'],

@@ -227,9 +227,12 @@ src/
 | Rally points: plain moves, chains, following a unit, Drones apart | Done |
 | Refusals with StarCraft II's words, cooldown and energy on the buttons | Done |
 | F2 without Overlords | Done |
-| Medivac and Bunker: Unload All at a place, one by one, passenger portraits | Open |
-| Card of the focused subgroup only | Open |
-| Repair button | Open |
+| Medivac, Overlord and Bunker: Unload All at a place or on the way, one by one, passenger portraits | Done |
+| Card of the focused subgroup only | Done |
+| Repair button | Done (autocast: with the other autocasts) |
 | Creep as last seen | Open |
-| Info panel at 1280x720 | Open |
 | Reapers jump up and down cliffs by themselves | Done |
+| Info panel at 1280x720 | Done |
+| A right click on an own unit follows it, Medivacs take it in | Done |
+| Orders give away no hidden enemies | Done |
+| Command Centers carry SCVs; Load Nearby of Medivac and Overlord | Open |

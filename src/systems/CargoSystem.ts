@@ -1,10 +1,10 @@
 import { BuildingType, BuildState, CommandMode, TILE_SIZE, UnitType } from '../constants';
 import { WEAPON_RADII } from '../data/bodies';
 import { BUILDING_DEFS } from '../data/buildings';
-import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME } from '../data/cargo';
+import { BUNKER_RANGE_BONUS, cargoSize, fitsBunker, unitCargo, SALVAGE_REFUND, SALVAGE_TIME, UNLOAD_PERIOD } from '../data/cargo';
 import {
-  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, movePathIndex,
-  posX, posY, targetEntity, UNIT_TYPE, unitType, vanished, velX, velY,
+  bodyRadius, BUILDING, buildingType, buildState, burrowed, cargoCapacity, cargoCount, commandMode, expiresAt, faction, hpCurrent, isAir, loadedInto, movePathIndex, nextUnloadAt,
+  posX, posY, steppingOut, targetEntity, UNIT_TYPE, unitType, vanished, velX, velY,
 } from '../ecs/components';
 import { hasComponents, type World } from '../ecs/world';
 import { findNearestWalkableTile, tileToWorld, worldToTile, type MapData } from '../map/MapData';
@@ -28,6 +28,7 @@ export function board(world: World, transport: number, passenger: number): boole
   cancelChannels(world, passenger);
   unitOrders(world).clear(passenger);
   setOrderRelationship(world, 'cargo', passenger, transport);
+  steppingOut[passenger] = 0;
   cargoCount[transport] += cargoSize(unitType[passenger]);
   movePathIndex[passenger] = -1;
   velX[passenger] = velY[passenger] = 0;
@@ -38,25 +39,68 @@ export function board(world: World, transport: number, passenger: number): boole
   return true;
 }
 
+/** Tiles that a flyer may hang away from ground its passengers can stand on. */
+const DROP_REACH = 2;
+
+/** Ground beside (x, y) for passengers to step out on, or null. */
+export function dropPoint(map: MapData, x: number, y: number, reach = DROP_REACH): { x: number; y: number } | null {
+  const tile = worldToTile(x, y);
+  const open = findNearestWalkableTile(map, tile.col, tile.row);
+  if (!open) return null;
+  if (open.col === tile.col && open.row === tile.row) return { x, y };
+  const spot = tileToWorld(open.col, open.row);
+  return Math.hypot(spot.x - x, spot.y - y) <= reach * TILE_SIZE ? spot : null;
+}
+
+/** Whoever is inside, in the order in which they get out. */
+export function passengersOf(world: World, transport: number): number[] {
+  const inside: number[] = [];
+  if (cargoCount[transport] === 0) return inside;
+  for (let eid = 1; eid < world.nextEid; eid++) if (loadedInto[eid] === transport && eid !== transport) inside.push(eid);
+  return inside;
+}
+
+/** One passenger steps out around the edge, `place` by `place` with the front first. False where there is no ground for it. */
+function letOut(world: World, transport: number, eid: number, map: MapData, place: number): boolean {
+  const bunker = isBunker(transport);
+  const angle = place * 2.4;
+  const out = bunker ? 2.2 * TILE_SIZE : 10;
+  const at = dropPoint(map, posX[transport] + Math.sin(angle) * out, posY[transport] + Math.cos(angle) * out, bunker ? Infinity : DROP_REACH);
+  if (!at) return false;
+  setOrderRelationship(world, 'cargo', eid, 0);
+  steppingOut[eid] = 0;
+  cargoCount[transport] = Math.max(0, cargoCount[transport] - cargoSize(unitType[eid]));
+  commandMode[eid] = CommandMode.Idle;
+  targetEntity[eid] = -1;
+  posX[eid] = at.x;
+  posY[eid] = at.y;
+  return true;
+}
+
+/** Everybody out at once: a Bunker that opens, falls or is torn down. */
 export function unloadAll(world: World, transport: number, map: MapData): void {
-  let slot = 0;
-  for (let eid = 1; eid < world.nextEid; eid++) {
-    if (loadedInto[eid] !== transport) continue;
-    setOrderRelationship(world, 'cargo', eid, 0);
-    commandMode[eid] = CommandMode.Idle;
-    targetEntity[eid] = -1;
-    // Step out around the edge, the front first
-    const angle = slot++ * 2.4;
-    const out = isBunker(transport) ? 2.2 * TILE_SIZE : 10;
-    const x = posX[transport] + Math.sin(angle) * out;
-    const y = posY[transport] + Math.cos(angle) * out;
-    const tile = worldToTile(x, y);
-    const open = findNearestWalkableTile(map, tile.col, tile.row);
-    const at = open && (open.col !== tile.col || open.row !== tile.row) ? tileToWorld(open.col, open.row) : { x, y };
-    posX[eid] = at.x;
-    posY[eid] = at.y;
-  }
+  passengersOf(world, transport).forEach((eid, place) => letOut(world, transport, eid, map, place));
   cargoCount[transport] = 0;
+}
+
+/** Let the next one out if it is time. False when nobody can get out here. */
+export function unloadNext(world: World, transport: number, map: MapData, gameTime: number): boolean {
+  if (gameTime < nextUnloadAt[transport]) return true;
+  const eid = passengersOf(world, transport)[0];
+  if (eid === undefined || !letOut(world, transport, eid, map, cargoCount[transport])) return false;
+  nextUnloadAt[transport] = gameTime + UNLOAD_PERIOD;
+  return true;
+}
+
+/** Those told to get out do so one after another, wherever their transport is and while it flies on. */
+export function unloadSystem(world: World, map: MapData, gameTime: number): void {
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (steppingOut[eid] === 0) continue;
+    const transport = loadedInto[eid];
+    if (transport <= 0 || hpCurrent[eid] <= 0) { steppingOut[eid] = 0; continue; }
+    if (hpCurrent[transport] <= 0 || gameTime < nextUnloadAt[transport]) continue;
+    if (letOut(world, transport, eid, map, cargoCount[transport]) && !isBunker(transport)) nextUnloadAt[transport] = gameTime + UNLOAD_PERIOD;
+  }
 }
 
 /**

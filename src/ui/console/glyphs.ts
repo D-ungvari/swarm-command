@@ -7,6 +7,7 @@ const PATHS: Record<string, string> = {
   attack: '<circle cx="16" cy="16" r="8"/><path d="M16 3v8M16 21v8M3 16h8M21 16h8"/>',
   gather: '<path d="M16 4l6 8-6 16-6-16z"/><path d="M10 12h12M24 18l3 4-3 6M8 18l-3 4 3 6"/>',
   build: '<path d="M6 27L19 14M17 6a7 7 0 009 9l-4-1-4-4z"/><path d="M5 9h8M9 5v8"/>',
+  repair: '<path d="M5 27l12-12M15 6a7 7 0 0011 10l-5-1-4-4z"/><path d="M22 21v7M18.500 24.500h7M8 5v6M5 8h6"/>',
   advanced: '<path d="M16 4l10 6v12l-10 6-10-6V10z"/><path d="M16 11v10M11 16h10"/>',
   rally: '<path d="M8 28V5M8 6l16 5-16 6"/><path d="M4 28h8"/>',
   cancel: '<path d="M8 8l16 16M24 8L8 24" stroke-width="3.4"/>',

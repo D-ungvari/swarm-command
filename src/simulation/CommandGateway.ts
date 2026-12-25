@@ -2,6 +2,7 @@ import { inTransit } from '../ecs/casting';
 import { isGasBuilding } from '../systems/Construction';
 import { adrift, takesMoves } from '../systems/MobileStructures';
 import { rooted } from '../systems/SpecialistSystem';
+import { canAimAt } from '../systems/FogSystem';
 import {
   BUILDING, HEALTH, MOVEMENT, ATTACK, POSITION, RENDERABLE, SELECTABLE, UNIT_TYPE, WORKER,
   buildState, buildingType, burrowed, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto, cargoCount, resourceType,
@@ -50,7 +51,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
-  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle,
+  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle, CommandType.Repair,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -66,7 +67,7 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.Research, CommandType.Addon, CommandType.BuildingUpgrade,
   CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.Salvage, CommandType.PlantTumor,
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
-  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle,
+  CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle, CommandType.Repair,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
@@ -80,7 +81,7 @@ const WORLD_POINT_COMMANDS = new Set<number>([
   CommandType.Snipe, CommandType.CausticSpray, CommandType.LockOn, CommandType.BlindingCloud,
   CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
   CommandType.TacticalJump, CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.PlantTumor,
-  CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.Settle,
+  CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.Settle, CommandType.Repair,
 ]);
 /** All that a structure in the air or on its roots answers to. */
 const ADRIFT_ANSWERS = new Set<number>([
@@ -124,6 +125,7 @@ const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.AutoTurret, [UnitType.Raven]],
   [CommandType.InterferenceMatrix, [UnitType.Raven]],
   [CommandType.AntiArmorMissile, [UnitType.Raven]],
+  [CommandType.Repair, [UnitType.SCV, UnitType.MULE]],
 ]);
 
 function createSessionId(): string {
@@ -249,6 +251,7 @@ export class CommandGateway {
         return target > 0 && hasComponents(this.world, target, BUILDING) ? target : undefined;
       }
       case CommandType.Transfuse:
+      case CommandType.Repair:
         return findFriendlyAt(this.world, wx, wy, playerFaction) || findFriendlyBuildingAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.ViperConsume:
         return findFriendlyBuildingAt(this.world, wx, wy, playerFaction) || undefined;
@@ -523,7 +526,7 @@ function findEnemyAirAt(world: World, wx: number, wy: number, playerFaction: Fac
     const dy = posY[eid] - wy;
     if (Math.abs(dx) > renderWidth[eid] / 2 + 4 || Math.abs(dy) > renderHeight[eid] / 2 + 4) continue;
     const distance = dx * dx + dy * dy;
-    if (distance < closestDistance) {
+    if (distance < closestDistance && canAimAt(world, playerFaction, eid)) {
       closestDistance = distance;
       closest = eid;
     }

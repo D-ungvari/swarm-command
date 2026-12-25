@@ -239,7 +239,9 @@ function step(): void {
   });
   (simulation.events as SimulationEventQueue).drain();
 }
-const draw = (): void => view.render({ world, playerFaction: Terran, time, alpha: 1, dt: STEP, fogEnabled: false }, 16);
+/** Draws the world `alpha` of the way from the last tick to this one, `dt` seconds after the picture before. */
+const draw = (alpha = 1, dt = STEP): void => view.render({ world, playerFaction: Terran, time: time - (1 - alpha) * STEP, alpha, dt, fogEnabled: false }, 16);
+let halfway = false;
 
 /** What is in the air right now: how many particles, and how many square tiles of picture their matter and their light cover. */
 function load(): string {
@@ -286,14 +288,16 @@ function shoot(second: number): { picture: string; note: string } {
 }
 
 /**
- * One picture of a film without the bars of the game. It is one tick of the rules, so played at 30 a second the fight runs at half speed. `turn` runs from 0 to 1 over the length of the loop and
+ * One picture of a film without the bars of the game. It is half a tick of the rules, the first of each pair drawn between two ticks,
+ * so played at 30 a second the fight runs at a quarter of its speed. `turn` runs from 0 to 1 over the length of the loop and
  * carries the camera once round a small ellipse, so it is back where it began when the film starts over.
  */
 function frame(turn: number): string {
   view.camera.snapTo(look + Math.sin(turn * 2 * Math.PI) * TILE_SIZE, middle.y + Math.cos(turn * 2 * Math.PI) * 0.4 * TILE_SIZE);
-  step();
+  halfway = !halfway;
+  if (halfway) step();
   keep = true;
-  draw();
+  draw(halfway ? 0.5 : 1, STEP / 2);
   keep = false;
   return view.stage.canvas.toDataURL('image/jpeg', 0.95);
 }

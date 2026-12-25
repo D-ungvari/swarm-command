@@ -26,6 +26,10 @@ canvas { display: block; }
 #skirmish-btn { background: var(--trim-hot); padding-block: 22px; } #skirmish-btn::before { background: linear-gradient(90deg, #2a6cb0, #14324f); } #skirmish-btn strong { font-size: 27px; color: #fff; } #skirmish-btn span { color: #d3e6fa; }
 .link-btn { background: none; border: 0; cursor: pointer; color: #b5d8fa; padding: 8px 0; font: 500 16px var(--font); } .link-btn:hover { color: #fff; text-decoration: underline; } .link-btn:focus-visible { outline: 2px solid var(--trim-hot); }
 .row { display: flex; gap: 16px; align-items: center; } #main-menu .row { gap: 28px; }
+/* In the corner over the picture, clear of the menu; the wide pages cover the picture, so it goes with them */
+.motion-toggle { position: absolute; z-index: 3; right: 20px; bottom: 18px; display: flex; gap: 8px; align-items: center; padding: 8px 12px; font-size: 15px; color: #cddcec; background: rgba(4, 8, 14, .8); border: 1px solid var(--trim-dim); cursor: pointer; }
+.wide-page .motion-toggle { display: none; }
+@media (max-height: 820px) { .menu h1 { font-size: 56px; } .menu .tagline { margin-bottom: 0; } .menu section, #main-menu { margin-top: 14px; } #main-menu { gap: 8px; } #main-menu .big-btn { padding-block: 10px; } .menu footer { padding-top: 10px; } }
 #options-slot { margin-bottom: 26px; } .menu section.options-page { max-width: 960px; } #play-btn { padding-inline: 64px; font-size: 20px; }
 
 .setup { display: grid; grid-template-columns: minmax(360px, 5fr) 7fr; gap: 12px 44px; }

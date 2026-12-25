@@ -11,8 +11,9 @@
 </head>
 <body>
   <div id="start-screen">
-    <!-- A recorded battle (tools/menu-clip.mjs); main.ts starts it, and stands it still where motion is not wanted -->
-    <video class="backdrop" muted loop playsinline preload="auto" poster="/menu.webp" aria-hidden="true" tabindex="-1"><source src="/menu.mp4" type="video/mp4"></video>
+    <!-- A recorded battle (tools/menu-clip.mjs): a still until the box below is ticked -->
+    <video class="backdrop" muted loop playsinline preload="none" poster="/menu.webp" aria-hidden="true" tabindex="-1"><source src="/menu.mp4" type="video/mp4"></video>
+    <label class="motion-toggle"><input type="checkbox" id="menu-motion"> Animate the background</label>
     <div class="menu">
       <h1><span>Swarm</span> <span>Command</span></h1>
 

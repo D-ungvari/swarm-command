@@ -26,8 +26,20 @@ const startScreen = document.getElementById('start-screen');
 const watchReplayBtn = document.getElementById('watch-replay-btn') as HTMLButtonElement | null;
 const container = document.getElementById('game-container');
 const backdrop = document.querySelector<HTMLVideoElement>('#start-screen video.backdrop');
-// Refused autoplay leaves the first picture standing, which will do
-if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) void backdrop?.play().catch(() => undefined);
+// The menu stands still until asked to move, and remembers the answer
+const motion = document.getElementById('menu-motion') as HTMLInputElement | null;
+const MOTION_KEY = 'swarm-menu-motion';
+// A refused play leaves the still standing, which will do
+const playBackdrop = (): void => void backdrop?.play().catch(() => undefined);
+if (motion) {
+  motion.checked = localStorage.getItem(MOTION_KEY) === '1';
+  if (motion.checked) playBackdrop();
+  motion.addEventListener('change', () => {
+    localStorage.setItem(MOTION_KEY, motion.checked ? '1' : '0');
+    // Loading again puts the sharp still back
+    if (motion.checked) playBackdrop(); else backdrop?.load();
+  });
+}
 
 if (!container) throw new Error('Missing #game-container element');
 

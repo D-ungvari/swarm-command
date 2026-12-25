@@ -94,7 +94,7 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 
 - [x] Main menu redrawn over a recorded battle
 - [x] The mouse stays in the match until the menu opens
-- [ ] Merge `master-0ubde1` into `master`
+- [x] Merge `master-0ubde1` into `master`
 
 ## What's Built (Shipped)
 

@@ -8,8 +8,21 @@ export interface ReplayFrame {
 
 export interface MatchSetup { map: number; minerals: number; win: string; survival: boolean; plan: string; /** Absent in older ones: with fog. */ fog?: boolean }
 
+/** Stamped in by the build (vite.config.ts). */
+declare const __RULES__: string;
+
+/** Whether a replay was recorded under the rules of this build, and so plays out as it did. */
+export const playsAlike = (data: ReplayData): boolean => data.rules === __RULES__;
+
+/** The same for what was stored, which may be anything. */
+export function storedPlaysAlike(json: string): boolean {
+  try { return playsAlike(CommandRecorder.fromJSON(json)); } catch { return false; }
+}
+
 export interface ReplayData {
   version: number;
+  /** Absent in replays saved before the stamp, which may play out differently. */
+  rules?: string;
   seed: number;
   difficulty: number;
   faction: number;
@@ -48,6 +61,7 @@ export class CommandRecorder {
   toJSON(): string {
     return JSON.stringify({
       version: 2,
+      rules: __RULES__,
       seed: this.startSeed,
       difficulty: this.startDifficulty,
       faction: this.startFaction,

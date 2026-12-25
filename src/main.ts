@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { storedPlaysAlike } from './replay/CommandRecorder';
 import '@fontsource/barlow/latin-400.css';
 import '@fontsource/barlow/latin-500.css';
 import '@fontsource/barlow/latin-600.css';
@@ -29,8 +30,10 @@ if (!container) throw new Error('Missing #game-container element');
 
 const savedReplay = localStorage.getItem('swarm_last_replay');
 if (watchReplayBtn && savedReplay) {
-  watchReplayBtn.disabled = false;
-  watchReplayBtn.querySelector('span')!.textContent = 'Play back your last saved match';
+  // Under other rules the same commands give another match
+  const alike = storedPlaysAlike(savedReplay);
+  watchReplayBtn.disabled = !alike;
+  watchReplayBtn.querySelector('span')!.textContent = alike ? 'Play back your last saved match' : 'Your saved match is from an older version';
 }
 
 // ── Menu pages and toggles ──

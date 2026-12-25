@@ -385,3 +385,7 @@ The Watchdog no longer blames a unit whose order ended before a closed wall. Tes
 ## Computer SCVs stuck by a damaged Refinery
 
 The computer sent its repair crew with a right click, which on a Refinery means mining gas. The repair never began, so the order came back every second and the SCV dropped its trip each time (the `stuck` and some `slow-worker` reports). It gives the Repair command now (`repair` in `AISystem.ts`, `tests/observer/AiRepair.test.ts`).
+
+## Replays of an older version are not played
+
+A replay holds only commands, so under changed rules it played out as another match. The build stamps a hash of the rule sources into it (`vite.config.ts`, `playsAlike`), and the menu says when the saved match is from an older version. `Game.ts` is not in the hash.

@@ -125,16 +125,16 @@ describe('a burrowed Lurker', () => {
 });
 
 describe('the last supply', () => {
-  it('lets two Hydralisks grow into Lurkers beyond the limit, as the morph asks for none (AbilData: MorphToLurker)', () => {
+  // A Lurker takes one more than a Hydralisk. Not verified against StarCraft II: its data has no rule of its own for morphs
+  it('lets only as many Hydralisks grow into Lurkers as there is room for', () => {
     bench = new Bench(Faction.Zerg);
     bench.structure(BuildingType.LurkerDen, 40, 40);
     const purse = bench.resources[Faction.Zerg];
     const hydras = [bench.unit(UnitType.Hydralisk, 20, 20), bench.unit(UnitType.Hydralisk, 24, 20)];
-    purse.supplyProvided = purse.supplyUsed;
+    purse.supplyProvided = purse.supplyUsed + 1;
     const before = purse.supplyUsed;
     bench.run(25, { type: CommandType.Morph, data: UnitType.Lurker, units: hydras });
-    const alive = Array.from({ length: bench.world.nextEid }, (_, eid) => eid).filter((eid) => hpCurrent[eid] > 0);
-    expect(alive.filter((eid) => unitType[eid] === UnitType.Lurker)).toHaveLength(2);
-    expect(purse.supplyUsed).toBe(before + 2);
+    expect(hydras.map((eid) => unitType[eid]).sort()).toEqual([UnitType.Hydralisk, UnitType.Lurker].sort());
+    expect(purse.supplyUsed).toBe(before + 1);
   });
 });

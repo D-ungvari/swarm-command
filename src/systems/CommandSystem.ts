@@ -731,16 +731,15 @@ function emitCommandPing(events: SimulationEventSink | undefined, x: number, y: 
   events?.emit({ type: 'command-ping', x, y, color, time });
 }
 
+const STIM_AGAIN = faster(1);
+
 export function applyStim(world: World, units: number[], gameTime: number): void {
   for (const eid of units) {
     const ut = unitType[eid] as UnitType;
     if (ut !== UnitType.Marine && ut !== UnitType.Marauder) continue;
 
-    // Already stimmed — just refresh duration
-    if (stimEndTime[eid] > gameTime) {
-      stimEndTime[eid] = gameTime + STIM_DURATION;
-      continue;
-    }
+    // Every pack costs its health again; there is only a moment between two
+    if (stimEndTime[eid] - gameTime > STIM_DURATION - STIM_AGAIN) continue;
 
     const hpCost = ut === UnitType.Marauder ? STIM_HP_COST_MARAUDER : STIM_HP_COST;
 

@@ -88,3 +88,17 @@ describe('Loading', () => {
     expect(C.loadedInto[marine]).toBe(medivac);
   });
 });
+
+describe('Stim Pack', () => {
+  it('costs health every time, with a moment between two', () => {
+    const marine = bench.unit(UnitType.Marine, 20, 30);
+    const stim = { type: CommandType.Stim, units: [marine] };
+    bench.run(0.1, stim);
+    expect(C.hpCurrent[marine]).toBe(45);
+    bench.run(0.1, stim);
+    expect(C.hpCurrent[marine]).toBe(45);
+    bench.run(1);
+    bench.run(0.1, stim);
+    expect(C.hpCurrent[marine]).toBe(35);
+  });
+});

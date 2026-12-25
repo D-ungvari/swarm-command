@@ -56,8 +56,8 @@ function frame(): void {
 
 describe('spells as they are seen', () => {
   it('shows the hit of a Yamato in the very frame of its damage, and never before', () => {
-    const ship = spawnUnit(world, { unitType: UnitType.Battlecruiser, faction: Faction.Terran, x: at(5), y: at(10) });
-    const prey = spawnUnit(world, { unitType: UnitType.Ultralisk, faction: Faction.Zerg, x: at(12), y: at(10) });
+    const ship = spawnUnit(world, { unitTypeId: UnitType.Battlecruiser, factionId: Faction.Terran, x: at(5), y: at(10) });
+    const prey = spawnUnit(world, { unitTypeId: UnitType.Ultralisk, factionId: Faction.Zerg, x: at(12), y: at(10) });
     hpCurrent[prey] = 500;
     frame();
     beginCast(world, ship, CommandType.Yamato, prey, posX[prey], posY[prey], time);
@@ -68,7 +68,7 @@ describe('spells as they are seen', () => {
   });
 
   it('lets a flight begin at the muzzle and end where the rules have it', () => {
-    const raven = spawnUnit(world, { unitType: UnitType.Raven, faction: Faction.Terran, x: at(5), y: at(10) });
+    const raven = spawnUnit(world, { unitTypeId: UnitType.Raven, factionId: Faction.Terran, x: at(5), y: at(10) });
     frame();
     energy[raven] = 200;
     beginCast(world, raven, CommandType.EMP, 0, at(14), at(10), time);
@@ -79,7 +79,7 @@ describe('spells as they are seen', () => {
   });
 
   it('shows it when a cast is broken off', () => {
-    const ship = spawnUnit(world, { unitType: UnitType.Battlecruiser, faction: Faction.Terran, x: at(5), y: at(10) });
+    const ship = spawnUnit(world, { unitTypeId: UnitType.Battlecruiser, factionId: Faction.Terran, x: at(5), y: at(10) });
     frame();
     beginCast(world, ship, CommandType.TacticalJump, 0, at(20), at(20), time);
     for (let i = 0; i < 20; i++) frame();
@@ -91,7 +91,7 @@ describe('spells as they are seen', () => {
   });
 
   it('keeps a Blinding Cloud on the ground as long as the rules do', () => {
-    const viper = spawnUnit(world, { unitType: UnitType.Viper, faction: Faction.Zerg, x: at(5), y: at(10) });
+    const viper = spawnUnit(world, { unitTypeId: UnitType.Viper, factionId: Faction.Zerg, x: at(5), y: at(10) });
     frame();
     beginCast(world, viper, CommandType.BlindingCloud, 0, at(12), at(10), time);
     frame();

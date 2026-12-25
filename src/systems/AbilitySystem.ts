@@ -1,4 +1,5 @@
 import { Autocast } from '../data/autocast';
+import { sideSees } from './FogSystem';
 import { MAX_BODY_REACH } from '../data/bodies';
 import { autocasts } from './Autocast';
 import { unitOrders } from '../simulation/Orders';
@@ -57,7 +58,7 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   processReaperRegen(world, dt, gameTime);
   processGhostCloak(world, dt);
   processQueenEnergyRegen(world, dt);
-  processWidowMineSentinel(world, dt, gameTime, events);
+  processWidowMineSentinel(world, dt, gameTime, events, map);
   processInfestorEnergyRegen(world, dt);
   processViperEnergyRegen(world, dt);
   castSystem(world, dt, gameTime, events, map, plant);
@@ -302,7 +303,7 @@ export function aimMine(world: World, eid: number, victim: number, gameTime: num
 const locked = new Set<number>();
 
 /** Widow Mine Sentinel Missile: while burrowed it locks on to the nearest enemy and fires after its damage point, 29s cooldown. The lock breaks if the target gets out of reach or the mine digs up. */
-function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
+function processWidowMineSentinel(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData): void {
 
   locked.clear();
   for (let eid = 1; eid < world.nextEid; eid++) if (unitType[eid] === UnitType.WidowMine && hpCurrent[eid] > 0 && blowTarget[eid] > 0) locked.add(blowTarget[eid]);
@@ -325,7 +326,7 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
       let nearest = 0;
       let nearestGap = Infinity;
       for (const other of spatialHash.queryRadius(mx, my, SENTINEL_RANGE + bodyRadius[eid] + MAX_BODY_REACH)) {
-        if (locked.has(other) || !mineCanHit(world, eid, other)) continue;
+        if (locked.has(other) || !mineCanHit(world, eid, other) || !sideSees(world, faction[eid], other, map)) continue;
         const gap = bodyGap(eid, other);
         if (gap < nearestGap) { nearestGap = gap; nearest = other; }
       }

@@ -121,7 +121,7 @@ function attackOver(world: World, eid: number, target: number | null, map: MapDa
   const fixed = siegeMode[eid] === SiegeMode.Sieged || moveSpeed[eid] === 0 || rooted(eid);
   // Whoever cannot walk gives up what it cannot reach
   if (fixed) {
-    if (!lost && bodyGap(eid, target) <= weaponRange(eid, isAir[target] === 1) + standReach(eid)) return false;
+    if (!lost && sideSees(world, faction[eid], target, map) && bodyGap(eid, target) <= weaponRange(eid, isAir[target] === 1) + standReach(eid)) return false;
     next(world, eid, map, gameTime);
     return true;
   }

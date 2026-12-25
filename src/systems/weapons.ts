@@ -4,7 +4,7 @@ import { volleyOf, type Volley } from '../data/missiles';
 import { armorUpgrade, NEOSTEEL, WEAPON_STEPS, type Step } from '../data/upgrades';
 import {
   aim, atkCooldown, atkDamage, atkLastTime, atkRange, blowBefore, blowStart, blowTarget, bonusDmg, bonusVsTag, buildingType, faction, hellbatMode, isAir, mindHome, posX, posY,
-  siegeMode, thorMode, unitType, zoneState,
+  shownUntil, siegeMode, thorMode, unitType, zoneState,
   canTargetAir,
   canTargetGround,
 } from '../ecs/components';
@@ -98,11 +98,15 @@ export const blowSlack = (eid: number): number => reachSlack(unitType[eid], buil
 /** An attack has started and its damage is still to come. Any order but an attack-move calls it off. */
 export const windingUp = (eid: number): boolean => blowTarget[eid] > 0;
 
+/** How long an attack shows the attacker to the other side (AttackRevealTime, 3 normal seconds). */
+const ATTACK_REVEAL_TIME = 3 / 1.4;
+
 /** Start an attack on `victim`. The time between attacks counts from here. */
 export function windUp(eid: number, victim: number, gameTime: number): void {
   blowBefore[eid] = atkLastTime[eid];
   atkLastTime[eid] = blowStart[eid] = gameTime;
   blowTarget[eid] = victim;
+  shownUntil[eid] = gameTime + ATTACK_REVEAL_TIME;
   aim[eid] = Math.atan2(posY[victim] - posY[eid], posX[victim] - posX[eid]);
 }
 

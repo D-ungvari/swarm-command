@@ -2,7 +2,7 @@ import { type World, hasComponents } from '../ecs/world';
 import {
   POSITION, BUILDING,
   posX, posY, faction, hpCurrent,
-  bodyRadius, buildingType, isAir, unitType, burrowed, cloaked, loadedInto, morphTarget, revealed,
+  bodyRadius, buildingType, isAir, unitType, burrowed, cloaked, loadedInto, morphTarget, revealed, shownByAttack,
 } from '../ecs/components';
 import { BuildingType, UnitType, MAP_COLS, MAP_ROWS, TILE_SIZE, activePlayerFaction, SCAN_RADIUS } from '../constants';
 import { COCOON_SIGHT } from '../data/cocoons';
@@ -64,21 +64,40 @@ export function sightOf(structure: boolean, eid: number): number {
 export function sideSees(world: World, side: number, eid: number, map?: MapData): boolean {
   if (faction[eid] === side) return true;
   if ((cloaked[eid] === 1 || burrowed[eid] === 1) && revealed[eid] === 0) return false;
+  // Whoever has just attacked is in view, wherever it stands
+  if (shownByAttack[eid] === 1) return true;
   const col = Math.floor(posX[eid] / TILE_SIZE);
   const row = Math.floor(posY[eid] / TILE_SIZE);
   // The nearest part of it is enough
   const size = bodyRadius[eid] / TILE_SIZE;
-  const raised = map !== undefined && map.elevation[row * MAP_COLS + col] === 1;
+  const cols = map?.cols ?? MAP_COLS;
+  const raised = map !== undefined && map.elevation[row * cols + col] === 1;
   for (let eye = 1; eye < world.nextEid; eye++) {
     if (faction[eye] !== side || hpCurrent[eye] <= 0 || loadedInto[eye] === eye || !hasComponents(world, eye, POSITION)) continue;
     const eyeCol = Math.floor(posX[eye] / TILE_SIZE);
     const eyeRow = Math.floor(posY[eye] / TILE_SIZE);
     const distance = Math.hypot(eyeCol - col, eyeRow - row) - size;
     if (distance > sightOf(hasComponents(world, eye, BUILDING), eye)) continue;
-    if (raised && distance > 1.5 && isAir[eye] !== 1 && map.elevation[eyeRow * MAP_COLS + eyeCol] === 0) continue;
+    if (raised && distance > 1.5 && isAir[eye] !== 1 && map.elevation[eyeRow * cols + eyeCol] === 0) continue;
     return true;
   }
+  if (map?.watchtowerPositions.some((tower) => Math.hypot(col - tower.col, row - tower.row) <= TOWER_SIGHT && towerHolder(world, tower) === side)) return true;
   return scannedBy(world, side, posX[eid], posY[eid]);
+}
+
+const TOWER_SIGHT = 12;
+
+/** The side that has a Xel'Naga tower: the only one with somebody on the ground beside it, or 0. */
+function towerHolder(world: World, tower: { col: number; row: number }): number {
+  const TOWER_CONTROL_RANGE_SQ = 2.25;
+  let holder = 0;
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (!hasComponents(world, eid, POSITION) || hpCurrent[eid] <= 0 || faction[eid] === 0 || isAir[eid] === 1) continue;
+    if ((posX[eid] / TILE_SIZE - tower.col) ** 2 + (posY[eid] / TILE_SIZE - tower.row) ** 2 > TOWER_CONTROL_RANGE_SQ) continue;
+    if (holder === 0) holder = faction[eid];
+    else if (holder !== faction[eid]) return 0;
+  }
+  return holder;
 }
 
 /**
@@ -146,6 +165,15 @@ export function fogSystem(world: World, map?: MapData, viewer: number = activePl
     }
   }
 
+  // Whoever has just attacked is in view
+  for (let eid = 1; eid < world.nextEid; eid++) {
+    if (shownByAttack[eid] === 0 || faction[eid] === viewer || hpCurrent[eid] <= 0) continue;
+    const idx = Math.floor(posY[eid] / TILE_SIZE) * MAP_COLS + Math.floor(posX[eid] / TILE_SIZE);
+    if (fogGrid[idx] === FOG_VISIBLE) continue;
+    fogGrid[idx] = FOG_VISIBLE;
+    changed = true;
+  }
+
   // Scanner sweeps see over cliffs
   for (const scan of activeScans(world)) {
     if (scan.faction !== viewer) continue;
@@ -163,33 +191,11 @@ export function fogSystem(world: World, map?: MapData, viewer: number = activePl
 
   // Watchtower vision: grant 12-tile reveal to the faction controlling each tower
   if (map && map.watchtowerPositions) {
-    const TOWER_SIGHT = 12;
     const TOWER_SIGHT_SQ = TOWER_SIGHT * TOWER_SIGHT;
-    const TOWER_CONTROL_RANGE_SQ = 2.25; // 1.5 tiles squared
 
     for (const tower of map.watchtowerPositions) {
-      // Determine controlling faction: ground unit within 1.5 tiles of center
-      let controlFaction = 0;
-      let contested = false;
-      for (let eid = 1; eid < world.nextEid; eid++) {
-        if (!hasComponents(world, eid, POSITION)) continue;
-        if (hpCurrent[eid] <= 0) continue;
-        if (faction[eid] === 0) continue;
-        if (isAir[eid] === 1) continue; // Air units don't control towers
-        const dc = posX[eid] / TILE_SIZE - tower.col;
-        const dr = posY[eid] / TILE_SIZE - tower.row;
-        if (dc * dc + dr * dr > TOWER_CONTROL_RANGE_SQ) continue;
-        if (controlFaction === 0) {
-          controlFaction = faction[eid];
-        } else if (controlFaction !== faction[eid]) {
-          contested = true;
-          break;
-        }
-      }
-      // Contested or no controller: no vision
-      if (contested || controlFaction === 0) continue;
       // Only grant fog reveal for the player's faction
-      if (controlFaction !== viewer) continue;
+      if (towerHolder(world, tower) !== viewer) continue;
 
       // Reveal tiles in 12-tile radius around tower
       const minCol = Math.max(0, tower.col - TOWER_SIGHT);

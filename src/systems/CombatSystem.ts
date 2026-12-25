@@ -28,7 +28,7 @@ import { BANELING_BUILDING_STEP } from '../data/upgrades';
 import { transforming } from './Transform';
 import { bodyGap, gapToPoint } from '../ecs/bodies';
 import {
-  CommandMode, Mobility, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, MINE_DAMAGE, MINE_SPLASH_DAMAGE, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction,
+  CommandMode, Mobility, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, MINE_DAMAGE, MINE_SPLASH_DAMAGE, SLOW_DURATION, SLOW_FACTOR, Faction,
   UpgradeType, veterancyEnabled,
 } from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
@@ -36,7 +36,7 @@ import { jumping } from '../ecs/jumping';
 import { routeBeside, routeTo } from '../map/Routes';
 import { closedByTank } from './SiegedGround';
 import { worldToTile, type MapData } from '../map/MapData';
-import { isTileVisible, sideSees } from './FogSystem';
+import { sideSees } from './FogSystem';
 import { type PlayerResources } from '../types';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -134,8 +134,21 @@ function cannotFire(eid: number, gameTime: number): boolean {
     || lockOnTarget[eid] > 0;
 }
 
+/** What each side sees, asked once a tick for every enemy that somebody could shoot at: 1 yes, 2 no. */
+const sight = [new Uint8Array(MAX_ENTITIES), new Uint8Array(MAX_ENTITIES), new Uint8Array(MAX_ENTITIES)];
+
+/** Nobody shoots what nobody on its side sees, however far the weapon carries. */
+function sees(world: World, eid: number, other: number, map: MapData): boolean {
+  const side = faction[eid];
+  const known = sight[side]?.[other];
+  if (known) return known === 1;
+  const now = sideSees(world, side, other, map);
+  if (sight[side]) sight[side][other] = now ? 1 : 2;
+  return now;
+}
+
 function fireIntoZone(world: World, eid: number, dt: number, map: MapData, gameTime: number, resources: Record<number, PlayerResources>, events?: SimulationEventSink): void {
-  const target = zoneTarget(world, eid, (other) => (hidden(other) ? -1 : rankOf(eid, other)));
+  const target = zoneTarget(world, eid, (other) => (hidden(other) || !sees(world, eid, other, map) ? -1 : rankOf(eid, other)));
   targetEntity[eid] = target || -1;
   if (blowTarget[eid] !== target) callOff(eid);
   if (target === 0) return;
@@ -175,6 +188,8 @@ function impale(world: World, eid: number, target: number, range: number, halfWi
 export function combatSystem(world: World, dt: number, gameTime: number, map: MapData, resources: Record<number, PlayerResources> = {}, events?: SimulationEventSink): void {
 
   const combatBits = POSITION | HEALTH | ATTACK;
+
+  for (const side of sight) side.fill(0, 0, world.nextEid);
 
   flyShots(world, dt, gameTime, (i) => hit(world, i, map, gameTime, resources, events));
 
@@ -273,13 +288,8 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
       // Units holding position, or sieged, only look as far as they can shoot
       const still = commandMode[eid] === CommandMode.HoldPosition || fixed;
-      const enemy = findBestTarget(world, eid, still ? groundRange : scanReach(eid, false, groundRange), still ? airRange : scanReach(eid, true, airRange));
+      const enemy = findBestTarget(world, eid, still ? groundRange : scanReach(eid, false, groundRange), still ? airRange : scanReach(eid, true, airRange), (other) => sees(world, eid, other, map));
       if (enemy > 0) {
-        // The player's units can't auto-acquire targets hidden in deep fog
-        // But allow targeting enemies within weapon range even if fog hasn't refreshed yet
-        if (faction[eid] === activePlayerFaction && !isTileVisible(posX[enemy], posY[enemy]) && bodyGap(eid, enemy) > (isAir[enemy] === 1 ? airRange : groundRange)) {
-          continue;
-        }
         targetEntity[eid] = enemy;
         pendingDamage[enemy] += atkDamage[eid];
         nextAutoAcquireTime[eid] = gameTime + 0.15; // 0.15s before next auto-acquire
@@ -298,15 +308,12 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     if (targetEntity[eid] >= 1 && commandMode[eid] !== CommandMode.AttackTarget && commandMode[eid] !== CommandMode.Move && gameTime >= nextAutoAcquireTime[eid]) {
       nextAutoAcquireTime[eid] = gameTime + RETHINK_SECONDS;
-      const better = betterTarget(world, eid, targetEntity[eid], groundRange, airRange, fixed || commandMode[eid] === CommandMode.HoldPosition);
+      const better = betterTarget(world, eid, targetEntity[eid], groundRange, airRange, fixed || commandMode[eid] === CommandMode.HoldPosition, map);
       if (better > 0) {
         pendingDamage[targetEntity[eid]] -= atkDamage[eid];
         pendingDamage[better] += atkDamage[eid];
         targetEntity[eid] = better;
         movePathIndex[eid] = -1;
-      } else if (bodyGap(eid, targetEntity[eid]) > (isAir[targetEntity[eid]] === 1 ? airRange : groundRange) && !sideSees(world, faction[eid], targetEntity[eid], map)) {
-        // It got away into the fog
-        targetEntity[eid] = -1;
       }
     }
 
@@ -315,6 +322,13 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     const versusAir = isAir[tgt] === 1;
     const range = versusAir ? airRange : groundRange;
+
+    if (!sees(world, eid, tgt, map)) {
+      // Sent after it, it goes on until it sees it; on its own it lets go
+      if (commandMode[eid] === CommandMode.AttackTarget && !fixed) chaseTarget(eid, tgt, 0, map, gameTime);
+      else targetEntity[eid] = -1;
+      continue;
+    }
 
     // --- Range check ---
     const gap = bodyGap(eid, tgt);
@@ -498,11 +512,11 @@ const RETHINK_SECONDS = 0.25;
  * A target that was picked automatically is only kept while nothing better turns up: a higher rank anywhere it looks, or the
  * same rank within reach while this one has to be chased.
  */
-function betterTarget(world: World, eid: number, target: number, groundRange: number, airRange: number, still: boolean): number {
+function betterTarget(world: World, eid: number, target: number, groundRange: number, airRange: number, still: boolean, map: MapData): number {
   const reach = (other: number): boolean => bodyGap(eid, other) <= (isAir[other] === 1 ? airRange : groundRange);
   const rank = rankOf(eid, target);
   if (rank === TOP_RANK && reach(target)) return 0;
-  const other = findBestTarget(world, eid, still ? groundRange : scanReach(eid, false, groundRange), still ? airRange : scanReach(eid, true, airRange));
+  const other = findBestTarget(world, eid, still ? groundRange : scanReach(eid, false, groundRange), still ? airRange : scanReach(eid, true, airRange), (seen) => sees(world, eid, seen, map));
   if (other === 0 || other === target) return 0;
   const gain = rankOf(eid, other) - rank;
   return gain > 0 || (gain === 0 && !reach(target) && reach(other)) ? other : 0;

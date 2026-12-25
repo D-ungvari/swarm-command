@@ -221,3 +221,46 @@ describe('An attack that cannot be carried out', () => {
     expect(C.targetEntity[tank]).toBe(far);
   });
 });
+
+describe('Shooting needs sight', () => {
+  const siege = (col: number): number => {
+    const tank = bench.unit(UnitType.SiegeTank, col, 30);
+    bench.run(4, { type: CommandType.SiegeToggle, units: [tank], data: 1 });
+    return tank;
+  };
+
+  it('keeps a sieged tank from firing past what its side sees, until something spots for it', () => {
+    siege(10);
+    const roach = dummy(UnitType.Roach, 23, 30, Faction.Zerg);
+    bench.run(5);
+    expect(C.hpCurrent[roach]).toBe(1000);
+    dummy(UnitType.Marine, 17, 36, Faction.Terran);
+    bench.run(5);
+    expect(C.hpCurrent[roach]).toBeLessThan(1000);
+  });
+
+  it('shoots at a seen enemy although an unseen one would rank higher', () => {
+    siege(10);
+    // It could hurt, so it would be chosen first
+    const unseen = bench.unit(UnitType.Roach, 23, 30, Faction.Zerg);
+    C.moveSpeed[unseen] = 0;
+    const seen = dummy(UnitType.Drone, 18, 30, Faction.Zerg);
+    bench.run(5);
+    expect(C.hpCurrent[seen]).toBeLessThan(1000);
+  });
+
+  it('shows whoever attacks from high ground to those below', () => {
+    bench.dispose();
+    bench = new Bench(Faction.Terran, 128);
+    for (let row = 0; row < 128; row++) for (let c = 24; c < 128; c++) bench.map.elevation[row * 128 + c] = 1;
+    const below = bench.unit(UnitType.Marine, 21, 30);
+    const above = dummy(UnitType.Marine, 26, 30, Faction.Zerg);
+    bench.run(2);
+    expect(C.hpCurrent[above]).toBe(1000);
+    C.atkDamage[above] = 6;
+    C.hpCurrent[above] = 1000;
+    bench.run(3);
+    expect(C.hpCurrent[below]).toBeLessThan(C.hpMax[below]);
+    expect(C.hpCurrent[above]).toBeLessThan(1000);
+  });
+});

@@ -206,6 +206,8 @@ describe('Shot at from out of range', () => {
   function shoot(victim: number): number {
     const tank = unit(UnitType.SiegeTank, Faction.Terran, 32);
     atkRange[tank] = at(13);
+    // Thirteen tiles is further than a tank sees: somebody has to look for it
+    unit(UnitType.Medivac, Faction.Terran, 24, 26);
     targetEntity[tank] = victim;
     commandMode[tank] = CommandMode.HoldPosition;
     run(1);

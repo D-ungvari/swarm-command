@@ -2142,7 +2142,8 @@ function runSpecialists(world: World, map: MapData, gameTime: number): void {
     switch (unitType[eid]) {
       case UnitType.Lurker:
       case UnitType.WidowMine: {
-        const reach = unitType[eid] === UnitType.Lurker ? 8 : 5;
+        // From middle to middle; the missile's 5 count from edge to edge
+        const reach = unitType[eid] === UnitType.Lurker ? 8 : 6.5;
         const seek = unitType[eid] === UnitType.Lurker ? grounded : (other: number): boolean => !hasComponents(world, other, BUILDING);
         if (burrowed[eid] === 0) { if (nearestEnemy(world, eid, reach, seek) > 0) order(world, CommandType.Burrow, [eid], { data: 1 }); }
         else if (nearestEnemy(world, eid, reach + 3, seek) === 0) { order(world, CommandType.Burrow, [eid], { data: 2 }); resume = true; }

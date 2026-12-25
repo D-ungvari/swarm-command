@@ -1,8 +1,13 @@
+import { Autocast } from '../data/autocast';
+import { MAX_BODY_REACH } from '../data/bodies';
+import { autocasts } from './Autocast';
+import { unitOrders } from '../simulation/Orders';
+import { answer } from './Answer';
 import { PARASITIC_AREA } from '../data/areas';
 import { volleyOf } from '../data/missiles';
 import { load, send, shotForm, shotStructure, shotWeapon } from './Shots';
 import { eachInArea } from './Areas';
-import { blowTarget, commandMode, hellbatMode, movePathIndex, targetEntity } from '../ecs/components';
+import { blowTarget, bodyRadius, commandMode, hellbatMode, movePathIndex, targetEntity } from '../ecs/components';
 import { castAbility, castStart } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { inTransit, stunned } from '../ecs/casting';
@@ -27,7 +32,7 @@ import {
   UnitType, CommandMode, Faction, SiegeMode, TILE_SIZE, SIEGE_DAMAGE, SIEGE_RANGE, SIEGE_SPLASH, SIEGE_BONUS_DAMAGE, SIEGE_COOLDOWN, SIEGE_MIN_RANGE, ArmorClass,
   MEDIVAC_ENERGY_MAX, MEDIVAC_ENERGY_REGEN, MEDIVAC_HEAL_PER_ENERGY, MEDIVAC_HEAL_RATE, MEDIVAC_HEAL_RANGE, MEDIVAC_SEEK_RANGE, MEDIVAC_BOOST_DURATION, MEDIVAC_BOOST_COOLDOWN,
   ROACH_REGEN_COMBAT, ROACH_REGEN_IDLE, ROACH_COMBAT_TIMEOUT, REAPER_REGEN_RATE, REAPER_REGEN_TIMEOUT, QUEEN_ENERGY_MAX, QUEEN_ENERGY_REGEN, CAUSTIC_SPRAY_DPS,
-  MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_DPS,
+  MINE_COOLDOWN, CAUSTIC_SPRAY_FULL_DPS, CAUSTIC_SPRAY_WARM_UP, LOCKON_TOTAL_DAMAGE, LOCKON_DURATION, LOCKON_BREAK_RANGE, PARASITIC_BOMB_DURATION, PARASITIC_BOMB_DPS, MINE_RANGE,
 } from '../constants';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { spatialHash } from '../ecs/SpatialHash';
@@ -56,7 +61,7 @@ export function abilitySystem(world: World, dt: number, gameTime: number, events
   castSystem(world, dt, gameTime, events, map, plant);
   processFungalDamage(world, dt, gameTime);
   processCausticSpray(world, dt, gameTime, events);
-  processLockOn(world, dt, gameTime, events);
+  processLockOn(world, dt, gameTime, map, events);
   processParasiticBomb(world, dt, gameTime, events);
   processBoostExpiry(world, gameTime);
 }
@@ -173,15 +178,18 @@ function processSiegeTransitions(world: World, gameTime: number): void {
 
 const PATIENTS: ReadonlySet<number> = new Set([UnitType.Marine, UnitType.Marauder, UnitType.SCV, UnitType.Ghost, UnitType.Reaper]);
 
+/** Infantry, SCVs and Hellbats. */
+export const healable = (eid: number): boolean => PATIENTS.has(unitType[eid]) || (unitType[eid] === UnitType.Hellion && hellbatMode[eid] === 1);
+
 function canHeal(world: World, medivac: number, other: number, range: number): boolean {
   if (other <= 0 || other === medivac || faction[other] !== faction[medivac] || hpCurrent[other] <= 0 || hpCurrent[other] >= hpMax[other] || loadedInto[other] > 0) return false;
   if (!hasComponents(world, other, POSITION | HEALTH | UNIT_TYPE) || hasComponents(world, other, BUILDING)) return false;
-  if (!PATIENTS.has(unitType[other]) && !(unitType[other] === UnitType.Hellion && hellbatMode[other] === 1)) return false;
+  if (!healable(other)) return false;
   return bodyGap(medivac, other) <= range * TILE_SIZE;
 }
 
 /**
- * One patient per Medivac, kept until whole; the patient is its `targetEntity`, so the model turns its emitter that way.
+ * One patient per Medivac, kept until whole: whoever has the smallest share of its life left, then the nearest; the patient is its `targetEntity`, so the model turns its emitter that way.
  * Healing is an order of its own in StarCraft II: on a plain move a Medivac heals nobody, idle or on an attack-move
  * it also flies to patients nearby (`movementSystem`), and when holding position it takes those in reach.
  */
@@ -196,12 +204,14 @@ function processMedivacHeal(world: World, dt: number, gameTime: number): void {
     let patient = targetEntity[eid];
     if (busy || !canHeal(world, eid, patient, seek) || attended.has(patient) || energy[eid] <= 0.1) {
       patient = 0;
-      if (!busy && energy[eid] >= 1) {
+      if (!busy && energy[eid] >= 1 && autocasts(eid, Autocast.Heal)) {
+        let worst = Infinity;
         let nearest = Infinity;
         for (let other = 1; other < world.nextEid; other++) {
           if (attended.has(other) || !canHeal(world, eid, other, seek)) continue;
+          const life = hpCurrent[other] / hpMax[other];
           const gap = bodyGap(eid, other);
-          if (gap < nearest) { nearest = gap; patient = other; }
+          if (life < worst || (life === worst && gap < nearest)) { worst = life; nearest = gap; patient = other; }
         }
       }
     }
@@ -217,6 +227,16 @@ function processMedivacHeal(world: World, dt: number, gameTime: number): void {
   }
 }
 const attended = new Set<number>();
+
+/** A Medivac takes the patient it is told to, and keeps it like one it chose. */
+export function healThis(world: World, eid: number, patient: number): boolean {
+  if (unitType[eid] !== UnitType.Medivac || hpCurrent[eid] <= 0 || !canHeal(world, eid, patient, MEDIVAC_SEEK_RANGE + 0.5)) return false;
+  unitOrders(world).clear(eid);
+  movePathIndex[eid] = -1;
+  commandMode[eid] = CommandMode.Idle;
+  targetEntity[eid] = patient;
+  return true;
+}
 
 function processRoachRegen(world: World, dt: number, gameTime: number): void {
   const bits = ABILITY | UNIT_TYPE | HEALTH;
@@ -260,11 +280,19 @@ function processQueenEnergyRegen(world: World, dt: number): void {
   }
 }
 
-const SENTINEL_RANGE = 5 * TILE_SIZE;
+const SENTINEL_RANGE = MINE_RANGE * TILE_SIZE;
 
 function mineCanHit(world: World, mine: number, other: number): boolean {
   return faction[other] !== faction[mine] && faction[other] !== 0 && hpCurrent[other] > 0 && loadedInto[other] === 0 && hasComponents(world, other, UNIT_TYPE) && !hasComponents(world, other, BUILDING)
-    && ((cloaked[other] === 0 && burrowed[other] === 0) || revealed[other] === 1) && (posX[other] - posX[mine]) ** 2 + (posY[other] - posY[mine]) ** 2 <= SENTINEL_RANGE * SENTINEL_RANGE;
+    && ((cloaked[other] === 0 && burrowed[other] === 0) || revealed[other] === 1) && bodyGap(mine, other) <= SENTINEL_RANGE;
+}
+
+/** A Widow Mine that is ready takes the target it is told to. */
+export function aimMine(world: World, eid: number, victim: number, gameTime: number): boolean {
+  if (unitType[eid] !== UnitType.WidowMine || hpCurrent[eid] <= 0 || burrowed[eid] === 0 || blowTarget[eid] > 0 || victim <= 0 || jammed(eid, gameTime) || stunned(eid, gameTime)) return false;
+  if ((atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < MINE_COOLDOWN) || !mineCanHit(world, eid, victim)) return false;
+  windUp(eid, victim, gameTime);
+  return true;
 }
 
 /** Targets a Widow Mine has locked on to; the next one looks for another. */
@@ -285,17 +313,18 @@ function processWidowMineSentinel(world: World, dt: number, gameTime: number, ev
     const mx = posX[eid];
     const my = posY[eid];
     if (blowTarget[eid] === 0) {
+      if (!autocasts(eid, Autocast.Sentinel)) continue;
       // Cooldown check (atkLastTime stores gameTime of last fire)
       if (atkLastTime[eid] > 0 && gameTime - atkLastTime[eid] < MINE_COOLDOWN) continue;
 
       // Find nearest enemy within range using spatial hash
       spatialHash.ensureBuilt(world);
       let nearest = 0;
-      let nearestDistSq = Infinity;
-      for (const other of spatialHash.queryRadius(mx, my, SENTINEL_RANGE)) {
+      let nearestGap = Infinity;
+      for (const other of spatialHash.queryRadius(mx, my, SENTINEL_RANGE + bodyRadius[eid] + MAX_BODY_REACH)) {
         if (locked.has(other) || !mineCanHit(world, eid, other)) continue;
-        const distSq = (posX[other] - mx) ** 2 + (posY[other] - my) ** 2;
-        if (distSq < nearestDistSq) { nearestDistSq = distSq; nearest = other; }
+        const gap = bodyGap(eid, other);
+        if (gap < nearestGap) { nearestGap = gap; nearest = other; }
       }
       if (nearest === 0) continue;
       windUp(eid, nearest, gameTime);
@@ -378,7 +407,7 @@ function processCausticSpray(world: World, dt: number, gameTime: number, events?
 }
 
 /** Cyclone Lock-On: channeled damage over time while allowing movement. Breaks on range or death. */
-function processLockOn(world: World, dt: number, gameTime: number, events?: SimulationEventSink): void {
+function processLockOn(world: World, dt: number, gameTime: number, map?: MapData, events?: SimulationEventSink): void {
   const BREAK_RANGE_PX = LOCKON_BREAK_RANGE * TILE_SIZE;
   const DPS = LOCKON_TOTAL_DAMAGE / LOCKON_DURATION;
 
@@ -419,6 +448,7 @@ function processLockOn(world: World, dt: number, gameTime: number, events?: Simu
     const dps = DPS * (hasTrait(eid, Trait.MagField) ? MAG_FIELD_DAMAGE : 1);
     const dmg = dps * dt;
     hpCurrent[tgt] = Math.max(0, hpCurrent[tgt] - dmg);
+    answer(world, tgt, eid, map, gameTime);
 
     // Push damage event (throttled for visual clarity)
     if (Math.random() < dt * 2) {

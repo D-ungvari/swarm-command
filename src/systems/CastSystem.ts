@@ -1,3 +1,4 @@
+import { answer } from './Answer';
 import { ANTI_ARMOR_AREA, BILE_AREA, CLOUD_AREA, EMP_AREA, FUNGAL_AREA, KD8_AREA } from '../data/areas';
 import { eachInArea } from './Areas';
 import {
@@ -215,12 +216,13 @@ function hold(world: World, eid: number, target: number, dt: number, gameTime: n
   }
 }
 
-function finishChannel(world: World, eid: number, target: number, gameTime: number, events?: SimulationEventSink): void {
+function finishChannel(world: World, eid: number, target: number, gameTime: number, map?: MapData, events?: SimulationEventSink): void {
   if (castAbility[eid] === CommandType.Snipe) {
     const damage = SNIPE_DAMAGE + ((armorClass[target] & ArmorClass.Psionic) !== 0 ? SNIPE_PSIONIC_BONUS : 0);
     hpCurrent[target] = Math.max(0, hpCurrent[target] - damage);
     lastCombatTime[target] = gameTime;
     if (hpCurrent[target] <= 0) killCount[eid]++;
+    answer(world, target, eid, map, gameTime);
     atkFlashTimer[eid] = 0.12;
     events?.emit({ type: 'projectile', fromX: posX[eid], fromY: posY[eid], toX: posX[target], toY: posY[target], unitType: UnitType.Ghost, speed: 900, time: gameTime });
     events?.emit({ type: 'damage-indicator', damage: { x: posX[target], y: posY[target], amount: damage, time: gameTime, color: 0x00ccff } });
@@ -251,7 +253,7 @@ function processClouds(world: World, gameTime: number): void {
 }
 
 /** A spell has arrived. `target` is the unit it was meant for, 0 when there is none or it got away. */
-function land(world: World, flight: Projectile, target: number, gameTime: number, events?: SimulationEventSink): void {
+function land(world: World, flight: Projectile, target: number, gameTime: number, map?: MapData, events?: SimulationEventSink): void {
   const { owner } = flight;
   const x = flight.toX;
   const y = flight.toY;
@@ -262,12 +264,13 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       hpCurrent[target] = Math.max(0, hpCurrent[target] - YAMATO_DAMAGE);
       lastCombatTime[target] = gameTime;
       if (hpCurrent[target] <= 0 && caster > 0) killCount[caster]++;
+      answer(world, target, caster, map, gameTime);
       events?.emit({ type: 'damage-indicator', damage: { x, y, amount: YAMATO_DAMAGE, time: gameTime, color: 0xff6600 } });
       events?.emit({ type: 'camera-shake', amount: 8 }); // Yamato is the biggest gun — heavy shake
       events?.emit({ type: 'sound', cue: 'yamato', x, y });
       return;
     case CommandType.EMP:
-      eachInArea(world, EMP_AREA, owner, x, y, undefined, (eid) => { energy[eid] = Math.max(0, energy[eid] - EMP_ENERGY_DRAIN); });
+      eachInArea(world, EMP_AREA, owner, x, y, undefined, (eid) => { energy[eid] = Math.max(0, energy[eid] - EMP_ENERGY_DRAIN); answer(world, eid, caster, map, gameTime); });
       events?.emit({ type: 'sound', cue: 'emp', x, y });
       return;
     case CommandType.FungalGrowth:
@@ -276,19 +279,20 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
         fungalEnd[eid] = gameTime + FUNGAL_TIME;
         // Ultralisks cannot be slowed (Frenzied)
         if (unitType[eid] !== UnitType.Ultralisk) { slowFactor[eid] = FUNGAL_SLOW; slowEndTime[eid] = gameTime + FUNGAL_TIME; }
+        answer(world, eid, caster, map, gameTime);
       });
       if (caster > 0) fungalLandTime[caster] = fungalLandX[caster] = fungalLandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'fungal-growth', x, y });
       events?.emit({ type: 'camera-shake', amount: 3 }); // Fungal — light shake
       return;
     case CommandType.CorrosiveBile:
-      eachInArea(world, BILE_AREA, owner, x, y, undefined, (eid) => { hurt(eid, BILE_DAMAGE, gameTime); });
+      eachInArea(world, BILE_AREA, owner, x, y, undefined, (eid) => { hurt(eid, BILE_DAMAGE, gameTime); answer(world, eid, caster, map, gameTime); });
       if (caster > 0) bileLandTime[caster] = bileLandX[caster] = bileLandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'bile-impact', x, y });
       events?.emit({ type: 'camera-shake', amount: 5 }); // Bile impact — medium shake
       return;
     case CommandType.KD8Charge:
-      eachInArea(world, KD8_AREA, owner, x, y, undefined, (eid) => { hurt(eid, KD8_DAMAGE, gameTime); });
+      eachInArea(world, KD8_AREA, owner, x, y, undefined, (eid) => { hurt(eid, KD8_DAMAGE, gameTime); answer(world, eid, caster, map, gameTime); });
       if (caster > 0) kd8LandTime[caster] = kd8LandX[caster] = kd8LandY[caster] = 0;
       events?.emit({ type: 'sound', cue: 'hit-small', x, y });
       events?.emit({ type: 'camera-shake', amount: 3 }); // KD8 Charge — light shake
@@ -298,6 +302,7 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       // It bites from PARASITIC_BOMB_DURATION before its end on
       parasiticBombEndTime[target] = gameTime + faster(PARASITIC_BOMB_DELAY) + PARASITIC_BOMB_DURATION;
       parasiticBombCasterFaction[target] = owner;
+      answer(world, target, caster, map, gameTime);
       events?.emit({ type: 'sound', cue: 'cloud', x, y });
       return;
     case CommandType.InterferenceMatrix:
@@ -306,7 +311,7 @@ function land(world: World, flight: Projectile, target: number, gameTime: number
       targetEntity[target] = -1;
       return;
     case CommandType.AntiArmorMissile:
-      eachInArea(world, ANTI_ARMOR_AREA, owner, x, y, undefined, (eid) => { armorShredEnd[eid] = gameTime + ANTI_ARMOR.duration; });
+      eachInArea(world, ANTI_ARMOR_AREA, owner, x, y, undefined, (eid) => { armorShredEnd[eid] = gameTime + ANTI_ARMOR.duration; answer(world, eid, caster, map, gameTime); });
       return;
     default: return;
   }
@@ -374,7 +379,7 @@ function processPulls(world: World, dt: number, gameTime: number, map?: MapData)
 export type Plant = (queen: number, x: number, y: number) => void;
 
 export function castSystem(world: World, dt: number, gameTime: number, events?: SimulationEventSink, map?: MapData, plant?: Plant): void {
-  moveProjectiles(world, dt, gameTime, (flight, target) => land(world, flight, target, gameTime, events));
+  moveProjectiles(world, dt, gameTime, (flight, target) => land(world, flight, target, gameTime, map, events));
   processPulls(world, dt, gameTime, map);
   processClouds(world, gameTime);
   for (let eid = 1; eid < world.nextEid; eid++) {
@@ -395,7 +400,7 @@ export function castSystem(world: World, dt: number, gameTime: number, events?: 
     if (aimed && target === 0) { breakOff(world, eid, gameTime); continue; }
     if (castStage[eid] === CastStage.Channel) {
       if (!hold(world, eid, target, dt, gameTime)) breakOff(world, eid, gameTime);
-      else if (over && !castTimes(ability).endless) finishChannel(world, eid, target, gameTime, events);
+      else if (over && !castTimes(ability).endless) finishChannel(world, eid, target, gameTime, map, events);
     } else if (over) {
       // An EMP during the preparation can leave it without the energy
       if (!castTimes(ability).tethered && energy[eid] < energyCost(ability)) breakOff(world, eid, gameTime);

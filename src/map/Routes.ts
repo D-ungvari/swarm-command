@@ -92,6 +92,18 @@ export function walkTo(eid: number, x: number, y: number, map: MapData, width = 
   return path;
 }
 
+/** Way for a walker to any spot from which the edge of a structure is within `reach` of its middle. Empty when no way leads any closer. */
+export function routeBeside(eid: number, structure: number, reach: number, map: MapData): Array<[number, number]> {
+  const from = worldToTile(posX[eid], posY[eid]);
+  const to = worldToTile(posX[structure], posY[structure]);
+  // From the middle of a tile next to it, corners included, a last step leads up to the wall
+  const beside = { half: bodyRadius[structure] / TILE_SIZE, x: posX[structure] / TILE_SIZE, y: posY[structure] / TILE_SIZE, reach: Math.max(reach / TILE_SIZE, 0.71) };
+  const closed = closeForBody(eid, map);
+  const tiles = findPath(map, from.col, from.row, to.col, to.row, jumpsCliffs(eid), beside);
+  if (closed) reopen(map);
+  return tiles.map(([col, row]) => { const at = tileToWorld(col, row); return [at.x, at.y]; });
+}
+
 /** Put a unit on its way. False when there is none. */
 export function sendTo(eid: number, x: number, y: number, map: MapData): boolean {
   const path = routeTo(eid, x, y, map);

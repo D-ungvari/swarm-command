@@ -1,5 +1,5 @@
 import {
-  ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_RANGE, CAUSTIC_SPRAY_RANGE, DEFENDER_ZONE, EMP_RANGE, INTERFERENCE, KD8_RANGE, LOCKON_RANGE, NEURAL_PARASITE_RANGE, PARASITIC_BOMB_RANGE,
+  ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_RANGE, CAUSTIC_SPRAY_RANGE, DEFENDER_ZONE, EMP_RANGE, INTERFERENCE, KD8_RANGE, LOCKON_RANGE, MEDIVAC_SEEK_RANGE, MINE_RANGE, NEURAL_PARASITE_RANGE, PARASITIC_BOMB_RANGE,
   SNIPE_RANGE, TRANSFUSE_RANGE, VIPER_CONSUME_RANGE,
 } from '../constants';
 import { BALLISTICS_RANGE, Trait } from '../data/upgrades';
@@ -29,6 +29,9 @@ export const CAST_RANGE: Partial<Record<CommandType, number>> = {
   [CommandType.InterferenceMatrix]: INTERFERENCE.range,
   [CommandType.AntiArmorMissile]: ANTI_ARMOR.range,
   [CommandType.LoadTransport]: 1.2,
+  // It flies the rest of the way as it does to any patient
+  [CommandType.Heal]: MEDIVAC_SEEK_RANGE,
+  [CommandType.MineAttack]: MINE_RANGE,
 };
 /** With a caster, its upgrades count: Advanced Ballistics sets the circle of Defender Mode further away. */
 export const castRange = (ability: number, caster = 0): number =>

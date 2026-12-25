@@ -3,7 +3,7 @@ import { unitRadius } from '../data/bodies';
 import { unitCargo } from '../data/cargo';
 import { UNIT_DEFS } from '../data/units';
 import {
-  armorClass, atkCooldown, atkDamage, atkRange, atkSplash, baseArmor, bodyRadius, bonusDmg, bonusVsTag, canTargetAir, canTargetGround, cargoCapacity, detectionRange,
+  armorClass, atkCooldown, atkDamage, atkRange, atkSplash, autocastFlip, baseArmor, bodyRadius, bonusDmg, bonusVsTag, canTargetAir, canTargetGround, cargoCapacity, detectionRange,
   energy, hpCurrent, hpMax, isAir, isDetector, moveSpeed, renderHeight, renderTint, renderWidth, supplyCost, traits, unitType,
 } from '../ecs/components';
 import { upgradeNewUnit } from './UnitTraits';
@@ -44,5 +44,6 @@ export function dressUnit(eid: number, type: number, upgrades?: Uint8Array): voi
   isDetector[eid] = DETECTORS.has(type) ? 1 : 0;
   detectionRange[eid] = DETECTORS.has(type) ? 11 * TILE_SIZE : 0;
   traits[eid] = 0;
+  autocastFlip[eid] = 0;
   if (upgrades) upgradeNewUnit(eid, upgrades);
 }

@@ -59,6 +59,12 @@ export class Hands {
   get armed(): string | null { const mode = this.processor.interactionMode.current; return mode.kind === 'command-targeting' ? mode.command : null; }
   button(label: string): CardButton | undefined { return this.processor.card('main').find((button) => button.label === label); }
 
+  /** The right button on a button of the card. */
+  rightPress(label: string): void {
+    this.processor.toggleAutocast(this.button(label)!);
+    this.act();
+  }
+
   /** Deal with what was pressed and let the match run for one step, or longer. */
   private act(): void {
     this.processor.processFrame();

@@ -6,29 +6,33 @@ import {
 } from '../data/areas';
 import { eachInArea } from './Areas';
 import { BuildingType, DEFENDER_ZONE } from '../constants';
-import { hellbatMode, moveSpeed, zoneState } from '../ecs/components';
+import { hellbatMode, mobility, moveSpeed, zoneState } from '../ecs/components';
 import { standReach, stowed } from './CargoSystem';
 import { type World, hasComponents, entityExists } from '../ecs/world';
 import {
-  POSITION, HEALTH, ATTACK, BUILDING, MOVEMENT, WORKER, posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto, atkDamage, atkLastTime,
-  atkSplash, atkMinRange, atkFlashTimer, blowStart, blowTarget, targetEntity, commandMode, movePathIndex, setPath, unitType, slowEndTime, slowFactor, siegeMode,
-  lastCombatTime, bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime, burrowed, isAir, canTargetGround,
-  canTargetAir, thorMode, blindingCloudEndTime, nextHelpCall, workerState,
+  POSITION, HEALTH, ATTACK, BUILDING, WORKER, posX, posY, bodyRadius, buildingType, faction, hpCurrent, hpMax, loadedInto, atkDamage, atkLastTime, atkSplash,
+  atkMinRange, atkFlashTimer, blowStart, blowTarget, targetEntity, commandMode, movePathIndex, setPath, unitType, slowEndTime, slowFactor, siegeMode, lastCombatTime,
+  bonusDmg, bonusVsTag, armorClass, baseArmor, pendingDamage, killCount, veterancyLevel, nextAutoAcquireTime, burrowed, isAir, canTargetGround, canTargetAir,
+  thorMode, blindingCloudEndTime,
 } from '../ecs/components';
-import { findBestTarget, hidden, leavesAlone, rankOf, scanReach, TOP_RANK } from './Targeting';
-import { CALL_FOR_HELP_PERIOD, CALL_FOR_HELP_RADIUS, FLEE_RANGE, FLEES, LEASH } from '../data/targeting';
+import { findBestTarget, hidden, rankOf, scanReach, TOP_RANK } from './Targeting';
 import {
   flies, flyShots, load, passOn, send, shotAir, shotAway, shotBonus, shotBonusStep, shotDamage, shotForm, shotFrom, shotFromX, shotFromY, shotIndex, shotOwner, shotSkipA,
   shotSkipB, shotStep, shotStructure, shotTarget, shotToX, shotToY, shotVersus, shotWeapon,
 } from './Shots';
+import { answer, CHASE_LEASH_RANGE } from './Answer';
+import { beyondLeash, comesHome, goHome } from './Posts';
 import { altForm, armorBonus, blowSlack, callOff, due, levelOf, volleyBonus, volleyBonusTags, volleyDamage, volleyInUse, weaponCooldown, weaponLevel, weaponRange, weaponStep, windUp } from './weapons';
 import { BANELING_BUILDING_STEP } from '../data/upgrades';
 import { transforming } from './Transform';
 import { bodyGap, gapToPoint } from '../ecs/bodies';
-import { CommandMode, UnitType, SiegeMode, WorkerState, TILE_SIZE, MAX_ENTITIES, MINE_DAMAGE, MINE_SPLASH_DAMAGE, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction, UpgradeType, veterancyEnabled } from '../constants';
+import {
+  CommandMode, Mobility, UnitType, SiegeMode, TILE_SIZE, MAX_ENTITIES, MINE_DAMAGE, MINE_SPLASH_DAMAGE, SLOW_DURATION, SLOW_FACTOR, activePlayerFaction, Faction,
+  UpgradeType, veterancyEnabled,
+} from '../constants';
 import { getBonusDamage } from '../combat/damageCalc';
 import { jumping } from '../ecs/jumping';
-import { sendTo } from '../map/Routes';
+import { routeBeside, routeTo } from '../map/Routes';
 import { closedByTank } from './SiegedGround';
 import { worldToTile, type MapData } from '../map/MapData';
 import { isTileVisible, sideSees } from './FogSystem';
@@ -40,15 +44,16 @@ import { spatialHash } from '../ecs/SpatialHash';
 const CHASE_REPATH_THRESHOLD = TILE_SIZE;
 const CHASE_REPATH_SQ = CHASE_REPATH_THRESHOLD * CHASE_REPATH_THRESHOLD;
 
-const CHASE_LEASH_RANGE = LEASH * TILE_SIZE;
-
 /** Per-entity: last known target position we pathed toward */
 const chaseTargetX = new Float32Array(MAX_ENTITIES);
 const chaseTargetY = new Float32Array(MAX_ENTITIES);
+/** No way led to the target: when to look for one again. */
+const chaseAgainAt = new Float32Array(MAX_ENTITIES);
 
 /** Reset per-entity combat state (for tests / game restart) */
 export function resetCombatEntity(eid: number): void {
   chaseTargetX[eid] = 0;
+  chaseAgainAt[eid] = 0;
   chaseTargetY[eid] = 0;
   nextAutoAcquireTime[eid] = 0;
 }
@@ -113,7 +118,7 @@ function wound(world: World, from: number, owner: number, victim: number, dealt:
       // Return to previous command mode (idle or resume attack-move)
       if (commandMode[a] === CommandMode.AttackTarget) commandMode[a] = CommandMode.Idle;
     }
-  } else if (from > 0 && faction[victim] !== owner) answer(world, victim, from, map, gameTime);
+  } else answer(world, victim, from, map, gameTime);
 }
 
 /** Carried, stunned, jammed, changing shape or busy: no weapon to use now. */
@@ -249,6 +254,9 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
 
     // --- Auto-acquire target ---
     if (targetEntity[eid] < 1) {
+      // Gone too far after somebody: first back to its post
+      if (comesHome(world, eid, gameTime, map)) continue;
+
       // Move mode: don't auto-acquire — just go to destination (SC2 right-click behavior)
       if (commandMode[eid] === CommandMode.Move || commandMode[eid] === CommandMode.Gather || commandMode[eid] === CommandMode.Build) {
         continue;
@@ -273,12 +281,17 @@ export function combatSystem(world: World, dt: number, gameTime: number, map: Ma
         pendingDamage[enemy] += atkDamage[eid];
         nextAutoAcquireTime[eid] = gameTime + 0.15; // 0.15s before next auto-acquire
         movePathIndex[eid] = -1;
-      } else if (commandMode[eid] === CommandMode.Idle || commandMode[eid] === CommandMode.AttackTarget) {
+      } else if (commandMode[eid] === CommandMode.Idle) {
+        goHome(world, eid, gameTime, map);
+        continue;
+      } else if (commandMode[eid] === CommandMode.AttackTarget) {
         continue; // No target, nothing to do
       } else {
         continue; // AttackMove with no enemy nearby — keep moving
       }
     }
+
+    if (beyondLeash(world, eid, gameTime, map)) continue;
 
     if (targetEntity[eid] >= 1 && commandMode[eid] !== CommandMode.AttackTarget && commandMode[eid] !== CommandMode.Move && gameTime >= nextAutoAcquireTime[eid]) {
       nextAutoAcquireTime[eid] = gameTime + RETHINK_SECONDS;
@@ -492,39 +505,6 @@ function betterTarget(world: World, eid: number, target: number, groundRange: nu
   return gain > 0 || (gain === 0 && !reach(target) && reach(other)) ? other : 0;
 }
 
-/** Free to answer an attack: only somebody without orders is. Everyone on the way keeps to the enemies within its scan. */
-const free = (world: World, eid: number): boolean => commandMode[eid] === CommandMode.Idle && targetEntity[eid] < 1 && hpCurrent[eid] > 0 && loadedInto[eid] === 0
-  && moveSpeed[eid] > 0 && siegeMode[eid] === SiegeMode.Mobile && burrowed[eid] === 0 && !rooted(eid) && !casting(eid) && hasComponents(world, eid, MOVEMENT);
-
-/** What an enemy hit sets off: the victim turns on the attacker or runs from it, and friends nearby come to help. */
-function answer(world: World, victim: number, attacker: number, map: MapData, gameTime: number): void {
-  if (free(world, victim) && workerState[victim] === WorkerState.Idle) {
-    if (!FLEES.has(unitType[victim])) turnOn(world, victim, attacker, map);
-    else flee(victim, attacker, map);
-  }
-  if (gameTime < nextHelpCall[victim]) return;
-  nextHelpCall[victim] = gameTime + CALL_FOR_HELP_PERIOD;
-  const radius = CALL_FOR_HELP_RADIUS * TILE_SIZE;
-  for (const ally of spatialHash.queryRadius(posX[victim], posY[victim], radius)) {
-    if (faction[ally] !== faction[victim] || FLEES.has(unitType[ally]) || !free(world, ally)) continue;
-    if (Math.hypot(posX[ally] - posX[victim], posY[ally] - posY[victim]) <= radius && bodyGap(ally, attacker) <= CHASE_LEASH_RANGE) turnOn(world, ally, attacker, map);
-  }
-}
-
-/** Return fire, even at one beyond its own scan, as long as somebody sees it. */
-function turnOn(world: World, eid: number, attacker: number, map: MapData): void {
-  if (atkDamage[eid] <= 0 || leavesAlone(eid, attacker) || !hasComponents(world, eid, ATTACK) || !sideSees(world, faction[eid], attacker, map) || unitType[eid] === UnitType.WidowMine || unitType[eid] === UnitType.Lurker) return;
-  if ((isAir[attacker] === 1 ? canTargetAir[eid] : canTargetGround[eid]) === 1) targetEntity[eid] = attacker;
-}
-
-function flee(eid: number, attacker: number, map: MapData): void {
-  const away = Math.atan2(posY[eid] - posY[attacker], posX[eid] - posX[attacker]);
-  const inside = (value: number, tiles: number): number => Math.max(TILE_SIZE, Math.min((tiles - 1) * TILE_SIZE, value));
-  if (sendTo(eid, inside(posX[eid] + Math.cos(away) * FLEE_RANGE * TILE_SIZE, map.cols), inside(posY[eid] + Math.sin(away) * FLEE_RANGE * TILE_SIZE, map.rows), map)) {
-    commandMode[eid] = CommandMode.Move;
-  }
-}
-
 const BANELING_BUILDING_DAMAGE = 80;
 /** Banelings that already went off by attacking this tick. */
 const burst = new Set<number>();
@@ -605,11 +585,20 @@ function chaseTarget(eid: number, tgt: number, range: number, map: MapData, game
   if (movePathIndex[eid] >= 0 && cdx * cdx + cdy * cdy < CHASE_REPATH_SQ) {
     return; // Still pathing toward recent position
   }
+  if (gameTime < chaseAgainAt[eid] && cdx * cdx + cdy * cdy < CHASE_REPATH_SQ) return;
 
   chaseTargetX[eid] = tx;
   chaseTargetY[eid] = ty;
 
   if (stepIntoReach(eid, tgt, range, map)) return;
-  sendTo(eid, tx, ty, map);
+  let path = routeTo(eid, tx, ty, map);
+  if (buildingType[tgt] > 0 && mobility[tgt] === Mobility.Fixed) {
+    // The nearest side may be up a cliff or behind the wall: then go for one that can be reached
+    const reach = range + bodyRadius[eid];
+    const [x, y] = path.length > 0 ? path[path.length - 1] : [posX[eid], posY[eid]];
+    if (gapToPoint(tgt, x, y) > Math.max(reach, TILE_SIZE)) path = routeBeside(eid, tgt, reach, map);
+    if (path.length === 0) chaseAgainAt[eid] = gameTime + 0.5;
+  }
+  if (path.length > 0) setPath(eid, path);
 }
 

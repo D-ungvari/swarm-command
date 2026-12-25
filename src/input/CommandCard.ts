@@ -1,4 +1,5 @@
 import { AddonType, BuildingType, BuildState, Faction, morphsOf, NEXT_FORMS, isHatchType, SiegeMode, TECHLAB_UNITS, UnitType, UpgradeType, ORBITAL_CALL_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, FUNGAL_COST, CREEP_TUMOR_COST, EMP_ENERGY_COST, INJECT_LARVA_COST, INTERFERENCE, NEURAL_PARASITE_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TRANSFUSE_ENERGY_COST } from '../constants';
+import { Autocast, autocastsOf } from '../data/autocast';
 import { BUILDING_DEFS } from '../data/buildings';
 import { salvageable } from '../data/cargo';
 import { castTimes } from '../data/castTimes';
@@ -11,6 +12,7 @@ import { addonPending, addonType, buildingType, buildState, burrowed, cargoCount
 import { CastStage } from '../ecs/casting';
 import { hasCompletedBuilding } from '../ecs/queries';
 import type { World } from '../ecs/world';
+import { autocasts } from '../systems/Autocast';
 import { standing, type Standing } from '../systems/CasterChoice';
 import { canFight, planted } from '../systems/SpecialistSystem';
 import { canRepair } from '../systems/QueuedOrders';
@@ -69,6 +71,8 @@ export interface CardButton {
   tired?: Standing['refusal'];
   /** 1 to 0: how much of the cooldown is left. */
   cooldown?: number;
+  /** Units can use it by themselves: how the switch of these stands. On means that all of them do. */
+  autocast?: { ability: Autocast; on: boolean; actors: number[] };
   /** Repeats while the key is held. */
   repeat?: boolean;
 }
@@ -171,10 +175,11 @@ interface AbilityDef {
   command?: CommandType;
   data?: number;
   ids?: readonly string[];
+  auto?: Autocast;
 }
 
 const BURROW: readonly AbilityDef[] = [
-  { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2 },
+  { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1 }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2, auto: Autocast.Unburrow },
 ];
 const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   [UnitType.Marine]: [{ key: 'T', label: 'Use Stimpack', glyph: 'stim', slot: 10, command: CommandType.Stim }],
@@ -199,10 +204,10 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
   [UnitType.Thor]: [
     { key: 'E', label: 'High Impact Payload', glyph: 'shell', slot: 10, command: CommandType.SiegeToggle, data: 2 }, { key: 'D', label: 'Explosive Payload', glyph: 'grenade', slot: 11, command: CommandType.SiegeToggle, data: 1 },
   ],
-  [UnitType.Cyclone]: [{ key: 'C', label: 'Lock On', glyph: 'snipe', slot: 10, target: 'lockOn' }],
+  [UnitType.Cyclone]: [{ key: 'C', label: 'Lock On', glyph: 'snipe', slot: 10, target: 'lockOn', auto: Autocast.LockOn }],
   [UnitType.Medivac]: [
-    { key: 'B', label: 'Ignite Afterburners', glyph: 'boost', slot: 10, command: CommandType.MedivacBoost },
-    { key: 'L', label: 'Load', glyph: 'load', slot: 11, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 12, target: 'unload' },
+    { key: 'E', label: 'Heal', glyph: 'heal', slot: 10, target: 'heal', auto: Autocast.Heal }, { key: 'B', label: 'Ignite Afterburners', glyph: 'boost', slot: 11, command: CommandType.MedivacBoost },
+    { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load' }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, target: 'unload' },
   ],
   [UnitType.OverlordTransport]: [
     { key: 'L', label: 'Load', glyph: 'load', slot: 12, target: 'load', ids: SAC_LOAD }, { key: 'D', label: 'Unload All', glyph: 'unload', slot: 13, target: 'unload', ids: SAC_UNLOAD },
@@ -220,7 +225,8 @@ const UNIT_ABILITIES: Partial<Record<number, readonly AbilityDef[]>> = {
     { key: 'G', label: 'Disable Structure Attack', glyph: 'noacid', slot: 12, command: CommandType.StructureAttack, data: 2 }, ...BURROW,
   ], [UnitType.Roach]: BURROW, [UnitType.Hydralisk]: BURROW, [UnitType.Ultralisk]: BURROW,
   [UnitType.WidowMine]: [
-    { key: 'E', label: 'Activate Mine', glyph: 'burrow', slot: 10, command: CommandType.Burrow, data: 1 }, { key: 'D', label: 'Deactivate Mine', glyph: 'unburrow', slot: 11, command: CommandType.Burrow, data: 2 },
+    { key: 'C', label: 'Sentinel Missiles', glyph: 'tracking', slot: 10, target: 'mineAttack', auto: Autocast.Sentinel },
+    { key: 'E', label: 'Activate Mine', glyph: 'burrow', slot: 11, command: CommandType.Burrow, data: 1 }, { key: 'D', label: 'Deactivate Mine', glyph: 'unburrow', slot: 12, command: CommandType.Burrow, data: 2 },
   ],
   [UnitType.Lurker]: [
     { key: 'D', label: 'Burrow', glyph: 'burrow', slot: 13, command: CommandType.Burrow, data: 1, ids: LURKER_BURROW }, { key: 'R', label: 'Unburrow', glyph: 'unburrow', slot: 14, command: CommandType.Burrow, data: 2, ids: LURKER_UNBURROW },
@@ -493,7 +499,7 @@ function unitCard(ctx: CardContext): CardButton[] {
       add({ slot: 10, key: key('B'), label: 'Build Structure', icon: glyph('build'), action: { kind: 'page', page: 'build' } });
       add({ slot: 11, key: key('V'), label: 'Build Advanced Structure', icon: glyph('advanced'), action: { kind: 'page', page: 'advanced' } });
     }
-    if (canRepair(group.ids[0])) add({ slot: 12, key: key('R'), label: 'Repair', icon: glyph('repair'), action: { kind: 'target', target: 'repair' } });
+    if (canRepair(group.ids[0])) add({ slot: 12, key: key('R'), label: 'Repair', icon: glyph('repair'), action: { kind: 'target', target: 'repair' }, autocast: autocastState(group.ids, Autocast.Repair) });
   }
   const channeling = group.ids.filter((eid) => castStage[eid] === CastStage.Channel && castTimes(castAbility[eid]).cancelable);
   if (channeling.length > 0) add({ slot: 14, key: 'Escape', label: 'Cancel', text: 'Let go of the spell.', icon: glyph('cancel'), action: { kind: 'command', command: CommandType.Stop, actors: channeling } });
@@ -503,6 +509,7 @@ function unitCard(ctx: CardContext): CardButton[] {
       slot: ability.slot, ids: ability.ids, key: key(ability.key), label: ability.label, icon: glyph(ability.glyph), locked: abilityLock(ctx, group, ability), energy: ability.target && ABILITY_ENERGY[ability.target],
       ...state(ctx, group.ids, ability.target ? TARGET_COMMANDS[ability.target] : ability.command!),
       action: ability.target ? { kind: 'target', target: ability.target } : { kind: 'command', command: ability.command!, data: ability.data, actors },
+      ...(ability.auto ? { autocast: autocastState(actors, ability.auto) } : {}),
     });
   }
   for (const morph of mindHome[group.ids[0]] !== 0 ? [] : morphsOf(group.type)) {
@@ -512,6 +519,12 @@ function unitCard(ctx: CardContext): CardButton[] {
     });
   }
   return card;
+}
+
+/** The switch of an ability that units can use by themselves, or nothing if none of them has one: Drones do not surface on their own. */
+function autocastState(ids: readonly number[], ability: Autocast): CardButton['autocast'] {
+  const actors = ids.filter((eid) => (autocastsOf(unitType[eid]) & ability) !== 0);
+  return actors.length > 0 ? { ability, on: actors.every((eid) => autocasts(eid, ability)), actors } : undefined;
 }
 
 /** Whether a group could use an ability now, and how long it takes. Time stands still where there is none, as in the list of hotkeys. */
@@ -537,6 +550,7 @@ const LOCKED_SPELLS: Partial<Record<CommandTarget, CommandType>> = { yamato: Com
 
 function abilityLock(ctx: CardContext, { type, ids }: Subgroup, ability: AbilityDef): string | undefined {
   if ((ability.target === 'load' || ability.target === 'unload') && ids.length > 0 && ids.every((eid) => mindHome[eid] !== 0)) return 'Not under Neural Parasite';
+  if (ability.target === 'mineAttack' && ids.every((eid) => burrowed[eid] === 0)) return 'Activate the mine first';
   const command = ability.command ?? (ability.target && LOCKED_SPELLS[ability.target]);
   const missing = command === undefined ? null : requirement(ctx, abilityStructure(command, type));
   if (missing || !ctx.resources) return missing ?? undefined;

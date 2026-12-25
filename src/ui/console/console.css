@@ -25,6 +25,15 @@
 /* What is left of a cooldown, running out clockwise */
 .card-sweep { position: absolute; inset: 2px; border-radius: inherit; pointer-events: none; background: conic-gradient(transparent calc(360deg - var(--left, 0deg)), rgba(0, 0, 0, .72) 0); }
 .card-slot.armed { box-shadow: inset 0 0 0 2px #7dff8e, 0 0 12px rgba(100, 255, 130, .5); }
+/* Gold corners: units can use it by themselves. Lit with a light running round: they do */
+.card-slot.auto::after { content: ''; position: absolute; inset: 3px; pointer-events: none; opacity: .4; background:
+  linear-gradient(225deg, #ffd666 7px, transparent 7.5px) 100% 0,
+  linear-gradient(315deg, #ffd666 7px, transparent 7.5px) 100% 100%, linear-gradient(45deg, #ffd666 7px, transparent 7.5px) 0 100%; background-size: 50% 50%; background-repeat: no-repeat; }
+.card-slot.auto-on::after { opacity: 1; }
+@property --turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.card-slot.auto-on::before { content: ''; position: absolute; inset: 2px; z-index: 1; padding: 2px; border-radius: inherit; pointer-events: none; background: conic-gradient(from var(--turn), transparent 0 60%, #ffe9a6 95%, transparent); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: auto-turn 2.4s linear infinite; }
+@keyframes auto-turn { to { --turn: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .card-slot.auto-on::before { animation: none; background: #ffd66688; } }
 .card-key { position: absolute; left: 5px; top: 2px; font: 700 15px/1.1 var(--display); color: var(--key); text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 2px #000; pointer-events: none; }
 
 .sel { flex: 1; position: relative; padding: 11px 14px; min-width: 0; overflow: hidden; }
@@ -90,6 +99,7 @@
 .card-tip p { margin-top: 6px; color: var(--ink); line-height: 1.4; }
 .card-tip .cost { display: flex; gap: 16px; margin-top: 4px; font-weight: 600; font-variant-numeric: tabular-nums; } .card-tip svg { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; }
 .card-tip .m { color: #8fe0ff; } .card-tip .g { color: #86f0a4; } .card-tip .s { color: #ffd27a; } .card-tip .e { color: #dcb0ff; } .card-tip .t { color: #cfd8e2; }
+.card-tip .auto { margin-top: 6px; color: var(--ink); } .card-tip .auto b { color: #ffd666; }
 .card-tip .bad { color: var(--bad); } .card-tip > .bad { margin-top: 6px; font-weight: 600; }
 .scenario-countdown .console { display: none; }
 @media (max-aspect-ratio: 14/10) { .portrait { display: none; } }

@@ -4,7 +4,7 @@ export type CommandTarget =
   | 'attackMove' | 'patrol' | 'corrosiveBile' | 'fungal' | 'snipe' | 'yamato'
   | 'abduct' | 'transfuse' | 'lockOn' | 'causticSpray' | 'blindingCloud'
   | 'parasiticBomb' | 'emp' | 'kd8Charge' | 'neuralParasite' | 'tacticalJump'
-  | 'move' | 'gather' | 'rally' | 'rallyWorkers' | 'consume' | 'load' | 'unload' | 'repair' | 'inject' | 'tumor' | 'locusts' | 'zone' | 'autoTurret' | 'matrix' | 'antiArmor' | 'mule' | 'scan' | 'extraSupplies';
+  | 'move' | 'gather' | 'rally' | 'rallyWorkers' | 'consume' | 'load' | 'unload' | 'repair' | 'inject' | 'tumor' | 'locusts' | 'zone' | 'autoTurret' | 'matrix' | 'antiArmor' | 'mule' | 'scan' | 'extraSupplies' | 'heal' | 'mineAttack';
 
 /** The command that each armed order gives in the end. */
 export const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
@@ -42,6 +42,8 @@ export const TARGET_COMMANDS: Record<CommandTarget, CommandType> = {
   autoTurret: CommandType.AutoTurret,
   matrix: CommandType.InterferenceMatrix,
   antiArmor: CommandType.AntiArmorMissile,
+  heal: CommandType.Heal,
+  mineAttack: CommandType.MineAttack,
 };
 
 export type InteractionMode =

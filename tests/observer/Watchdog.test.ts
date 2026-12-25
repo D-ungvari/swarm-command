@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BuildingType, BuildState, CommandMode, Faction, MAX_ENTITIES, TILE_SIZE, UnitType, UpgradeType, WorkerState } from '../../src/constants';
 import { atkLastTime, buildState, commandMode, hpCurrent, movePathIndex, posX, posY, resetComponents, setPath, stoppedAt, workerState } from '../../src/ecs/components';
 import { createWorld } from '../../src/ecs/world';
-import { generateMap } from '../../src/map/MapData';
+import { generateMap, type MapData } from '../../src/map/MapData';
 import { Watchdog } from '../../src/observer/Watchdog';
 import { configureUnitOrders, DEVELOPMENT_MAX_UNIT_ORDERS, unitOrders } from '../../src/simulation/Orders';
 import { Spawner } from '../../src/simulation/Spawner';
@@ -12,11 +12,13 @@ let spawner: Spawner;
 let dog: Watchdog;
 const watch = (from: number, to: number, each?: (time: number) => void): void => { for (let t = from; t < to; t += 0.5) { each?.(t); dog.update(t); } };
 
+let map: MapData;
+
 describe('Watchdog', () => {
   beforeEach(() => {
     for (let eid = 0; eid < MAX_ENTITIES; eid++) resetComponents(eid);
     const pool = () => ({ minerals: 0, gas: 0, supplyUsed: 0, supplyProvided: 0, upgrades: new Uint8Array(UpgradeType.COUNT) });
-    const map = generateMap(0);
+    map = generateMap(0);
     map.walkable.fill(1);
     spawner = new Spawner(createWorld(), map, { [Faction.Terran]: pool(), [Faction.Zerg]: pool() });
     configureUnitOrders(spawner.world, DEVELOPMENT_MAX_UNIT_ORDERS);
@@ -54,6 +56,22 @@ describe('Watchdog', () => {
       stoppedAt[halted] = t;
     });
     expect(dog.reports.map(({ kind, eid }) => [kind, eid])).toEqual([['gave-up', lost]]);
+  });
+
+  it('does not blame a unit whose way a wall has closed', () => {
+    const marine = spawner.spawnUnitAt(UnitType.Marine, Faction.Terran, at(20), at(40));
+    setPath(marine, [[at(110), at(40)]]);
+    commandMode[marine] = CommandMode.Move;
+    unitOrders(spawner.world).issue(marine, { kind: 'Move', x: at(110), y: at(40), target: null }, false);
+    watch(1, 12, (t) => {
+      if (t < 6) { posX[marine] += 1.6 * TILE_SIZE; return; }
+      if (t > 6) return;
+      for (let row = 0; row < map.rows; row++) map.walkable[row * map.cols + 60] = 0;
+      movePathIndex[marine] = -1;
+      commandMode[marine] = CommandMode.Idle;
+      unitOrders(spawner.world).clear(marine);
+    });
+    expect(dog.reports).toEqual([]);
   });
 
   it('notices a unit that runs back and forth', () => {

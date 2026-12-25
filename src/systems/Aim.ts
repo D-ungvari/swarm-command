@@ -1,3 +1,4 @@
+import { healable } from './AbilitySystem';
 import { ArmorClass, BuildState, isHatchType, TILE_SIZE, UnitType } from '../constants';
 import {
   armorClass, BUILDING, buildingType, buildState, cargoCount, castAbility, castTarget, draggedBy, faction, HEALTH, hpCurrent, hpMax, isAir, loadedInto, POSITION, posX, posY, UNIT_TYPE, unitType,
@@ -39,7 +40,9 @@ const AIMS: Partial<Record<CommandType, Aim>> = {
     noStructure, [(_, eid) => unitType[eid] !== UnitType.Ultralisk, "Can't target Frenzied units"], [(_, eid) => cargoCount[eid] === 0, "Can't do that while occupied"],
     [(world, eid) => !mindSought(world, eid), "Can't be targeted by multiple units"],
   ] },
-  [CommandType.LockOn]: { own: false, checks: [noStructure] },
+  [CommandType.LockOn]: { own: false, checks: [] },
+  [CommandType.MineAttack]: { own: false, checks: [noStructure] },
+  [CommandType.Heal]: { own: true, checks: [noStructure, [(_, eid) => healable(eid), 'Must target biological units'], [(_, eid) => hpCurrent[eid] < hpMax[eid], 'Target already at full Life']] },
   [CommandType.InterferenceMatrix]: { own: false, checks: [noStructure, [canJam, 'Must target a Mechanical or Psionic unit']] },
   [CommandType.CausticSpray]: { own: false, checks: [onlyStructure] },
   [CommandType.ViperConsume]: { own: true, checks: [onlyStructure, [(_, eid) => buildState[eid] === BuildState.Complete, "Can't target units under construction"]] },

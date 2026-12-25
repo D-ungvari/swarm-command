@@ -108,6 +108,16 @@ export const killCount = new Uint16Array(MAX_ENTITIES);
 export const veterancyLevel = new Uint8Array(MAX_ENTITIES);
 /** gameTime when next auto-acquire is allowed (0.15s cooldown between scans) */
 export const nextAutoAcquireTime = new Float32Array(MAX_ENTITIES);
+/** 1 = an idle unit has gone after somebody by itself and belongs at postX, postY (systems/Posts.ts). */
+/** Abilities whose automatic use the player has switched the other way from how it stands at first (`data/autocast.ts`). */
+export const autocastFlip = new Uint8Array(MAX_ENTITIES);
+export const awayFromPost = new Uint8Array(MAX_ENTITIES);
+export const postX = new Float32Array(MAX_ENTITIES);
+export const postY = new Float32Array(MAX_ENTITIES);
+/** 1 = it went too far and minds no enemy until it is back. */
+export const overextended = new Uint8Array(MAX_ENTITIES);
+export const homeTries = new Uint8Array(MAX_ENTITIES);
+export const nextHomeTry = new Float32Array(MAX_ENTITIES);
 
 // ── Ability: Stim Pack ──
 /** gameTime when stim expires, 0 = not stimmed */
@@ -506,6 +516,9 @@ export function resetComponents(eid: number): void {
   bonusDmg[eid] = 0; bonusVsTag[eid] = -1; armorClass[eid] = 0; baseArmor[eid] = 0;
   pendingDamage[eid] = 0; killCount[eid] = 0; veterancyLevel[eid] = 0;
   nextAutoAcquireTime[eid] = 0;
+  autocastFlip[eid] = 0;
+  awayFromPost[eid] = overextended[eid] = homeTries[eid] = 0;
+  nextHomeTry[eid] = 0;
   moveSpeed[eid] = 0; moveTargetX[eid] = -1; moveTargetY[eid] = -1;
   groupSpeed[eid] = 0;
   movePathIndex[eid] = -1;

@@ -73,6 +73,11 @@ export const enum CommandType {
   Explode = 66,
   /** Whether Banelings pick structures by themselves: `data` 1 = yes, 2 = no. */
   StructureAttack = 67,
+  /** Let units use an ability by themselves, or not; `data` as in `autocastData`. */
+  ToggleAutocast = 68,
+  Heal = 69,
+  /** Sentinel Missiles: the Widow Mine takes this target. */
+  MineAttack = 70,
 }
 
 export interface GameCommand {

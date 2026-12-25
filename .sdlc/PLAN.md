@@ -183,7 +183,9 @@ Practice StarCraft 2 mechanics in your browser. True unit stats, real keybinding
 - ~~Damage points~~ — an attack hits a moment after it starts (`data/damagePoints.ts`); moving earlier calls it off
 - ~~Cast times~~ — abilities prepare, channel, fly and recover as in Blizzard's data (`data/castTimes.ts`, `systems/CastSystem.ts`); one caster per click (`systems/CasterChoice.ts`)
 - ~~Area effects~~ — zones, filters, cliffs and friendly fire from Blizzard's data (`data/areas.ts`, `systems/Areas.ts`); open: Lurker spines that travel, knockback of the KD8 Charge
-- ~~Target choice~~ — threats, attack priority, scan, leash, call for help and flight from Blizzard's data (`data/targeting.ts`, `systems/Targeting.ts`); open: autocast toggles, the random delay of sieging tanks
+- ~~Target choice~~ — threats, attack priority, scan, leash, call for help and flight from Blizzard's data (`data/targeting.ts`, `systems/Targeting.ts`); open: the random delay of sieging tanks, the target choice of Widow Mines
+- ~~Return to post~~ — idle units go back after a chase, spells are answered like shots (`systems/Posts.ts`, `systems/Answer.ts`); melee units find the side of a structure they can reach (`routeBeside`)
+- ~~Autocast~~ — Heal, Repair, Lock On, Sentinel Missiles and Unburrow with a switch on the button (`data/autocast.ts`, `systems/Autocast.ts`); Banelings have buttons of their own
 - ~~Missiles hit on arrival~~ — shots in flight are state of the simulation (`data/missiles.ts`, `systems/Shots.ts`); open: Lurker spines that travel, drawing from that state
 - ~~Lift-off, landing and crawlers that walk~~ — Command Center, Orbital Command, Barracks, Factory and Starport fly and leave their add-on behind; Spine and Spore Crawlers uproot and root again (`systems/MobileStructures.ts`). Open: a Command Center that carries SCVs, building an add-on from the air
 - ~~Footprints as in StarCraft II~~ — every structure has Blizzard's size (`data/buildings.ts`, pinned in `tests/data/Sc2Stats.test.ts`); add-ons are solid, geysers 3x3, town halls keep off minerals and gas, a Barracks and two Depots wall the main ramp. Mineral fields are 2x1, six as near to the hall as it may stand and two a tile further back. Nothing of the Terrans goes on creep but gas works and Auto-Turrets; creep that spreads under a structure does it no harm, and Zerg structures whose creep is gone lose 1 HP every 0.33 s. The computer Terran walls its main ramp with its first Barracks and Supply Depots and works them as a gate (`systems/AiWall.ts`); whoever has a way through ground that is built on or a rising Depot is sent around. Open: no wall on Iron Bastion's wide ramp nor at the natural base
@@ -259,7 +261,7 @@ src/
 | F2 without Overlords | Done |
 | Medivac, Overlord and Bunker: Unload All at a place or on the way, one by one, passenger portraits | Done |
 | Card of the focused subgroup only | Done |
-| Repair button | Done (autocast: with the other autocasts) |
+| Repair button | Done, with autocast |
 | Creep as last seen | Open |
 | Cancelled Zerg structure gives the Drone back | Done |
 | Neural Parasite hands the unit over | Done |

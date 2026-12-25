@@ -51,6 +51,8 @@ export type QuickAction = 'idle-workers' | 'army' | 'idle-production';
 
 export interface ConsoleHooks {
   onPress(button: CardButton, shift: boolean): void;
+  /** The right button on a card button that carries a switch for automatic use. */
+  onAutocast(button: CardButton): void;
   onTile(eid: number, action: TileAction): void;
   onGroup(index: number, center: boolean): void;
   onPortrait(): void;
@@ -139,6 +141,7 @@ export class Console {
       node.addEventListener('pointerdown', (event) => {
         const button = this.card.find((candidate) => candidate.slot === slot);
         if (button && event.button === 0) { this.flash(slot); hooks.onPress(button, event.shiftKey); }
+        else if (button?.autocast && event.button === 2) { this.flash(slot); hooks.onAutocast(button); }
       });
       node.addEventListener('pointerenter', () => { this.hovered = slot; });
       node.addEventListener('pointerleave', () => { if (this.hovered === slot) this.hovered = -1; });
@@ -226,6 +229,8 @@ export class Console {
       const sweep = `${Math.ceil((button.cooldown ?? 0) * 360)}deg`;
       if (this.sweeps[slot] !== sweep) { this.sweeps[slot] = sweep; node.style.setProperty('--left', sweep); }
       node.classList.toggle('armed', state.armed === button.key);
+      node.classList.toggle('auto', button.autocast !== undefined);
+      node.classList.toggle('auto-on', button.autocast?.on === true);
     }
   }
 
@@ -240,7 +245,7 @@ export class Console {
     if (button.energy) cost.push(`<span class="e">${button.energy} energy</span>`);
     if (button.supply) cost.push(`<span class="s">${button.supply} supply</span>`);
     if (button.time) cost.push(`<span class="t">${button.time} s</span>`);
-    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}${button.tired ? `<div class="bad">${TIRED_TEXT[button.tired]}</div>` : ''}`;
+    const html = `<header><b>${button.label}</b>${button.key ? `<kbd>${(button.keys ?? [button.key]).map(chordLabel).join(' ')}</kbd>` : ''}</header>${cost.length ? `<div class="cost">${cost.join('')}</div>` : ''}${button.text ? `<p>${button.text}</p>` : ''}${button.autocast ? `<div class="auto">Automatic use: <b>${button.autocast.on ? 'on' : 'off'}</b>. Right-click to switch.</div>` : ''}${button.locked ? `<div class="bad">${button.locked}</div>` : ''}${button.tired ? `<div class="bad">${TIRED_TEXT[button.tired]}</div>` : ''}`;
     if (this.tip.innerHTML !== html) this.tip.innerHTML = html;
   }
 

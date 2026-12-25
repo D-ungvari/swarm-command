@@ -10,9 +10,11 @@ import {
   buildState, buildingType, burrowed, faction, hpCurrent, isAir, posX, posY, renderHeight, renderWidth, selected, unitType, loadedInto, cargoCount, resourceType,
 } from '../ecs/components';
 import { AddonType, BuildState, BuildingType, Faction, isHatchType, ResourceType, TILE_SIZE, UnitType, UpgradeType, MORPH_DEFS, morphsFrom, NEXT_FORMS } from '../constants';
+import { autocastsOf, readAutocast } from '../data/autocast';
 import { BUILDING_DEFS } from '../data/buildings';
 import { salvageable } from '../data/cargo';
 import { MOBILE_FORMS } from '../data/mobileStructures';
+import { UNIT_DEFS } from '../data/units';
 import { abilityStructure, abilityUpgrade, BURROW_TIMES } from '../data/upgrades';
 import { entityRef, hasComponents, resolveEntityRef, type EntityRef, type World } from '../ecs/world';
 import { CommandType, type GameCommand } from '../input/CommandQueue';
@@ -56,6 +58,7 @@ const VALID_COMMAND_TYPES = new Set<number>([
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
   CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle, CommandType.Repair,
   CommandType.Explode, CommandType.StructureAttack,
+  CommandType.ToggleAutocast, CommandType.Heal, CommandType.MineAttack,
 ]);
 // Only actions routed by Simulation.step into CommandSystem are admissible here.
 // Selection and control-group inputs remain owned by SelectionController.
@@ -73,6 +76,7 @@ const SIMULATION_COMMAND_TYPES = new Set<number>([
   CommandType.Burrow, CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.FighterMode,
   CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.LeaveGround, CommandType.Settle, CommandType.Repair,
   CommandType.Explode, CommandType.StructureAttack,
+  CommandType.ToggleAutocast, CommandType.Heal, CommandType.MineAttack,
 ]);
 
 const BUILDING_COMMANDS = new Set<number>([
@@ -87,6 +91,7 @@ const WORLD_POINT_COMMANDS = new Set<number>([
   CommandType.ParasiticBomb, CommandType.EMP, CommandType.KD8Charge, CommandType.NeuralParasite,
   CommandType.TacticalJump, CommandType.CalldownMule, CommandType.ScannerSweep, CommandType.ExtraSupplies, CommandType.PlantTumor,
   CommandType.SpawnLocusts, CommandType.DefenderZone, CommandType.AutoTurret, CommandType.InterferenceMatrix, CommandType.AntiArmorMissile, CommandType.Settle, CommandType.Repair,
+  CommandType.Heal, CommandType.MineAttack,
 ]);
 /** All that a structure in the air or on its roots answers to. */
 const ADRIFT_ANSWERS = new Set<number>([
@@ -96,6 +101,7 @@ const ADRIFT_ANSWERS = new Set<number>([
 const BURROWED_ANSWERS = new Set<number>([
   CommandType.Burrow, CommandType.BanelingBurrow, CommandType.RoachBurrow, CommandType.Move, CommandType.AttackMove, CommandType.Patrol, CommandType.Stop, CommandType.HoldPosition,
   CommandType.Explode, CommandType.StructureAttack,
+  CommandType.ToggleAutocast, CommandType.MineAttack,
 ]);
 /** Orders that dug-in and deployed units ignore. Those that are coming up take them, and go once they are out. */
 const ROOTED_REFUSES = new Set<number>([CommandType.Move, CommandType.AttackMove, CommandType.Patrol]);
@@ -134,6 +140,9 @@ const UNIT_COMMAND_TYPES = new Map<CommandType, readonly UnitType[]>([
   [CommandType.Repair, [UnitType.SCV, UnitType.MULE]],
   [CommandType.Explode, [UnitType.Baneling]],
   [CommandType.StructureAttack, [UnitType.Baneling]],
+  [CommandType.ToggleAutocast, Object.keys(UNIT_DEFS).map(Number).filter((type) => autocastsOf(type) !== 0)],
+  [CommandType.Heal, [UnitType.Medivac]],
+  [CommandType.MineAttack, [UnitType.WidowMine]],
 ]);
 
 function createSessionId(): string {
@@ -247,6 +256,7 @@ export class CommandGateway {
       case CommandType.LockOn:
       case CommandType.NeuralParasite:
       case CommandType.InterferenceMatrix:
+      case CommandType.MineAttack:
         return findEnemyAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.CalldownMule:
         return findResourceAt(this.world, wx, wy) || undefined;
@@ -258,6 +268,8 @@ export class CommandGateway {
         const target = findEnemyAt(this.world, wx, wy, playerFaction);
         return target > 0 && hasComponents(this.world, target, BUILDING) ? target : undefined;
       }
+      case CommandType.Heal:
+        return findFriendlyAt(this.world, wx, wy, playerFaction) || undefined;
       case CommandType.Transfuse:
       case CommandType.Repair:
         return findFriendlyAt(this.world, wx, wy, playerFaction) || findFriendlyBuildingAt(this.world, wx, wy, playerFaction) || undefined;
@@ -497,6 +509,7 @@ export class CommandGateway {
     if (commandType === CommandType.BuildPlace) {
       return data !== undefined && BUILDING_DEFS[data] !== undefined;
     }
+    if (commandType === CommandType.ToggleAutocast) return data !== undefined && readAutocast(data) !== null;
     if (commandType === CommandType.Settle) return data === undefined || MOBILE_FORMS[data] !== undefined;
     if (commandType === CommandType.Research) {
       return data !== undefined && data >= 0 && data < UpgradeType.COUNT;

@@ -376,3 +376,8 @@ An order to four or more units works out once how far every tile is from the goa
 ## Computer levels and fair sight
 
 The levels are one table (`data/aiLevels.ts`), with the same income and sight for all. Raids, attacks and the army's strength are judged from what the computer has seen (`AISystem.ts`). Normal now thinks every 30 ticks instead of 15.
+
+## Post, answers to spells, autocast
+A unit without orders that chased somebody goes back to where it stood (`systems/Posts.ts`). Further than 21 tiles from its post it gives up and minds nobody until it is within 5 (AcquireLeashRadius and AcquireLeashResetRadius; what exactly they measure is our reading). Spells with Acquire or Flee among their ResponseFlags set off the same reaction as shots (`systems/Answer.ts`). A melee unit whose way to a structure ends behind a wall looks for any tile beside it (`routeBeside`).
+What units do by themselves stands in `data/autocast.ts` with Blizzard's defaults and ranges, pinned in `tests/data/Autocast.test.ts`: Heal, Lock On and Sentinel Missiles on, Repair and Unburrow off. `autocastFlip` holds only the difference from the default. The switch is a command (`ToggleAutocast`), so recordings hold it. Medivacs treat whoever has the smallest share of life left first; Lock On can be aimed at structures; the 5 tiles of a Widow Mine count from edge to edge. The button shows gold corners, lit and with a light running round while all of the group do it; the right button switches.
+The Watchdog no longer blames a unit whose order ended before a closed wall. Tests: `Posts`, `StandAtRange`, `Autocast`, `Watchdog`; the button was looked at in Chromium.

@@ -45,6 +45,8 @@ export const CALL_FOR_HELP_PERIOD = 2 / 1.4;
 
 /** AcquireLeashRadius: nobody goes after an enemy further than this unless ordered to. */
 export const LEASH = 21;
+/** AcquireLeashResetRadius: this near its post a unit that went too far minds enemies again (our reading, the data does not say). */
+export const LEASH_RESET = 5;
 
 /** AcquirePrioritization ByAngle: the target that takes the least turning, not the nearest. */
 export const BY_ANGLE: ReadonlySet<UnitType> = new Set([UnitType.Thor, UnitType.Battlecruiser, UnitType.Ultralisk]);

@@ -66,7 +66,7 @@ export const ORDER_IDS: Readonly<Record<string, readonly string[]>> = {
   'Set Rally Point': ['rally'], 'Set Worker Rally Point': ['rallyegg'], Cancel: ['cancel'], Back: ['cancel'], 'Select Larva': ['larva'],
   'Use Stimpack': ['stim'], 'KD8 Charge': ['kd8charge/reaper'], 'Steady Targeting': ['channelsnipe/ghost', 'snipe/ghost'], 'EMP Round': ['emp/ghost'], Cloak: ['cloakonbanshee'], Decloak: ['cloakoff'],
   'Hellbat Mode': ['morphtohelliontank/hellion'], 'Hellion Mode': ['morphtohellion/hellion'], 'Siege Mode': ['siegemode'], 'Tank Mode': ['unsiege'],
-  'Fighter Mode': ['fightermode'], 'Assault Mode': ['assaultmode'], 'High Impact Payload': ['armorpiercingmode'], 'Explosive Payload': ['explosivemode'], 'Lock On': ['lockon/cyclone'],
+  'Fighter Mode': ['fightermode'], 'Assault Mode': ['assaultmode'], 'High Impact Payload': ['armorpiercingmode'], 'Explosive Payload': ['explosivemode'], 'Lock On': ['lockon/cyclone'], Heal: ['heal/medivac'], 'Sentinel Missiles': ['widowmineattack/widowmine', 'widowmineattack/widowmineburrowed'],
   'Ignite Afterburners': ['medivacspeedboost/medivac'], Load: ['bunkerload'], 'Unload All': ['bunkerunloadall'], Salvage: ['salvage/bunker'],
   'Yamato Cannon': ['yamatogun'], 'Tactical Jump': ['hyperjump/battlecruiser'], 'Activate Mine': ['widowmineburrow/widowmine'], 'Deactivate Mine': ['widowmineunburrow/widowmine'],
   'Defender Mode': ['liberatoragmode/liberator'], 'Auto-Turret': ['autoturret/raven'], 'Interference Matrix': ['ravenscramblermissile/raven'], 'Anti-Armor Missile': ['ravenshreddermissile/raven'],

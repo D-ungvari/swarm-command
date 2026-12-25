@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
+import { BuildingType, CommandMode, Faction, MAX_ENTITIES, setActivePlayerFaction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import { bodyGap } from '../../src/ecs/bodies';
 import {
   atkLastTime, atkRange, commandMode, hpCurrent, hpMax, movePathIndex, moveSpeed, moveTargetX, moveTargetY, patrolOriginX, patrolOriginY, posX, posY, resetComponents, targetEntity,
@@ -88,6 +88,24 @@ describe('Units stand at their range', () => {
     run(0.2);
     expect(targetEntity[shooter]).toBe(aimed === first ? second : first);
     expect(Math.abs(posX[shooter] - stood)).toBeLessThan(0.15 * TILE_SIZE);
+  });
+});
+
+describe('Structures behind a wall', () => {
+  /** A ledge above the Barracks, which touches its corner, and a way round to its other side. */
+  it('are attacked from the side that can be reached', () => {
+    const at = (dc: number, dr: number): number => (64 + dr) * map.cols + 64 + dc;
+    const barracks = spawner.spawnBuilding(BuildingType.Barracks, Faction.Terran, 64, 64);
+    // Closed in behind, to the right and below; a cliff in the way of the Zergling
+    for (let i = -14; i <= 14; i++) map.walkable[at(i, -2)] = map.walkable[at(i, 6)] = 0;
+    for (let i = -2; i <= 6; i++) map.walkable[at(14, i)] = 0;
+    for (let i = -12; i <= -2; i++) map.walkable[at(-3, i)] = i > -12 ? 0 : 1;
+    const ling = spawner.spawnUnitAt(UnitType.Zergling, Faction.Zerg, X + 2.5 * TILE_SIZE, Y - 4 * TILE_SIZE);
+    targetEntity[ling] = barracks;
+    commandMode[ling] = CommandMode.AttackTarget;
+    const whole = hpCurrent[barracks];
+    run(20);
+    expect(hpCurrent[barracks]).toBeLessThan(whole);
   });
 });
 

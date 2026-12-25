@@ -267,7 +267,7 @@ export class Watchdog {
       this.goalX[eid] = -1; // told to stop there
     } else if (this.goalX[eid] >= 0) {
       const short = Math.hypot(posX[eid] - this.goalX[eid], posY[eid] - this.goalY[eid]);
-      const abandoned = !order && mode === CommandMode.Idle && !planted && !attacking && !working && short > 6 * TILE_SIZE + moveSpeed[eid] * LOOK;
+      const abandoned = !order && mode === CommandMode.Idle && !planted && !attacking && !working && short > 6 * TILE_SIZE + moveSpeed[eid] * LOOK && this.couldGoOn(eid);
       this.note('gave-up', eid, abandoned, time, () => `${(short / TILE_SIZE).toFixed(0)} tiles short of its goal; ${facts()}`);
       if (!abandoned) this.goalX[eid] = -1;
     }
@@ -304,18 +304,26 @@ export class Watchdog {
     this.note('forgotten', eid, waiting && this.farFromHome(eid) && !this.atTower(eid), time, facts);
   }
 
+  /** Before a closed wall an order ends as near as it gets; that is no mistake of the unit. */
+  private couldGoOn(eid: number): boolean {
+    const last = routeTo(eid, this.goalX[eid], this.goalY[eid], this.map).at(-1);
+    return last !== undefined && Math.hypot(last[0] - this.goalX[eid], last[1] - this.goalY[eid]) <= 6 * TILE_SIZE;
+  }
+
   private atTower(eid: number): boolean {
     return this.map.watchtowerPositions.some(({ col, row }) => Math.hypot(posX[eid] / TILE_SIZE - col, posY[eid] / TILE_SIZE - row) < 3);
   }
 
   private enemyInReach(eid: number): number {
+    // A mine above ground has nothing to step up with: what is beyond its missile is not its business
+    const slack = unitType[eid] === UnitType.WidowMine ? 0 : TILE_SIZE * 0.5;
     for (let other = 1; other < this.world.nextEid; other++) {
       if (hpCurrent[other] <= 0 || loadedInto[other] > 0 || faction[other] === faction[eid] || (faction[other] !== Faction.Terran && faction[other] !== Faction.Zerg)) continue;
       if ((cloaked[other] === 1 || burrowed[other] === 1) && revealed[other] === 0) continue;
       const air = isAir[other] === 1;
       if (!(air ? canTargetAir : canTargetGround)[eid] || buildingType[other] === BuildingType.CreepTumor) continue;
       if (Math.abs(posX[other] - posX[eid]) > 20 * TILE_SIZE || Math.abs(posY[other] - posY[eid]) > 20 * TILE_SIZE) continue;
-      if (hasComponents(this.world, other, UNIT_TYPE) && bodyGap(eid, other) <= weaponRange(eid, air) + TILE_SIZE * 0.5) return other;
+      if (hasComponents(this.world, other, UNIT_TYPE) && bodyGap(eid, other) <= weaponRange(eid, air) + slack) return other;
     }
     return 0;
   }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BuildingType, BuildState, Faction, TILE_SIZE, UnitType, UpgradeType } from '../../src/constants';
 import {
-  abilityReadyAt, castAbility, energy, hpCurrent, isAir, jammedUntil, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, resetComponents, siegeMode, stimEndTime, tumorReadyAt, zoneState,
+  abilityReadyAt, burrowed, castAbility, energy, hpCurrent, isAir, jammedUntil, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, resetComponents, siegeMode, stimEndTime, tumorReadyAt, zoneState,
 } from '../../src/ecs/components';
 import { createWorld, type World } from '../../src/ecs/world';
 import { UNIT_DEFS } from '../../src/data/units';
@@ -68,6 +68,7 @@ describe('one caster per click', () => {
     energy[empty] = 0;
     abilityReadyAt[empty] = zoneState[empty] = 99;
     lockOnTarget[empty] = 1;
+    if (caster === UnitType.WidowMine) burrowed[far] = burrowed[near] = burrowed[middle] = 1;
     const other = unit(UnitType.Marine, 20);
     const target = prey(24);
     const click = aim(type, [other, far, empty, near, middle], 24, target);

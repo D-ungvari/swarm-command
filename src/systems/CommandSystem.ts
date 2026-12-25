@@ -1,3 +1,4 @@
+import { leavePost } from './Posts';
 import { adrift, leaveGround, standsStill, stopRooting, takesMoves } from './MobileStructures';
 import { deployZone, dropAutoTurret, jam, leaveZone, setBurrow, shredArmor, spawnLocusts, rooted } from './SpecialistSystem';
 import { isTumor, plantTumor, refusesTumor, type TumorRefusal } from './CreepTumorSystem';
@@ -39,7 +40,9 @@ import {
 } from '../constants';
 import type { PlayerResources } from '../types';
 import type { CameraView } from '../input/CameraView';
-import { activateMedivacBoost } from './AbilitySystem';
+import { activateMedivacBoost, aimMine, healThis } from './AbilitySystem';
+import { lockOn, setAutocast } from './Autocast';
+import { readAutocast } from '../data/autocast';
 import type { SimulationEventSink } from '../simulation/SimulationEvents';
 import { getUpgradeCost, startResearch } from './UpgradeSystem';
 import { abilityStructure, abilityUpgrade } from '../data/upgrades';
@@ -121,7 +124,7 @@ export function commandSystem(
       case CommandType.Stop:
         if (cmd.units) {
           for (const eid of cmd.units) if (hasComponents(world, eid, BUILDING)) targetEntity[eid] = -1;
-          for (const eid of cmd.units) { unitOrders(world).clear(eid); stoppedAt[eid] = gameTime; if (cargoCount[eid] > 0 && !hasComponents(world, eid, BUILDING)) stayInside(world, eid); }
+          for (const eid of cmd.units) { unitOrders(world).clear(eid); leavePost(eid); stoppedAt[eid] = gameTime; if (cargoCount[eid] > 0 && !hasComponents(world, eid, BUILDING)) stayInside(world, eid); }
           stopUnits(world, cmd.units.filter((eid) => !standsStill(world, eid)));
         }
         break;
@@ -251,13 +254,29 @@ export function commandSystem(
           // Already locked on? Skip
           if (lockOnTarget[eid] >= 0) continue;
           const myFac = faction[eid];
-          const bestTgt = pickTarget(world, cmd, eid, POSITION | UNIT_TYPE | HEALTH, LOCKON_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
+          const bestTgt = pickTarget(world, cmd, eid, POSITION | HEALTH, LOCKON_RANGE_PX, (other) => faction[other] !== myFac && faction[other] !== 0);
           if (bestTgt === 0) continue;
-          setOrderRelationship(world, 'lock-on', eid, bestTgt);
-          lockOnEndTime[eid] = gameTime + LOCKON_DURATION;
-          abilityReadyAt[eid] = gameTime + faster(castTimes(cmd.type).cooldown!);
+          lockOn(world, eid, bestTgt, gameTime);
           emitCommandPing(events, posX[bestTgt], posY[bestTgt], 0xff4444, gameTime);
         }
+        break;
+      }
+
+      case CommandType.ToggleAutocast: {
+        const flip = readAutocast(cmd.data ?? 0);
+        if (flip) for (const eid of cmd.units ?? []) setAutocast(eid, flip.ability, flip.on);
+        break;
+      }
+
+      case CommandType.Heal: {
+        const patient = capturedTarget(world, cmd, POSITION | HEALTH | UNIT_TYPE, (eid) => hpCurrent[eid] > 0);
+        for (const eid of cmd.units ?? []) if (healThis(world, eid, patient)) emitCommandPing(events, posX[patient], posY[patient], 0x44ff44, gameTime);
+        break;
+      }
+
+      case CommandType.MineAttack: {
+        const victim = capturedTarget(world, cmd, POSITION | HEALTH | UNIT_TYPE, (eid) => hpCurrent[eid] > 0);
+        for (const eid of cmd.units ?? []) if (aimMine(world, eid, victim, gameTime)) emitCommandPing(events, posX[victim], posY[victim], 0xff4444, gameTime);
         break;
       }
 
@@ -454,7 +473,9 @@ export function commandSystem(
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {
+            if (!walkMines(world, units, enemy, map, CommandMode.AttackMove, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
             for (const eid of units) {
+              if (unitType[eid] === UnitType.WidowMine) continue;
               const queued = issueSemanticOrder(world, eid, 'AttackMove', posX[enemy], posY[enemy], cmd.shiftHeld ?? false, enemy);
               if (!queued.accepted) effect = effectRejected('queue-full');
               else if (queued.activated) {
@@ -630,7 +651,9 @@ export function commandSystem(
           if (cmd.shiftHeld && units.some((eid) => !canAppendOrder(world, eid))) {
             effect = effectRejected('queue-full');
           } else {
+            if (!walkMines(world, units, enemy, map, CommandMode.Move, cmd.shiftHeld ?? false)) effect = effectRejected('queue-full');
             for (const eid of units) {
+              if (unitType[eid] === UnitType.WidowMine) continue;
               const queued = issueSemanticOrder(world, eid, 'AttackTarget', posX[enemy], posY[enemy], cmd.shiftHeld ?? false, enemy);
               if (!queued.accepted) effect = effectRejected('queue-full');
               else if (queued.activated) {
@@ -741,6 +764,12 @@ export function toggleSiegeMode(world: World, units: number[], gameTime: number)
       siegeTransitionEnd[eid] = gameTime + SIEGE_UNPACK_TIME;
     }
   }
+}
+
+/** A Widow Mine above ground has no weapon to point at an enemy: told to attack one it walks there. */
+function walkMines(world: World, units: readonly number[], enemy: number, map: MapData, mode: CommandMode, append: boolean): boolean {
+  const mines = units.filter((eid) => unitType[eid] === UnitType.WidowMine);
+  return mines.length === 0 || issuePathCommand(world, mines, posX[enemy], posY[enemy], map, mode, append);
 }
 
 /** Point armed structures at `target` if they can hit it, and return the units, which walk there instead. */

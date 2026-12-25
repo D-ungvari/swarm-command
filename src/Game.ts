@@ -1,4 +1,4 @@
-import { ANTI_ARMOR, DEFENDER_ZONE, INTERFERENCE } from './constants';
+import { ANTI_ARMOR, DEFENDER_ZONE, INTERFERENCE, MINE_RANGE } from './constants';
 import { isTownHall, SCAN_RADIUS } from './constants';
 import {
   MAP_COLS, MAP_ROWS, TILE_SIZE, Faction, UnitType, BuildingType, BuildState, STARTING_MINERALS, STARTING_GAS, TileType, CommandMode,
@@ -97,6 +97,7 @@ const TARGET_HINTS: Record<CommandTarget, string> = {
   abduct: 'Abduct: choose an enemy', transfuse: 'Transfusion: choose an ally', lockOn: 'Lock On: choose an enemy', causticSpray: 'Caustic Spray: choose a structure',
   blindingCloud: 'Blinding Cloud: choose an area', parasiticBomb: 'Parasitic Bomb: choose an air unit', emp: 'EMP Round: choose an area', kd8Charge: 'KD8 Charge: choose an area',
   neuralParasite: 'Neural Parasite: choose an enemy', tacticalJump: 'Tactical Jump: choose a place',
+  heal: 'Heal: choose a wounded unit', mineAttack: 'Sentinel Missiles: choose an enemy in reach',
   mule: 'MULE: choose a mineral patch or place', scan: 'Scanner Sweep: choose an area', extraSupplies: 'Extra Supplies: choose a Supply Depot',
 };
 const FAILURE_TEXT: Record<string, string> = {
@@ -124,6 +125,7 @@ const ABILITY_RANGES: Partial<Record<CommandTarget, RangePreview>> = {
   yamato: { range: 10 * TILE_SIZE, unitType: UnitType.Battlecruiser, color: 0xff7a30 },
   abduct: { range: 9 * TILE_SIZE, unitType: UnitType.Viper, color: 0xcc55ff },
   transfuse: { range: TRANSFUSE_RANGE * TILE_SIZE, unitType: UnitType.Queen, color: 0x55ff66 },
+  mineAttack: { range: MINE_RANGE * TILE_SIZE, unitType: UnitType.WidowMine, color: 0xff5544 },
   lockOn: { range: LOCKON_RANGE * TILE_SIZE, unitType: UnitType.Cyclone, color: 0xff5544 },
   corrosiveBile: { range: 9 * TILE_SIZE, unitType: UnitType.Ravager, color: 0xff7a30 },
   fungal: { range: 10 * TILE_SIZE, unitType: UnitType.Infestor, color: 0x55ff88 },
@@ -492,6 +494,7 @@ export class Game {
     this.inputProcessor.onHotkey = (button) => this.console.flash(button.slot);
     this.console = new Console(container, this.playerFaction, this.keymap, studio, {
       onPress: (button, shift) => { if (!this.acceptsOrders()) return; soundManager.ui('click'); this.inputProcessor.press(button, shift); },
+      onAutocast: (button) => { if (!this.acceptsOrders()) return; soundManager.ui('click'); this.inputProcessor.toggleAutocast(button); },
       onTile: (eid, action) => this.pickFromConsole(eid, action),
       onGroup: (group, center) => this.selectionQueue.push({ type: center ? CommandType.ControlGroupRecallCenter : CommandType.ControlGroupRecall, data: group }),
       onPortrait: () => {

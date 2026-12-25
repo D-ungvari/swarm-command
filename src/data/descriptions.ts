@@ -124,6 +124,8 @@ export const ORDER_TEXT: Record<string, string> = {
   Patrol: 'Walk back and forth and attack enemies on the way.',
   Attack: 'Go to a point and fight everything on the way, or attack one target.',
   Gather: 'Mine minerals or gas.',
+  Heal: 'Restores the health of a wounded infantry unit or SCV. Costs energy.',
+  'Sentinel Missiles': 'The mine locks on to a unit in reach and fires. Needs a while to reload.',
   Repair: 'Mend damaged machines and structures. Costs resources.',
   'Return Cargo': 'Bring the load to the closest town hall.',
   'Build Structure': 'Open the list of basic structures.',

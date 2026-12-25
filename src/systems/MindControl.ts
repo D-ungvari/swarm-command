@@ -12,6 +12,7 @@ import { passengersOf } from './CargoSystem';
 import { forgetCasts } from './CastOrders';
 import { breakOff } from './CastSystem';
 import { workerTasks } from './Construction';
+import { leavePost } from './Posts';
 import { callOff } from './weapons';
 
 /*
@@ -81,6 +82,7 @@ function drop(world: World, eid: number, gameTime: number): void {
   if (!hasComponents(world, eid, BUILDING)) releaseBuilderAssignment(world, eid);
   cancelChannels(world, eid);
   callOff(eid);
+  leavePost(eid);
   setOrderRelationship(world, 'target', eid, -1);
   commandMode[eid] = CommandMode.Idle;
   moveTargetX[eid] = moveTargetY[eid] = -1;

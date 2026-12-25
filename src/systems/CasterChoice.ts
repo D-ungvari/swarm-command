@@ -1,10 +1,10 @@
 import {
   ABDUCT_COST, ANTI_ARMOR, AUTO_TURRET, BLINDING_CLOUD_COST, BuildingType, BuildState, CREEP_TUMOR_COOLDOWN, CREEP_TUMOR_COST, CREEP_TUMOR_RANGE, EMP_ENERGY_COST, FUNGAL_COST, INJECT_LARVA_COST,
-  INTERFERENCE, LOCUST, MEDIVAC_BOOST_COOLDOWN, NEURAL_PARASITE_COST, ORBITAL_CALL_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TILE_SIZE, TRANSFUSE_ENERGY_COST, UnitType,
+  INTERFERENCE, LOCUST, MEDIVAC_BOOST_COOLDOWN, NEURAL_PARASITE_COST, ORBITAL_CALL_COST, PARASITIC_BOMB_COST, SNIPE_ENERGY_COST, TILE_SIZE, TRANSFUSE_ENERGY_COST, UnitType, MINE_COOLDOWN,
 } from '../constants';
 import { castTimes, faster } from '../data/castTimes';
 import {
-  abilityReadyAt, atkLastTime, boostCooldownEnd, BUILDING, buildingType, buildState, cargoCount, castAbility, castStage, energy, fungalEnd, hpCurrent, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, tumorReadyAt, UNIT_TYPE, unitType,
+  abilityReadyAt, atkLastTime, blowTarget, burrowed, boostCooldownEnd, BUILDING, buildingType, buildState, cargoCount, castAbility, castStage, energy, fungalEnd, hpCurrent, jumpCooldownEnd, loadedInto, lockOnTarget, posX, posY, tumorReadyAt, UNIT_TYPE, unitType,
 } from '../ecs/components';
 import { bodyGap } from '../ecs/bodies';
 import { casting, CastStage, stunned } from '../ecs/casting';
@@ -53,6 +53,8 @@ export const CASTERS: Partial<Record<CommandType, Casters>> = {
   [CommandType.ParasiticBomb]: { unit: UnitType.Viper, energy: PARASITIC_BOMB_COST },
   [CommandType.ViperConsume]: { unit: UnitType.Viper, all: true },
   [CommandType.CausticSpray]: { unit: UnitType.Corruptor },
+  [CommandType.Heal]: { unit: UnitType.Medivac, energy: 1 },
+  [CommandType.MineAttack]: { unit: UnitType.WidowMine },
 };
 
 const costOf = (ability: number, eid: number): number => (ability === CommandType.PlantTumor && !isTumor(eid) ? CREEP_TUMOR_COST : CASTERS[ability as CommandType]?.energy ?? 0);
@@ -65,6 +67,7 @@ export function readyAt(eid: number, ability: number): number {
   switch (ability) {
     case CommandType.TacticalJump: return jumpCooldownEnd[eid];
     case CommandType.MedivacBoost: return boostCooldownEnd[eid];
+    case CommandType.MineAttack: return atkLastTime[eid] > 0 && blowTarget[eid] === 0 ? atkLastTime[eid] + MINE_COOLDOWN : 0;
     case CommandType.SpawnLocusts: return atkLastTime[eid] > 0 ? atkLastTime[eid] + LOCUST.cooldown : 0;
     case CommandType.PlantTumor: return isTumor(eid) ? tumorReadyAt[eid] : 0;
     default: return abilityReadyAt[eid];
@@ -74,6 +77,7 @@ export function readyAt(eid: number, ability: number): number {
 function cooldownOf(ability: number): number {
   switch (ability) {
     case CommandType.MedivacBoost: return MEDIVAC_BOOST_COOLDOWN;
+    case CommandType.MineAttack: return MINE_COOLDOWN;
     case CommandType.SpawnLocusts: return LOCUST.cooldown;
     case CommandType.PlantTumor: return CREEP_TUMOR_COOLDOWN;
     default: return faster(castTimes(ability).cooldown ?? 0);
@@ -128,6 +132,7 @@ export function unfit(world: World, eid: number, ability: CommandType, at: { x?:
   if (stunned(eid, gameTime) || jammed(eid, gameTime)) return 'unavailable';
   if (ability === CommandType.TacticalJump && fungalEnd[eid] > gameTime) return 'unavailable';
   if (ability === CommandType.DefenderZone && rooted(eid)) return 'unavailable';
+  if (ability === CommandType.MineAttack && (burrowed[eid] === 0 || blowTarget[eid] > 0)) return 'unavailable';
   if (ability === CommandType.LockOn && lockOnTarget[eid] >= 0) return 'on-cooldown';
   let spoken = 0;
   let again = false;

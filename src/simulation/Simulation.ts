@@ -26,6 +26,7 @@ import { fogSystem } from '../systems/FogSystem';
 import { memorySystem } from '../systems/Memory';
 import { detectionSystem } from '../systems/DetectionSystem';
 import { combatSystem } from '../systems/CombatSystem';
+import { autocastSystem, restartAutocast } from '../systems/Autocast';
 import { abilitySystem } from '../systems/AbilitySystem';
 import { plantTumor } from '../systems/CreepTumorSystem';
 import { siegedGroundSystem } from '../systems/SiegedGround';
@@ -95,6 +96,7 @@ export class Simulation {
     this.commandGateway = new CommandGateway(context.world);
     restartMovement();
     restartQueuedOrders();
+    restartAutocast();
     Simulation.activeSession = this;
   }
 
@@ -159,6 +161,7 @@ export class Simulation {
     lap?.('combat');
     // Make combat deaths logically dead before later ability, morph, or worker phases.
     deathSystem(world, gameTime, map, resources, 0, tickEvents);
+    autocastSystem(world, map, gameTime);
     abilitySystem(world, dt, gameTime, tickEvents, map, input.spawnBuilding && ((queen, x, y) => { plantTumor(world, queen, x, y, map, gameTime, input.spawnBuilding!); }));
     mindControlSystem(world, gameTime, resources, tickEvents);
     lap?.('abilities');

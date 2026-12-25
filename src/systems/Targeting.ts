@@ -33,7 +33,7 @@ function priority(other: number): number {
 }
 
 /** Whether `other` can hurt `me`, always threatens, or is at it already. */
-function threatens(other: number, me: number): boolean {
+export function threatens(other: number, me: number): boolean {
   if (targetEntity[other] === me && atkDamage[other] > 0) return true;
   if (buildingType[other] > 0) {
     if (buildState[other] !== BuildState.Complete || adrift(other)) return false;

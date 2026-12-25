@@ -166,14 +166,15 @@ export function resolveCastRange(world: World, commands: readonly GameCommand[],
   const out = commands.map((command) => {
     if (CAST_RANGE[command.type] === undefined || !command.units?.length) {
       // Any plain new order throws away what was queued behind the old one
-      if (!command.shiftHeld) for (const eid of command.units ?? []) waiting.delete(eid);
+      if (!command.shiftHeld && !TRANSIENT.has(command.type)) for (const eid of command.units ?? []) waiting.delete(eid);
       return command;
     }
     // A jammed caster cannot answer
     if (command.units.some((eid) => jammed(eid, gameTime))) command = { ...command, units: command.units.filter((eid) => !jammed(eid, gameTime)) };
     if (!command.units?.length) return command;
     const mover = moverOf(command);
-    if (mover <= 0 || hasComponents(world, mover, BUILDING)) return command;
+    // A dug-in mine cannot walk up to anybody
+    if (mover <= 0 || hasComponents(world, mover, BUILDING) || command.type === CommandType.MineAttack) return command;
     const targetId = command.type === CommandType.LoadTransport ? command.units[0] : command.targetEid;
     const target = targetId ? entityRef(world, targetId) : null;
     if (command.shiftHeld && busy(mover)) {

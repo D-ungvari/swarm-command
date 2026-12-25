@@ -1,3 +1,4 @@
+import { autocastData } from '../data/autocast';
 import { takesMoves } from '../systems/MobileStructures';
 import { chordOf, type KeyPress } from './KeyChord';
 import { getKeymap, type Keymap } from './Keymap';
@@ -256,6 +257,11 @@ export class InputProcessor {
     }
   }
 
+  /** The right button on an ability that units can use by themselves. Works however tired or locked the ability is. */
+  toggleAutocast({ autocast }: CardButton): void {
+    if (autocast) this.pushSimulation({ type: CommandType.ToggleAutocast, units: [...autocast.actors], data: autocastData(autocast.ability, !autocast.on) });
+  }
+
   /** Returns true when the press belonged to the command card, a control group or the cursor. */
   private processKey(press: KeyPress, time: number, repeat: boolean): boolean {
     const hit = this.cardButton(press);
@@ -347,7 +353,7 @@ export class InputProcessor {
   private issueTargetedOrder(evt: PointerInputEvent, shiftHeld: boolean): void {
     const mode = this.mode.current;
     if (mode.kind !== 'command-targeting') return;
-    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'repair' || mode.command === 'load' || mode.command === 'rally' || mode.command === 'move', mode.command === 'move' ? this.snapshotSelection() : []);
+    const at = this.orderPoint(evt.x, evt.y, mode.command === 'transfuse' || mode.command === 'heal' || mode.command === 'repair' || mode.command === 'load' || mode.command === 'rally' || mode.command === 'move', mode.command === 'move' ? this.snapshotSelection() : []);
     const answer = this.orderAt(mode.command, at, at.eid, shiftHeld, () => this.orderPoint(evt.x, evt.y, true).eid);
     // Shift keeps the cursor armed so orders can be chained, and a wrong target leaves it for another try
     if (!shiftHeld && answer !== 'missed') this.cancelAllPending();

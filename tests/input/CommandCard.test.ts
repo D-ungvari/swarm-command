@@ -142,7 +142,7 @@ describe('command card', () => {
     expect(labels(groups)).toEqual([...orders, 'Use Stimpack']);
     const focus = (i: number): ReturnType<typeof subgroupsOf> => [groups[i], ...groups.filter((_, other) => other !== i)];
     expect(labels(focus(2))).toEqual([...orders, 'Siege Mode', 'Tank Mode']);
-    expect(labels(focus(4))).toEqual([...orders, 'Ignite Afterburners', 'Load', 'Unload All']);
+    expect(labels(focus(4))).toEqual([...orders, 'Heal', 'Ignite Afterburners', 'Load', 'Unload All']);
     const actors = (i: number, label: string): readonly number[] => {
       const action = commandCard({ world, owner: Faction.Terran, page: 'main', groups: focus(i), resources: rich() }).find((button) => button.label === label)!.action;
       return action.kind === 'command' ? action.actors : [];

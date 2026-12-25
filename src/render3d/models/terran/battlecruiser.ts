@@ -13,6 +13,9 @@ const SLATE: Surface = tint(S.hull, 0x5b636e, { metal: 0.42, rough: 0.5 });
 const BRIGHT: Surface = tint(S.hull, 0xbcc3ca, { metal: 0.5, rough: 0.4 });
 const VENT: Surface = tint(S.gunmetal, 0x353b43, { pattern: Pattern.Grille });
 const EMBER: Surface = { color: 0xff7a26, metal: 0, rough: 0.4, glow: 2.2, detail: Detail.Light };
+/** Focus rings of the laser batteries, the colour of their beams. */
+const FOCUS: Surface = { ...EMBER, color: 0xff3412, glow: 1.7 };
+const BORE = 0.034;
 const CABIN: Surface = { color: 0xffd98a, metal: 0, rough: 0.4, glow: 1.5, detail: Detail.Light };
 const WOUND: Surface = { color: 0xff5a14, metal: 0, rough: 0.5, glow: 1.7, detail: Detail.Fluid };
 
@@ -110,14 +113,21 @@ export function battlecruiser(): Model {
   }, sail);
 }
 
-/** Beam gun along +Z from z = 0. The tube is one straight piece and the collars sit loose on it, so a distant ship loses collars, not barrels. */
+/** Beam gun along +Z from z = 0. The tube is one straight piece and the focus ring sits loose on it, so a distant ship loses rings, not barrels. */
 function gun(r: number, l: number, segments = 8): BufferGeometry {
-  const collar = turned([[r * 0.97, 0], [r * 1.36, r * 0.3], [r * 1.36, r * 1.8], [r * 0.97, r * 2.1]], segments);
   return merge([
     [turned([[r, 0], [r, l - r * 3.4], [r * 1.4, l - r * 3], [r * 1.4, l - r * 0.4], [r * 1.2, l], [r * 0.7, l], [0, l - r * 1.5]], segments), {}],
     [turned([[0, 0], [r * 1.5, 0], [r * 1.5, l * 0.24], [r * 0.97, l * 0.26]], segments), {}],
-    [collar, { at: [0, 0, l * 0.32] }], [collar, { at: [0, 0, l * 0.32 + r * 3.2] }],
   ]);
+}
+
+/** Two of the ship's heavy guns, with a glowing focus ring behind each muzzle. */
+function battery(b: ModelBuilder, part: string, mirror: string, places: ReadonlyArray<Vec3>, l: number): void {
+  const ring = turned([[BORE * 0.97, 0], [BORE * 1.3, BORE * 0.25], [BORE * 1.3, BORE * 1.15], [BORE * 0.97, BORE * 1.4]], 8);
+  for (const at of places) {
+    b.add(part, gun(BORE, l), S.gunmetal, { at }, mirror);
+    b.add(part, ring, FOCUS, { at: [at[0], at[1], at[2] + l * 0.56] }, mirror);
+  }
 }
 
 /** Ribbed spine between bow and stern; light shows through the gaps. Built in two halves that part at the reactor. */
@@ -239,9 +249,9 @@ function bow(b: ModelBuilder): void {
   b.add('fore', block(0.42, 0.13, 0.2, { bevel: 0.026 }), SLATE, { at: [0.62, -0.08, 1.12] }, true);
   b.add('armL', cylinder(0.062, 0.062, 0.3, 12), S.gunmetal, { at: [0.62, -0.1, 1.23], rot: [0, 0, Math.PI / 2] }, 'armR');
   for (const x of [0.52, 0.72]) {
-    b.add('armL', block(0.085, 0.085, 0.13, { bevel: 0.018 }), GREY, { at: [x, -0.1, 1.28] }, 'armR');
-    b.add('armL', gun(0.021, 0.42), S.gunmetal, { at: [x, -0.1, 1.31] }, 'armR');
+    b.add('armL', block(0.125, 0.115, 0.13, { bevel: 0.018 }), GREY, { at: [x, -0.1, 1.28] }, 'armR');
   }
+  battery(b, 'armL', 'armR', [[0.52, -0.1, 1.31], [0.72, -0.1, 1.31]], 0.42);
 
   // Dropped tips: carriage, stacked guns, team-coloured shield outside
   b.add('fore', block(0.09, 0.3, 0.32, { bevel: 0.024 }), S.gunmetal, { at: [0.99, -0.1, 0.96] }, true);
@@ -252,8 +262,8 @@ function bow(b: ModelBuilder): void {
   b.add('fore', block(0.12, 0.03, 0.24, { bevel: 0.01 }), S.steel, { at: [1.0, -0.26, 0.96] }, true);
   for (const y of [-0.03, -0.17]) {
     b.add('tipL', turned([[0, 0.8], [0.045, 0.8], [0.055, 0.83], [0.055, 1.12], [0.045, 1.15], [0, 1.15]], 10), S.steel, { at: [1.02, y, 0] }, 'tipR');
-    b.add('tipL', gun(0.021, 0.46), S.gunmetal, { at: [1.02, y, 1.14] }, 'tipR');
   }
+  battery(b, 'tipL', 'tipR', [[1.02, -0.03, 1.14], [1.02, -0.17, 1.14]], 0.46);
 }
 
 /** Tall stern block, engine housings and bells. */
@@ -418,8 +428,8 @@ function turret(b: ModelBuilder): void {
   ], 0.008), GREY, { at: [x, y, z] }, 'turretR');
   b.add('turretL', block(0.07, 0.014, 0.075, { bevel: 0.004 }), S.armor, { at: [x, y + 0.102, z - 0.03] }, 'turretR');
   b.add('gunsL', merge([-0.026, 0.026].flatMap((o) => [
-    [cylinder(0.011, 0.014, 0.2, 7, 0), { at: [x + o, y + 0.045, z + 0.12], rot: AFT }] as const,
-    [cylinder(0.019, 0.019, 0.045, 7, 0.004), { at: [x + o, y + 0.045, z + 0.2], rot: AFT }] as const,
+    [cylinder(0.017, 0.02, 0.2, 7, 0), { at: [x + o, y + 0.045, z + 0.12], rot: AFT }] as const,
+    [cylinder(0.025, 0.025, 0.045, 7, 0.004), { at: [x + o, y + 0.045, z + 0.2], rot: AFT }] as const,
   ])), S.gunmetal, {}, 'gunsR');
 }
 

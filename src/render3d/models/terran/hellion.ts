@@ -22,6 +22,8 @@ const FRONT_X = 0.305;
 const FRONT_Z = 0.44;
 const REAR_X = 0.385;
 const REAR_Z = -0.33;
+/** Hub of a rear wheel against the pivot of the hull. */
+const HUB_Y = REAR_R - 0.24;
 
 // The walker's legs only exist in mech form. They are modelled standing upright, this far above the car,
 // and are shrunk to nothing inside the chassis while it drives.
@@ -100,13 +102,14 @@ export function hellion(): Model {
     const mech = clamp01(s.alt);
     const car = 1 - mech;
     // Change of form: crouch, rear up on the nose with the burners standing over the shoulders, slam them forward while the rear wheels
-    // come up behind and lie down on top, stamp
+    // that came up with the tail lie down on top, stamp
     const tip = stage(mech, 0.12, 0.56);
     const grow = Math.max(0.0001, stage(mech, 0.16, 0.5));
     const spread = stage(mech, 0.14, 0.46);
     const swing = stage(mech, 0.46, 0.84);
     const swell = lerp(1, BURNER_GROWTH, stage(mech, 0.34, 0.8));
-    const fold = stage(mech, 0.42, 0.92);
+    const lifted = stage(mech, 0.1, 0.3);
+    const fold = stage(mech, 0.46, 0.9);
     const crouch = Math.sin(clamp01(mech / 0.2) * Math.PI) * 0.055;
     const heave = Math.sin(clamp01((mech - 0.14) / 0.66) * Math.PI) * 0.06;
     const stamp = Math.sin(clamp01((mech - 0.8) / 0.2) * Math.PI) * 0.055;
@@ -223,7 +226,7 @@ export function hellion(): Model {
       const kneeZ = Math.sin(thigh) * (KNEE[0] - HIP_Y) + Math.cos(thigh) * KNEE[1];
       const bumpF = left ? bumpFL : bumpFR;
       const bumpR = left ? bumpRL : bumpRR;
-      const back = stage(mech, 0.3, 0.76);
+      const back = stage(mech, 0.16, 0.64);
       const k = p[KNUCKLE[n]];
       k.x = (0.115 + 0.03 * Math.sin(back * Math.PI)) * sideOf * back;
       // Between the foot and the burner there is little room: they follow the knee only part of the way
@@ -235,15 +238,20 @@ export function hellion(): Model {
       k.sx = k.sy = k.sz = 1 - 0.2 * back;
       p[WHEEL_F[n]].rx = (s.stride / FRONT_R) * spin;
 
-      // Rear wheels stay on the ground under the hull, then rise behind it and lie down flat over the burners
+      // Rear wheels hang on the tail of the hull: it lifts them off the ground as it rears up, then they lie down flat over the burners
       const r = p[REAR[n]];
       const inner = lean * sideOf > 0 ? Math.abs(lean) * drive : 0;
-      const out = REAR_X + (SHOULDER[0] - REAR_X) * fold + 0.13 * Math.sin(fold * Math.PI);
-      const behind = lerp(REAR_Z, SHOULDER[2] + bow * 0.3 - 0.03 * push, fold) - 0.13 * Math.sin(fold * Math.PI);
-      orbit(r, sideOf * out + sway * fold, behind, twist * fold);
+      const hubZ = (REAR_Z - 0.1) * p.body.sz;
+      const tailY = p.torso.y + 0.24 + HUB_Y * cosU - hubZ * sinU;
+      const tailZ = 0.1 + p.torso.z + HUB_Y * sinU + hubZ * cosU;
+      const clear = Math.sin(clamp01((mech - 0.3) / 0.56) * Math.PI);
+      const out = REAR_X + (SHOULDER[0] - REAR_X) * fold + 0.1 * clear;
+      const behind = lerp(lerp(REAR_Z, tailZ, lifted), SHOULDER[2] + bow * 0.3 - 0.03 * push, fold) - 0.08 * clear;
+      orbit(r, sideOf * out + sway * lifted, behind, twist * lifted);
       r.x -= REAR_X * sideOf;
-      r.y = lerp(bumpR + inner * 0.006, SHOULDER[1] - REAR_R + down * 1.15 + heave + (breathe * 0.004 - side * sideOf * 0.02), fold);
+      r.y = lerp(lerp(bumpR + inner * 0.006, tailY - REAR_R, lifted), SHOULDER[1] - REAR_R + down * 1.15 + heave + (breathe * 0.004 - side * sideOf * 0.02), fold);
       r.z -= REAR_Z;
+      r.rx = upright * lifted * (1 - fold);
       r.rz = (1.18 + 0.05 * breathe - 0.1 * draw - side * sideOf * 0.05) * sideOf * fold;
       p[WHEEL_R[n]].rx = (s.stride / REAR_R) * spin;
 

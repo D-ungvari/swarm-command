@@ -2,13 +2,16 @@ import { Detail, lerp, ModelBuilder, noise3, S, smooth, TAU, type AnimState, typ
 import { blister, clawSleeves, during, frac, grid, HIDE, lake, put, thorn } from './organParts';
 import { addRoots, along, glowPair, growBody, grown, mix, muscle, polar, scale, squarish, step, tusk } from './shared';
 
-// ---- The coil: one tube wound almost twice, growing outward and ending in an open mouth at the front right ----
+// ---- The coil: a tube wound like a snail's tower, from the womb at its top down to an open mouth at the front right ----
 
 /** Chambers per turn, and chambers in all. */
 const PER_TURN = 7;
 const CELLS = 9;
 const MOUTH_ANGLE = 1.02;
 const CENTRE: Vec3 = [-0.1, 0, -0.18];
+/** Height of the mouth, and what the tube climbs in one turn. */
+const LOW = 0.42;
+const CLIMB = 0.8;
 
 /** Frame of the tube at `t` turns from the mouth. */
 interface Section { c: Vec3; out: Vec3; ahead: Vec3; r: number }
@@ -16,8 +19,8 @@ function section(t: number): Section {
   const a = MOUTH_ANGLE + t * TAU;
   const wide = 0.95 * Math.exp(-0.74 * t);
   const r = 0.47 * Math.exp(-0.52 * t);
-  // Inner turns sit on the shoulders of the outer one
-  const y = 0.4 + 0.44 * smooth((t - 0.3) / 0.85);
+  // Every turn stands on the shoulders of the one below
+  const y = LOW + CLIMB * Math.max(0, t) ** 1.12;
   const out = polar(a, 1, 0);
   return { c: [CENTRE[0] + out[0] * wide, y, CENTRE[2] + out[2] * wide], out, ahead: [-out[2], 0, out[0]], r };
 }
@@ -39,14 +42,17 @@ const PROFILE = [0.9, 1.13, 1.15, 1.09, 1.07, 1.09, 1.1, 1.1, 1.08, 1.04, 0.98, 
 /** 0 in the middle of the opening, 1 on its edge. */
 const opening = (f: number, v: number, centre: number): number => (((v - MID) / LONG) ** 4 + ((f - centre) / HALF) ** 4) ** 0.25;
 
-const HEART: Vec3 = [CENTRE[0] - 0.02, 0.76, CENTRE[2] - 0.06];
+const HEART: Vec3 = [CENTRE[0] - 0.02, 1.38, CENTRE[2] - 0.04];
 
 const cellNames = Array.from({ length: CELLS }, (_, k) => `cell${k}`);
+/** How high each chamber stands above the mouth. */
+const SHARE = Array.from({ length: CELLS }, (_, k) => CLIMB * ((k + MID) / PER_TURN) ** 1.12);
 const lightNames = Array.from({ length: CELLS }, (_, k) => `light${k}`);
 const limbNames = Array.from({ length: CELLS }, (_, k) => `limb${k}`);
 const ARMS = [0, 1, 2].map((i) => [`arm${i}`, `hand${i}`] as const);
 /** Lips of the chambers, in the owner's colour. */
-const BAND = { ...S.chitinTeam, color: 0xa86692, rough: 0.36, team: 0.85 };
+const BAND = { ...S.chitinTeam, color: 0xc48678, rough: 0.36, team: 0.93 };
+const FLANK = { ...S.chitinTeam, color: 0x9c5c58, team: 0.9 };
 const RIM = mix(HIDE.shell, HIDE.shellRim, 0.55);
 const CRADLE: Vec3 = [-0.2, 0.15, 0.93];
 
@@ -56,12 +62,12 @@ function milk(deep: number, hot: number, strength: number): ReturnType<typeof gl
   return { deep: { ...pair.deep, rough: 0.14, glow: strength * 0.4, detail: Detail.Fluid }, hot: { ...pair.hot, rough: 0.14, detail: Detail.Fluid } };
 }
 
-/** Coiled, many-chambered shell. Half-formed limbs twitch in its lit chambers, and at its mouth three arms work on a creature in a cradle. */
+/** Many-chambered shell that winds up like a snail's tower. Half-formed limbs twitch in its lit chambers, and at its mouth three arms work on a creature in a cradle. */
 export function evolutionChamber(): Model {
   const b = new ModelBuilder();
   // Milky glass, bone to straw: no colour of a player and none of another den
-  const brood = milk(0x86714c, 0xdccca2, 0.12);
-  const bright = milk(0xe8d8aa, 0xfff2cc, 1.35);
+  const brood = milk(0x5c4630, 0xb09468, 0.1);
+  const bright = milk(0xb45c10, 0xf0a834, 2);
   b.part('root').part('coil', [CENTRE[0], 0, CENTRE[2]], 'root');
   for (let k = 0; k < CELLS; k++) {
     const t = (k + MID) / PER_TURN;
@@ -87,7 +93,7 @@ export function evolutionChamber(): Model {
   addMantle(b, reach);
   REACH.forEach((p, i) => addArm(b, i, p));
   addCradle(b, brood, bright);
-  return b.build({ height: 1.35, radius: 1.5 }, animate);
+  return b.build({ height: 1.9, radius: 1.5 }, animate);
 }
 
 /** Broad foot of a snail with a wrinkled hem. */
@@ -95,7 +101,7 @@ function addFoot(b: ModelBuilder): void {
   const R = [1.05, 1, 0.92, 0.78, 0.52, 0.4, 0.3, 0.01];
   const H = [-0.03, 0.05, 0.1, 0.13, 0.18, 0.34, 0.44, 0.45];
   // It rises to a neck of muscle under the coil
-  b.addSculpt('root', grid(64, 7, true, (u, v) => {
+  b.addSculpt('root', grid(62, 7, true, (u, v) => {
     const a = u * TAU;
     const k = Math.round(v * 7);
     const n = noise3(Math.sin(a) * 2.4, 3, Math.cos(a) * 2.4);
@@ -127,7 +133,7 @@ function addCell(b: ModelBuilder, k: number, brood: ReturnType<typeof glowPair>,
     const n = noise3(p[0] * 6, p[1] * 6, p[2] * 6) * 0.3;
     const band = Math.abs(Math.cos(near * 4.5 + k)) * (0.7 + 0.3 * Math.sin(v * 12 + n * 4));
     const flank = step(-0.95, -0.35, Math.cos(near - 0.6) + n * 0.5);
-    const hide = mix(HIDE.shellDark, mix(HIDE.shell, S.chitinTeam, flank * (0.05 + band * 0.6)), step(1, 0.82, v) * (0.75 + band * 0.25));
+    const hide = mix(HIDE.shellDark, mix(HIDE.shell, FLANK, flank * (0.15 + band * 0.75)), step(1, 0.82, v) * (0.75 + band * 0.25));
     return mix(mix(hide, HIDE.shellRim, step(0.17, 0.06, v) * (0.25 + n)), BAND, step(1.42, 1.2, w) * (0.85 + n * 0.5));
   }));
   // Lit floor of the chamber, and the brighter light that wells up in it
@@ -225,13 +231,13 @@ function addHeart(b: ModelBuilder, brood: ReturnType<typeof glowPair>): void {
       segments: 9, steps: 12, flat: 0.8, paint: (u, px, py, pz) => mix(mix(HIDE.root, HIDE.horn, u * 1.8), HIDE.tip, step(0.55, 1, u + noise3(px * 9, py * 9, pz * 9) * 0.2)),
     }));
   }
-  // Collar of muscle that the womb swells out of
+  // Column of muscle inside the coil, which the womb swells out of
   b.addSculpt('apex', grid(40, 4, true, (u, v) => {
     const a = u * TAU;
     const k = Math.round(v * 4);
     const f = muscle(a, 21);
-    const r = [0.6, 0.55, 0.47, 0.4, 0.37][k] + f * 0.03;
-    return [x + Math.sin(a) * r, y + [-0.4, -0.04, 0.08, 0.09, -0.02][k] + f * 0.02, z + Math.cos(a) * r];
+    const r = [0.52, 0.42, 0.44, 0.4, 0.36][k] + f * 0.03;
+    return [x + Math.sin(a) * r, y + [-1.12, -0.3, 0.06, 0.09, -0.02][k] + f * 0.02, z + Math.cos(a) * r];
   }, (u, v) => mix(HIDE.plumDark, mix(HIDE.plum, HIDE.gum, v), muscle(u * TAU, 21))));
 }
 
@@ -279,7 +285,7 @@ function addCradle(b: ModelBuilder, brood: ReturnType<typeof glowPair>, bright: 
     const lobes = Math.abs(Math.sin(a * 3.5 + noise3(Math.sin(a), 2, Math.cos(a)) * 1.5)) * 0.11 + noise3(Math.sin(a) * 1.4, 8, Math.cos(a) * 1.4) * 0.12;
     const r = R[k] * (1 + (k < 4 ? lobes : lobes * 0.4));
     return [x + Math.sin(a) * r, y + H[k] + (k === 2 || k === 3 ? lobes * 0.6 : 0), z + Math.cos(a) * r];
-  }, (u, v) => mix(HIDE.plumDark, mix(HIDE.plum, HIDE.team, step(0.2, 0.5, v)), step(1, 0.6, v) * (0.75 + noise3(Math.sin(u * TAU) * 4, v * 3, Math.cos(u * TAU) * 4) * 0.5))));
+  }, (u, v) => mix(HIDE.plumDark, mix(HIDE.plum, BAND, step(0.2, 0.5, v)), step(1, 0.6, v) * (0.75 + noise3(Math.sin(u * TAU) * 4, v * 3, Math.cos(u * TAU) * 4) * 0.5))));
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * TAU + TAU / 18 + Math.PI / 9;
     b.addSculpt('cradle', thorn({ at: [x + Math.sin(a) * 0.37, y + 0.09, z + Math.cos(a) * 0.37], normal: [Math.sin(a) * 0.7, 1, Math.cos(a) * 0.7] }, 0.17 + (i % 3) * 0.03, 0.028, [-Math.sin(a) * 0.13, 0, -Math.cos(a) * 0.13], 7));
@@ -309,7 +315,7 @@ function addCradle(b: ModelBuilder, brood: ReturnType<typeof glowPair>, bright: 
   }
   // Cords feed the cradle from the coil
   const cords: ReadonlyArray<readonly [Vec3[], number]> = [
-    [[[-0.72, 0.4, 0.1], [-0.98, 0.3, 0.5], [-0.82, 0.12, 0.92], [-0.5, 0.2, 1.0]], 0.05], [[[-0.42, 0.5, 0.25], [-0.62, 0.34, 0.52], [-0.52, 0.17, 0.72], [-0.38, 0.24, 0.78]], 0.04],
+    [[[-0.62, 0.72, 0.12], [-0.98, 0.46, 0.5], [-0.82, 0.12, 0.92], [-0.5, 0.2, 1.0]], 0.05], [[[-0.4, 0.78, 0.22], [-0.6, 0.46, 0.52], [-0.52, 0.17, 0.72], [-0.38, 0.24, 0.78]], 0.04],
     [[[0.3, 0.3, 0.2], [0.24, 0.24, 0.5], [0.06, 0.18, 0.62], [-0.06, 0.24, 0.7]], 0.045],
   ];
   for (const [points, w] of cords) b.addSculpt('root', tusk(points, [w * 1.4, w, w * 0.95, w * 1.3], { segments: 8, steps: 18, rings: 14, ringDepth: 0.24, paint: (u, px, py, pz) => mix(mix(HIDE.gum, HIDE.plum, 0.5 + 0.5 * Math.sin(u * 5)), HIDE.plumDark, step(0, 0.5, noise3(px * 9, py * 9, pz * 9)) * 0.7) }));
@@ -334,17 +340,22 @@ function animate(p: Poses, s: AnimState): void {
   const alive = 1 - s.death;
   const hurt = (1 - s.health) * 0.05;
 
+  // The tower screws itself up out of the foot
+  const rise = 1 - grown(s.build, 0.08, 0.8);
+  // At work it winds and unwinds like something swallowing
+  p.coil.ry = -rise * 2.4 + Math.sin(clock * 1.9) * 0.09 * busy * alive;
   for (let k = 0; k < CELLS; k++) {
     const g = grown(s.build, 0.72 - k * 0.08, 0.95 - k * 0.07);
     const wave = Math.sin(clock * 1.1 - k * 0.75);
     const calm = during(frac(clock / CALM - k / CELLS), 0, 0.3);
-    const chase = during(frac(clock / CHASE - k / CELLS), 0, 0.42);
-    const lit = Math.max(calm * (1 - busy), chase * busy) * alive * step(0.9, 1, g);
+    const chase = during(frac(clock / CHASE - k / 4.5), 0, 0.62);
+    // At rest only a glimmer goes round; work fills two chambers at a time
+    const lit = Math.max(calm * 0.3 * (1 - busy), chase * busy) * alive * step(0.9, 1, g);
     const cell = p[cellNames[k]];
     // The coil grows from its middle: the outer chambers come last
-    scale(cell, Math.max(0.001, g * (1 + wave * 0.012 + lit * 0.035 - hurt)));
-    const crack = smooth(s.death * 2.2 - k * 0.1);
-    cell.y = -crack * (0.1 + (k > 4 ? 0.22 : 0)) - (1 - g) * 0.2;
+    scale(cell, Math.max(0.001, g * (1 + wave * 0.012 + lit * (0.035 + busy * 0.1) - hurt)));
+    const crack = smooth(s.death * 2.2 - k * 0.05);
+    cell.y = -crack * (0.1 + SHARE[k] * 0.8) - rise * SHARE[k];
     cell.sy *= 1 - crack * 0.42;
     cell.rx = crack * noise3(k * 2.7, 1, 4) * 0.3;
     cell.rz = crack * noise3(k * 1.9, 6, 2) * 0.4;
@@ -355,18 +366,22 @@ function animate(p: Poses, s: AnimState): void {
     const kick = twitch * Math.sin(clock * 19) * 0.16 + lit * Math.sin(clock * 9 + k) * 0.22 * busy;
     q.rx = (Math.sin(clock * 0.9 + k * 1.7) * 0.07 + kick) * alive;
     q.rz = (Math.cos(clock * 0.75 + k * 2.3) * 0.08 + kick * 0.7) * alive;
-    scale(q, (0.86 + lit * 0.24 + Math.sin(clock * 0.6 + k) * 0.03) * (1 - s.death * 0.5));
+    scale(q, (0.86 + lit * (0.24 + busy * 0.3) + Math.sin(clock * 0.6 + k) * 0.03) * (1 - s.death * 0.5));
   }
   const a = p.apex;
+  // The ribs over the womb gape with every hard stroke
+  const gape = during(frac(clock / 0.95 - 0.08), 0, 0.5) * busy * alive;
   scale(a, grown(s.build, 0, 0.3) * (1 + Math.sin(clock * 1.1 - 6) * 0.015));
+  a.sx *= 1 + gape * 0.09;
+  a.sz = a.sx;
   a.sy *= 1 - smooth(s.death * 1.6) * 0.35;
-  a.y = -smooth(s.death * 1.6) * 0.2 - (1 - grown(s.build, 0.2, 0.7)) * 0.3;
+  a.y = -smooth(s.death * 1.6) * 0.78 - rise * 0.9;
   a.rz = -smooth(s.death * 1.5) * 0.24;
   a.rx = smooth(s.death * 1.5) * 0.2;
   // Slow heart at rest, hard strokes at work; what sleeps in it turns over
   const slow = during(frac(clock / 2.9), 0, 0.4) + 0.6 * during(frac(clock / 2.9 - 0.16), 0, 0.3);
   const hard = during(frac(clock / 0.95), 0, 0.5);
-  const stroke = lerp(slow * 0.05, hard * 0.13, busy) * alive;
+  const stroke = lerp(slow * 0.05, hard * 0.26, busy) * alive;
   const h = p.heart;
   h.sx = h.sz = 1 + stroke * 0.5 - s.death * 0.12;
   h.sy = (0.94 + stroke) * (1 - smooth(s.death * 2) * 0.62);

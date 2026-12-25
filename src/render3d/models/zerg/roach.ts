@@ -247,10 +247,12 @@ export function roach(): Model {
     const low = trait(s.seed, 1) - 0.5;
     const dipLate = Math.cos(c * 2 - 0.5);
     const breathe = Math.sin(s.time * 2.1 + s.seed * 6);
-    // Spit: rears back while the throat fills, then the head whips forward with the jaw wide open
-    const gather = coil(s, 0.5);
+    // Spit: draws back over its hind legs while the throat fills, then throws its whole weight after the acid, jaw wide open, and
+    // rocks back into its stand
+    const gather = coil(s, 0.3);
     const spit = blow(s, 0.34);
     const after = recoil(s, 0.6);
+    const rock = after * Math.sin(Math.max(0, s.sinceAttack - s.contactAt) * 13);
     const idle = (1 - going) * (1 - s.combat) * awake;
     // Habit: now and then it drags one scythe over the ground, twice, like whetting a knife
     const turnTaken = s.time * 0.13 + s.seed * 7;
@@ -262,18 +264,18 @@ export function roach(): Model {
     const stood = idle * (s.death > 0 ? 0 : 1);
     p.body.y = -0.012 * going + low * 0.035 * stood + dip * 0.013 * going + breathe * 0.006 * awake + gather * 0.028 - spit * 0.03 - s.combat * 0.008 - busy * 0.015;
     p.body.x = roll * 0.024 * going + (left ? 0.02 : -0.02) * busy;
-    p.body.z = spit * 0.045 - gather * 0.085;
-    p.body.rx = -gather * 0.3 + spit * 0.1 + after * 0.03 + dip * 0.02 * going + busy * 0.05;
+    p.body.z = spit * 0.16 - gather * 0.16 - rock * 0.09;
+    p.body.rx = -gather * 0.34 + spit * 0.24 - rock * 0.16 + dip * 0.02 * going + busy * 0.05;
     p.body.ry = late * 0.05 * going + slant * 0.4 * stood;
     p.body.rz = -roll * 0.075 * going - s.turn * 0.035 + (left ? -0.05 : 0.05) * busy;
 
     p.rear.ry = -Math.sin(c - 0.9) * 0.13 * going - s.turn * 0.1 + Math.sin(s.time * 0.9 + s.seed * 4) * 0.05 * awake - slant * 0.6 * stood;
     p.rear.rz = late * 0.06 * going;
-    p.rear.rx = breathe * 0.03 + spit * 0.2 - gather * 0.24 + dipLate * 0.045 * going;
-    p.rear.sx = p.rear.sy = 1 + breathe * 0.018 + gather * 0.09 - spit * 0.08;
+    p.rear.rx = breathe * 0.03 + spit * 0.36 - gather * 0.3 - rock * 0.12 + dipLate * 0.045 * going;
+    p.rear.sx = p.rear.sy = 1 + breathe * 0.018 + gather * 0.15 - spit * 0.12;
 
-    p.head.rx = -gather * 0.3 - spit * 0.27 - after * 0.05 - dipLate * 0.04 * going + breathe * 0.02 + busy * 0.12;
-    p.head.z = spit * 0.1 - gather * 0.05;
+    p.head.rx = -gather * 0.3 - spit * 0.34 - after * 0.05 - dipLate * 0.04 * going + breathe * 0.02 + busy * 0.12;
+    p.head.z = spit * 0.13 - gather * 0.06;
     p.head.y = gather * 0.012 + spit * 0.035;
     p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle * (1 - busy) + low * 0.4 * stood + (left ? 0.3 : -0.3) * busy - p.body.ry * 1.3 + Math.max(-0.35, Math.min(0.35, s.aim)) * s.combat;
     p.head.rz = roll * 0.05 * going;
@@ -289,7 +291,7 @@ export function roach(): Model {
     // Scythes ride on the rolling shoulders, fly up with the windup and sweep back with the spit
     const knead = Math.sin(s.time * 1.3 + s.seed * 7) * 0.05 * awake;
     const own = (trait(s.seed, 2) - 0.5) * 0.35 * stood;
-    const sweep = gather * 0.5 - spit * 0.24 - after * 0.08;
+    const sweep = gather * 0.75 - spit * 0.42 - after * 0.08;
     pose(p.armL, p.bladeL, 1, knead + own + slant * 0.3 * stood + sweep + Math.sin(c - 0.6) * 0.14 * going - (left ? busy * 0.95 + drag * 0.2 : 0), s.alt);
     pose(p.armR, p.bladeR, -1, -knead + own - slant * 0.3 * stood + sweep - Math.sin(c - 0.6) * 0.14 * going - (left ? 0 : busy * 0.95 + drag * 0.2), s.alt);
 

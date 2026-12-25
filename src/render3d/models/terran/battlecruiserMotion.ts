@@ -20,9 +20,10 @@ const BEAT = 1 / 6;
 /** Typical distance to a target, to let every gun point at the same spot. */
 const TARGET_AWAY = 6;
 
-/** What the hull remembers between frames, one row for each of the 97 seeds: time, then turn rate, speed and thrust, each as the hull feels it and as given. */
+/** What the hull remembers between frames, one row for each of the 97 seeds: time, then turn rate, speed, thrust, battle and the push of the salvo
+ * back, sideways and round, each as the hull feels it and as given. */
 const ROWS = 97;
-const FIELDS = 7;
+const FIELDS = 15;
 const memory = new Float64Array(ROWS * FIELDS).fill(-1);
 
 function clamp(v: number, limit: number): number { return v < -limit ? -limit : v > limit ? limit : v; }
@@ -67,29 +68,39 @@ export function sail(p: Poses, s: AnimState): void {
   const echo = shot * kick(Math.max(0, s.sinceAttack - 0.14), 1.3) * smooth((s.sinceAttack - 0.14) / 0.1);
   const tremble = (charge * (1 - slam) * 0.004 + jump * jump * 0.009) * Math.sin(t * 61);
 
+  batteries(p, s, 1 - charge);
+  // The salvo shoves the hull away from the target and leans it over; every single shot jars it. In battle it works like a ship in a
+  // swell, slowly heaving its broadsides about
+  const fight = follow(row, 7, s.combat, dt, 0.9) * (1 - charge) * (1 - jump) * calm;
+  const astern = follow(row, 9, salvo.jolt * Math.cos(s.aim), dt, 0.16);
+  const abeam = follow(row, 11, salvo.jolt * Math.sin(s.aim), dt, 0.16);
+  const round = follow(row, 13, salvo.round, dt, 0.12);
+  const jar = salvo.jolt * Math.sin(t * 97) * 0.007;
+
   const { body } = p;
-  body.y = Math.sin(swell) * 0.035 * calm + tremble - jump * 0.03;
+  body.y = Math.sin(swell) * 0.035 * calm + tremble - jump * 0.03 + jar + Math.sin(swell * 1.35 + 0.6) * 0.045 * fight;
+  body.x = Math.sin(swell * 0.9) * 0.07 * fight - abeam * 0.075;
   // Trails behind its true place while under way: it leaves late and drifts the last stretch to a stop
-  body.z = -way * 0.24 - slam * 0.2 - jump * 0.16;
-  body.rx = way * 0.018 - surge * 0.085 + Math.sin(swell * 0.8) * 0.008 * calm - slam * 0.075 + charge * 0.02;
-  body.rz = clamp(-lean * 0.05, 0.12) + Math.sin(swell * 0.63 + 1) * 0.012 * calm;
-  body.ry = -(s.turn - lean) * 0.04 + tremble * 0.3;
+  body.z = -way * 0.24 - slam * 0.2 - jump * 0.16 - astern * 0.075;
+  body.rx = way * 0.018 - surge * 0.085 + Math.sin(swell * 0.8) * 0.008 * calm - slam * 0.075 + charge * 0.02 - astern * 0.03 + Math.sin(swell * 1.1 + 2) * 0.022 * fight;
+  body.rz = clamp(-lean * 0.05, 0.12) + Math.sin(swell * 0.63 + 1) * 0.012 * calm + abeam * 0.06 + round * 0.012 + Math.sin(swell * 1.25) * 0.05 * fight;
+  body.ry = -(s.turn - lean) * 0.04 + tremble * 0.3 + round * 0.022 + Math.sin(swell * 0.77 + 1.3) * 0.035 * fight;
   if (jump > 0.9) body.sz = 1 + (jump - 0.9) * 1.4;
 
   // Stern wings: long levers, always a little behind the hull
-  const sag = Math.sin(swell - 0.9) * 0.012 * calm + echo * 0.05 * Math.cos(s.sinceAttack * 16);
-  const twist = (s.turn - lean) * 0.012;
+  const sag = Math.sin(swell - 0.9) * 0.012 * calm + echo * 0.05 * Math.cos(s.sinceAttack * 16) + Math.sin(swell * 1.25 - 1) * 0.03 * fight;
+  const twist = (s.turn - lean) * 0.012 + abeam * 0.02 + jar * 1.5;
   p.wingL.rz = sag + twist;
   p.wingR.rz = -sag + twist;
-  p.wingL.rx = p.wingR.rx = -surge * 0.045 + echo * 0.03;
+  p.wingL.rx = p.wingR.rx = -surge * 0.045 + echo * 0.03 + astern * 0.03;
 
-  batteries(p, s, 1 - charge);
   beamCannon(p, s, charge, slam);
 
   // Small engines light first, then port, then starboard; on a turn the outer one pushes harder
   const cut = s.death > 0 ? s.death * 5 : 0;
   const push = clamp(lean * 0.12, 0.25);
-  const gust = jump * (1.5 + Math.sin(t * 17) * 0.2);
+  // They hold the ship against its own guns
+  const gust = jump * (1.5 + Math.sin(t * 17) * 0.2) + fight * 0.22 + Math.max(0, astern) * 0.3;
   ignite(p.fireC, s, way, 0.02, 0.3, gust - cut, 0);
   ignite(p.fireD, s, way, 0.1, 0.3, gust - cut * 0.8, 1.7);
   ignite(p.fireB, s, way, 0.24, 0.35, push + gust - cut * 0.6, 3.1);
@@ -127,12 +138,16 @@ function ignite(p: PartPose, s: AnimState, way: number, from: number, over: numb
   flare(p, s, Math.max(-0.47, smooth(x) + burst + extra), phase);
 }
 
+/** What the batteries do to the hull in this frame: push along the line of fire, and round to port. */
+const salvo = { jolt: 0, round: 0 };
+
 /** Every gun finds the target by itself; one after the other fires, so that the salvo rolls along the ship. */
 function batteries(p: Poses, s: AnimState, free: number): void {
   const now = Math.round((s.time - s.sinceAttack) / BEAT);
   const released = s.sinceAttack - Math.min(s.contactAt, s.attackPeriod * 0.7);
   const tx = Math.sin(s.aim) * TARGET_AWAY;
   const tz = Math.cos(s.aim) * TARGET_AWAY;
+  salvo.jolt = salvo.round = 0;
   for (let i = 0; i < 6; i++) {
     const gun = BATTERIES[i];
     const side = gun.x > 0 ? 1 : -1;
@@ -150,9 +165,13 @@ function batteries(p: Poses, s: AnimState, free: number): void {
     const back = (((now - i) % 6) + 6) % 6;
     const age = released + back * BEAT;
     if (back > 0 && s.chained < 0.5) continue;
-    const kicked = age < 0 ? 0 : kick(age, 0.55) * engaged;
-    slide.z -= kicked * 0.12;
-    slide.rx -= kicked * 0.09;
+    const kicked = age < 0 ? 0 : kick(age, 0.6) * engaged;
+    slide.z -= kicked * 0.19;
+    slide.rx -= kicked * 0.13;
+    // The deck guns are the lightest
+    const force = kicked * (gun.arc > 1 ? 0.6 : 1);
+    salvo.jolt += force;
+    salvo.round += force * gun.x * Math.cos(s.aim);
   }
 }
 

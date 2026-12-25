@@ -327,30 +327,30 @@ export function locust(): Model {
   return b.build({ height: 0.45, radius: 0.34, muzzles: [{ part: 'head', at: [0, 0.145, 0.38] }] }, (p, s) => {
     const beat = (s.stride / LOCUST_STRIDE + s.seed) * Math.PI * 2;
     const t = s.time + s.seed * 20;
-    const draw = coil(s, 0.12);
-    const spit = recoil(s, 0.26) * s.combat;
+    const draw = coil(s, 0.16);
+    const spit = recoil(s, 0.3) * s.combat;
     const still = 1 - s.move;
     // Swoops on open wings until it has something to fight, then stalks on foot
     const fly = smooth(s.move * 3 * (1 - s.combat));
     const walk = smooth(s.move * 4) * (1 - fly);
     const flap = Math.sin(t * 36);
-    p.body.y = fly * (0.17 + Math.sin(t * 5.3) * 0.025) + Math.cos(beat * 2) * 0.012 * walk + Math.sin(t * 3) * 0.005 - draw * 0.012 + spit * 0.02;
-    p.body.rx = 0.16 * fly - draw * 0.26 - spit * 0.05 + Math.sin(beat * 2) * 0.05 * walk;
+    p.body.y = fly * (0.17 + Math.sin(t * 5.3) * 0.025) + Math.cos(beat * 2) * 0.012 * walk + Math.sin(t * 3) * 0.005 - draw * 0.02 + spit * 0.045;
+    p.body.rx = 0.16 * fly - draw * 0.34 + spit * 0.2 + Math.sin(beat * 2) * 0.05 * walk;
     p.body.rz = -s.turn * 0.1 * fly + Math.sin(beat) * 0.08 * walk + Math.sin(t * 3.7) * 0.05 * fly;
-    p.body.z = -draw * 0.05 + spit * 0.03;
+    p.body.z = -draw * 0.11 + spit * 0.13;
     // No two stand turned quite alike
     p.body.ry = Math.cos(beat) * 0.07 * walk + (s.seed * 9.1 - Math.floor(s.seed * 9.1) - 0.5) * 0.5 * still * (1 - s.combat);
     // Gulps, then snaps the skull forward as the spit leaves
-    p.head.rx = -draw * 0.35 + spit * 0.1 + Math.sin(t * 2.6) * 0.06 - 0.12 * fly;
-    p.head.z = -draw * 0.035 + spit * 0.06;
+    p.head.rx = -draw * 0.35 - spit * 0.08 + Math.sin(t * 2.6) * 0.06 - 0.12 * fly;
+    p.head.z = -draw * 0.035 + spit * 0.07;
     p.head.ry = Math.sin(t * 1.7) * 0.25 * still * (1 - s.combat);
     p.jaw.rx = 0.06 + Math.max(0, Math.sin(t * 2.1)) * 0.1 + draw * 0.12 + spit * 0.5;
     // The cell throbs, swells as it gulps and wrings itself out into every shot
     const throb = Math.max(0, Math.sin(t * 3.1)) ** 3 * 0.05;
-    p.egg.sx = 1 + throb + draw * 0.12 - spit * 0.12; p.egg.sz = p.egg.sx; p.egg.sy = 1 + throb + draw * 0.1 - spit * 0.26;
+    p.egg.sx = 1 + throb + draw * 0.26 - spit * 0.2; p.egg.sz = p.egg.sx; p.egg.sy = 1 + throb + draw * 0.2 - spit * 0.32;
     // At rest the wings lie along the flanks; now and then it fans itself with them, and every shot makes them clap
     const fan = Math.max(0, Math.sin(t * 0.8)) ** 8 * (1 - fly) * (1 - s.combat);
-    const clap = spit * 0.35 + fan * (0.4 + Math.sin(t * 21) * 0.2);
+    const clap = spit * 0.75 + fan * (0.4 + Math.sin(t * 21) * 0.2);
     const open = 0.45 + 0.55 * fly;
     p.wingL.sx = p.wingR.sx = p.wingL.sy = p.wingR.sy = p.wingL.sz = p.wingR.sz = open;
     p.wingL.rz = -0.55 * (1 - fly) + clap + (flap * 0.42 + 0.05) * fly; p.wingR.rz = -p.wingL.rz;

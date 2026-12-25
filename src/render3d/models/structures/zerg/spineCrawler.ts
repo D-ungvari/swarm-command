@@ -27,7 +27,12 @@ const LIMP: Curl = [38, 78, 104, 104, 97, 92, 88];
 const STRETCH = 0.035;
 
 /** Plates along the back of the arm, in the owner's colour. */
-const SADDLE = tint(S.chitinTeam, 0xc48678, { team: 0.93, rough: 0.38 });
+const SADDLE = tint(S.chitinTeam, 0xcc8a7c, { team: 0.95, rough: 0.38 });
+/** Their flanks and seams: the same colour in shadow. Brown there turns the whole arm brown from the height of the game's camera. */
+const SEAM = tint(S.chitinTeam, 0x8c4c44, { team: 0.88, rough: 0.42 });
+const SEAM_DEEP = tint(S.chitinTeam, 0x4a1e22, { team: 0.7, rough: 0.46 });
+/** Taut hide between the plates. */
+const HIDE = { ...C.arm, color: 0x8e3c40, team: 0.7 };
 
 const BASE: Vec3 = [0, 0.17, 0];
 
@@ -105,7 +110,7 @@ export function spineCrawler(): Model {
         const c = Math.cos(a);
         const fold = Math.cos(u * FOLDS * TAU);
         const n = noise3(x * 18, y * 18, z * 18) * 0.3;
-        return mix(mix(C.armDeep, mix(C.armDeep, C.sinew, 0.55 + fold * 0.5 + n), step(0.5, 0.1, c)), C.arm, Math.abs(Math.sin(a)) ** 4 * 0.9 + n * 0.5);
+        return mix(mix(C.armDeep, mix(C.armDeep, C.sinew, 0.55 + fold * 0.5 + n), step(0.5, 0.1, c)), HIDE, Math.abs(Math.sin(a)) ** 4 * 0.9 + n * 0.5);
       },
     }), {}, { skin: { part: i + 1 < COUNT ? JOINTS[i + 1] : 'spear', weight: (_x, y, z) => {
       // Share of the way between the two end rings, so that neighbouring segments agree on their common ring
@@ -131,7 +136,7 @@ export function spineCrawler(): Model {
     const c = curve.getPointAt(u0);
     b.addSculpt(JOINTS[i], shell([back(u0, w * 0.02), back(u0 + (u1 - u0) * 0.35, w * 0.16), back(u0 + (u1 - u0) * 0.7, w * 0.38), back(u1, w * 1.12)],
       [w * 1.02, w * 1.2, w * 1.1, w * 0.12], {
-        up: [up[0] - c.x, up[1] - c.y, up[2] - c.z], arch: 1.5, steps: 8, across: 8, keel: 0.035, rings: last ? 0 : 2, ringDepth: 0.014, thickness: 0.035, team: 0.97, colour: SADDLE, base: C.shell, rim: C.rim,
+        up: [up[0] - c.x, up[1] - c.y, up[2] - c.z], arch: 1.5, steps: 7, across: 8, keel: 0.035, rings: last ? 0 : 2, ringDepth: 0.014, thickness: 0.035, team: 0.97, colour: SADDLE, base: SEAM, rim: C.rim,
       }));
     if (i > 0 && !last) {
       const root = back(u1 - 0.035, w * 1.2);
@@ -149,15 +154,15 @@ export function spineCrawler(): Model {
   const sleeve = (from: number, to: number, r0: number, r1: number): void => {
     b.addSculpt('spear', keeledSpike([S3(from, 0), S3((from + to) / 2, 0.012), S3(to, 0.012)],
       (u) => (u < 0.18 ? r0 * (0.7 + (u / 0.18) * 0.3) : r0 + (r1 - r0) * ((u - 0.18) / 0.82)) * (1 + 0.055 * (1 - (u * 4 - Math.floor(u * 4)))), {
-        segments: 12, steps: 10, up: outer, flat: 1.22, sharp: 1.45,
-        paint: (u, a) => mix(mix(C.shell, C.shellDeep, step(0, 0.5, noise3(a * 5, u * 1.5, from * 9)) * 0.6 + step(0.75, 1, u) * 0.6), C.rim,
+        segments: 12, steps: 7, up: outer, flat: 1.22, sharp: 1.45,
+        paint: (u, a) => mix(mix(SADDLE, SEAM_DEEP, step(0, 0.5, noise3(a * 5, u * 1.5, from * 9)) * 0.5 + step(0.75, 1, u) * 0.6), C.rim,
           Math.max(step(0.24, 0.05, u), Math.max(0, Math.cos(a)) ** 8 * 0.7, Math.abs(Math.sin(a)) ** 12 * 0.5)),
       }));
   };
   sleeve(-0.05, 0.17, 0.118, 0.07);
   sleeve(0.12, 0.31, 0.1, 0.06);
   b.addSculpt('spear', keeledSpike([S3(0.26, 0.012), S3(0.42, 0.014), S3(0.56, -0.004), S3(0.72, -0.05)], (u) => 0.068 * (1 - u) ** 0.75 * (0.82 + 0.5 * u), {
-    segments: 10, steps: 11, up: outer, flat: 1.35, sharp: 1.15,
+    segments: 10, steps: 10, up: outer, flat: 1.35, sharp: 1.15,
     paint: (u, a) => mix(mix(C.thornBase, { ...C.thornTip, color: 0xa87c50 }, step(0, 0.25, u)), C.thornTip, step(0.12, 0.6, u + Math.abs(Math.cos(a)) * 0.15)),
   }));
   // Hooks that keep the wound open

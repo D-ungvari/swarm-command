@@ -129,6 +129,8 @@ function latch(t: number, from: number, to: number, over: number): number {
 const ring = (t: number, length: number, rate: number): number => (t > 0 && t < length ? Math.sin(t * rate) * (1 - t / length) ** 2 : 0);
 /** A shot: thrown back within a few hundredths of a second, then slowly home. */
 const thrown = (t: number, length: number): number => (t < -1e-4 ? 0 : t < 0.035 ? 0.35 + 0.65 * (t / 0.035) : kick(t - 0.035, length));
+/** The long gun lets its flash burn at the muzzle for 0.06 s, runs back within the next 0.07 s, then slowly home. */
+const runBack = (t: number, length: number): number => (t <= 0.06 ? 0 : t < 0.13 ? smooth((t - 0.06) / 0.07) : kick(t - 0.13, length));
 const gone = (t: number): number => (t < 0 ? 0 : t);
 
 export const animateLiberator: Animator = (p, s) => {
@@ -157,7 +159,7 @@ export const animateLiberator: Animator = (p, s) => {
   const kickR = air * thrown(since - GAP, 0.55);
   const buck = air * (ring(gone(since), 0.9, 15) + 0.8 * ring(gone(since - GAP), 0.9, 15));
   // The long gun: rails slam home, the ship is thrown back, swings and is caught by its engines
-  const slam = live * thrown(since, 0.95);
+  const slam = live * runBack(since, 0.9);
   const sway = live * ring(gone(since), 1, 9.5);
   const hum = live * ready;
 
@@ -223,7 +225,7 @@ export const animateLiberator: Animator = (p, s) => {
   p.gun.z = slide * SLIDE - 0.1 * slam;
   p.gun.rx = 0.06 * slide - 0.03 * slam + 0.02 * sway;
   p.gun.ry = limit(s.aim, 0.16) * s.combat * live + 0.07 * guard;
-  p.rails.z = extend * EXTENSION - 0.3 * slam + 0.02 * hum;
+  p.rails.z = extend * EXTENSION - 0.26 * slam + 0.02 * hum;
   // Coils and cooling fins light up once it is ready; they swell before a shot and dim with it
   p.charge.sx = p.charge.sy = Math.max(0.02, live * (1 + 0.1 * hum));
   // Drawn into the hull until the blades have cleared them

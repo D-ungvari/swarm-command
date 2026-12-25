@@ -70,7 +70,7 @@ export function cyclone(): Model {
     const steer = Math.max(-1, Math.min(1, s.turn * 0.3));
     // Launchers fire in turn
     const side = Math.round((s.time - s.sinceAttack) / s.attackPeriod) % 2 === 0 ? 1 : -1;
-    const draw = coil(s, 0.1);
+    const draw = coil(s, 0.14);
     const push = recoil(s, 0.42);
     const since = s.sinceAttack - s.contactAt;
 
@@ -82,8 +82,8 @@ export function cyclone(): Model {
     const br = bump(d + 4.1 - FRONT_Z + BACK_Z) * move;
     const cos = Math.cos(aim);
     const sin = Math.sin(aim);
-    const pitch = ride.pitch - (fl + fr - bl - br) * 0.4 + Math.sin(s.stride * 3.7) * 0.007 * move - push * 0.065 * cos + draw * 0.02 * cos;
-    const roll = ride.roll + (fl + bl - fr - br) * 0.45 + push * 0.075 * sin - draw * 0.02 * sin + push * 0.02 * side;
+    const pitch = ride.pitch - (fl + fr - bl - br) * 0.4 + Math.sin(s.stride * 3.7) * 0.007 * move - push * 0.11 * cos + draw * 0.035 * cos;
+    const roll = ride.roll + (fl + bl - fr - br) * 0.45 + push * 0.115 * sin - draw * 0.035 * sin + push * 0.02 * side;
     const float = (fl + fr + bl + br) * 0.3 - push * 0.012 + Math.sin(s.time * 27) * 0.0011;
     p.root.ry = ride.slip;
     p.chassis.y = float;
@@ -95,8 +95,10 @@ export function cyclone(): Model {
     const scan = s.time * 0.42 + s.seed * 15;
     const look = Math.max(-1, Math.min(1, Math.sin(scan) * 1.6));
     const idle = (1 - ready) * still;
-    p.turret.ry = aim + look * 0.42 * idle - ride.slip * 0.6 * (1 - ready) - push * 0.07 * side;
+    p.turret.ry = aim + look * 0.42 * idle - ride.slip * 0.6 * (1 - ready) - push * 0.12 * side;
     p.turret.y = SEAT - push * 0.006;
+    p.turret.x = -push * 0.08 * sin;
+    p.turret.z = -push * 0.08 * cos;
 
     // Carried level and low while driving, raised a little at rest, laid on the target in a fight
     const stow = 0.05 * move * (1 - ready);
@@ -162,8 +164,8 @@ const CORNERS = [['legFL', 1], ['legFR', -1], ['legBL', 1], ['legBR', -1]] as co
 
 /** A launcher leans in before its shot, jumps back on its slide and settles. */
 function pod(pose: PartPose, firing: number, draw: number, push: number, tilt: number, roll: number): void {
-  pose.rx = tilt + firing * (0.07 * draw - 0.2 * push);
-  pose.z = firing * (0.03 * draw - 0.12 * push);
+  pose.rx = tilt + firing * (0.09 * draw - 0.24 * push);
+  pose.z = firing * (0.07 * draw - 0.24 * push);
   pose.rz = -roll * 0.25;
 }
 

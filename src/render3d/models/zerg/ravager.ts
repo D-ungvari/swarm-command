@@ -240,11 +240,13 @@ export function ravager(): Model {
     const sag = smooth(beat / 0.22) * (1 - smooth((beat - 0.22) / 0.7));
     const late = Math.sin(c - 0.6);
     const breathe = Math.sin(s.time * 1.9 + s.seed * 6);
-    // Shot: hooves stamped apart, chest pressed to the ground, crater drawn into the shell; the recoil drives it all back and down
+    // Shot: hooves stamped apart, chest pressed to the ground, crater drawn wide and deep into the shell; it springs shut
+    // round the shot, and the recoil shoves the beast back on its haunches while the forelegs give way
     const heavy = s.attackPeriod < WEAPON_PERIOD ? 1 : 0.7;
-    const gather = coil(s, 0.6) * heavy;
+    const gather = coil(s, 0.4) * heavy;
     const hurl = blow(s, 0.36) * heavy;
     const after = recoil(s, 0.95) * heavy;
+    const jolt = after * Math.sin((s.sinceAttack - s.contactAt) * 17);
     const stance = s.combat * (1 - going) * awake;
     const idle = (1 - going) * (1 - s.combat) * awake;
     // Habit: the full crater gulps, swells and burps up its bile, and the head flinches
@@ -253,10 +255,10 @@ export function ravager(): Model {
     const swell = idle * smooth(gulp * 9) * smooth((0.2 - gulp) * 16);
     const burp = idle * smooth((gulp - 0.17) * 34) * smooth((0.34 - gulp) * 8);
 
-    p.body.y = 0.012 * going - sag * 0.042 * going + breathe * 0.007 * awake - stance * 0.045 - gather * 0.13 + hurl * 0.085 - after * 0.05 - swell * 0.02 + (s.seed - 0.5) * 0.02 * idle;
+    p.body.y = 0.012 * going - sag * 0.042 * going + breathe * 0.007 * awake - stance * 0.045 - gather * 0.15 + hurl * 0.085 - after * 0.08 - swell * 0.02 + (s.seed - 0.5) * 0.02 * idle;
     p.body.x = roll * 0.03 * going + Math.sin(s.time * 0.5 + s.seed * 7) * 0.012 * idle;
-    p.body.z = -gather * 0.07 + hurl * 0.06 - after * 0.12;
-    p.body.rx = gather * 0.2 - hurl * 0.2 - after * 0.13 + (sag - 0.4) * 0.05 * going;
+    p.body.z = gather * 0.1 - after * 0.36;
+    p.body.rx = gather * 0.22 - hurl * 0.14 - after * 0.1 + jolt * 0.14 + (sag - 0.4) * 0.05 * going;
     p.body.ry = late * 0.045 * going + (s.seed - 0.5) * 0.14 * idle;
     p.body.rz = -roll * 0.055 * going - s.turn * 0.03 + Math.sin(s.time * 0.6 + s.seed * 3) * 0.014 * idle;
 
@@ -270,17 +272,16 @@ export function ravager(): Model {
     p.head.ry = Math.sin(s.time * 0.8 + s.seed * 9) * 0.2 * idle * (1 - burp) - p.body.ry * 1.3;
     p.jaw.rx = 0.06 + Math.max(0, breathe) * 0.07 + gather * 0.1 + Math.max(hurl, after * 0.7) * 0.5 + burp * 0.25;
 
-    p.mortar.y = -gather * 0.055 + hurl * 0.03 - after * 0.035 - swell * 0.015;
+    p.mortar.y = -gather * 0.085 + hurl * 0.045 - after * 0.03 - swell * 0.015;
     p.mortar.rx = breathe * 0.012 - late * 0.02 * going - gather * 0.2 + hurl * 0.5 - after * 0.1;
     p.mortar.rz = -late * 0.05 * going;
     p.mortar.ry = Math.max(-0.45, Math.min(0.45, s.aim)) * s.combat;
     // Squat and wide while it fills, then squeezed empty; it never grows into a pipe
-    const girth = 1 + breathe * 0.012 + gather * 0.1 + swell * 0.06 - hurl * 0.08 + after * 0.05 - burp * 0.03;
+    const girth = 1 + breathe * 0.012 + gather * 0.27 + swell * 0.06 - hurl * 0.36 + after * 0.12 - burp * 0.03;
     p.mortar.sx = p.mortar.sz = girth;
-    p.mortar.sy = 1 - gather * 0.16 + hurl * 0.12 - after * 0.08 - swell * 0.05 + burp * 0.06;
+    p.mortar.sy = 1 - gather * 0.22 + hurl * 0.14 - after * 0.08 - swell * 0.05 + burp * 0.06;
 
     // The pool lags behind every movement of the crater
-    const jolt = after * Math.sin((s.sinceAttack - s.contactAt) * 17);
     p.bile.rz = Math.sin(c - 1.3) * 0.17 * going + Math.sin(s.time * 1.7 + s.seed * 8) * 0.045 * awake + s.turn * 0.05;
     p.bile.rx = (sag - 0.4) * 0.24 * going + Math.sin(s.time * 1.3 + s.seed * 5) * 0.045 * awake + gather * 0.08 - hurl * 0.3 + jolt * 0.3;
     // Half of it is gone with the shot and wells up again
